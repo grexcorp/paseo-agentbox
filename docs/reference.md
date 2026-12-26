@@ -215,7 +215,7 @@ Paseo does not remove it when you uninstall the plugin.
   start found without a network, `boxes/<name>/attachments.json` (box mode) which attachment folders it mounts.
 - `boxes/<name>/swap.json`: how the box was before a *Set Up Again* that is replacing its container, so one cut off is
   undone or finished at the plugin's next start (invariant B30); gone afterwards.
-- `own-starter.mjs` (mode 600): the own starter of built-in boxes, written anew before each start
+- `own-starter.mjs` (mode 600): the own starter of built-in boxes, before each start written anew unless it is as it should be
   ([Setup](setup.md#built-in-boxes)). In box mode `neutral-start.sh` beside it is how box mode's guard reaches it.
 - `box-seccomp.json`: the boxes' [seccomp profile](security.md#box-seccomp).
 - `image-build-allowed.json` (mode 600): when you agreed to the box image's build, which downloads software

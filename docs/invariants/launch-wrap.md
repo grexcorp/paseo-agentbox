@@ -91,8 +91,8 @@ worktree's setup and teardown and a service's port script, purpose `port`) runs 
 (an agent opened to work, invariant S13), --container-host (in box mode),
 --]`.
 The box is the one of the project's folder (its last segment); the names are those the one table has for this kind of
-start (invariants OS6 and OS10), never a value; the starter file is written anew before each
-start.
+start (invariants OS6 and OS10), never a value; before each start the starter file is written anew
+unless it is there with today's text, mode and owner, so a start doesn't wait for a busy disk.
 As the box has none of the daemon's own variables, the session's Git entries there are numbered from 0, never after
 the daemon's `GIT_CONFIG_COUNT`.
 A start without a project (no workspace, one Paseo does not know, a project Paseo does not list) runs in the neutral
@@ -167,6 +167,8 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
 - "B29: a start takes the box whose record names its project folder through a link, and refuses a box another project
   folder of the same name has", "B29: a start in a worktree whose chat history name another box's project has starts
   nothing, and that box's history link stays; the other order refuses Create Box" (`test/box-ownership.test.ts`)
+- "LW3: a file that is to be kept stays when it is as asked for, else it is written anew: another text, mode or user, a
+  link, or none" (`test/data-dir.test.ts`)
 
 ### LW4
 

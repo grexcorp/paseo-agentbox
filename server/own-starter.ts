@@ -1126,7 +1126,7 @@ export class OwnStarter {
   /**
    * Everything of the wrap but the variables, checked now: the start's project and its box, what the boxes check of a
    * start (`Boxes.prepareStart`: its working folder, Podman, the box's project, the creation of a missing box, in box
-   * mode Paseo's attachment folders), and the starter written. A start without a project goes into the neutral box
+   * mode Paseo's attachment folders), and the starter written, unless it is there as it is today. A start without a project goes into the neutral box
    * (`NO_BOX`), in its home. A missing box gets the creation job of *Create Box*, and the wrap comes once its mark is
    * written: the own starter waits for the job. Throws
    * an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.
@@ -1177,7 +1177,7 @@ export class OwnStarter {
     const state = boxStateFolder(data, box);
     const script = join(data.dir, OWN_STARTER_FILE);
     try {
-      await data.write(script, OWN_STARTER_SOURCE, STARTER_MODE);
+      await data.keep(script, OWN_STARTER_SOURCE, STARTER_MODE);
     } catch (error) {
       return refuse(BUILT_IN_REFUSED.failed, logLine`the starter could not be written: ${failure(error)}`);
     }
