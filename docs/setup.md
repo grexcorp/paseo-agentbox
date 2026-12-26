@@ -346,7 +346,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     and read-only on the same path Paseo's `uploads` folder (`$PASEO_HOME/uploads`, else `~/.paseo/uploads`) and the
     certificates of the proxy's CA file launches get (of a file set by hand a copy, written anew at each *Create Box* and *Set Up Again*;
     one with other content gives none, invariant B29), when there is one as the box is made. No box can list
-    `uploads` ([Limits](limits.md#attachments)); in its place a link or another user's folder is not mounted, and the log says so.
+    `uploads` ([Limits](limits.md#attachments), also for the one exception); in its place a link or another user's folder is not mounted, and the log says so.
     `paseo.json` gets no mount of its own.
   - **Preview.** One port per box from 47100 to 47199, published only on `127.0.0.1` with the same port inside the
     box, and `PREVIEW_URL=<base>:<port>` in the box. The base is `http://127.0.0.1` unless the daemon's environment

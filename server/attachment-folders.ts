@@ -146,6 +146,8 @@ export async function checkAttachmentFolders(options: AttachmentFoldersOptions, 
 
 /** What group and others lose on `uploads` outside box mode: the list. */
 const OTHERS_READ = 0o044;
+/** What of it lets a box list `uploads`: a box is neither the folder's owner nor in its group. */
+const BOXES_READ = 0o004;
 
 /**
  * Outside box mode, when a box is made or set up again (`make`): Paseo's `uploads` as the box mounts it, made when it
@@ -168,7 +170,7 @@ export async function closeUploads(
     await chmod(folder, seen.mode & ~OTHERS_READ).catch(() => undefined);
     // Looked at again: a file system may take the call and keep its mode.
     seen = await look(paseoHome, "uploads", uid);
-    if (seen.ok && listable(seen))
+    if (seen.ok && (seen.mode & BOXES_READ) !== 0)
       log(logLine`${outside(hook)}: Paseo's uploads folder keeps mode ${octal(seen.mode)}, so every box can list it`);
   }
   if (seen.ok) return folder;

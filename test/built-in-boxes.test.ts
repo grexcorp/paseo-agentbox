@@ -2634,6 +2634,18 @@ test("B29: outside box mode the log says that every box can list Paseo's uploads
       "agent.open.before: Paseo's uploads folder keeps mode 0755, so every box can list it",
     ]);
   }
+  // Open to the group alone it is closed to the boxes.
+  chmodSync(uploads, 0o750);
+  t.mock.method(fsPromises, "chmod", () => Promise.resolve());
+  syncBuiltinESMExports();
+  const before = w.logs.length;
+  try {
+    await w.builtIn.checkAttachments("web", "agent.open.before");
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(w.logs.slice(before), []);
 });
 
 /** A `BuiltInBoxes` of the world `w` whose launches get the CA file `ca`, with its own log. */

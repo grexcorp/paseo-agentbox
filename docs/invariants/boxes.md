@@ -729,7 +729,7 @@ Outside box mode `uploads` is made when it is missing at a creation or *Set Up A
 There and at each start group and others lose the right to list it and nothing else (mode `0755` becomes `0711`): a box
 reads there as another user than the daemon, so it opens a file only by its path.
 A link, no folder or another owner's folder in its place is neither followed nor changed nor mounted, with one log line;
-one that keeps its mode is mounted all the same, with a log line that every box can list it.
+one that keeps its mode is mounted all the same, with a log line that every box can list it when others may read it.
 The launches' CA file
 a setting names is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
 certificates read from it (`server/ca-file.ts`), each parsed and written anew. The file is read where it really lies
