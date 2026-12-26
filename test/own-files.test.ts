@@ -711,8 +711,12 @@ test("B28 B76: an own Containerfile that is not there, or whose folder is closed
   } finally {
     chmodSync(w.etc, 0o755);
   }
-  const line = `box list: the box image could not be read (own Containerfile ${path} is not there)`;
-  assert.deepEqual(w.logs, [line, line]);
+  assert.deepEqual(
+    w.logs,
+    ["is not there", "cannot be checked (EACCES)"].map(
+      (why) => `box list: the box image could not be read (own Containerfile ${path} ${why})`,
+    ),
+  );
 });
 
 test("B28 B76 box mode: once a build has made the plugin's image, the box list reads the own Containerfile with it, and the log tells of no failed read", async () => {

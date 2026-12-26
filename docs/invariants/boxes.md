@@ -580,8 +580,8 @@ box is up to date exactly when it runs from the present own image of the file's 
 most every 30 s, and anew once a build has made the plugin's image).
 While that file cannot be read (it is not there, its folder is closed, or its helper container fails or gets no answer),
 which image is right is not known: no box is called out of date for it, and the log says so once.
-A file that was read and is not usable, or whose path is refused, leaves no box up to date, and so does a plugin's image
-that is not there.
+A file that was read and is not usable, or whose path is refused, leaves no box up to date. While the file cannot be
+read, so does a plugin's image that is not there.
 Without the variable all of B28 holds as above. The image line's `own` says so, `present` is then
 whether the own image exists, the setup's sentence for the image adds that this computer's additions are in it, and the
 build dialog says so.

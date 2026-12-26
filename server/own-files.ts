@@ -3,11 +3,11 @@ import { open, realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { BoxCommand, RunResult } from "./box-command";
 import type { Deadline } from "./deadline";
-import { logLine, outside, type LogText } from "./log-text";
+import { errorCode, logLine, outside, type LogText } from "./log-text";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { boxHomesOf, dataRootsOf, type HostProfile, type OwnFile } from "./host-profile";
 import { mountable, podmanOwnReadArgv } from "./podman-boxes";
-import { checkProgram, NOT_CHECKED } from "./program-check";
+import { checkProgram, NOT_CHECKED, notSeen } from "./program-check";
 import { wallMs } from "./time";
 
 /*
@@ -190,8 +190,12 @@ export class OwnFiles {
    */
   private async pathProblem(path: string, boxReads: boolean): Promise<PathProblem | null> {
     if (!mountable(path)) return refused("is not an absolute path a box can mount");
-    const real = await realpath(path).catch(() => null);
-    if (real === null) return notLooked("is not there");
+    let real: string;
+    try {
+      real = await realpath(path);
+    } catch (error) {
+      return notLooked(notSeen(errorCode(error) ?? ""));
+    }
     if (real !== path) return refused("is not reached without links");
     const closed = await closedProblem(path, this.options.daemonEnv, this.options.profile, this.options.dataDir);
     if (closed !== null) return refused(closed);
