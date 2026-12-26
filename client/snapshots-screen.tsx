@@ -244,8 +244,8 @@ function RestoreModal({
   const isOn = ({ name, chosen }: { name: string; chosen: boolean }) => switched.get(name) ?? chosen;
   const wanted = (groups ?? []).filter(isOn).map(({ name }) => name);
   return (
-    <Dialog title={texts.title(row.title)} close={close}>
-      <DialogText text={texts.text} theme={theme} />
+    <Dialog title={texts.title} close={close}>
+      <DialogText text={texts.text(row.title)} theme={theme} />
       {wrong !== null ? (
         <DialogText text={wrong} tone="wrong" theme={theme} />
       ) : groups === null ? (
@@ -293,8 +293,8 @@ function RemoveModal({
   const texts = T.removeDialog;
   const { busy, send } = useDialogWrite(close);
   return (
-    <Dialog title={texts.title(row.title)} close={close}>
-      <DialogText text={texts.text} theme={theme} />
+    <Dialog title={texts.title} close={close}>
+      <DialogText text={texts.text(row.title)} theme={theme} />
       <DialogButtons
         kind="delete"
         confirm={texts.confirm}

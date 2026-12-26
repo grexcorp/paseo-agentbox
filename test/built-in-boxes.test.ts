@@ -671,7 +671,8 @@ test("B29: a second box gets the next port; Delete Box with data frees it and re
   assert.deepEqual([job.state, job.reason], ["done", null]);
   assert.deepEqual(w.podmanRuns(), [
     ["rm", "--force", "--ignore", containerName("web"), asideName("web")],
-    ["volume", "rm", "--force", `${containerName("web")}.snapshots`],
+    ["rm", `${containerName("web")}.snapshots`],
+    ["volume", "rm", `${containerName("web")}.snapshots`],
     ["unshare", "rm", "-rf", "--", w.boxHome("web")],
   ]);
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));
@@ -2896,7 +2897,8 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   assert.deepEqual([job.state, job.reason], ["done", null]);
   assert.deepEqual(w.podmanRuns(), [
     ["rm", "--force", "--ignore", containerName("web"), asideName("web")],
-    ["volume", "rm", "--force", `${containerName("web")}.snapshots`],
+    ["rm", `${containerName("web")}.snapshots`],
+    ["volume", "rm", `${containerName("web")}.snapshots`],
   ]);
   assert.ok(!existsSync(w.boxHome("web")));
   assert.ok(existsSync(w.boxHomes));
@@ -2904,8 +2906,8 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   assert.ok(!existsSync(w.historyLink(web)));
   assert.equal(readFileSync(join(victim, "secret"), "utf8"), "keep\n");
   assert.equal(readFileSync(join(web, "README.md"), "utf8"), "work not pushed\n");
-  // image check, the CA's helper, run, rm, the snapshots' volume: every call over the socket.
-  assert.deepEqual(w.podmanHosts(), Array(5).fill(w.daemonEnv.CONTAINER_HOST));
+  // image check, the CA's helper, run, rm, the snapshots' container and volume: every call over the socket.
+  assert.deepEqual(w.podmanHosts(), Array(6).fill(w.daemonEnv.CONTAINER_HOST));
 });
 
 /**

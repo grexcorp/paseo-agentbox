@@ -258,6 +258,25 @@ test("B46: snapshots that couldn't be read are read again when the app asks a li
   assert.deepEqual(await read(), [0, "read", true]);
 });
 
+test("B46: how a job the user asked for failed stays said when the snapshots are then read anew", async () => {
+  const w = snapshots();
+  const id = shot(w.wall() - 60_000).id;
+  w.container(() => ({ ok: false, kind: "timeout", reason: logLine`timed out` }));
+  await w.all.ask({ does: "restore", box: "web", id, groups: ["project"] });
+  const said = async () => {
+    const answer = await w.answer();
+    assert.ok(answer.ok);
+    return [answer.shots?.length ?? null, answer.last?.does, answer.last?.outcome];
+  };
+  const failed = ["restore", { ok: false, why: "late" }];
+  assert.deepEqual(await said(), [null, ...failed]);
+  w.container(() => says({ ok: true, shots: [], used: 0 }));
+  await w.pass(SNAPSHOTS_READ_AGAIN_MS + 1);
+  await said();
+  assert.deepEqual(await said(), [0, ...failed]);
+  assert.deepEqual(w.did(), ["restore", "read"]);
+});
+
 test("B46: one job of a box at a time, for each its own words at the end; a box that is none and what no app would ask get nothing", async () => {
   const w = snapshots();
   const old = shot(w.wall() - 7_200_000, "own", "0000000a");
@@ -479,6 +498,14 @@ test("B46: one by itself that finds nothing changed waits for the next look; one
   w.container(() => says({ ok: true, shots: [old], used: 1, same: old.id }));
   await w.pass(SNAPSHOTS_AGAIN_MS);
   assert.equal(w.asks.length, 6);
+  assert.equal(await missed(), null);
+  // Bringing one back takes one of now first.
+  w.container(() => says({ ok: false, why: "full", shots: [old], used: 1 }));
+  await w.pass(SNAPSHOTS_AGAIN_MS);
+  assert.equal((await missed())?.why, "full");
+  const none = { back: 0, gone: 0, again: 0, folders: 0, stays: 0 };
+  w.container(() => says({ ok: true, shots: [old], used: 1, saved: old.id, done: none }));
+  assert.deepEqual(await w.all.ask({ does: "restore", box: "web", id: old.id, groups: ["project"] }), { ok: true });
   assert.equal(await missed(), null);
 });
 

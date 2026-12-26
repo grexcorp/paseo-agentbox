@@ -92,6 +92,8 @@ interface BoxState {
   known: Known | null;
   doing: { job: SnapshotJob; ended: Promise<void> } | null;
   last: Shown["last"];
+  /** When the last job the user asked for, or that read them, ended. */
+  endedAt: number | null;
   missed: Shown["missed"];
   compared: Shown["compared"];
   /** Until when no automatic one is tried. */
@@ -131,7 +133,7 @@ export class BoxSnapshots {
     const { box } = asked.data;
     if ((await this.options.folders(box)) === null) return refused("noBox");
     const state = this.state(box);
-    const since = state.last === null ? Infinity : this.now() - state.last.at;
+    const since = state.endedAt === null ? Infinity : this.now() - state.endedAt;
     if (state.known === null && state.doing === null && (since < 0 || since > SNAPSHOTS_READ_AGAIN_MS))
       this.begin(box, { does: "read", box });
     const { known, doing, last, missed, compared } = state;
@@ -195,7 +197,16 @@ export class BoxSnapshots {
   private state(box: string): BoxState {
     let state = this.boxes.get(box);
     if (state === undefined) {
-      state = { known: null, doing: null, last: null, missed: null, compared: null, notBefore: 0, said: null };
+      state = {
+        known: null,
+        doing: null,
+        last: null,
+        endedAt: null,
+        missed: null,
+        compared: null,
+        notBefore: 0,
+        said: null,
+      };
       this.boxes.set(box, state);
     }
     return state;
@@ -208,9 +219,13 @@ export class BoxSnapshots {
     void this.job(box, asked.does, async () => {
       state.compared = null;
       const run = await this.run(box, askOf(asked));
-      state.last = { does: asked.does, at: this.now(), outcome: outcomeOf(asked.does, run) };
+      state.endedAt = this.now();
+      // The app reads them by itself after a job that failed; how that one ended stays what it hears.
+      if (asked.does !== "read" || state.last === null || state.last.does === "read")
+        state.last = { does: asked.does, at: state.endedAt, outcome: outcomeOf(asked.does, run) };
       if (!run.ok) return;
-      if (asked.does === "take") state.missed = null;
+      // Bringing one back takes one of now first.
+      if (asked.does === "take" || asked.does === "restore") state.missed = null;
       if (asked.does === "compare") state.compared = { id: asked.id, groups: run.groups ?? [] };
       this.note(box, asked, run);
     });

@@ -1334,6 +1334,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SnapshotRow",
       "SnapshotsShown",
       "endedText",
+      "missedText",
+      "nothingText",
       "restoreGroups",
       "snapshotsPace",
       "snapshotsView",

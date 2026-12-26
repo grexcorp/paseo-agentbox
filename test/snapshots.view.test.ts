@@ -153,7 +153,7 @@ test("B46: what bringing one back changes stands per folder; only what changes c
   assert.equal(nothingText([change("project"), change("chats")]), T.restoreDialog.same);
   assert.equal(
     nothingText([change("project", { stays: 2 }), change("chats", { stays: 1 })]),
-    "Nothing can be restored. Too large by now, or not readable: 3 files. The rest hasn't changed.",
+    "Nothing can be restored: 3 files can't be brought back as things are now, and the rest hasn't changed.",
   );
   assert.equal(groupTitle("chats"), "Chats");
 });

@@ -1811,7 +1811,8 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
   Each file is written beside its place, its pieces checked, and takes its place in one step.
 - **Left out** are Git's own folders, files over `SNAPSHOT_FILE_MAX`, and what a command makes again: known folders such as `node_modules`, a Python environment, a folder with a `CACHEDIR.TAG`.
   What a snapshot leaves out is never touched when one is brought back, and neither is what it could not read.
-  Only what is not there counts as gone; what can't be looked at, for whatever reason, counts as not read, and is said so.
+  Only what is not there counts as gone, also a file or worktree that goes away meanwhile; what can't be looked at, for whatever reason, counts as not read, and is said so.
+  What stays as it is, since something a snapshot doesn't touch is in its place, is counted before *Restore…* as after it.
   Of the home only the chats are held (`.claude/projects`, `.codex/sessions`), and only missing ones come back.
 - **They never pile up.** Of those taken by themselves the latest `SNAPSHOTS_LATEST` stay and the last one of each of the latest `SNAPSHOTS_DAYS` days, by the host's calendar; the user has at most `SNAPSHOTS_OWN_MAX`.
   Together they take at most what the setting says, counted in whole blocks of the disk, pieces that several hold once.
@@ -1820,10 +1821,10 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
   One cut off is none, and leaves nothing behind.
 - **By themselves** they are taken only while the setting is on, in boxes that a session is in, one box after another, an hour after the newest at the earliest.
   While the settings can't be read, none is taken.
-  One that was refused is tried again after `SNAPSHOTS_AGAIN_MS`, with one log line for each reason, and the screen says so until one is taken.
+  One that was refused is tried again after `SNAPSHOTS_AGAIN_MS`, with one log line for each reason, and the screen says so until one is taken, also the one before *Restore…*.
   The app's own Git in a box asks for none.
 - **One job per box at a time.** What was asked for goes on without the app, which hears how it stands and how it ended with `agentbox.snapshots`.
-  A list that couldn't be read is read again when the app asks more than `SNAPSHOTS_READ_AGAIN_MS` later.
+  A list that couldn't be read is read again when the app asks more than `SNAPSHOTS_READ_AGAIN_MS` later; how the user's last job ended stays said.
 - **Whose they are.** The volume holds a mark of the project folder; another project whose box gets the name sees none of them.
   They go with *Delete Box* and its data, and with nothing else: a job that runs in that moment is ended first, but one that brings one back goes through.
 - **The log** has one line for each that was taken, brought back or deleted, and for each failure: numbers and Podman's words, never a name of a file.
@@ -1838,11 +1839,16 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
   - "B46: what a command makes again, Git's own folder and a file too large stay out of a snapshot, and are not touched when one is brought back"
   - "B46: nothing is overwritten or removed that is not in a snapshot as it is, also when it changes while one is brought back"
   - "B46: a file that changes while its older content is written beside it stays as it is"
+  - "B46: a file made since that changes right after it was looked at is not removed"
   - "B46: a file or link comes back where a folder stands now, unless that holds what no snapshot has"
   - "B46: a link the box puts in the place of a folder leads a snapshot and a restore nowhere, least of all into the store"
   - "B46: what can't be looked at is said to be so, never taken for gone: nothing in it is removed later, or counted as brought back"
+  - "B46: a file nobody may read, and one that goes away while a snapshot is taken, are left out, and the rest is in it"
+  - "B46: a worktree that goes away while a snapshot is taken is not in it, and is no reason for none"
+  - "B46: a group that can't be read any more once the restore began stays as it is, and the others are brought back"
   - "B46: a change of folders alone is one: an empty one that is gone or new, and other rights; a file in a worktree's place stays"
   - "B46: each name of a file with several is brought back, and a snapshot with as many entries as there may be can be compared"
+  - "B46: other rights of a file with two names are set back once, and count for both"
   - "B46: of the chats only those come back that are missing; none is changed or removed"
   - "B46: each worktree is brought back by itself; one made since is not touched, and only what was asked for changes"
   - "B46: automatic snapshots never pile up: the latest 6 and the last of each of the latest 7 days stay, the user's own all of them"
@@ -1863,6 +1869,7 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
   - "B46: one by itself that finds nothing changed waits for the next look; one refused is said once and tried an hour later"
   - "B46: a box deleted with its data loses its snapshots once nothing is at them: one being taken is ended, one being brought back goes through; and none comes back"
   - "B46: snapshots that couldn't be read are read again when the app asks a little later, and what else failed stays said"
+  - "B46: how a job the user asked for failed stays said when the snapshots are then read anew"
   - "B46: after the stop of the plugin nothing begins, neither asked for nor by itself"
 - (`test/snapshots.view.test.ts`)
   - "B46: the first row says how many snapshots there are, what they take and when one is taken, and what is being done; each snapshot when it was taken, why and what it takes"

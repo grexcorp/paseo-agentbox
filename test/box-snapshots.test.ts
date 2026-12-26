@@ -55,7 +55,14 @@ function box() {
   const store = join(dir, "store");
   const at = (path: string) => join(dir, "box", path);
   for (const folder of [store, at("project"), at("worktrees"), at("home")]) mkdirSync(folder, { recursive: true });
-  const world = { free: 1000 * 1024 * MB, ahead: 0, looked: 0, synced: () => undefined as void };
+  const world = {
+    free: 1000 * 1024 * MB,
+    ahead: 0,
+    looked: 0,
+    /** Runs as the program looks at the clock: at its start, and before each file it reads. */
+    clock: () => undefined as void,
+    synced: () => undefined as void,
+  };
   const options = {
     of: "/projects/web",
     places: [
@@ -80,6 +87,7 @@ function box() {
       store,
       now: () => {
         world.looked += 1;
+        world.clock();
         return Date.now() + world.ahead;
       },
       free: () => world.free,
@@ -303,6 +311,30 @@ test("B46: a file that changes while its older content is written beside it stay
   assert.deepEqual(readdirSync(b.at("project")), ["a.txt"], "nothing half-written is left");
 });
 
+test("B46: a file made since that changes right after it was looked at is not removed", (t) => {
+  const b = box();
+  const id = b.take();
+  b.put("project/log.txt", "one\n");
+  let synced = 0;
+  b.world.synced = () => void (synced += 1);
+  const { readSync } = fs;
+  // The one from right before is on the disk by then; what is read is the file about to go.
+  t.mock.method(fs, "readSync", ((...args: Parameters<typeof readSync>) => {
+    const got = readSync(...args);
+    if (got === 0 && synced >= 2) b.put("project/log.txt", "one\ntwo\n");
+    return got;
+  }) as never);
+  syncBuiltinESMExports();
+  try {
+    const done = b.restore(id);
+    assert.deepEqual([done.gone, done.stays], [0, 1]);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(b.text("project/log.txt"), "one\ntwo\n");
+});
+
 test("B46: a file or link comes back where a folder stands now, unless that holds what no snapshot has", () => {
   const b = box();
   b.put("project/a", "file");
@@ -314,6 +346,8 @@ test("B46: a file or link comes back where a folder stands now, unless that hold
     b.put(`project/${name}/in/it.txt`, "now");
   }
   b.put("project/kept/node_modules/x.js", "made");
+  const said = b.ask({ does: "compare", id }).groups[0];
+  assert.deepEqual([said.again, said.gone, said.stays], [2, 3, 1], "said beforehand");
   const done = b.restore(id);
   assert.deepEqual([done.again, done.gone, done.stays], [2, 3, 1]);
   assert.deepEqual([b.text("project/a"), readlinkSync(b.at("project/link"))], ["file", "a"]);
@@ -388,6 +422,51 @@ test("B46: what can't be looked at is said to be so, never taken for gone: nothi
   assert.equal(b.text("project/in/b.txt"), "one");
 });
 
+test("B46: a file nobody may read, and one that goes away while a snapshot is taken, are left out, and the rest is in it", () => {
+  const b = box();
+  b.put("project/a.txt", "one");
+  b.put("project/secret", "key", 0o000);
+  b.put("project/z.txt", "gone in a moment");
+  let first = true;
+  b.world.clock = () => {
+    if (!first) rmSync(b.at("project/z.txt"), { force: true });
+    first = false;
+  };
+  const taken = b.ask({ does: "take", why: "auto" });
+  assert.ok(taken.ok, JSON.stringify(taken));
+  assert.deepEqual([taken.shots[0]!.files, taken.shots[0]!.unread], [1, 1]);
+  b.put("project/a.txt", "two");
+  const done = b.restore(taken.taken);
+  assert.deepEqual([done.ok, done.back, done.stays, b.text("project/a.txt")], [true, 1, 0, "one"]);
+});
+
+test("B46: a worktree that goes away while a snapshot is taken is not in it, and is no reason for none", (t) => {
+  const b = box();
+  b.put("project/a.txt", "one");
+  b.put("worktrees/fix/a.txt", "one");
+  const { readdirSync: read } = fs;
+  // As the project folder is looked at, which comes first.
+  t.mock.method(fs, "readdirSync", ((path: string, options?: object) => {
+    const names = read(path, options as never) as unknown as string[];
+    if (names.includes("a.txt")) rmSync(b.at("worktrees/fix"), { recursive: true, force: true });
+    return names;
+  }) as never);
+  syncBuiltinESMExports();
+  try {
+    const taken = b.ask({ does: "take", why: "auto" });
+    assert.ok(taken.ok, JSON.stringify(taken));
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  const [shot] = b.ask({ does: "read" }).shots;
+  assert.equal(shot!.files, 1);
+  assert.deepEqual(
+    b.ask({ does: "compare", id: shot!.id }).groups.map(({ name }: { name: string }) => name),
+    ["project", "chats"],
+  );
+});
+
 test("B46: a change of folders alone is one: an empty one that is gone or new, and other rights; a file in a worktree's place stays", () => {
   const b = box();
   b.put("project/a.txt", "one");
@@ -401,7 +480,9 @@ test("B46: a change of folders alone is one: an empty one that is gone or new, a
   rmSync(b.at("worktrees/fix"), { recursive: true });
   b.put("worktrees/fix", "a file");
   const none = { back: 0, gone: 0, again: 0 };
-  assert.deepEqual(b.ask({ does: "compare", id }).groups[0], { name: "project", ...none, folders: 3, stays: 0 });
+  const said = b.ask({ does: "compare", id }).groups;
+  assert.deepEqual(said[0], { name: "project", ...none, folders: 3, stays: 0 });
+  assert.deepEqual(said[1], { name: "worktree/fix", ...none, folders: 0, stays: 1 });
   const done = b.restore(id, ["project", "worktree/fix"]);
   assert.deepEqual([done.ok, done.done], [true, { ...none, folders: 3, stays: 1 }]);
   assert.deepEqual(readdirSync(b.at("project")).sort(), ["a.txt", "empty", "rights"]);
@@ -419,6 +500,34 @@ test("B46: each name of a file with several is brought back, and a snapshot with
   assert.equal(b.ask({ does: "compare", id }).groups?.[0].back, 2);
   const done = b.restore(id);
   assert.deepEqual([done.back, done.stays, b.text("project/a"), b.text("project/b")], [2, 0, "one", "one"]);
+});
+
+test("B46: other rights of a file with two names are set back once, and count for both", () => {
+  const b = box();
+  b.put("project/a", "one", 0o644);
+  linkSync(b.at("project/a"), b.at("project/b"));
+  const id = b.take();
+  chmodSync(b.at("project/a"), 0o600);
+  assert.equal(b.ask({ does: "compare", id }).groups?.[0].back, 2);
+  const done = b.restore(id);
+  assert.deepEqual([done.back, done.stays, statSync(b.at("project/b")).mode & 0o777], [2, 0, 0o644]);
+});
+
+test("B46: a group that can't be read any more once the restore began stays as it is, and the others are brought back", () => {
+  const b = box();
+  b.put("project/a.txt", "one");
+  b.put("worktrees/fix/a.txt", "one");
+  const id = b.take();
+  b.put("project/a.txt", "two");
+  b.put("worktrees/fix/a.txt", "two");
+  let synced = 0;
+  b.world.synced = () => {
+    if (++synced === 2) chmodSync(b.at("worktrees/fix"), 0o000);
+  };
+  const done = b.restore(id, ["project", "worktree/fix"]);
+  chmodSync(b.at("worktrees/fix"), 0o755);
+  assert.deepEqual([done.ok, done.back, done.stays], [true, 1, 1]);
+  assert.deepEqual([b.text("project/a.txt"), b.text("worktrees/fix/a.txt")], ["one", "two"]);
 });
 
 test("B46: of the chats only those come back that are missing; none is changed or removed", () => {
