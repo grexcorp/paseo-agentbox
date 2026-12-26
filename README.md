@@ -35,7 +35,8 @@ session instead of your token.
 > **Before you rely on it:** this plugin was developed with the help of AI coding agents, carefully and to the best of my
 > knowledge. It has not had an independent review or security audit. Read the code and the
 > [security notes](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md). It is a community plugin, not
-> affiliated with or endorsed by Infisical or Paseo.
+> affiliated with or endorsed by Infisical or Paseo. It is also not affiliated with [Agentbox](https://agentbox.ac)
+> ([savannahfeder/agentbox](https://github.com/savannahfeder/agentbox)), a separate project with the same name.
 
 ## What you get
 
