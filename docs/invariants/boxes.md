@@ -1,7 +1,7 @@
 # Boxes
 
 Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`,
-`server/box-memory.ts`, `server/box-cgroup.ts`, `shared/box-memory.ts`, `server/program-check.ts`
+`server/box-memory.ts`, `server/box-cgroup.ts`, `shared/box-memory.ts`, `server/box-idle.ts`, `shared/box-idle.ts`, `server/program-check.ts`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
@@ -1129,7 +1129,7 @@ ended before its watcher ran, left stays until then, or until a starter of its p
 stays).
 While such a job holds the box its job file stands, so no own starter goes in (invariant OS2); it goes with the job, also when
 *Delete* removed the box's folder.
-*Create Box* and *Start* take nothing alone.
+*Create Box* and *Start* take nothing alone. The stop of an idle box takes it as *Restart* does (B48).
 
 **Test:**
 
@@ -1762,3 +1762,43 @@ stay, as with every *Stop*.
   box's forced step" (`test/boxes.view.test.ts`)
 - "B47 with a real Podman: a forced Restart lets a program in the box write its last before it ends, one that ignores that
   ends with the box, and the box runs again with nothing else in it" (`test/box-mode/set-up-again.test.ts`)
+
+### B48
+
+A box in which no session was for the hours chosen is stopped by the daemon, when the user turned that on (*Stop idle boxes*, off unless set).
+In doubt a box runs on.
+
+- **In use** is a box while a session holds it (B32): an agent's process, a terminal, a service of `paseo.json`, or a command Paseo started.
+  Its time also begins anew with a session between two looks (the time of its `sessions/` folder), a call for its files (B43), and each job of the plugin's on it.
+- **No use** are programs without a session: a stop ends them, as it frees the host from them.
+  Nor is Paseo's own fetch, which runs in the box every 15 minutes while a workspace is open: `AppGit` runs it through `Boxes.fetch`, and the time goes on over it.
+- **When.** A look per minute (`IDLE_LOOK_MS`, `server/box-idle.ts`) reads the session files only; Podman is asked only once a box's hours are over, and for one that stands still already once in that time.
+  The time counts from the first look that found the box without a session: the plugin's start, or the setting turned on, begins it anew. Fewer hours chosen count what has passed.
+- **Never** while the setting is off, while the settings, the sessions or the box list can't be read, or for a box with *Keep Running* (`keepRunning`, by box name).
+- **How.** The job is a *Stop* with the box alone (B32): a session that came in meanwhile keeps it, and no list names that job then, as nobody asked for it.
+  Before the `stop` the programs in the box are asked to end, as at a force (B47).
+  Its job file says ` swap`, so a start meanwhile waits and then starts the box again, as every start in a stopped box does (OS2).
+  One that ended without a stop is tried again after as many hours.
+- **Said.** One log line per box stopped, and `idleStopped` in the boxes answer until the box runs again or another action ended at it.
+  Its row says *Idle for 2 hours* while it stands still; opened, when it was stopped or what is chosen for it, and *Keep Running* or *Stop When Idle*, while the setting is on.
+
+**Test:**
+
+- "B48: a running box is stopped once no session was in it for the hours chosen, counted from the first look or its last
+  session", "B48: a session between two looks, a call for its files and a job begin a box's time anew", "B48: a fetch of
+  Paseo's own in a box is no use of it, also while a look comes; a session beside it is", "B48: a box used while a look
+  asks Podman is not stopped by it", "B48: nothing is stopped while the setting is off or can't be read, a box is one that
+  keeps running, or its sessions or the list can't be read", "B48: a choice of fewer hours counts the time that has
+  passed, and a stop that failed or found a session is tried again only after as long", "B48: Podman is asked about a box
+  that stands still already only once in the hours chosen", "B48: the answer names a box as stopped when idle while it
+  stands still, until it runs again or another action ended at it", "B48: the settings hold the hours to choose from and
+  the boxes that keep running, off in a document from before" (`test/box-idle.test.ts`)
+- "B48: the stop of an idle box asks its programs to end first; a session that holds it keeps it, and no list names that; a
+  start meanwhile waits and then runs in it" (`test/built-in-boxes.test.ts`)
+- "B48: through the plugin's boxes, one nothing runs in is stopped after the hours chosen, not one just used or looked
+  into, and the answer says so" (`test/boxes-interface.test.ts`)
+- "B48: only the background fetch runs in the box as one of Paseo's own, which keeps no idle box from its stop"
+  (`test/app-git.test.ts`)
+- "B48: a box stopped as nothing ran in it says so while it stands still; an opened row says what is chosen for it, and its
+  button changes that for this box alone", "B48: the setting offers the hours the daemon takes, and says what an idle box
+  is" (`test/boxes.view.test.ts`)

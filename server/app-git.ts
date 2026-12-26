@@ -84,7 +84,7 @@ export interface AppGitOptions {
   /** Where to listen: a path in a folder only the daemon's user reaches. */
   socket: string;
   lifetime: Registrar;
-  boxes: Pick<Boxes, "projectAt" | "missing" | "running" | "command">;
+  boxes: Pick<Boxes, "projectAt" | "missing" | "running" | "fetch" | "command">;
   launches: Pick<Launches, "appGit">;
   /** Paseo as last seen, or null before the first hook, RPC or connected app. */
   paseo: () => PaseoCalls | null;
@@ -303,9 +303,9 @@ export class AppGit {
     for (const [other, { next }] of this.paces) if (next + FETCH_PAUSE_MAX_MS < now) this.paces.delete(other);
     pace.next = now + pace.pause;
     this.paces.set(key, pace);
-    const outcome = await this.run(paseo, real, at, form, limit).catch((error: unknown) =>
-      this.sentenceOf(error, limit),
-    );
+    const outcome = await boxes
+      .fetch(at.box, () => this.run(paseo, real, at, form, limit))
+      .catch((error: unknown) => this.sentenceOf(error, limit));
     // Neither a success nor the repository's failure: Paseo's next round fetches.
     if ((cut() || outcome.busy) && !outcome.ok) {
       pace.next = now;

@@ -350,6 +350,10 @@ boxes get isn't known: the app can't tell whether only its own read failed or th
 by box name; a deleted box's stays for the next box of its name), or takes it back to the one for all. Both hold for running
 boxes too, without a restart ([Setup](setup.md#built-in-boxes)).
 
+*Stop idle boxes* (`idleHours` in the same document: 0 for off, unless set, or 1, 2, 4, 8 or 24) stops a box once nothing ran in
+it for as many hours ([Setup](setup.md#idle-boxes)). While it is on, *Keep Running* in a box's opened row leaves that one
+running, and *Stop When Idle* takes that back (`keepRunning`, by box name; a deleted box's stays for the next box of its name).
+
 *Update boxes automatically* (`updates` in the same document: `off`, unless set, or `weekly`) runs *Update All* every week
 ([Setup](setup.md#weekly-update)). *Weekly* is saved once its dialog is confirmed, *Off* at once. While the daemon can't
 read the document nothing runs.
@@ -399,7 +403,8 @@ instead, never a clear.
   such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
   Podman refused. `updates` is what waits for an update, the last *Update All* and each box's failed update (every
   field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them; `weekly`, null likewise, is when
-  the weekly update ran last, what became of it, and when it runs next while it is on.
+  the weekly update ran last, what became of it, and when it runs next while it is on. `idleStopped` names the boxes that
+  stand still since they were stopped as idle, each with when and after how many hours.
 - `agentbox.boxes.action`, input `{ action, name, data?, force?, project?, home? }` and no other key: `action` is `new`, `renew`,
   `stop`, `start`, `restart` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
   chats and settings, `force` (only with `stop` and `restart`) ends what runs in the box first, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes

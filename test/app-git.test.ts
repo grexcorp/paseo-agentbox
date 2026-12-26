@@ -537,6 +537,22 @@ test("the background fetch runs for real at most every 15 minutes, in between em
   assert.equal(mock.sessions.length, 4);
 });
 
+test("B48: only the background fetch runs in the box as one of Paseo's own, which keeps no idle box from its stop", async (t) => {
+  const m = await boxMode(t);
+  const { fetch } = Boxes.prototype;
+  const own: string[] = [];
+  t.mock.method(Boxes.prototype, "fetch", function (this: Boxes, name: string, work: () => Promise<unknown>) {
+    const runs = m.runs.length;
+    return fetch.call(this, name, work).finally(() => own.push(`${name} ${m.runs.length - runs}`));
+  });
+  await m.click(BACKGROUND);
+  assert.deepEqual(own, ["a 1"]);
+  await m.click();
+  await m.click(PUSH);
+  assert.equal(m.runs.length, 3);
+  assert.deepEqual(own, ["a 1"]);
+});
+
 test("the background fetch pauses twice as long after each failure, up to an hour, says it once, and answers empty", async (t) => {
   const m = await boxMode(t, { auto: { end: { code: 1, stderr: "fatal: no\n" } } });
   const failures = () => m.logs.filter((l) => l.includes("background fetch")).length;

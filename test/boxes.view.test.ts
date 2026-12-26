@@ -1,5 +1,5 @@
 // What the Boxes tab shows and sends (client/boxes-view.ts, client/box-groups-dialogs.ts): invariants B9,
-// B10, B17-B19, B24, B25, G5-G7 and examples.
+// B10, B17-B19, B24, B25, B48, G5-G7 and examples.
 import { clock, dayClock, yearClock } from "../client/clock";
 import { titleCase } from "../client/ui-texts";
 import { test } from "node:test";
@@ -89,6 +89,8 @@ import {
 import { boxNameOf, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
 import { BOX_MEMORY, GB, type BoxMemory, type RunningMemory } from "../shared/box-memory";
+import { IDLE_HOURS, type IdleHours } from "../shared/box-idle";
+import { IDLE_OPTIONS, idleHoursIn, withKeepRunning } from "../client/box-idle-view";
 import { memoryChoices, memoryDialog, withOwnMemory } from "../client/box-memory-view";
 import { boxSettingsSchema, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
@@ -155,6 +157,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     updates: { run: null, waiting: [], failures: [] },
     weekly: null,
     memory: { host: 64 * GB, running: [], moving: false },
+    idleStopped: [],
     previewBase: DEFAULT_PREVIEW_BASE,
     ...patch,
   },
@@ -489,6 +492,65 @@ test("B246: an opened row says how much memory its box may use, and of a running
   assert.deepEqual(says(null), { line: [], acts: [] });
   // A project without a box has none to say it of.
   assert.deepEqual(says(set(6), [], []), { line: [], acts: [] });
+});
+
+test("B48: a box stopped as nothing ran in it says so while it stands still; an opened row says what is chosen for it, and its button changes that for this box alone", () => {
+  const at = iso(CHECKED - 60_000);
+  const says = (settings: BoxSettings | null, state: string, patch: Partial<BoxesResult> = {}) => {
+    const list = answer([box("web-shop", { state }), box("research")], {
+      idleStopped: [{ name: "web-shop", at, hours: 2 }],
+      ...patch,
+    });
+    const row = boxesView(PROJECTS, list, undefined, undefined, settings).projects[0]!;
+    const buttons = row.buttons.flatMap(({ label, act }) => (act?.kind === "keepRunning" ? [{ label, act }] : []));
+    return { text: row.line.text ?? null, line: fact(row, "When idle"), buttons };
+  };
+  const set = (idleHours: IdleHours, keepRunning: Record<string, true> = {}): BoxSettings =>
+    boxSettingsSchema.parse({ idleHours, keepRunning });
+  const button = (label: string, keep: boolean) => [{ label, act: { kind: "keepRunning", name: "web-shop", keep } }];
+  const stopped = [
+    `Stopped ${dayClock(Date.parse(at))} after 2 hours without an agent, a terminal or a service. The next one starts it again.`,
+  ];
+  assert.deepEqual(says(set(2), "running"), {
+    text: null,
+    line: ["Stops after 2 hours"],
+    buttons: button("Keep Running", true),
+  });
+  assert.deepEqual(says(set(1, { "web-shop": true }), "running"), {
+    text: null,
+    line: ["Keeps running, set for this box"],
+    buttons: button("Stop When Idle", false),
+  });
+  assert.deepEqual(says(set(2), "exited"), {
+    text: "Idle for 2 hours",
+    line: stopped,
+    buttons: button("Keep Running", true),
+  });
+  // Turned off since: when it was stopped stays true.
+  assert.deepEqual(says(set(0), "exited"), { text: "Idle for 2 hours", line: stopped, buttons: [] });
+  assert.deepEqual(says(set(0), "running"), { text: null, line: [], buttons: [] });
+  assert.deepEqual(says(null, "exited"), { text: "Idle for 2 hours", line: [], buttons: [] });
+  // Something is done with it: the line says that alone.
+  const starting = { jobs: [job("web-shop", { action: "start", state: "running", endedAt: null })] };
+  assert.equal(says(set(2), "exited", starting).text, null);
+  // The change, over the settings as saved by then.
+  const saved = set(4, { research: true });
+  assert.deepEqual(withKeepRunning("web-shop", true)(saved), set(4, { research: true, "web-shop": true }));
+  assert.deepEqual(withKeepRunning("research", false)(saved), set(4));
+});
+
+test("B48: the setting offers the hours the daemon takes, and says what an idle box is", () => {
+  assert.deepEqual(
+    IDLE_OPTIONS.map(({ label }) => label),
+    ["Off", "After 1 hour", "After 2 hours", "After 4 hours", "After 8 hours", "After 24 hours"],
+  );
+  assert.deepEqual(
+    IDLE_OPTIONS.map(({ value }) => idleHoursIn(value)),
+    [...IDLE_HOURS],
+  );
+  assert.equal(idleHoursIn("3"), undefined);
+  for (const text of [...IDLE_HOURS.map(BOX_TEXTS.settings.idleHint), BOX_TEXTS.settings.unreadHint.invalid])
+    assert.ok(text.length <= 80 && !text.endsWith("."), text);
 });
 
 test("B246: the limits to choose from end at the host's memory, but the one chosen stays; the dialog starts at the box's own choice and saves only that box's", () => {

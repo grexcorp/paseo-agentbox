@@ -52,7 +52,7 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    answer, starts nothing. The setup checklist closes the starts through the hook before; this closes those without.
  * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>` (its pid and start time, `HOLDER`), then
  *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Restart*, *Stop* or *Delete* under
- *    way, `server/box-lock.ts`) refuses the start; for the swap of a *Set Up Again* and a *Restart* it says so once on
+ *    way, `server/box-lock.ts`) refuses the start; for the swap of a *Set Up Again*, a *Restart* and the stop of an idle box it says so once on
  *    its error output and waits until that job ends, at most `SWAP_WAIT_MS`. Each side writes before it reads, so one of the two always sees the
  *    other. Each file counts only while a process with its pid and start time lives (`holds` of server/lock-reader.mjs,
  *    whose text the starter's holds as it is: `LOCK_READER_SOURCE`).
@@ -310,7 +310,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   start: "the box could not start (or its image is missing), so nothing starts. Open the Boxes tab to set it up again.",
   podman: "Podman could not be started, so nothing starts.",
   noNetwork: "the box has no network, so nothing starts. Restart it in the Boxes tab.",
-  swapping: `the box is being set up again or restarted. This start waits for it, ${SWAP_WAIT_MS / 60_000} minutes at most.`,
+  swapping: `the box is being set up again, restarted or stopped. This start waits for it, ${SWAP_WAIT_MS / 60_000} minutes at most.`,
   creating: "the box is being created. The first start waits for it, which takes a few minutes.",
   created: "the box could not be created, so nothing starts. The Boxes tab says why.",
   pasta:

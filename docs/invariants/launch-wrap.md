@@ -243,7 +243,7 @@ The starter ends with the session's exit code, once nothing the session started 
 
 The own starter holds the box shared (invariant B32): it writes `<state>/sessions/<its pid>`, holding its pid and start
 time, first and then reads `<state>/job`; a job file naming a live process refuses the start with one sentence and
-runs no Podman. One that says ` swap` after it (*Set Up Again* swaps the container, B32, or a *Restart*, B47) is waited for instead: the
+runs no Podman. One that says ` swap` after it (*Set Up Again* swaps the container, B32, a *Restart*, B47, or the stop of an idle box, B48) is waited for instead: the
 starter says so once on its error output, keeps its session file, runs no Podman, and goes on as usual once the job file
 is gone or names no live process, at most `SWAP_WAIT_MS` (two minutes) from its own start; past that, or when another
 job holds the box then, it is refused with that sentence. A signal or a lost parent meanwhile ends it without a

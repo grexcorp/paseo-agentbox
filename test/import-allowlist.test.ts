@@ -427,6 +427,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "box-files-transfer.ts",
     "box-files-view.ts",
     "box-groups-dialogs.ts",
+    "box-idle-view.ts",
     "box-memory-view.ts",
     "box-memory.tsx",
     "box-settings.tsx",
@@ -876,6 +877,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "saveCheck",
       "writeGroups",
     ],
+    "client/box-idle-view.ts": ["IDLE_OPTIONS", "idleHoursIn", "idleLine", "withKeepRunning"],
     "client/box-memory-view.ts": ["memoryChoices", "memoryDialog", "memoryLine", "withOwnMemory"],
     "client/box-memory.tsx": ["MemoryModal"],
     "client/box-settings.tsx": ["BoxSettingsSection", "useBoxSettings"],
@@ -1397,6 +1399,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "isNewName",
     ],
     "shared/box-image.ts": ["IMAGE_BUILD_TIMEOUT_MS", "IMAGE_BUILD_USUALLY", "ImageJobFailure"],
+    "shared/box-idle.ts": ["IDLE_HOURS", "IdleHours", "IdleStopped", "idleHoursOf"],
     "shared/box-memory.ts": [
       "BOX_MEMORY",
       "BoxMemory",
