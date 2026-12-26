@@ -198,7 +198,7 @@ export const BOX_TEXTS = {
     previews: "Preview addresses per box",
     previewsHint: "For new boxes, and for others after Set Up Again…",
     memory: "Memory per box",
-    memoryHint: "The most a box may use, nothing is reserved; running boxes don't restart",
+    memoryHint: "The most a box may use; running boxes get it without a restart",
     notSaved: "The setting wasn't saved. Try again.",
     updates: "Update boxes automatically",
     updatesOptions: { off: "Off", weekly: "Weekly" } satisfies Record<BoxSettings["updates"], string>,
@@ -262,7 +262,7 @@ export const BOX_TEXTS = {
     refused: (has: string, gb: number) =>
       `Up to ${has} for now: Podman couldn't change the running box. Choose Set Up Again… to get ${gb} GB.`,
     dialogTitle: (title: string) => `Memory of ${quoted(title)}`,
-    what: "The most memory that everything in this box may use together. Nothing is reserved for it. A box that reaches its limit gets slow, and then Linux ends a program in it.",
+    what: "The most memory everything in this box may use together; nothing is reserved. At its limit the box gets slow, and then Linux ends a program in it.",
     asAll: (gb: number) => `Same as all boxes (${gb} GB)`,
     running:
       "A running box gets it within seconds, without a restart. If it uses too much for a lower limit, it keeps the old one until it uses less.",

@@ -3747,6 +3747,10 @@ test("L27: a dialog of the Boxes tab says what happens in at most two sentences,
     { title: move.title, text: move.hint },
     { title: edit.title, text: edit.intro },
     { title: edit.title, text: edit.goes! },
+    ...[memoryDialog(DEFAULT_BOX_SETTINGS, null, "web-shop", "Web shop")].flatMap(({ title, text, hint }) => [
+      { title, text },
+      { title, text: hint },
+    ]),
   ];
   for (const { title, text } of [...asks, ...tells]) {
     const count = text.match(/[.!?](?=\s|$)/g)?.length ?? 0;
