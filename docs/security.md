@@ -81,7 +81,7 @@ connected app, and a setting would let whoever changes them make the daemon run 
 box needs a scope of its own, `systemd-run` from the same `PATH`, held to the same check, starts it (invariant OS9). It runs as
 the daemon user, without a shell, in the folder `/`, and gets only the few variables of the daemon's environment that
 [Setup](setup.md#boxes) lists, so no token, credential path or proxy variable reaches it. Its arguments are fixed, and the box name in them matches the box name pattern, so it is never an option
-(invariant B27). The image build takes no input from the request: the Containerfile is part of the plugin, written
+(invariant B27); the names and data of the *Files* screen are no arguments ([Files of a box](#box-files)). The image build takes no input from the request: the Containerfile is part of the plugin, written
 into the plugin's data folder, and Podman's arguments are fixed, with the data folder as an absolute path (invariant
 B28). It downloads the base system and the tools from Docker Hub, Debian's package servers and npm at build time; the image
 is only as trustworthy as those sources. So the plugin builds only after the user agreed in a dialog that
@@ -154,7 +154,8 @@ box writes as the daemon's user, so the same is done there, in the worktrees fol
 Once the box is made the plugin changes no owner and no rights in its folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files. The rights the
 daemon user reads the history through the box sets itself, from inside. Deleting a box with its chats removes its
 home with `rm -rf`, which removes a link and never what it points to, and each history link (the project folder's and
-one per worktree a start ran in) only while it points into that home; the project folder is never deleted. Of the daemon
+one per worktree a start ran in) only while it points into that home; the project folder is never deleted (what is in it
+can be, from inside the box, on the [*Files* screen](#box-files)). Of the daemon
 user's Git configuration only `user.name` and `user.email` go into the box, never the file, which may hold credential
 helpers, includes or addresses with
 tokens. The preview ports are published on `127.0.0.1` only. Through a service in `paseo.json` a box can also hold a free
@@ -162,7 +163,7 @@ port from 1024 up on the host's `127.0.0.1` while that service runs, forwarded i
 taken or one of the other [preview ports](setup.md#built-in-boxes) (invariant OS12).
 *Set Up Again* runs the same steps from the box's record, checking its project folder anew, and changes no owner,
 no right and no link; the Git identity it writes again goes in from inside the box, as two arguments to
-`git config --global`, so the plugin never writes into a home the box's user has had (invariant B30).
+`git config --global`, so the plugin never writes from the host into a home the box's user has had (invariant B30).
 
 The history link is a boundary of Stage 1 without box mode, and closed in box mode
 (below, invariant BM19): the daemon user's `~/.claude/projects/<folder name>` (of the project folder, and of each
@@ -214,7 +215,8 @@ comes only with `rm`. `rm none` is never run, with or without it. The Podman cal
 
 Everyone who can use the Paseo app on this host can press these buttons, so everyone with the daemon's password can
 create, rebuild, stop and delete boxes, and with *Also delete the box's chats and settings* delete a box's home and
-history link for good (the project folder stays). *Set Up Again*, *Stop* and *Delete Box* are refused while a chat or
+history link for good (the project folder stays). They can also read, replace and delete the files of a running box
+([below](#box-files)). *Set Up Again*, *Stop* and *Delete Box* are refused while a chat or
 terminal runs in the box, *Set Up Again* also while any other program does (invariant B32). With that option on, the app unlocks *Delete Box and Chats* only once the box
 name is typed exactly (invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the
 daemon's password can send `rm` with `data: true` to the action RPC directly, and the server asks for no name.
@@ -222,9 +224,9 @@ daemon's password can send `rm` with `data: true` to the action RPC directly, an
 <a id="box-output"></a>
 
 The output of the Podman calls behind the list and the actions never reaches an answer, except the checked fields of the
-box list. The daemon log gets why a call failed: Podman's own reason, for the build of the
+box list; what the *Files* screen gets of a box is its own case ([below](#box-files)). The daemon log gets why a call failed: Podman's own reason, for the build of the
 plugin's own image also the last lines printed, all short and with what looks like a secret replaced by `***`; of a build
-of your own Containerfile only the step's number and instruction and the exit code (invariant LG4). The one place where a box's
+of your own Containerfile only the step's number and instruction and the exit code (invariant LG4). The one other place where a box's
 own words get out: in box mode, what Git and a repository's
 hooks print in the box when the app fetches, pulls or pushes goes to the app, and the error of a failed background fetch
 as one line to the daemon log, the session token taken out ([Paseo's own Git](#box-mode-paseos-own-git)).
@@ -236,6 +238,40 @@ exception is a built-in box's preview: an `http:` address opens only when URL pa
 then as that address; no other host (not `localhost` or IPv6), port, path, query or user name gets through. The base
 is `http://127.0.0.1` (this machine's loopback, where the box's port is published) unless the host's owner names
 another in the daemon's environment, never in the app: an address at which the host itself forwards the port.
+
+<a id="box-files"></a>
+
+### Files of a box
+
+The *Files* screen ([Reference](reference.md#the-files-of-a-box)) lists, downloads, uploads, renames, moves, compresses and
+deletes files of a running box (invariant B43). What keeps to the separation there:
+
+- **Nothing happens on the host.** The daemon opens, writes and deletes no file of a box. One fixed program does it in
+  the box, as the box's user, with `podman exec`. So a link the box puts anywhere leads into the box and never into the
+  host's files, and the box's mounts and rights hold for the screen as for an agent in the box.
+- **No name is an argument.** The arguments of `podman exec` are the same for every request but for the box's name. The
+  request goes in on the program's input: one of three places (the project folder, the worktrees folder, the home),
+  whose folder the daemon takes from its own record of the box, and a list of single names below it, never `.`, `..` or
+  one with a `/`. In the box, no link is followed, neither on the way nor at the end; only plain files are read.
+- **One more program.** *Compress…* starts the box's own `/usr/bin/tar` in the folder that is open, with the same words every
+  time, no shell and none of the box's variables. The names go in on its input, each taken as a name even if it looks like
+  an option. The archive stays in the box, and the app opens none.
+- **The box's answer is only data.** It is a line of a fixed form and limited size, checked strictly; anything else is
+  dropped. Names show as plain text on one line. A downloaded file goes to the browser as bytes without a kind, under a
+  name without path signs, control characters and characters that turn the reading direction; the app opens and shows no content. The file itself is as
+  trustworthy as the box it comes from.
+- **Nothing gets lost by a slip.** *Delete* always asks and says what goes, for several entries with their names. A new name, a
+  move and an archive never replace anything that was there when they began ([one short moment](limits.md#files-of-a-box) is left
+  for some files). An upload replaces a file only after a dialog that names it, and shows under its name only once all of it is
+  there; until then only the box's user can read what is to replace a file.
+- **The log** says that files were uploaded, renamed, moved, compressed or deleted, how many, and in which box and place, also
+  when the box refused it, and why. It never holds a name or a content.
+
+This gives nobody more than before: whoever has the daemon's password can open a terminal in every project's box and do
+the same there. Two things differ all the same. The files of a home and of a box without a project get within reach of
+a few presses. And in the home, everything whose name begins with `.claude` or `.codex` is neither listed nor touched, as
+the logins and chats of Claude and Codex are in there. This guards against a slip, not against anyone: an agent of the box
+can read them as before, and one that copies them elsewhere puts them within the screen's reach.
 
 <a id="box-seccomp"></a>
 

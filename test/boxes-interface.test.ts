@@ -1111,6 +1111,38 @@ test("B27: through the plugin, the boxes answer lists the built-in boxes and Sto
   assert.ok(podmanRuns(dir).some((r) => r.argv.join(" ") === `stop ${containerName("web")}`));
 });
 
+test("B43: through the plugin, each call of the Files screen reaches the box it names, and one that names none runs nothing", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-containers"), `${JSON.stringify({ id: "1", name: containerName("web") })}\n`);
+  const { h, logs, stop } = startPlugin(env(dir));
+  // Without a record the box has its home alone.
+  assert.deepEqual(await h.rpc("agentbox.files.places", { box: "web" }), {
+    ok: true,
+    places: [{ place: "home", folder: "/home/node" }],
+  });
+  const id = "0123456789abcdef";
+  const file = { place: "home", path: ["a.txt"] };
+  const calls: Array<[string, Record<string, unknown>]> = [
+    ["list", { place: "home", path: [] }],
+    ["read", { ...file, offset: 0, stamp: null }],
+    ["write", { ...file, id, offset: 0, size: 0, replace: false, data: "" }],
+    ["entries", { does: "remove", place: "home", path: [], entries: [{ name: "a.txt", kind: "file" }] }],
+    ["change", { does: "rename", ...file, to: "b.txt" }],
+  ];
+  const execs = () => podmanRuns(dir).filter((run) => run.argv[0] === "exec");
+  for (const [call, rest] of calls) {
+    const before = execs().length;
+    assert.deepEqual(await h.rpc(`agentbox.files.${call}`, { box: "../web", ...rest }), { ok: false, why: "badName" });
+    assert.equal(execs().length, before, `${call} for no box`);
+    // The stand-in prints its marker, which is no answer.
+    assert.deepEqual(await h.rpc(`agentbox.files.${call}`, { box: "web", ...rest }), { ok: false, why: "failed" });
+    assert.ok(execs().at(-1)!.argv.includes(containerName("web")), call);
+    assert.equal(execs().length, before + 1, call);
+  }
+  assert.doesNotMatch(logs.join("\n"), new RegExp(`${MARKER}|\\.txt`));
+  await stop();
+});
+
 // The list (B3 to B5, B7, B8, B23) and Podman's environment.
 
 test("B4: Podman's environment holds only the allowed variables, and only those set", () => {

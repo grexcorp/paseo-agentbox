@@ -2065,7 +2065,7 @@ export class BuiltInBoxes {
   }
 
   /** The box's record, or null when there is none or it is not one. */
-  private async record(name: string): Promise<BoxRecord | null> {
+  async record(name: string): Promise<BoxRecord | null> {
     try {
       return parseBoxRecord(await readFile(this.recordPath(name), "utf8"), name);
     } catch {

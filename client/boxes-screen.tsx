@@ -72,6 +72,7 @@ import { useDialogWrite } from "./dialog-write";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY, statusKey } from "./keys";
 import { loaded } from "./known";
 import { List, RowMore, Section, type HeadAction, type ListRow, type RowAction } from "./list";
+import { useNav } from "./nav";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { useDeviceSetting, useSettingsUpdater } from "./settings-store";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
@@ -166,6 +167,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
   const folded = useDeviceSetting("collapsedGroups");
   const toast = useToast();
+  const nav = useNav();
   const claudeStatus = useClaudeStatus();
   const { projects, refs } = useTabProjects(host.id);
   const checks = useSetup();
@@ -326,6 +328,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     if (does.kind === "ask") return void ask(does.input);
     if (does.kind === "readGroups") return void readGroups();
     if (does.kind === "preview") return void showPreview(does.name, does.link);
+    if (does.kind === "files") return nav.openFiles(does.name);
     return setDialog(does);
   };
   const actionOf = ({ label, act: does }: RowButton): RowAction => ({

@@ -184,6 +184,8 @@ export const BOX_TEXTS = {
   stop: "Stop",
   create: "Create Box",
   preview: "Preview",
+  /** Opens the screen of the box's files (client/box-files-screen.tsx), whose title begins with it. */
+  files: "Files",
   previewFailed: "The preview didn't open. Try again.",
   /** An opened row's line for the box's preview `nth`, the first one's without a number. */
   previewLine: (nth: number) => (nth === 1 ? "Preview address" : `Preview address ${nth}`),

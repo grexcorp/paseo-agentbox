@@ -141,6 +141,8 @@ export type RowAct =
   | { kind: "send"; request: TabRequest }
   | { kind: "preview"; name: string; link: PreviewLink }
   | { kind: "setUp" | "delete" | "update"; name: string }
+  /** The Files screen of the box (client/box-files-screen.tsx). */
+  | { kind: "files"; name: string }
   /** *Update All*'s dialog. */
   | { kind: "updateAll" }
   /** Asks the updates for something that takes no dialog: to end the waiting of a box or of all. */
@@ -552,6 +554,7 @@ function boxRow(
     label: BOX_TEXTS.setUp,
     act: free(askBuild ? { kind: "image" } : { kind: "setUp", name }),
   };
+  const files: RowButton = { label: BOX_TEXTS.files, act: free({ kind: "files", name }) };
   const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
   const stop = running && !boxNoNetwork(box!) ? sends({ label: BOX_TEXTS.stop }, { action: "stop", name }) : null;
   return {
@@ -573,6 +576,8 @@ function boxRow(
     buttons: [
       ...(updateNext && next !== null ? [next] : []),
       ...further,
+      // Its files are the box's to give, so only while it runs.
+      ...(running && acts ? [files] : []),
       ...(stop === null ? [] : [busy === null ? stop : { ...stop, act: null }]),
       ...(waits && acts ? [stopWaiting] : canUpdate && button?.label !== updates.label ? [updates] : []),
       ...(box !== null && acts ? [setUp] : []),
