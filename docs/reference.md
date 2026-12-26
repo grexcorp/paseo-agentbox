@@ -51,6 +51,9 @@
   name the proxy's log has for it; `for one Git command` for the short ones of pull, push and fetch in box mode;
   `agent <a> (<reason>) starts with session <id> of project <p> (new)` or `(reused)` at each start, with the reason
   `its process` for the starts of the process in the open chat; `session <id> of project <p> ended: <why>` at its end.
+- **Slow starts in the log:** `agent <a>: its start took <n> s: …` names what a start of more than 10 seconds waited for: the
+  box to be free, Podman, the look at the box's network, or the plugin. One that would take more than 100 seconds (after the
+  box was created, where it waited for that) ends with the reason in the chat, before Paseo gives up on the message.
 - **Display:** a badge *Blocked* on the row of a workspace that came from a fork's change request and is not allowed
   yet, while its project has services (read from the saved settings and the workspace's metadata only), and session
   state, errors and services that are no longer granted in the panel.
@@ -212,7 +215,7 @@ Paseo does not remove it when you uninstall the plugin.
   start found without a network, `boxes/<name>/attachments.json` (box mode) which attachment folders it mounts.
 - `boxes/<name>/swap.json`: how the box was before a *Set Up Again* that is replacing its container, so one cut off is
   undone or finished at the plugin's next start (invariant B30); gone afterwards.
-- `own-starter.mjs` (mode 600): the own starter of built-in boxes, written anew before each start
+- `own-starter.mjs` (mode 600): the own starter of built-in boxes, before each start written anew unless it is as it should be
   ([Setup](setup.md#built-in-boxes)). In box mode `neutral-start.sh` beside it is how box mode's guard reaches it.
 - `box-seccomp.json`: the boxes' [seccomp profile](security.md#box-seccomp).
 - `image-build-allowed.json` (mode 600): when you agreed to the box image's build, which downloads software

@@ -21,7 +21,7 @@ import { DataFolder, NotOwnFile } from "../server/data-dir";
 import { tempDir } from "./temp-dir";
 
 /*
- * `DataFolder.copyTree` and `moveFolder` (server/data-dir.ts), with which box mode takes a box's old home over (invariant
+ * `DataFolder.keep`, by which a start finds its starter (LW3), `DataFolder.copyTree` and `moveFolder` (server/data-dir.ts), with which box mode takes a box's old home over (invariant
  * B29); that they land under the plugin's stop as every write: test/stop.test.ts (P3).
  */
 
@@ -32,6 +32,39 @@ function folders(uid?: number) {
   const data = new DataFolder(join(root, "data"), { land: (write) => write() }, uid);
   return { root, from, to: join(root, "to"), data };
 }
+
+test("LW3: a file that is to be kept stays when it is as asked for, else it is written anew: another text, mode or user, a link, or none", async () => {
+  const { root, data } = folders();
+  const path = join(data.dir, "starter.mjs");
+  const keep = () => data.keep(path, "today\u00e9\n", 0o600);
+  const ino = () => lstatSync(path).ino;
+  await keep();
+  const first = ino();
+  await keep();
+  assert.equal(ino(), first, "nothing was written");
+  assert.deepEqual(readdirSync(data.dir), ["starter.mjs"]);
+
+  const outside = join(root, "outside");
+  writeFileSync(outside, "today\u00e9\n", { mode: 0o600 });
+  for (const change of [
+    () => writeFileSync(path, "older\u00e9\n"),
+    () => writeFileSync(path, "longer than today"),
+    () => chmodSync(path, 0o644),
+    () => rmSync(path),
+    () => {
+      rmSync(path);
+      symlinkSync(outside, path);
+    },
+  ]) {
+    change();
+    await keep();
+    const st = lstatSync(path);
+    assert.deepEqual([st.isFile(), st.mode & 0o7777, readFileSync(path, "utf8")], [true, 0o600, "today\u00e9\n"]);
+  }
+  const before = ino();
+  await folders((process.getuid?.() ?? 0) + 1).data.keep(path, "today\u00e9\n", 0o600);
+  assert.notEqual(ino(), before, "another user's is not taken for the daemon's own");
+});
 
 test("B166: a copied tree keeps modes, times, bytes and names, copies links as links and leaves sockets and pipes out", async () => {
   const { root, from, to, data } = folders();
