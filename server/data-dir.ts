@@ -255,7 +255,10 @@ const underWay = new Set<string>();
 const isWrittenFor = (base: string, name: string): boolean =>
   name.startsWith(`.${base}.`) && /^[0-9a-f]{12}\.tmp$/.test(name.slice(base.length + 2));
 
-/** The names `ownCopy` gives a copy while it is written; one job at a time goes over a folder. */
+/**
+ * The names `ownCopy` gives a copy while it is written. One job at a time goes over a box's folders; should two go over
+ * the same files (projects one inside the other), one may take the other's copy, whose job then fails and changes nothing.
+ */
 const COPY_BEFORE_PLACED = /^\.agentbox-[0-9a-f]{16}\.tmp$/;
 
 /** `DataFolder.removeCutOff` for one file: only plain files of the daemon's user `uid`. */

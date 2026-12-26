@@ -175,6 +175,8 @@ test("setup B189: on has what off puts PASEO_HOME back from on the disk before i
     at(`mv -- ${state}/setup.env.new ${state}/setup.env`),
     at(`mv -- ${libDir(m)}/new/server ${libDir(m)}/server`),
   );
+  // The list `off` tells the boxes of box mode by, before it gets its name: an empty one would make every box one of them.
+  assert.equal(calls[at(`mv -- ${state}/boxes.new ${state}/boxes`) - 1], `sync -f ${state} was`, calls.join("\n"));
   // The copy, before it gets the name of the whole one, and that name, before anything in PASEO_HOME changes.
   const placed = at(`mv -T -- ${state}/home.new ${state}/home`);
   synced(at(`cp -a -- ${m.paseoHome} ${state}/home.new`), placed);

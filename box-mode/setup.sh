@@ -1089,6 +1089,8 @@ $2
 
   step="list the boxes there are"
   all_boxes >"$listed.new"
+  # On the disk before it has its name: to `off` an empty list says that box mode made every box there is.
+  sync -f "$state"
   mv -- "$listed.new" "$listed"
 
   step="copy PASEO_HOME into $state/home"

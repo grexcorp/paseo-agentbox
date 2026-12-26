@@ -17,7 +17,7 @@
 // The pieces of Paseo's code in here, quoted or changed, are from @getpaseo/server, Copyright (c) 2025-present Mohamed
 // Boudra, and stay under the Apache License 2.0; source and changes: THIRD_PARTY_NOTICES.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, cpSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const args = process.argv.slice(2);
@@ -623,7 +623,15 @@ if (misfit) {
   process.exit(1);
 }
 if (!check) {
-  if (backup !== undefined) for (const file of out.keys()) cpSync(join(root, file), join(backup, file));
+  if (backup !== undefined) {
+    for (const file of out.keys()) {
+      cpSync(join(root, file), join(backup, file));
+      // On the disk before Paseo's own is written: after a power cut `off` would else put an empty one back.
+      const kept = openSync(join(backup, file), "r");
+      fsyncSync(kept);
+      closeSync(kept);
+    }
+  }
   // The allocator last: its sha256 stands for the whole patch, so it is patched only once every other file is.
   const files = [...out.keys()].filter((file) => file !== ALLOCATOR).concat(ALLOCATOR);
   for (const file of files) writeFileSync(join(root, file), out.get(file));
