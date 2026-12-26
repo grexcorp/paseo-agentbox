@@ -119,8 +119,9 @@ A session is not revoked while every service it holds stayed assigned (`stillAss
 nothing else (an operation, another connection) ended it.
 A service added, in the settings or to a whole bundle in Infisical, revokes nothing, also when it takes the host of a
 service of another whole bundle: running agents keep their access, and the next launch gets it.
-*Reopen Agents* for added services fetches a session with them first: when none can be fetched, no agent is reopened, and
-the next launches go on with the session there is.
+*Reopen Agents* for added services fetches a session with them first: when none can be fetched, no agent is reopened.
+A launch waits for a session with what the settings added, and gets none while Infisical gives none; what a bundle
+gained in Infisical holds up no launch, which goes on with the session there is.
 Half the model's runs start with a session in use in each project, and its events also add one entry at a time.
 
 **Tests:**
@@ -134,7 +135,8 @@ Half the model's runs start with a session in use in each project, and its event
   access", "S1-over: a service added to a bundle in Infisical ends no running agent's access, and a reopened agent gets
   it", "S1-over: no agent is reopened for added services while Infisical gives no session with them", "S1-over: no agent
   is reopened for added services that are more than a session holds", "S1-over: once a start got the services of a
-  change, one a bundle gains later holds up no start"
+  change, one a bundle gains later holds up no start", "S1-over: a service that leaves a bundle and comes back after a
+  start got a change's services holds up no start"
 
 ### S2
 
@@ -153,7 +155,8 @@ A proxy CA whose write waits while the proxy changes is dropped.
 ### S2-latest
 
 Once everything has settled, a launch gets the connection and the variables of the settings as last saved, and a session
-with every service assigned in them (one a whole bundle gained in Infisical may come with a later launch).
+with every service assigned in them (one granted in Infisical only since then, alone or in a whole bundle, may come with
+a later launch).
 Added in PR 2: S2 alone allows an older consistent snapshot.
 
 **Tests:**

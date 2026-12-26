@@ -78,8 +78,9 @@ interface ProjectState {
    */
   changes: number;
   /**
-   * What the assignment reached at its last change: a launch waits for a session with those of them it still reaches,
-   * and one that lacks some is not revoked for it. What a whole bundle gained in Infisical since is not waited for.
+   * What the assignment reached at its last change, until a session is fetched after it, which has all of it: a launch
+   * waits for that session while the current one lacks some of these; it is not revoked for it. What Infisical grants
+   * only later, as to a whole bundle, is not waited for.
    */
   due: readonly string[];
   /** The project's name at its last launch, for the session agents are reopened with (`agentsBehind`). */
@@ -271,7 +272,7 @@ export class SessionManager {
     return { session: current, connection };
   }
 
-  /** The session was not asked for a service that was assigned at the last change of the assignment and still is. */
+  /** The session lacks a service of the last change of the assignment (`ProjectState.due`) that is still assigned. */
   private lacksDue(state: ProjectState, session: LiveSession, reach: readonly string[]): boolean {
     const due = new Set(state.due);
     return missing(session, reach).some((name) => due.has(name));
@@ -337,6 +338,7 @@ export class SessionManager {
     try {
       const session = await this.create(connection, state, projectId, projectName, entries);
       state.current = session;
+      state.due = [];
       const left = session.minted.filter((name) => !session.services.includes(name));
       state.lastError = null;
       if (left.length > 0) {
@@ -769,7 +771,7 @@ export class SessionManager {
   /**
    * The agents of a project that go on with a session from before services were added (`behind`), to be reopened now. A
    * session with those services is fetched first, also where a bundle gained them in Infisical: when none can be, this
-   * throws, and the agents and the next launches go on with the one they have. `lease` as for `acquire`.
+   * throws, and the agents go on with the one they have. `lease` as for `acquire`.
    */
   async agentsBehind(projectId: string, lease: Lease): Promise<string[]> {
     const state = this.projects.get(projectId);

@@ -580,6 +580,24 @@ test("S1-over: once a start got the services of a change, one a bundle gains lat
   await stop();
 });
 
+test("S1-over: a service that leaves a bundle and comes back after a start got a change's services holds up no start", async () => {
+  const { h, stop } = await runningThrough({ assignments: { "prj-a": ["test-b"] } }, (h) =>
+    h.setSettings(WHOLE_BUNDLE),
+  );
+  await h.runHook("agent.open.before", { request: openIn({ agentId: "a2" }) });
+  const all = mock.services;
+  mock.services = all.filter((s) => s.name !== "test-a2");
+  await h.rpc("agentbox.catalog", { refresh: true });
+  const without = await h.runHook("agent.open.before", { request: openIn({ agentId: "a3" }) });
+  assert.deepEqual(nth(mock.sessions, -1).services, ["test-b"]);
+  mock.services = all;
+  await h.rpc("agentbox.catalog", { refresh: true });
+  mock.sessionError = "not now";
+  const later = await h.runHook("agent.open.before", { request: openIn({ agentId: "a4" }) });
+  assert.equal(tokenOf(later.env), tokenOf(without.env), "it goes on with the session there is");
+  await stop();
+});
+
 test("S2-latest: a renewal under way while agents are reopened for a bundle's new service does not stand in for theirs", async () => {
   let now = Date.now();
   mock.now = () => now;
