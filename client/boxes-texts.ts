@@ -233,7 +233,11 @@ export const BOX_TEXTS = {
       working: "Saving…",
     },
     unread: "The settings can't be read",
-    unreadHint: "No weekly update until then; a box made or set up again gets 1 preview address",
+    /** By why they can't be read (`unreadSettingsHint`): of invalid values the daemon takes none, but the defaults. */
+    unreadHint: {
+      invalid: "No weekly update until then; a box made or set up again gets 1 preview address",
+      error: "What is saved stays as it is; what the boxes get isn't known right now",
+    },
     reload: "Reload",
     restore: "Restore the default settings",
     restoreHint: "Back to 1 preview address and no weekly update; the boxes stay as they are",

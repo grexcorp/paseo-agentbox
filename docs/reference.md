@@ -340,7 +340,9 @@ error ("The plugin stopped") in the opened row.
 
 *Preview addresses per box* at the end of the tab (1 to 5, 1 unless set) is saved at once, in a host settings document of
 its own, `boxes` (`previews`). It holds for new boxes, and for others after *Set Up Again…*
-([Setup](setup.md#built-in-boxes)). A document the daemon cannot read counts as 1, with one line in its log.
+([Setup](setup.md#built-in-boxes)). A document the daemon cannot read counts as 1, with one line in its log. The tab says so
+only where the saved values don't fit. After a failed read it says that what is saved stays as it is, and that what the
+boxes get isn't known: the app can't tell whether only its own read failed or the daemon's too.
 
 *Update boxes automatically* (`updates` in the same document: `off`, unless set, or `weekly`) runs *Update All* every week
 ([Setup](setup.md#weekly-update)). *Weekly* is saved once its dialog is confirmed, *Off* at once. While the daemon can't

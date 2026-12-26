@@ -922,6 +922,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "openPreview",
       "refusalOf",
       "setUpDialog",
+      "unreadSettingsHint",
       "updateDialog",
       "vaultView",
       "weeklyHint",
