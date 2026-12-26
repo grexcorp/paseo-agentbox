@@ -36,7 +36,7 @@ export const isPage = (id: TabId): id is "connections" => id === "connections";
 export const navOf = (client: {
   openSettings(id: string): void;
   openScreen(input: { screenId: string }): void;
-}): Omit<Nav, "openThreads" | "openResources" | "openFiles"> => ({
+}): Omit<Nav, "openThreads" | "openResources" | "openFiles" | "openSnapshots"> => ({
   openTab: (id) => (isPage(id) ? client.openScreen({ screenId: CONNECTIONS_SCREEN }) : client.openSettings(id)),
 });
 
@@ -64,7 +64,7 @@ export function openPushTab({
 
 /**
  * Where a settings tab or a screen of the plugin can send the owner. Paseo gives settings screens no navigation of their
- * own, so `openTab` is the client's `openSettings`, and `openThreads`, `openResources` and `openFiles` its `openScreen`,
+ * own, so `openTab` is the client's `openSettings`, and `openThreads`, `openResources`, `openFiles` and `openSnapshots` its `openScreen`,
  * set at registration (`index.client.tsx`).
  */
 export interface Nav {
@@ -73,6 +73,8 @@ export interface Nav {
   openResources(): void;
   /** The Files screen of the box of this name. */
   openFiles(box: string): void;
+  /** Opens the screen of the snapshots of the box `box`. */
+  openSnapshots(box: string): void;
 }
 
 const NavContext = createContext<Nav | null>(null);

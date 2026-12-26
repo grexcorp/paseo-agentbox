@@ -671,6 +671,7 @@ test("B29: a second box gets the next port; Delete Box with data frees it and re
   assert.deepEqual([job.state, job.reason], ["done", null]);
   assert.deepEqual(w.podmanRuns(), [
     ["rm", "--force", "--ignore", containerName("web"), asideName("web")],
+    ["volume", "rm", "--force", `${containerName("web")}.snapshots`],
     ["unshare", "rm", "-rf", "--", w.boxHome("web")],
   ]);
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")));

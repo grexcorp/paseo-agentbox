@@ -983,7 +983,7 @@ test("the dialogs: Set Up Again and Delete, with the option as the only way to d
   assert.deepEqual(
     [all?.text, all?.confirm, all?.request],
     [
-      "The box, its chats and its settings are deleted. Your project folder stays.",
+      "The box, its chats, its settings and its snapshots are deleted. Your project folder stays.",
       "Delete Box and Chats",
       { action: "rm", name: "web-shop", data: true },
     ],
@@ -3158,7 +3158,7 @@ test("B29: in built-in mode, Delete's option names the box's chats and settings,
   assert.deepEqual(
     [asked?.text, asked?.typeName?.hint, asked?.confirm, asked?.request],
     [
-      "The box, its chats and its settings are deleted. Your project folder stays.",
+      "The box, its chats, its settings and its snapshots are deleted. Your project folder stays.",
       "Type “web-shop” to delete its chats and settings.",
       "Delete Box and Chats",
       null,

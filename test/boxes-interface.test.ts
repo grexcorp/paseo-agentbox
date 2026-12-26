@@ -1598,7 +1598,14 @@ test("B40: while the settings can't be read a box that waits is not updated, as 
 });
 
 test("B41: a settings document from before the weekly update is valid and has it off; one saved with Weekly begins it, and its answer says when", async () => {
-  assert.deepEqual(boxSettingsSchema.parse({ previews: 3 }), { previews: 3, updates: "off", memory: 6, ownMemory: {} });
+  assert.deepEqual(boxSettingsSchema.parse({ previews: 3 }), {
+    previews: 3,
+    updates: "off",
+    snapshots: "off",
+    snapshotGb: 2,
+    memory: 6,
+    ownMemory: {},
+  });
   assert.equal(boxSettingsSchema.safeParse({ previews: 3, updates: "daily" }).success, false);
   const { h, stop } = startPlugin(fullEnv(runDir()));
   const file = join(h.dir, "data", "box-updates.json");

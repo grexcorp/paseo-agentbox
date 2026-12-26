@@ -70,6 +70,8 @@ export const SNAPSHOT_REFUSALS = [
   "noFolder",
   /** Another run is at the box's snapshots. */
   "busy",
+  /** Those under the box's name are of another project folder. */
+  "other",
   /** As many of the user's own as there may be. */
   "own",
   /** Too little is free on the disk. */
@@ -118,6 +120,8 @@ export const snapshotsRpc = defineRpc({
       /** What they take on the disk together, in bytes, and what they may take; null while that can't be read. */
       used: count.nullable(),
       limit: count.nullable(),
+      /** Whether they are taken by themselves too; null while that can't be read. */
+      hourly: z.boolean().nullable(),
       doing: z.enum(SNAPSHOT_JOBS).nullable(),
       /** How the last job the user asked for ended, and when, in ms since 1970; null before the first. */
       last: z.object({ does: z.enum(SNAPSHOT_JOBS), at: z.number(), outcome }).nullable(),

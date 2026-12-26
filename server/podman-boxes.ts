@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
@@ -1060,9 +1061,12 @@ export function podmanSnapshotsArgv(
     "--input-type=module",
     "-e",
     SNAPSHOTS_PROGRAM,
-    JSON.stringify({ ...ask, ...bounds, places } satisfies SnapshotRequest),
+    JSON.stringify({ ...ask, ...bounds, of: ofProject(project), places } satisfies SnapshotRequest),
   ]);
 }
+
+/** The project folder `path` as the snapshots name it, which no program in the box has to read. */
+const ofProject = (path: string): string => createHash("sha256").update(path).digest("hex");
 
 /** Removes that container when it does not run: one Podman could not remove at its end. Pure. */
 export function podmanRmSnapshotsArgv(box: string): PodmanArgv {

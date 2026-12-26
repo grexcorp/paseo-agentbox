@@ -357,6 +357,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     if (does.kind === "readGroups") return void readGroups();
     if (does.kind === "preview") return void showPreview(does.name, does.link);
     if (does.kind === "files") return nav.openFiles(does.name);
+    if (does.kind === "snapshots") return nav.openSnapshots(does.name);
     return setDialog(does);
   };
   const actionOf = ({ label, act: does }: RowButton): RowAction => ({

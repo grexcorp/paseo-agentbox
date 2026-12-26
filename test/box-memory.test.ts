@@ -159,6 +159,8 @@ test("B246: a limit is one of the fixed ones, for all boxes or for one; a docume
   assert.deepEqual(boxSettingsSchema.parse({ previews: 2 }), {
     previews: 2,
     updates: "off",
+    snapshots: "off",
+    snapshotGb: 2,
     memory: DEFAULT_BOX_MEMORY,
     ownMemory: {},
   });

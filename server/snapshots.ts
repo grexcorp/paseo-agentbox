@@ -130,6 +130,7 @@ export class BoxSnapshots {
       shots: known?.shots ?? null,
       used: known?.used ?? null,
       limit: settings === null ? null : settings.gb * GB,
+      hourly: settings?.on ?? null,
       doing: doing?.job ?? null,
       last,
       compared,

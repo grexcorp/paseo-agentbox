@@ -33,7 +33,12 @@ export type SnapshotAsk =
   | { does: "compare"; id: string }
   | { does: "remove"; ids: readonly string[] }
   | { does: "restore"; id: string; groups: readonly string[] };
-export type SnapshotRequest = { places: readonly SnapshotPlace[] } & SnapshotBounds & SnapshotAsk;
+export type SnapshotRequest = {
+  /** Says which project folder they are of; snapshots of another one are refused. */
+  of: string;
+  places: readonly SnapshotPlace[];
+} & SnapshotBounds &
+  SnapshotAsk;
 export function boxSnapshots(
   request: SnapshotRequest,
   world: { store: string; now: () => number; free: () => number; sync: () => void },

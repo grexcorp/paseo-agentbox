@@ -19,6 +19,9 @@ export const boxFolderKey = (box: string, at: { place: string; path: readonly st
   at?.place ?? null,
   ...(at?.path ?? []),
 ];
+/** The snapshots of a box, for the Snapshots screen. */
+export const BOX_SNAPSHOTS_KEY = ["agentbox", "box-snapshots"];
+export const boxSnapshotsKey = (box: string) => [...BOX_SNAPSHOTS_KEY, box];
 /** The setup checklist of the Boxes tab. */
 export const SETUP_KEY = ["agentbox", "setup"];
 /** Paseo's schedule list as the Switchboard part reads it, for the Scheduled runs tab. */

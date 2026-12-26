@@ -4,8 +4,8 @@
 // else, as the box's user: whatever a link in those folders points to is the container's own, never the host's.
 //
 // The store holds `parts/`, each 1 MB piece of a file once, packed, by its SHA-256; `lists/<id>.gz`, what one snapshot
-// holds, piece by piece; and `heads/<id>.json`, written last: a snapshot without its head is none. What no list names
-// is removed.
+// holds, piece by piece; `heads/<id>.json`, written last: a snapshot without its head is none; and `of`, the project
+// folder they are all of. What no list names is removed.
 //
 // The rule everything here keeps: nothing in the box's folders is overwritten or removed that is not in a snapshot as it
 // is. What a snapshot leaves out (`x` below) is never touched when one is brought back.
@@ -14,6 +14,7 @@ import {
   chmodSync,
   closeSync,
   constants,
+  existsSync,
   fchmodSync,
   fstatSync,
   fsyncSync,
@@ -96,6 +97,13 @@ export function boxSnapshots(request, { store, now, free, sync }) {
   const folder = (name) => join(store, name);
   const CUT = folder("taking");
   for (const name of ["parts", "lists", "heads"]) mkdirSync(folder(name), { recursive: true, mode: 0o700 });
+  // Another project whose box got the name of this one's sees none of its snapshots, and brings none back.
+  if (!existsSync(folder("of"))) {
+    writeFileSync(folder("of.new"), request.of);
+    renameSync(folder("of.new"), folder("of"));
+  }
+  if (readFileSync(folder("of"), "utf8") !== request.of)
+    return { ok: false, why: "other", code: "", shots: [], used: 0 };
 
   /** Whether the time and the number of entries are held to their limits: not while one is brought back. */
   let bounded = true;

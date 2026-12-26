@@ -5,6 +5,7 @@ import { SettingsRow, SettingsSelect, useToast } from "@getpaseo/plugin/client/u
 import { BOX_MEMORY } from "../shared/box-memory";
 import { PREVIEWS_MAX } from "../shared/box-record";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
+import { SNAPSHOT_LIMITS_GB } from "../shared/box-snapshots";
 import { memoryChoices } from "./box-memory-view";
 import { BOX_TEXTS } from "./boxes-texts";
 import { unreadSettingsHint } from "./boxes-view";
@@ -14,7 +15,8 @@ import { ReadingSection, Section } from "./list";
 import { RemoveRow } from "./remove-row";
 import { useSettingsUpdater } from "./settings-store";
 import { resetAndSay, resetOffered } from "./settings-update";
-import { AttentionCard, Button, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
+import { SNAPSHOT_SPACES, SNAPSHOTS_TEXTS } from "./snapshots-view";
+import { AttentionCard, Button, Dialog, DialogButtons, DialogFacts, DialogText, type Fact } from "./visuals";
 
 /** The boxes' settings: as far as they are known (`saved`), how to change them, and what helps where they can't be read. */
 export function useBoxSettings() {
@@ -29,6 +31,10 @@ export function useBoxSettings() {
 
 const UPDATES = (["off", "weekly"] as const).map((value) => ({
   label: BOX_TEXTS.settings.updatesOptions[value],
+  value,
+}));
+const SNAPSHOTS = (["off", "on"] as const).map((value) => ({
+  label: SNAPSHOTS_TEXTS.settings.options[value],
   value,
 }));
 const COUNTS = Array.from({ length: PREVIEWS_MAX }, (_, i) => String(i + 1));
@@ -56,8 +62,10 @@ export function BoxSettingsSection({
   theme: PluginTheme;
 }) {
   const toast = useToast();
-  const [asking, setAsking] = useState(false);
+  /** The change a dialog asks about before it is saved. */
+  const [asking, setAsking] = useState<"updates" | "snapshots" | null>(null);
   const T = BOX_TEXTS.settings;
+  const S = SNAPSHOTS_TEXTS.settings;
   const choose = async (change: Partial<BoxSettings>): Promise<boolean> => {
     const saved = await update((settings) => ({ ...settings, ...change }));
     if (!saved) toast.error(T.notSaved);
@@ -67,12 +75,20 @@ export function BoxSettingsSection({
     const memory = BOX_MEMORY.find((gb) => String(gb) === value);
     if (memory !== undefined && (await choose({ memory }))) memorySaved();
   };
-  // Off at once; on only from its dialog, which says what that downloads every week.
+  // Off at once; on only from its dialog, which says what that downloads every week or takes on the disk.
   const chooseUpdates = (value: string) => {
-    if (value === "weekly") setAsking(true);
+    if (value === "weekly") setAsking("updates");
     else void choose({ updates: "off" });
   };
-  if (saved.state === "reading") return <ReadingSection title={T.title} rows={3} lines="strong" theme={theme} />;
+  const chooseSnapshots = (value: string) => {
+    if (value === "on") setAsking("snapshots");
+    else void choose({ snapshots: "off" });
+  };
+  const chooseSpace = (value: string) => {
+    const snapshotGb = SNAPSHOT_LIMITS_GB.find((gb) => String(gb) === value);
+    if (snapshotGb !== undefined) void choose({ snapshotGb });
+  };
+  if (saved.state === "reading") return <ReadingSection title={T.title} rows={5} lines="strong" theme={theme} />;
   return (
     <Section title={T.title} theme={theme}>
       <AttentionCard lines="strong" theme={theme}>
@@ -106,6 +122,22 @@ export function BoxSettingsSection({
               options={UPDATES}
               onValueChange={chooseUpdates}
             />,
+            <SettingsSelect
+              key="snapshots"
+              label={S.label}
+              hint={S.hint[saved.value.snapshots]}
+              value={saved.value.snapshots}
+              options={SNAPSHOTS}
+              onValueChange={chooseSnapshots}
+            />,
+            <SettingsSelect
+              key="snapshotGb"
+              label={S.space}
+              hint={S.spaceHint}
+              value={String(saved.value.snapshotGb)}
+              options={SNAPSHOT_SPACES}
+              onValueChange={chooseSpace}
+            />,
           ]
         ) : (
           <SettingsRow label={T.unread} hint={unreadSettingsHint(resetOffer)}>
@@ -122,24 +154,49 @@ export function BoxSettingsSection({
           />
         ) : null}
       </AttentionCard>
-      {asking ? (
-        <WeeklyAsk write={() => choose({ updates: "weekly" })} close={() => setAsking(false)} theme={theme} />
+      {asking === "updates" ? (
+        <TurnOn
+          texts={T.weeklyDialog}
+          write={() => choose({ updates: "weekly" })}
+          close={() => setAsking(null)}
+          theme={theme}
+        />
+      ) : null}
+      {asking === "snapshots" && saved.state === "read" ? (
+        <TurnOn
+          texts={{ ...S.dialog, facts: S.dialog.facts(saved.value.snapshotGb) }}
+          write={() => choose({ snapshots: "on" })}
+          close={() => setAsking(null)}
+          theme={theme}
+        />
       ) : null}
     </Section>
   );
 }
 
-/** Asks before the weekly update is turned on; a component of its own, so a late answer closes nothing (D4). */
-function WeeklyAsk({ write, close, theme }: { write(): Promise<boolean>; close(): void; theme: PluginTheme }) {
+/**
+ * Asks before something that goes on by itself is turned on; a component of its own, so a late answer closes nothing
+ * (D4).
+ */
+function TurnOn({
+  texts,
+  write,
+  close,
+  theme,
+}: {
+  texts: { title: string; text: string; facts: readonly Fact[]; confirm: string; working: string };
+  write(): Promise<boolean>;
+  close(): void;
+  theme: PluginTheme;
+}) {
   const { busy, send } = useDialogWrite(close);
-  const T = BOX_TEXTS.settings.weeklyDialog;
   return (
-    <Dialog title={T.title} close={close}>
-      <DialogText text={T.text} theme={theme} />
-      <DialogFacts facts={T.facts} theme={theme} />
+    <Dialog title={texts.title} close={close}>
+      <DialogText text={texts.text} theme={theme} />
+      <DialogFacts facts={texts.facts} theme={theme} />
       <DialogButtons
-        confirm={T.confirm}
-        work={{ word: T.working, now: busy }}
+        confirm={texts.confirm}
+        work={{ word: texts.working, now: busy }}
         onConfirm={() => send(write)}
         close={close}
         theme={theme}

@@ -53,6 +53,7 @@ function box() {
   for (const folder of [store, at("project"), at("worktrees"), at("home")]) mkdirSync(folder, { recursive: true });
   const world = { free: 1000 * 1024 * MB, ahead: 0, looked: 0, synced: () => undefined as void };
   const options = {
+    of: "/projects/web",
     places: [
       { place: "project" as const, at: at("project") },
       { place: "worktrees" as const, at: at("worktrees") },
@@ -530,4 +531,24 @@ test("B46: whatever is done to the folder, a snapshot brings it back whole, and 
     }),
     params,
   );
+});
+
+test("B46: the snapshots of another project folder, whose box had the name before, are neither shown nor brought back, and stay as they are", () => {
+  const b = box();
+  b.put("project/a.txt", "theirs");
+  const id = b.take();
+  b.options.of = "/elsewhere/web";
+  b.put("project/a.txt", "ours");
+  for (const request of [
+    { does: "read" },
+    { does: "take", why: "own" },
+    { does: "compare", id },
+    { does: "restore", id, groups: ["project"] },
+    { does: "remove", ids: [id] },
+  ] as Does[])
+    assert.deepEqual(b.ask(request), { ok: false, why: "other", code: "", shots: [], used: 0 }, request.does);
+  assert.equal(b.text("project/a.txt"), "ours");
+  b.options.of = "/projects/web";
+  assert.equal(b.restore(id).ok, true);
+  assert.equal(b.text("project/a.txt"), "theirs");
 });

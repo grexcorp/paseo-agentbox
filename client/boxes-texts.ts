@@ -244,17 +244,17 @@ export const BOX_TEXTS = {
     unread: "The settings can't be read",
     /** By why they can't be read (`unreadSettingsHint`): of invalid values the daemon takes none, but the defaults. */
     unreadHint: {
-      invalid: `No weekly update; a box made or set up again gets 1 preview address and ${DEFAULT_BOX_MEMORY} GB`,
+      invalid: `No weekly update, no snapshots; a new box gets 1 preview address and ${DEFAULT_BOX_MEMORY} GB`,
       error: "What is saved stays as it is; what the boxes get isn't known right now",
     },
     reload: "Reload",
     restore: "Restore the default settings",
-    restoreHint: `Back to 1 preview address, no weekly update and ${DEFAULT_BOX_MEMORY} GB of memory per box`,
+    restoreHint: `Back to 1 preview address, ${DEFAULT_BOX_MEMORY} GB of memory, no weekly update, no snapshots`,
     resetDialog: {
       open: "Reset…",
       title: "Restore the Default Settings?",
       text: [
-        `The number of preview addresses goes back to 1, the weekly update is off, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again.`,
+        `The number of preview addresses goes back to 1, the weekly update and the hourly snapshots are off, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again, and their snapshots.`,
       ],
       confirm: "Restore Defaults",
       working: "Restoring…",
@@ -473,7 +473,7 @@ export const BOX_TEXTS = {
   removeTitle: (name: string) => `Delete ${quoted(name)}?`,
   /** What goes, with the option off and on (BX5): the project folder always stays, the option takes the box's chats and settings. */
   removeWhat: "The box is removed. Your files and chats stay.",
-  removeAllWhat: "The box, its chats and its settings are deleted. Your project folder stays.",
+  removeAllWhat: "The box, its chats, its settings and its snapshots are deleted. Your project folder stays.",
   removeData: "Also delete the box's chats and settings",
   removeDataHint: "This can't be undone",
   removeTypeName: (name: string) => `Type ${quoted(name)} to delete its chats and settings.`,
