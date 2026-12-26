@@ -12,6 +12,10 @@ checked at the stop and the plugin starts anew on the same data folder, as after
 per project, the leftover rounds and the renewal round; then a stop of its own. So S2-latest, S1-lost and
 S5-renew are checked in runs with a stop too.
 
+The model counts in how many runs each invariant had something to check: a session an operation had to end, a launch in
+an untrusted workspace, an answer that got lost. The model's test fails when one falls below its least share
+(`LEAST_SHARE`), so none holds only because the events never led to what it is about.
+
 The operations S1 speaks of are a panel revoke of a project, a stop, a connection change and a credential
 change (save or delete).
 
@@ -26,6 +30,7 @@ Sessions whose answer was lost are left to S1-lost.
 - model
 - "example: an assignment changed and changed back does not revoke a session that fits"
 - "example: a stop that runs out of time says so"
+- "example: a stop that ran out of time ends the session a start still asks for afterwards"
 - in `test/stop.test.ts`: "a stop whose read of the settings fails still revokes with the connection in use, logging in
   again", "a stop whose read of the settings says invalid still revokes with the connection in use, logging in again"
 
@@ -117,6 +122,7 @@ uses another one, judged by the settings at that start, not at the stop.
 
 A session is not revoked while every service it holds stayed assigned (`stillAssigned` in `shared/assignment.ts`) and
 nothing else (an operation, another connection) ended it.
+A stop also ends what a start still asks for after the stop's time ran out.
 A service added, in the settings or to a whole bundle in Infisical, revokes nothing, also when it takes the host of a
 service of another whole bundle: running agents keep their access, and the next launch gets it.
 *Reopen Agents* for added services fetches a session with them first, also with those assigned while it is fetched: when
@@ -131,6 +137,7 @@ Half the model's runs start with a session in use in each project, and its event
 - "example: services added in the settings and to a whole bundle in Infisical do not revoke a session"
 - "example: a launch that runs out of time during its workspace lookup does not stop renewals"
 - "example: an assignment changed and changed back does not revoke a session that fits"
+- "example: a stop that ran out of time ends the session a start still asks for afterwards"
 - `test/plugin.test.ts`: "S1-over: a service added to the assignment ends no running agent's access, and the next start
   gets it", "S1-over: a whole bundle added whose service takes a host from another bundle's ends no running agent's
   access", "S1-over: a service added to a bundle in Infisical ends no running agent's access, and a reopened agent gets

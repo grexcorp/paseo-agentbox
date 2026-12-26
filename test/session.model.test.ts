@@ -53,7 +53,12 @@ import { propertyOptions } from "./property";
  *
  * Since adding a service no longer ends a session, events also add one entry to a project's (random entries seldom hold
  * all the ones before), and half the runs start with a session in use in each project, so S1-over sees sessions that go
- * on: with the events alone, few launches got through their box and to a session before the last event.
+ * on.
+ *
+ * Every launch runs programs (the stand-in for Podman) before it asks for its session. The model waits for them before the
+ * next event (`World.quiet`), as it does for files; else the events had passed before most runs had a session at all, and
+ * the invariants held over nothing. `LEAST_SHARE` keeps count of that. Answers of Infisical get lost mostly where it
+ * matters: an event can lose only those to a new session or a revocation, which few of all answers are.
  */
 
 const params = propertyOptions({ seed: 20261203, numRuns: 400 });
@@ -193,8 +198,32 @@ const eventArb: fc.Arbitrary<ModelEvent> = fc.oneof(
 
 const eventsArb = fc.array(eventArb, { minLength: 1, maxLength: 24, size: "max" });
 
-/** Runs the property and answers in what share of its runs each invariant had something to check. */
-async function property(which: Set<Invariant>): Promise<Map<Invariant, number>> {
+/**
+ * In what share of the runs each invariant has something to check at the least (`World.tried`): about half of what 400
+ * runs came to, and less for the few that seldom do, whose number differs more from seed to seed. A change of the events
+ * or of the plugin that takes away what an invariant is about fails the model with this, where it would else go on
+ * holding over nothing.
+ */
+const LEAST_SHARE: Record<Invariant, number> = {
+  S1: 0.23,
+  "S1-known": 0.2,
+  "S1-strict": 0.07,
+  "S1-handout": 0.18,
+  "S1-stop": 0.01,
+  "S1-lost": 0.0025,
+  "S1-over": 0.09,
+  S2: 0.34,
+  "S2-latest": 0.37,
+  S3: 0.14,
+  "S3-asked": 0.14,
+  S4: 0.06,
+  "S5-renew": 0.37,
+  S6: 0.46,
+  S7: 0.02,
+};
+
+/** Runs the property and answers in how many of its runs each invariant had something to check. */
+async function property(which: Set<Invariant>): Promise<{ runs: number; tried: Map<Invariant, number> }> {
   const tried = new Map(ALL_INVARIANTS.map((inv) => [inv, 0]));
   let runs = 0;
   await fc.assert(
@@ -217,12 +246,19 @@ async function property(which: Set<Invariant>): Promise<Map<Invariant, number>> 
     }),
     params,
   );
-  return new Map([...tried].map(([inv, n]) => [inv, n / runs]));
+  return { runs, tried };
 }
 
 test("session model: S1, S2, S3, S4, S5-renew, S6 and S7 hold in full over random event sequences", async () => {
-  const tried = await property(new Set(ALL_INVARIANTS));
-  console.log(Object.fromEntries(tried), performance.now());
+  const { runs, tried } = await property(new Set(ALL_INVARIANTS));
+  // Fewer runs, set by hand, say too little about the shares.
+  if (runs < 400) return;
+  const seldom = ALL_INVARIANTS.filter((inv) => tried.get(inv)! / runs < LEAST_SHARE[inv]);
+  assert.deepEqual(
+    seldom.map((inv) => `${inv}: ${tried.get(inv)} of ${runs} runs`),
+    [],
+    "the events seldom lead to what these invariants are about, so that they hold says little",
+  );
 });
 
 // ---- The smallest cases found, as fixed examples ----

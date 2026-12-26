@@ -45,7 +45,7 @@ jobs:
 
   # The test files without a cost check, several at once, in parts (one job took 11 to 14 minutes). Each file is
   # in exactly one part (scripts/test-parts.mjs). For more parts, add a number here and change the parts of the job
-  # stress with it; one test of over four minutes (test/session.model.test.ts) sets how short a part can get.
+  # stress with it; the longest file sets how short a part can get.
   test-others-part:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
