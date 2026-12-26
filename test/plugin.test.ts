@@ -840,7 +840,7 @@ test("Check Again never passes the list from before off as new: it waits for its
   // It fails right after that answer: the app, which asks once more 3 seconds later, is told so, and no new read begins
   // for that, which would last as long and have the app ask for good.
   gates[6]!();
-  await settle();
+  await until(async () => !(await h.rpc("agentbox.catalog", {})).waiting, "the press's read failed");
   advance(3_000);
   const failed = await h.rpc("agentbox.catalog", {});
   assert.deepEqual([failed.error !== null, failed.waiting, gates.length], [true, false, 7]);

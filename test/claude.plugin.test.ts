@@ -919,7 +919,8 @@ test("C7: with the timed checks off no round is made for an account a waiting ag
     gateway.seen = [];
     for (let minutes = 0; minutes < 100; minutes += 10) {
       run.clock.advance(10 * MINUTE);
-      await settle();
+      const checking = async () => (await run.h.rpc("agentbox.claude.status", {})).checking;
+      await until(async () => !(await checking()), "no check is under way");
     }
     await waitAsLongAgain(0, { atLeastMs: 100 });
     assert.deepEqual(gateway.seen, [], model ?? "without a model of its own");
