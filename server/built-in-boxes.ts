@@ -34,8 +34,8 @@ import {
   attachmentIds,
   attachmentIdsOf,
   checkAttachmentFolders,
+  closeUploads,
   prepareAttachmentFolders,
-  unlistedUploads,
   sameAttachments,
   type AttachmentIds,
 } from "./attachment-folders";
@@ -2237,16 +2237,14 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Paseo's uploads folder, read-only on the same path, when it is a folder reached without links. In box mode both of
-   * Paseo's attachment folders, made and closed to mode 0300 first (`prepareAttachmentFolders`), with their identities
-   * for `ATTACHMENTS_FILE`; null outside box mode.
+   * Paseo's attachment folders as a box mounts them, read-only on their own paths. In box mode both, made and closed to
+   * mode 0300 first (`prepareAttachmentFolders`), with their identities for `ATTACHMENTS_FILE`. Outside it `uploads`
+   * alone, made and its list closed first (`closeUploads`), and null for the identities.
    */
   private async paseoMounts(): Promise<{ mounts: ReadOnlyMount[]; ids: AttachmentIds | null }> {
     if (this.boxMode) return prepareAttachmentFolders(this.attachmentOptions());
-    const uploads = await unlistedUploads(this.attachmentOptions(), "box new");
-    if ("folder" in uploads) return { mounts: [{ source: uploads.folder, target: uploads.folder }], ids: null };
-    this.options.log(logLine`box new: Paseo's uploads folder is ${uploads.why}, no box mounts it`);
-    return { mounts: [], ids: null };
+    const uploads = await closeUploads(this.attachmentOptions(), "box new", true);
+    return { mounts: uploads === null ? [] : [{ source: uploads, target: uploads }], ids: null };
   }
 
   private attachmentOptions() {
@@ -2273,12 +2271,12 @@ export class BuiltInBoxes {
   /**
    * Before each start behind the wrap in the box `name`, in box mode: Paseo's attachment folders checked, a mode other
    * than 0300 set back (`checkAttachmentFolders`), and a log line when the box mounts other folders than those there
-   * now, so it is to be set up again. Outside box mode only the list of `uploads` is closed again (`unlistedUploads`).
+   * now, so it is to be set up again. Outside box mode only the list of `uploads` is closed again (`closeUploads`).
    * Never throws.
    */
   async checkAttachments(name: string, hook: string): Promise<void> {
     if (!this.boxMode) {
-      await unlistedUploads(this.attachmentOptions(), hook);
+      await closeUploads(this.attachmentOptions(), hook);
       return;
     }
     const now = await checkAttachmentFolders(this.attachmentOptions(), hook);

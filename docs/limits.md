@@ -169,7 +169,8 @@ session with voice active gets the tools anyway (`generalEnabled || voiceActive`
 <a id="attachments"></a>
 
 Paseo keeps the files attached in the app in one folder for all projects. Outside box mode every box mounts `uploads`
-read-only, and the plugin takes the right to list it from everyone but the daemon's user. In box mode every built-in box
+read-only, and the plugin takes the right to list it from everyone but the daemon's user. A file in it opens in a box as
+far as the daemon's umask lets others read. In box mode every built-in box
 mounts Paseo's two attachment folders, `uploads` and `paseo-attachments`, read-only with mode `0300`, as Paseo 0.21.6
 keeps attachments only there and does not keep them apart by project (`file-upload/index.js` of `@getpaseo/server`;
 [Setup: Box mode: built-in boxes](setup.md#box-mode-built-in-boxes)). A box lists none of them, but two limits stay:

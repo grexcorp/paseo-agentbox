@@ -21,6 +21,8 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
+import fsPromises from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, join } from "node:path";
 import fc from "fast-check";
 import {
@@ -2591,6 +2593,47 @@ test("B29: outside box mode a box made before the first file was attached mounts
   assert.ok(!run().includes(mount));
   assert.equal(lstatSync(elsewhere).mode & 0o7777, 0o755);
   assert.ok(w.logs.includes("box new: Paseo's uploads folder is a link, no box mounts it"), w.logs.join("\n"));
+});
+
+test("B29: outside box mode a start leaves a link in place of Paseo's uploads folder as it is, and the log says so; where there is none, it makes none", async () => {
+  const w = world();
+  w.project("web");
+  const uploads = join(w.paseoHome, "uploads");
+  assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  rmSync(uploads, { recursive: true });
+  const before = w.logs.length;
+  await w.builtIn.checkAttachments("web", "agent.open.before");
+  assert.equal(existsSync(uploads), false);
+  assert.deepEqual(w.logs.slice(before), []);
+  const elsewhere = join(w.root, "elsewhere");
+  mkdirSync(elsewhere);
+  chmodSync(elsewhere, 0o755);
+  symlinkSync(elsewhere, uploads);
+  await w.builtIn.checkAttachments("web", "agent.open.before");
+  assert.equal(lstatSync(elsewhere).mode & 0o7777, 0o755);
+  assert.deepEqual(w.logs.slice(before), ["agent.open.before: Paseo's uploads folder is a link"]);
+});
+
+test("B29: outside box mode the log says that every box can list Paseo's uploads where the folder keeps its mode", async (t) => {
+  const w = world();
+  w.project("web");
+  const uploads = join(w.paseoHome, "uploads");
+  chmodSync(uploads, 0o755);
+  // A file system without modes of its own takes the call and keeps the mode; one of another kind refuses it.
+  for (const answer of [() => Promise.resolve(), () => Promise.reject(new Error("EPERM"))]) {
+    t.mock.method(fsPromises, "chmod", answer);
+    syncBuiltinESMExports();
+    const before = w.logs.length;
+    try {
+      await w.builtIn.checkAttachments("web", "agent.open.before");
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(w.logs.slice(before), [
+      "agent.open.before: Paseo's uploads folder keeps mode 0755, so every box can list it",
+    ]);
+  }
 });
 
 /** A `BuiltInBoxes` of the world `w` whose launches get the CA file `ca`, with its own log. */

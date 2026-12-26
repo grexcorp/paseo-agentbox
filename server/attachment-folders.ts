@@ -4,7 +4,7 @@ import { logLine, outside, type LogText } from "./log-text";
 import { mountable, type ReadOnlyMount } from "./podman-boxes";
 
 /*
- * Paseo's folders of attachments. Outside box mode only `uploads`, which no box can list (`unlistedUploads`, invariant
+ * Paseo's folders of attachments. Outside box mode only `uploads`, which no box can list (`closeUploads`, invariant
  * B29). In box mode both (invariant BM28; docs/security.md, "Box mode: the boundary between daemon and boxes"): `uploads`, where
  * Paseo keeps every file attached in the app and hands an agent its path (`uploads/upload_<UUID>/<name>`), and
  * `paseo-attachments`, where it writes an image for Codex (and for pi and omp with a model without image input) as
@@ -52,6 +52,26 @@ async function look(paseoHome: string, name: AttachmentFolder, uid: number | und
   return { ok: true, id: String(st.ino), mode: st.mode & 0o7777 };
 }
 
+/** `look`, with the folder made with `mode` first when it is missing. */
+async function lookOrMake(
+  paseoHome: string,
+  name: AttachmentFolder,
+  uid: number | undefined,
+  mode: number,
+): Promise<Seen> {
+  const seen = await look(paseoHome, name, uid);
+  if (seen.ok || seen.why !== "missing") return seen;
+  // Not recursive: Paseo's home is there, and only the folder itself is made.
+  await mkdir(join(paseoHome, name), { mode }).catch(() => undefined);
+  return look(paseoHome, name, uid);
+}
+
+/** The log line of a folder no box mounts, for what was seen there last. */
+function notMounted(hook: string, name: AttachmentFolder, seen: Seen): LogText {
+  const why = seen.ok ? "not to be closed" : seen.why === "missing" ? "not to be made" : seen.why;
+  return logLine`${outside(hook)}: Paseo's ${outside(name)} folder is ${outside(why)}, no box mounts it`;
+}
+
 /** A mode as a log line writes it: four octal digits. */
 export const octalMode = (mode: number): string => mode.toString(8).padStart(4, "0");
 const octal = (mode: number) => outside(octalMode(mode));
@@ -80,19 +100,13 @@ export async function prepareAttachmentFolders(
   const ids = noIds();
   for (const name of ATTACHMENT_FOLDERS) {
     const folder = join(paseoHome, name);
-    let seen = await look(paseoHome, name, uid);
-    if (!seen.ok && seen.why === "missing") {
-      // Not recursive: Paseo's home is there, and only the folder itself is made.
-      await mkdir(folder, { mode: ATTACHMENT_FOLDER_MODE }).catch(() => undefined);
-      seen = await look(paseoHome, name, uid);
-    }
+    let seen = await lookOrMake(paseoHome, name, uid, ATTACHMENT_FOLDER_MODE);
     if (seen.ok && seen.mode !== ATTACHMENT_FOLDER_MODE) {
       await chmod(folder, ATTACHMENT_FOLDER_MODE).catch(() => undefined);
       seen = await look(paseoHome, name, uid);
     }
     if (!seen.ok || seen.mode !== ATTACHMENT_FOLDER_MODE) {
-      const why = seen.ok ? "not to be closed" : seen.why === "missing" ? "not to be made" : seen.why;
-      log(logLine`box new: Paseo's ${outside(name)} folder is ${outside(why)}, no box mounts it`);
+      log(notMounted("box new", name, seen));
       continue;
     }
     mounts.push({ source: folder, target: folder });
@@ -134,31 +148,36 @@ export async function checkAttachmentFolders(options: AttachmentFoldersOptions, 
 const OTHERS_READ = 0o044;
 
 /**
- * Outside box mode: Paseo's `uploads`, made when it is missing, as a box mounts it, or why none does. A box reads there
- * as another user than the daemon, so with the list taken from group and others it opens a file only by its path, as in
- * box mode. Nothing else of the mode changes: the daemon, its owner, still lists it, and what Paseo closed stays closed.
- * `paseo-attachments` is not mounted: Paseo keeps it at 0700, so no box could read there. Never throws.
+ * Outside box mode, when a box is made or set up again (`make`): Paseo's `uploads` as the box mounts it, made when it
+ * is missing (Paseo makes it only with the first file attached, too late for the box), or null with a log line where it
+ * is a link, no folder or another owner's, which is left as it is. Before each start only the look, with the same line,
+ * and none where it is missing. A box reads there as another user than the daemon, so with the list taken from group and
+ * others it opens a file only by its path, as in box mode. Nothing else of the mode changes: the daemon, its owner,
+ * still lists it, and what Paseo closed stays closed. `paseo-attachments` is not mounted: Paseo keeps it at 0700, so no
+ * box could read there. Never throws.
  */
-export async function unlistedUploads(
+export async function closeUploads(
   options: AttachmentFoldersOptions,
   hook: string,
-): Promise<{ folder: string } | { why: LogText }> {
+  make = false,
+): Promise<string | null> {
   const { paseoHome, uid, log } = options;
   const folder = join(paseoHome, "uploads");
-  let seen = await look(paseoHome, "uploads", uid);
-  if (!seen.ok && seen.why === "missing") {
-    // Paseo makes it only with the first file attached, too late for a box made before.
-    await mkdir(folder, { mode: 0o711 }).catch(() => undefined);
+  let seen = make ? await lookOrMake(paseoHome, "uploads", uid, 0o711) : await look(paseoHome, "uploads", uid);
+  if (seen.ok && listable(seen)) {
+    await chmod(folder, seen.mode & ~OTHERS_READ).catch(() => undefined);
+    // Looked at again: a file system may take the call and keep its mode.
     seen = await look(paseoHome, "uploads", uid);
+    if (seen.ok && listable(seen))
+      log(logLine`${outside(hook)}: Paseo's uploads folder keeps mode ${octal(seen.mode)}, so every box can list it`);
   }
-  if (!seen.ok) return { why: outside(seen.why) };
-  const { mode } = seen;
-  if ((mode & OTHERS_READ) !== 0)
-    await chmod(folder, mode & ~OTHERS_READ).catch(() => {
-      log(logLine`${outside(hook)}: Paseo's uploads folder keeps mode ${octal(mode)}, so every box can list it`);
-    });
-  return { folder };
+  if (seen.ok) return folder;
+  if (make) log(notMounted(hook, "uploads", seen));
+  else if (seen.why !== "missing") log(logLine`${outside(hook)}: Paseo's uploads folder is ${outside(seen.why)}`);
+  return null;
 }
+
+const listable = (seen: { mode: number }): boolean => (seen.mode & OTHERS_READ) !== 0;
 
 /** The folders' identities now, changing nothing. Never throws. */
 export async function attachmentIds(options: Omit<AttachmentFoldersOptions, "log">): Promise<AttachmentIds> {

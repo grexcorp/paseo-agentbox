@@ -681,7 +681,7 @@ escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log
 user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
 --label=paseo-agentbox.run=<UUID> --label=paseo-agentbox.preview-port=<port>` (the UUID this one run's, B27),
 the fixed options, the box's memory (B44), `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
-as `/home/node`, Paseo's uploads folder (below) and the certificates of the launches' CA file when it is there read-only on their own paths,
+as `/home/node`, Paseo's uploads folder (below) and the certificates of the launches' CA file, when there are any, read-only on their own paths,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
 of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
@@ -725,10 +725,11 @@ not in Paseo's home and not in, at or above the box homes' folder; else none, wi
 The home is `<box homes>/<name>`, made by the daemon itself
 (0700); no `unshare` runs and no rights `exec`; of Paseo's home only its two attachment folders are mounted (invariant
 BM28).
-Outside box mode `uploads` is made when it is missing, and at each creation, *Set Up Again* and start group and others
-lose the right to list it and nothing else (mode `0755` becomes `0711`): a box reads there as another user than the
-daemon, so it opens a file only by its path. A link, no folder or another owner's folder in its place is neither followed
-nor changed nor mounted, with one log line; one whose mode can't be changed is mounted all the same, with a log line too.
+Outside box mode `uploads` is made when it is missing at a creation or *Set Up Again*.
+There and at each start group and others lose the right to list it and nothing else (mode `0755` becomes `0711`): a box
+reads there as another user than the daemon, so it opens a file only by its path.
+A link, no folder or another owner's folder in its place is neither followed nor changed nor mounted, with one log line;
+one that keeps its mode is mounted all the same, with a log line that every box can list it.
 The launches' CA file
 a setting names is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
 certificates read from it (`server/ca-file.ts`), each parsed and written anew. The file is read where it really lies
@@ -793,7 +794,10 @@ there, as above); *Set Up Again* runs it from the own image its build made.
 
 - "B29: outside box mode no box can list Paseo's uploads: group and others lose the list when a box is made and before
   each start, and nothing else changes", "B29: outside box mode a box made before the first file was attached mounts the
-  uploads folder too; a link in its place is neither followed nor changed nor mounted" (`test/built-in-boxes.test.ts`)
+  uploads folder too; a link in its place is neither followed nor changed nor mounted", "B29: outside box mode a start
+  leaves a link in place of Paseo's uploads folder as it is, and the log says so; where there is none, it makes none",
+  "B29: outside box mode the log says that every box can list Paseo's uploads where the folder keeps its mode"
+  (`test/built-in-boxes.test.ts`)
 - "B29 with a real Podman: outside box mode a box opens a file attached in Paseo by its path, and can't list what else is
   attached" (`test/box-mode/set-up-again.test.ts`)
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder on

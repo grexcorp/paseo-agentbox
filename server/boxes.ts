@@ -412,9 +412,8 @@ export class Boxes {
    * box mounts (its record's; while the box is being created, the one its creation mounts) and has a chat history name
    * no other box's project has (`BuiltInBoxes.historyFreeFor`), Podman passes the program
    * check, a missing box whose missing image the user never agreed to have built refuses (B38), any other missing one gets the creation job of *Create
-   * Box* (joined when under way; resolves once its mark is written; the neutral box none while `neutralHeld`), a worktree's transcripts are linked, and in box
-   * mode Paseo's attachment folders are as the box mounts them. `hook`
-   * names the start in the log.
+   * Box* (joined when under way; resolves once its mark is written; the neutral box none while `neutralHeld`), a worktree's transcripts are linked, and
+   * Paseo's attachment folders are closed again (`BuiltInBoxes.checkAttachments`). `hook` names the start in the log.
    */
   async prepareStart(hook: string, start: StartInBox): Promise<StartPrepared> {
     const { data, daemonEnv, log } = this.options;
@@ -487,7 +486,7 @@ export class Boxes {
     }
     // Claude keeps a worktree's transcripts under its working folder's name: Paseo finds them through this link.
     if (inWorktree) await this.builtIn.linkHistory(own, workdir);
-    // In box mode Paseo's attachment folders, as the box mounts them: a box being created sets them up itself.
+    // Paseo's attachment folders: a box being created closes them itself.
     if (!missing && mark !== "running") await this.builtIn.checkAttachments(box, hook);
     // The start may start the box, which has its limit of before then.
     this.memory.soon();
