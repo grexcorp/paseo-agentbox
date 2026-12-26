@@ -47,6 +47,7 @@ const ROOT = join(import.meta.dirname, "..");
 const PAGE = "client/connections-page.tsx";
 const PICKS = "client/connections-picks.tsx";
 const PICTURE = "client/connections-picture.tsx";
+const RESOURCES = "client/resources-picture.tsx";
 const FRAME = "client/connections-frame.tsx";
 const SPOTS = "client/connections-spots.ts";
 /** The dialogs that change a project's services and its account. */
@@ -1160,6 +1161,8 @@ function frame() {
   type Drawn = { tag: string; set: Record<string, unknown> };
   let drawn: Drawn[] = [];
   let hear: (event: { data: unknown }) => void = () => assert.fail("the page listens to nothing");
+  let next: ((now: number) => void) | null = null;
+  let now = 1_000;
   const svg = { append: (e: Drawn) => drawn.push(e), replaceChildren: () => (drawn = []) };
   const [, script] = /<script>([^]*)<\/script>$/.exec(FRAME_PAGE)!;
   runInNewContext(script!, {
@@ -1173,13 +1176,34 @@ function frame() {
     addEventListener: (what: string, f: typeof hear) => {
       if (what === "message") hear = f;
     },
+    requestAnimationFrame: (f: typeof next) => {
+      assert.equal(next, null, "it asks for one drawing at a time");
+      next = f;
+    },
   });
-  return { send: (data: unknown) => hear({ data }), drawn: () => drawn };
+  /** Lets `ms` pass, 20 ms from one drawing to the next, and says how many it asked for. */
+  const pass = (ms: number) => {
+    let drawings = 0;
+    for (const end = now + ms; now < end; now += 20) {
+      const draw = next;
+      next = null;
+      if (draw !== null) drawings++;
+      draw?.(now);
+    }
+    return drawings;
+  };
+  return { send: (data: unknown) => hear({ data }), drawn: () => drawn, pass };
 }
 
 test("the frame draws each picture it is sent whole: a line per curve in its colour, with the arrow of a message or the dot of a use, and nothing of the one before", () => {
-  const use: Curve = { line: [0, 1, 2, 1, 4, 5, 6, 5, 8, 5], color: "#101", arrow: null, dot: [8, 5] };
-  const message: Curve = { line: [0, 9, 2, 9, 4, 7, 6, 7, 6, 7], color: "#202", arrow: [8, 7, 6, 4, 6, 10], dot: null };
+  const use: Curve = { line: [0, 1, 2, 1, 4, 5, 6, 5, 8, 5], color: "#101", arrow: null, dot: [8, 5], stream: null };
+  const message: Curve = {
+    line: [0, 9, 2, 9, 4, 7, 6, 7, 6, 7],
+    color: "#202",
+    arrow: [8, 7, 6, 4, 6, 10],
+    dot: null,
+    stream: null,
+  };
   const { send, drawn } = frame();
   send({ curves: [use, message] });
   const line = (d: string, stroke: string) => ({ d, fill: "none", stroke, "stroke-width": 2.25 });
@@ -1201,6 +1225,62 @@ test("the frame draws each picture it is sent whole: a line per curve in its col
   assert.deepEqual(drawn(), []);
 });
 
+test("B45: a curve with a stream is a faint line as wide as that with dots that move at its speed; the next picture goes on where they are, and without speed or under Reduce Motion nothing moves", () => {
+  const line = [0, 1, 2, 1, 4, 5, 6, 5, 8, 5];
+  const flow = (width: number, speed: number): Curve => ({
+    line,
+    color: "#101",
+    arrow: null,
+    dot: null,
+    stream: [width, speed],
+  });
+  const { send, drawn, pass } = frame();
+  /** How far the dots of each line have moved along it. */
+  const at = () =>
+    drawn()
+      .filter(({ set }) => "stroke-dasharray" in set)
+      .map(({ set }) => -Number(set["stroke-dashoffset"]));
+  send({ curves: [flow(9, 0), flow(2, 0)] });
+  assert.deepEqual(
+    drawn().map(({ set }) => [set["stroke-width"], set["stroke-opacity"], set.stroke]),
+    [
+      [9, 0.28, "#101"],
+      [5, undefined, "#101"],
+      [2, 0.28, "#101"],
+      [3, undefined, "#101"],
+    ],
+  );
+  assert.equal(pass(1_000), 0, "what stands asks for no drawing");
+  // It gets to its speed little by little and then keeps it: 20 px a second, here over less than the way from dot to dot.
+  send({ curves: [flow(9, 20), flow(2, -20)] });
+  pass(200);
+  const [slow] = at();
+  assert.ok(slow! > 0 && slow! < 4, `${slow}`);
+  pass(6_000);
+  const way = (from: number, to: number) => (((to - from) % 26) + 26) % 26;
+  const before = at();
+  pass(1_000);
+  const after = at();
+  assert.ok(
+    Math.abs(way(before[0]!, after[0]!) - 20) < 0.5 && Math.abs(way(after[1]!, before[1]!) - 20) < 0.5,
+    `${before} ${after}`,
+  );
+  // Another picture, such as with another width: the dots stand where they stood, and a line that is gone is forgotten.
+  send({ curves: [flow(12, 20)] });
+  assert.deepEqual(at(), [after[0]]);
+  assert.ok(pass(100) > 0);
+  // Told to hold still they stand at once, and stay.
+  send({ curves: [flow(12, 20)], still: true });
+  const held = at();
+  assert.ok(pass(1_000) <= 1);
+  assert.deepEqual(at(), held);
+  // Without a curve there is nothing to draw.
+  send({ curves: [flow(12, 20)] });
+  send({ curves: [] });
+  assert.ok(pass(1_000) <= 1);
+  assert.deepEqual(drawn(), []);
+});
+
 test("N12: no name of a project or a service gets into the frame: its page is a fixed text, and all it is sent are the curves, which hold numbers and theme colours", () => {
   const source = parseSource(FRAME, code(FRAME));
   assert.equal(initializers(source, "FRAME_PAGE").length, 1);
@@ -1211,7 +1291,7 @@ test("N12: no name of a project or a service gets into the frame: its page is a 
   const sent = nodesIn(source).filter((n) => ts.isPropertyAccessExpression(n) && n.name.text === "postMessage");
   assert.deepEqual(
     sent.map((n) => printed(n.parent)),
-    ["frame.current?.postMessage({ curves })"],
+    ["frame.current?.postMessage({ curves, still })"],
   );
   // A curve's fields are numbers, but its colour, and every colour of the picture is one of the theme's.
   const place = parseSource("client/connections-place.ts", code("client/connections-place.ts"));
@@ -1226,14 +1306,34 @@ test("N12: no name of a project or a service gets into the frame: its page is a 
       ["color", "string"],
       ["arrow", "readonly number[] | null"],
       ["dot", "readonly number[] | null"],
+      ["stream", "readonly [ width: number, speed: number ] | null"],
     ],
   );
+  assert.deepEqual(initializers(component, "still").map(printed), ["useReduceMotion()"]);
   const picture = parseSource(PICTURE, code(PICTURE));
   const [colorOf] = initializers(picture, "colorOf");
   const colors = nodesIn(colorOf!).flatMap((n) => (ts.isCallExpression(n) ? [printed(n.expression)] : []));
   assert.deepEqual([...new Set(colors)].sort(), ["accountLineColor", "quietTextColor", "routeLineColor"]);
   const given = jsxIn(picture, "CurvesFrame").map((e) => [...e.attributes]);
   assert.deepEqual(given, [[["curves", "drawn()"]]]);
+  // The Resources screen's lines too: what a box is called says only which place its line leads to.
+  const resources = parseSource(RESOURCES, code(RESOURCES));
+  assert.deepEqual(
+    initializers(resources, "lineColor").map((f) =>
+      nodesIn(f).flatMap((n) => (ts.isCallExpression(n) ? [printed(n.expression)] : [])),
+    ),
+    [["routeLineColor", "meterColor"]],
+  );
+  assert.deepEqual(
+    jsxIn(resources, "CurvesFrame").map((e) => [...e.attributes]),
+    [[["curves", "drawn"]]],
+  );
+  assert.deepEqual(
+    nodesIn(initializers(resources, "ends")[0]!)
+      .filter((n) => ts.isReturnStatement(n))
+      .map(printed),
+    ["return [];", "return [ { side, at, color: lineColor(full, theme.colors), arrow: false, stream}];"],
+  );
 });
 
 test("N12: the frame is a picture and nothing else: behind the cards, never pressed, never read out or reached by the keyboard, with no address it may reach", () => {
@@ -1263,4 +1363,8 @@ test("N12: the frame is a picture and nothing else: behind the cards, never pres
   const picture = functionIn(PICTURE, "Picture");
   const row = jsxIn(picture, "View").find((e) => e.attributes.get("ref") === "frame");
   assert.equal(row!.children[0], "<CurvesFrame>");
+  const boxes = jsxIn(functionIn(RESOURCES, "ResourcesPicture"), "View").find(
+    (e) => e.attributes.get("ref") === "frame",
+  );
+  assert.equal(boxes!.children[0], "<CurvesFrame>");
 });

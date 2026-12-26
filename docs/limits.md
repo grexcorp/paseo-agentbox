@@ -14,6 +14,15 @@
 - A session holds at most 50 services, and an assignment at most 50 entries; a whole bundle counts as one.
 - Whole bundles are matched by name: after renaming a bundle in Infisical, switch it on again under its new name.
 - Assigned services and bundles that are no longer granted are left out of new sessions and listed in the panel.
+- <a id="paseos-reload"></a>Paseo's reload of a chat (its menu, or `paseo agent reload`) reads the whole conversation
+  before it answers. With Paseo 0.22.4 and Claude we measured 1 second for 40 MB, 3 for 120 MB, and 18 to 57 for 420 MB,
+  more on a busy computer; the CLI gives up after 60 seconds, while the reload goes on. So the plugin never reloads a
+  Claude chat to give it another session ([How an agent changes over](reference.md#what-it-does)).
+- The starts of an agent's process ask the plugin over a socket in its data folder. Linux takes no socket path over 107
+  bytes, and the plugin needs 9 of them for a moment: with a path of that folder longer than 86 bytes chats keep the session they were opened with, the log says so, and Paseo's
+  reload gives them another.
+- An agent's instructions name the services it had when its chat was opened. When they change, `AGENTBOX_SERVICES` in its
+  environment names those of its process.
 - A plugin reload or daemon restart ends all sessions. Paseo then reopens running agents before their next
   prompt with a new session; a running step is not interrupted.
 - The plugin sets `http.<address>.sslCAInfo` for Git, not `http.proxySSLCAInfo`. An `https://` proxy therefore
@@ -26,7 +35,7 @@
 - <a id="proxy-ca-in-a-box"></a>The proxy CA reaches a box when it is made or set up again. Press *Set Up Again* for each
   box made before the plugin had a CA, after a change of a file set by hand, and in box mode after every change; until
   then its agents don't trust the proxy's new certificate. Outside box mode a renewed CA the plugin fetched itself reaches
-  a box when the box is stopped and started again. The
+  a box when the box is stopped and started again, as *Restart* does. The
   connection test stores the CA it fetched from the saved proxy URL, also before the plugin has applied that URL.
 
 <a id="paseo-version-checked"></a>
@@ -233,6 +242,10 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
 - Chromium's sandbox is unchecked (Chromium is not in the box image); it most likely runs only with `--no-sandbox`.
 - Codex's own sandbox on Linux is unchecked in a box.
 - Processes, threads (Python, Node workers) and `npm` run as before (measured, and checked by invariant B31's test).
+- A box's memory limit ([Setup](setup.md#built-in-boxes)) is a ceiling for that box, not a share: the limits of all boxes
+  together may be more than the host has, and boxes that use it all at once slow the host down, until Linux ends programs, not
+  always the ones that took the most. Programs in a box still see the host's whole memory (`free`, `os.totalmem()`) and may plan
+  with it.
 - The box's network is always rootless Podman's pasta, also where `containers.conf` names slirp4netns: a host without
   a recent enough pasta cannot start a built-in box ([Setup](setup.md#built-in-boxes) names the release and what the
   box and the start say). `host.containers.internal` and its address 169.254.1.2 reach nothing on the host, and neither does the
@@ -240,6 +253,33 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
   reachable from a box, except DNS at Tailscale's service addresses (invariant BM36,
   [Setup](setup.md#box-mode-the-network-guard)). Without the guard, a box
   reaches each of the host's addresses outside loopback where something listens.
+- A file that shared its content with another one through a hard link is a copy of its own there ([Setup](setup.md#built-in-boxes)),
+  with its content, mode and times but without its extended attributes, such as a comment set with `setfattr` or an access list set
+  with `setfacl`: Node can neither read nor write those. Without its access list, the file's group may do what the list allowed
+  others at most. To keep them, give the file such a copy yourself before you press *Create Box*:
+  `cp --preserve=all -- file file.own && mv -f -- file.own file`.
+
+## Files of a box
+
+What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
+
+- **Files over 100 MB** go neither up nor down. A file goes in parts of 1 MB, each its own call, so a large one takes a while.
+- **Whole folders** can't be downloaded or uploaded as they are. For a download select the folder and press *Compress…*, then download
+  the archive.
+- **Much to compress:** an archive has to be done within about 12 seconds, else nothing of it is kept. Pack larger folders in a
+  terminal of the box (`tar czf shop.tar.gz shop`). A file that changes meanwhile is packed as it was read.
+- **Moving** goes only within one of the box's folders: from the project to the home, download and upload, or use a terminal.
+  A folder mounted from another disk below them counts as another one too.
+- **Paseo's phone app** gives a plugin no way to pick or save a file: there the screen lists, renames, moves, compresses and deletes,
+  and says that uploads and downloads need Paseo in a browser.
+- **A box that is stopped** shows no files: the box itself reads them, so it has to run.
+- **An upload cut off half way** (the app closed, the connection lost) leaves a hidden file `.agentbox-upload-…` beside its place. The
+  next upload into that folder a day later or more removes it; you can delete it sooner. The same goes for an archive.
+- **A name that is no readable text** (not UTF-8) is only counted. Rename such a file in a terminal of the box.
+- **More than 1000 entries in one folder:** the first 1000 are listed, folders first, then by name. *Select All* marks only those.
+- **At a rename, move or upload in the same moment** as a program of the box makes a file of that name, what is there stays; only on a file
+  system without hard links, and for a file that belongs to another user, a very short moment is left in which the other file is
+  replaced.
 
 ## Box mode: what the network guard costs
 

@@ -53,7 +53,7 @@ and by everything it installs. So it does not lie there.
 [Infisical Agent Vault](https://infisical.com/docs/documentation/platform/agent-vault/overview) is a product of its own:
 Infisical keeps the tokens, and a proxy that you run outside the boxes adds them to the requests. The agent gets a
 **session**, a pass that ends by itself and is good only at the proxy. Agentbox fetches the session, hands it to the
-project's agents, renews it, and has it revoked when you change what the project may use.
+project's agents, renews it, and has it revoked when you take away a service it holds.
 
 What stays true: within its session an agent can **use** a service, with all that the token behind it allows. A session
 keeps the token from being taken away, not from being used wrongly. So give the token itself only the rights it needs.

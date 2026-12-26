@@ -1,12 +1,14 @@
 import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
+import { DEFAULT_BOX_MEMORY, memoryOf, type MemoryChoice } from "../shared/box-memory";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
+import type { Resources } from "../shared/resources";
 import type { BoxesResult } from "../shared/rpc";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { boxNameOf } from "../shared/boxes";
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
-import { BoxSnapshots, type SnapshotSettings } from "./snapshots";
+import { BoxFiles } from "./box-files";
 import { BoxImage } from "./box-image";
 import {
   CREATE_IMAGE_FAILED,
@@ -16,6 +18,9 @@ import {
   networkLost,
   sessionHolds,
 } from "./box-lock";
+import { BoxMemoryLimits } from "./box-memory";
+import { BoxResources } from "./box-resources";
+import { BoxSnapshots, type SnapshotSettings } from "./snapshots";
 import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
 import { BoxWeekly } from "./box-weekly";
@@ -33,9 +38,10 @@ import { checkProgram } from "./program-check";
 
 /*
  * The built-in boxes behind one interface: what callers do with them. Read the Boxes tab's answer, start an action,
- * build the image, and prepare a start in a box (which creates a missing box). Inside: the one Podman runner
- * (`server/box-command.ts`) that takes only Podman's own argvs (`server/podman-boxes.ts`), and the internal seams of
- * the list (`server/box-source.ts`), the jobs (`server/box-actions.ts`), the steps of a box (`server/built-in-boxes.ts`),
+ * build the image, read and change the files in a box, and prepare a start in a box (which creates a missing box).
+ * Inside: the one Podman runner (`server/box-command.ts`) that takes only Podman's own argvs
+ * (`server/podman-boxes.ts`), and the internal seams of the list (`server/box-source.ts`), the jobs
+ * (`server/box-actions.ts`), a box's files (`server/box-files.ts`), the steps of a box (`server/built-in-boxes.ts`),
  * its lock (`server/box-lock.ts`), the image (`server/box-image.ts`) and the host's own files (`server/own-files.ts`).
  * Every file outside these imports only this one (`test/boxes-interface.tree.test.ts`); the code that runs the host's
  * own programs (`server/setup-facts.ts`, `server/box-mode-setup.ts`) gets the runner as `Boxes.command`.
@@ -79,6 +85,12 @@ export interface BoxesOptions {
   caFile: () => Promise<CaFileNow>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
+  /** How much memory the boxes may use, as saved now; null, or left out, while that can't be read. Never rejects. */
+  memory?: (() => Promise<MemoryChoice | null>) | undefined;
+  /** The host's memory in bytes, for tests; read by default. */
+  hostMemory?: (() => number) | undefined;
+  /** Where the kernel shows the control groups (`server/box-cgroup.ts`), for tests; its own folder by default. */
+  cgroups?: string | undefined;
   /** Whether the boxes are updated every week, as saved now; null, or left out, while that can't be read. */
   weekly?: (() => Promise<boolean | null>) | undefined;
   /** Whether snapshots are taken by themselves and what they may take, as saved now; null while that can't be read. */
@@ -139,12 +151,38 @@ export interface StartInBox {
   forFile: boolean;
 }
 
+/** A folder the box of a project mounts, as the box names it (`folder`), and where it lies, links resolved (`at`). */
+export interface MountedFolder {
+  project: ProjectFolder;
+  box: string;
+  folder: string;
+  at: string;
+}
+
+/**
+ * The project whose box mounts the folder `real` (links resolved), and that folder as its box names it; the deepest one of
+ * `mounted` (`Boxes.mounted`), null for none. Only the folder's own place counts, never what its `.git` says. Pure.
+ */
+export function projectAt(
+  real: string,
+  mounted: readonly MountedFolder[],
+): { project: ProjectFolder; box: string; cwd: string } | null {
+  let found: MountedFolder | null = null;
+  for (const one of mounted) {
+    if (real !== one.at && !inside(real, one.at)) continue;
+    if (found === null || one.at.length > found.at.length) found = one;
+  }
+  return found && { project: found.project, box: found.box, cwd: join(found.folder, real.slice(found.at.length)) };
+}
+
 /** The built-in boxes: one object, made once by the plugin. */
 export class Boxes {
   /** The one runner of Podman; only the setup's host programs get it from here. */
   readonly command: BoxCommand;
   /** The box image's line and build; the setup checklist reads it. */
   readonly image: BoxImage;
+  /** The files in a box, for the Files screen (B43). */
+  readonly files: BoxFiles;
   /** The boxes' snapshots (B46). */
   readonly snapshots: BoxSnapshots;
   private readonly tools: NewestTools | undefined;
@@ -153,6 +191,8 @@ export class Boxes {
   private readonly actions: BoxActions;
   private readonly updates: BoxUpdates;
   private readonly weekly: BoxWeekly;
+  private readonly resources: BoxResources;
+  private readonly memory: BoxMemoryLimits;
   private swaps: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: BoxesOptions) {
@@ -168,6 +208,18 @@ export class Boxes {
     // A box is up to date when it runs from the image boxes start from now, with an own Containerfile its own image,
     // unless npm has newer tools than at its build.
     this.source = new BoxSource({ command, currentImage: (failed) => this.image.currentId(failed), log, ...timing });
+    this.resources = new BoxResources({ command, source: this.source, log, cgroups: options.cgroups });
+    const choice = options.memory ?? (async () => null);
+    this.memory = new BoxMemoryLimits({
+      command,
+      source: this.source,
+      choice,
+      podman: () => podmanOnPath(daemonEnv.PATH).catch(() => false),
+      lifetime,
+      log,
+      hostMemory: options.hostMemory,
+      cgroups: options.cgroups,
+    });
     // Set Up Again builds the image through the image line's build.
     this.builtIn = new BuiltInBoxes({
       command,
@@ -177,11 +229,16 @@ export class Boxes {
       profile,
       caFile,
       previews,
+      memory: async (name) => {
+        const chosen = await choice();
+        return chosen === null ? DEFAULT_BOX_MEMORY : memoryOf(chosen, name);
+      },
       endBackground: options.endBackground,
       dropSnapshots: (name, drop) => this.snapshots.drop(name, drop),
       log,
       own,
     });
+    this.files = new BoxFiles({ command, record: (name) => this.builtIn.record(name), log });
     this.snapshots = new BoxSnapshots({
       command,
       folders: (name) => this.builtIn.snapshotFolders(name),
@@ -197,7 +254,11 @@ export class Boxes {
       builtIn: this.builtIn,
       stateFolder: (name) => boxStateFolder(data, name),
       log,
-      ended: (job, outcome) => this.updates.ended(job, outcome),
+      ended: (job, outcome) => {
+        this.updates.ended(job, outcome);
+        this.resources.changed();
+        this.memory.ended(job.name);
+      },
       ...timing,
     });
     this.updates = new BoxUpdates({
@@ -245,10 +306,16 @@ export class Boxes {
       ),
     );
     const weekly = await this.weekly.answer();
+    const memory = await this.memory.answer(list.boxes.filter((box) => box.state === "running").map((box) => box.name));
     // With the jobs in one step, so a box is never shown as waiting beside its running update.
     const updates = await this.updates.answer();
     const jobs = this.actions.list();
-    return { ...list, boxes, jobs, starter, image, attachmentsOld, homesWithoutRecord, updates, weekly };
+    return { ...list, boxes, jobs, starter, image, attachmentsOld, homesWithoutRecord, updates, weekly, memory };
+  }
+
+  /** What the host and each running box use now, for the *Resources* screen. Never throws. */
+  resourcesNow(): Promise<Resources> {
+    return this.resources.answer();
   }
 
   /**
@@ -269,9 +336,10 @@ export class Boxes {
     return this.updates.begin();
   }
 
-  /** The boxes' settings were saved: whether the weekly update is on is read anew. */
+  /** The boxes' settings were saved: whether the weekly update is on is read anew, and the running boxes get their memory. */
   settingsChanged(): void {
     this.weekly.changed();
+    this.memory.changed();
   }
 
   /**
@@ -287,6 +355,8 @@ export class Boxes {
   async settled(): Promise<void> {
     await this.tools?.settled();
     await this.weekly.settled();
+    await this.resources.settled();
+    await this.memory.settled();
     await this.updates.settled();
     await Promise.all([this.actions.settled(), this.swaps]);
     await this.snapshots.settled();
@@ -324,15 +394,11 @@ export class Boxes {
   }
 
   /**
-   * The project of `projects` whose box mounts the folder `real` (links resolved), and that folder as its box names it:
-   * in the project folder, or in the worktrees folder the box's record names. The deepest one, null for none. Only the
-   * folder's own place counts, never what its `.git` says. Never throws.
+   * The folders the boxes of `projects` mount: each project's own, and the worktrees folder its box's record names. Reads
+   * every record; without those that are not there. Never throws.
    */
-  async projectAt(
-    real: string,
-    projects: readonly ProjectFolder[],
-  ): Promise<{ project: ProjectFolder; box: string; cwd: string } | null> {
-    let found: { project: ProjectFolder; box: string; cwd: string; depth: number } | null = null;
+  async mounted(projects: readonly ProjectFolder[]): Promise<MountedFolder[]> {
+    const mounted: MountedFolder[] = [];
     for (const project of projects) {
       const { rootPath } = project;
       const box = boxNameOf(rootPath);
@@ -341,12 +407,10 @@ export class Boxes {
       const worktrees = "notThis" in own ? null : (own.record?.worktrees ?? null);
       for (const folder of [rootPath, worktrees]) {
         const at = folder === null ? null : await realpath(folder).catch(() => null);
-        if (folder === null || at === null || (real !== at && !inside(real, at))) continue;
-        if (found === null || at.length > found.depth)
-          found = { project, box, cwd: join(folder, real.slice(at.length)), depth: at.length };
+        if (folder !== null && at !== null) mounted.push({ project, box, folder, at });
       }
     }
-    return found;
+    return mounted;
   }
 
   /**
@@ -457,6 +521,8 @@ export class Boxes {
     if (inWorktree) await this.builtIn.linkHistory(own, workdir);
     // In box mode Paseo's attachment folders, as the box mounts them: a box being created sets them up itself.
     if (!missing && mark !== "running") await this.builtIn.checkAttachments(box, hook);
+    // The start may start the box, which has its limit of before then.
+    this.memory.soon();
     // An agent goes to work: a snapshot of how it finds the box, when they are taken by themselves. The start never waits.
     if (folder !== null && !start.forFile) this.snapshots.begun(box);
     return { ok: true, podman: podman.path, startThrough: scope.through, inWorktree };

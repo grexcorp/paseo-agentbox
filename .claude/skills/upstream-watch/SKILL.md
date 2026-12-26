@@ -75,8 +75,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   SDK update or a changed call is compared there; the stop and its time
   budget; `PASEO_HOME` and the data folder (`server/data-dir.ts`); the client hooks and UI components, several
   `addSettingsScreen` shown as tabs and `openSettings(<id>)` (the Overview's tiles and the Connections page's jumps),
-  `addScreen`, `openScreen`, `addSidebarFooterItem` and `addCommandCenterItem` (the threads screen and the Connections
-  page), and `layout.compact` of a settings screen's props. Two limits
+  `addScreen`, `openScreen`, `addSidebarFooterItem` and `addCommandCenterItem` (the threads screen, the Connections
+  page and the Resources screen, which has no row in the sidebar's footer), and `layout.compact` of a settings screen's props. Two limits
   of Paseo's own components are written in `docs/reference.md` ("Two things there are laid out by Paseo"):
   `SettingsRow` lays out a pill given to it itself, also on a phone, and `SettingsSelect` takes options as plain
   text only, so the Claude accounts tab's project picker shows no account mark. A row that lets a child pill be
@@ -89,6 +89,15 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   the revision shown answers false rather than throwing (a rejection is still caught and said); `reset` answers
   whether it took and is not promised never to throw (a rejection is caught and said). A new state, or a change
   of what `save` and `reset` answer, is a question for both functions.
+- **Paseo, the Files screen** (`client/box-files-screen.tsx`, `client/box-files-transfer.ts`, invariant B43): a screen
+  (`addScreen`) opened with `openScreen` and `params` (`box`, the box's name), which the web app shows in the page's
+  address, so nothing secret goes in there; `layout.platform` is `"web"` in a browser and in the desktop app and `"ios"`
+  or `"android"` in the phone app. Only on `"web"` the screen picks files with the page's own file dialog (an `input`
+  made by the script) and saves them with a link to a `Blob`, as the SDK has neither (what could replace it:
+  `plugin-files` in "Chances"). A page that forbids either (a sandboxed frame for plugins, a content security policy
+  without `blob:`) is a finding. The daemon ends a connection from which nothing came for `APPLICATION_SOCKET_LEASE_MS`
+  (45 s, `packages/server/src/server/websocket/physical-socket.ts` as of 0.22.4): a file goes in parts of
+  `FILE_PART_BYTES`, each a message of its own, so a slow connection stays; a much shorter time asks for smaller parts.
 - **Paseo CLI** (`server/paseo-cli.ts`, docs/setup.md "Paseo CLI"): the program `paseo` on the daemon's `PATH`
   (`packages/cli/bin/paseo`, which runs `node`); `schedule ls --json`, `schedule delete <id> --json` and
   `schedule create --cwd --cron [--timezone] --provider --mode --expires-in <n>s --no-archive-on-finish --name
@@ -110,7 +119,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   request before it aborts it (`REQUEST_TIMEOUT_MS`, 30 s in `packages/server/src/server/plugins/runtime.ts`
   as of 0.21.6): the action RPC answers at once and runs Podman as a job, since `new` and `renew` take
   minutes; a limit below about 5 s would cut off the boxes list (its Podman run may take 5 s); `useProjects` with `groupBy`
-  (`client/tab-projects.ts`, for the Boxes tab and the Connections page) and
+  (`client/tab-projects.ts`, for the Boxes tab, the Connections page and the Resources screen) and
   the project snapshot's `rootPath` (a project's box is the last folder of its path) and `displayName` (the row
   titles); `openExternalUrl` (opens a box's preview, after the plugin's own `https:` check, and the docs pages the
   setup's steps lead to); `Modal` with `Modal.Content`, `TextInput` and `SettingsSwitch` from
@@ -120,8 +129,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   (`createCardRowGeometry`, `CONTROL_HEIGHTS` with its size `sm`, both in `control-geometry.ts`, and
   `controlSizingForLayout` in `control-sizing.ts`; ours in `client/shapes.ts`), and `PressRow`'s build, a press area
   under the row's content;
-  `SettingsSelect` as a controlled select (More's Profile and Memory: it shows the `value` it is given and
-  only reports a choice, so the box's value stays shown until the list changes); `useSettings`
+  `SettingsSelect` as a controlled select (the boxes' settings: it shows the `value` it is given and
+  only reports a choice, so the saved value stays shown until another one is saved); `useSettings`
   with a save against the revision shown, for the tab's own groups (host scope, `box-groups`) and the sections
   folded on this device (device scope: kept per installation, shared across hosts, so keyed by host ID), and
   its `reset` (clears groups that cannot be read). Project IDs (`ProjectRef.id` from `useProjects`, made as
@@ -281,7 +290,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   started otherwise, from elsewhere, under a title or with its record reshaped, or a terminal without a command that
   no longer goes through the hook is a finding.
 - **Paseo, Connections page** (`client/connections-*.ts*`, `index.client.tsx`): a screen of Paseo's main window with a
-  row in the sidebar's footer and an entry in the command center. Its curves are drawn in `HtmlFrame` from
+  row in the sidebar's footer and an entry in the command center. Its curves, and the lines of the Resources screen
+  (`client/resources-picture.tsx`), are drawn in `HtmlFrame` from
   `@getpaseo/plugin/client/ui` (`client/connections-frame.tsx`, the only user). The plugin relies on these: the page given
   as `html` is loaded once and gets what `postMessage` of the frame's ref sends, `onLoad` says when it can; without
   `csp` the frame may reach no address; it is drawn transparent; an app without `HtmlFrame` gives `undefined`, and the
@@ -295,7 +305,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   (`compiler-build.ts`: the plugin SDK, `react`, `react/jsx-runtime`, `react-native`, `zod`,
   `@tanstack/react-query`), since anything else would be bundled.
 - **Paseo, project icon** (`ProjectMark` in `client/visuals.tsx`, the only user; the Boxes, Connections and Scheduled
-  runs tabs and the threads screen): `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on
+  runs tabs, the threads screen and the Resources screen): `ProjectIcon` from `@getpaseo/plugin/client/ui`, which Paseo has from 0.21.0 on
   (on an older Paseo it is `undefined` and the tabs would fail to draw; `paseo-plugin.json` asks for a later one). Its
   props: `project` (a `ProjectRef` from `useProjects`, of which it reads `hostId` and `id`), `size` (16 by default;
   the plugin passes `PROJECT_MARK.size` at its type scale), `displayName` and `testID`, and no accessibility props. It
@@ -495,6 +505,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   boxes"). When `containers/container-libs` has a newer `common/v*` tag, put its `common/pkg/seccomp/seccomp.json`
   in place of `test/fixtures/podman-seccomp-common-v0.70.0.json` (new name, and the name in `test/box-seccomp.test.ts`)
   in a throwaway copy and run that test: what it shows beyond the three changes is a finding.
+- **Podman's control groups and `update`** (not watched by the script; check by hand when Podman has a new major version):
+  the boxes' memory (`server/box-memory.ts`) and the *Resources* screen (`server/box-resources.ts`) take a box's control
+  group from `podman container inspect` (`server/box-cgroup.ts`: `.State.CgroupPath`, which ends at the `libpod-<id>` group
+  that has the limits; it names the boxes it finds also when one is missing and it ends with an error), read the kernel's
+  `memory.stat` (`anon`, `shmem`), `memory.max` and `cpu.stat` (`usage_usec`) there, and change a running box with
+  `podman update --memory --memory-swap --pids-limit`. `test/box-mode/memory.test.ts` runs them with the Podman of the
+  CI's runner.
 - **Infisical:** every call, field, limit and error code in `docs/infisical-api.md`; the universal-auth login and
   its rate limits; the variables a launch gets (`server/env.ts`).
 - **Infisical, the form of a client ID and secret** (`server/credentials.ts`, docs/infisical-api.md "Client ID and
@@ -535,6 +552,9 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
   invite-only relay), so the first release that ships them is the signal. Own part: the plugin's own
   checks in place of the caller, `server/paseo-cli.ts` (never `PASEO_AGENT_ID`) and the RPC limits in
   `docs/security.md`.
+- `plugin-files`: search `pickFile`, `saveFile` (the SDK gives a plugin a way to pick or save a file on the reader's
+  device, also in the phone app). Own part: `pickFiles` and `saveFile` in `client/box-files-transfer.ts`, and the
+  sentence that the phone app has neither (`docs/limits.md`, "Files of a box").
 
 ## A run
 

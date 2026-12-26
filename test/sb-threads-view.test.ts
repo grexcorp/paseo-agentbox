@@ -159,7 +159,7 @@ test("the legend: each state's word and what it means, in the order of a thread'
     { word: "Busy", meaning: "The agent is working on the message or a reply." },
     {
       word: "Needs a look",
-      meaning: "The agent stopped and has not marked the thread done. Open it to see where it stands.",
+      meaning: "The agent stopped and hasn't marked the thread done. Open it to see where it stands.",
     },
     { word: "Done", meaning: "The agent marked its last reply as done." },
     { word: "Not working", meaning: "The agent's last turn failed. Open it to see why." },

@@ -21,6 +21,7 @@ import {
   runRefusal,
 } from "../../server/podman-boxes";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
+import { DEFAULT_BOX_MEMORY } from "../../shared/box-memory";
 import { until } from "../harness";
 import { tempDir } from "../temp-dir";
 import { NODE_IMAGE, sh, testPreviewPort } from "./daemon";
@@ -63,6 +64,7 @@ test("B27 with a real Podman, the host user's and its socket: a taken name and a
         readOnly: [],
         image: BOX_IMAGE,
         port,
+        memory: DEFAULT_BOX_MEMORY,
         previews: 1,
         seccomp,
       });

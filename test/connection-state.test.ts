@@ -564,8 +564,10 @@ test("a test the plugin did not answer stands until the services are read after 
   assert.equal(row({ ...known, fetchedAt: daemonTime(60_000) }, null, last, SET_UP).title, "Connected");
   // Where no list is known, or an older one, it is of now.
   for (const cat of [undefined, { ...CONNECTED, fetchedAt: null }, CONNECTED]) {
-    const age = Date.now() - Date.parse(unanswered(null, {}, cat).ranAt);
-    assert.ok(age >= 0 && age < 60_000, `${age}`);
+    const before = Date.now();
+    const ranAt = Date.parse(unanswered(null, {}, cat).ranAt);
+    const after = Date.now();
+    assert.ok(before <= ranAt && ranAt <= after, `${before} <= ${ranAt} <= ${after}`);
   }
 });
 
@@ -685,7 +687,7 @@ test("Connect: when only the settings can't be written the row says so, and anot
   assert.deepEqual(pair, { clientId: "", clientSecret: "" });
   assert.deepEqual(connectRow(first.trouble, null), {
     title: "Everything works, but it isn't saved yet",
-    line: "The settings could not be written",
+    line: "The settings couldn't be written",
     wrong: true,
     button: "Try Again",
     disabled: false,
@@ -734,7 +736,7 @@ test("a pair typed in place of files the user manages stays typed until the sett
   const pair = typedPair();
   const first = await connect(ADDRESSES, pair, locked.steps, true);
   assert.deepEqual([locked.calls, pair], [["test", "passed", "store", "write"], typedPair()]);
-  assert.deepEqual([first.trouble?.text, first.stored], ["The settings could not be written", null]);
+  assert.deepEqual([first.trouble?.text, first.stored], ["The settings couldn't be written", null]);
   const again = daemon(PASSED);
   assert.deepEqual(await connect(ADDRESSES, pair, again.steps, true), { trouble: null, stored: FILES });
   assert.deepEqual([again.calls, pair], [["test", "passed", "store", "write"], { clientId: "", clientSecret: "" }]);
@@ -790,7 +792,7 @@ test("a press that fails after its tab was left is told in a toast: what did not
   );
   assert.equal(
     await told(CONNECT_ROWS.instead, PASSED, { writes: false }),
-    "The new client ID and secret aren't in use. The settings could not be written.",
+    "The new client ID and secret aren't in use. The settings couldn't be written.",
   );
   // A message of the daemon that is a sentence already keeps its one full stop.
   const own = { at: "save", field: null, text: "It failed.", alone: "It failed." } as const;

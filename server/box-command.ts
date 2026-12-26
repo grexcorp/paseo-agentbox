@@ -221,9 +221,9 @@ export class BoxCommand {
    * Runs Podman with `argv` (the steps of `server/built-in-boxes.ts` too): never after the stop; Podman not on the PATH
    * is `unavailable`. An argv that starts a box's network runs in a scope of its own where the daemon's restart would
    * end it (`podmanScope`), never without one that is needed. Its output as read, for the caller only; the error output
-   * of an `exec` is a box's own and never read.
+   * of an `exec` is a box's own and never read. `input` is what the program reads on its input, which is closed without.
    */
-  async podman(argv: PodmanArgv, limits: RunLimits): Promise<RunResult> {
+  async podman(argv: PodmanArgv, limits: RunLimits, input?: Buffer): Promise<RunResult> {
     if (this.stopped) return STOPPED;
     const notOnPath: RunResult = {
       ok: false,
@@ -239,10 +239,8 @@ export class BoxCommand {
     const asked = startsNetwork(argv) ? await this.scoped(argv) : { program: PODMAN, argv };
     if ("ok" in asked) return asked;
     if (this.stopped) return STOPPED;
-    const end = await this.start(asked.program, asked.argv, allowed, {
-      ...limits,
-      stderr: limits.stderr && argv[0] !== "exec",
-    });
+    const stderr = limits.stderr && argv[0] !== "exec";
+    const end = await this.start(asked.program, asked.argv, allowed, { ...limits, stderr }, input);
     if (end.kind === "cannotStart" && end.code === "ENOENT") return notOnPath;
     return runResult(end, limits);
   }
@@ -358,11 +356,12 @@ export class BoxCommand {
     argv: readonly string[],
     allowedEnv: readonly string[],
     limits: RunLimits,
+    input?: Buffer,
   ): Promise<GroupRunEnd> {
     const { timeoutMs, stderr, maxBytes, whenOver } = limits;
     const deadline = this.lifetime.deadline(timeoutMs);
     const { end } = await this.run(
-      { program, argv, allowedEnv, stderr: stderr && "tail", deadline, maxBytes, whenOver },
+      { program, argv, allowedEnv, input, stderr: stderr && "tail", deadline, maxBytes, whenOver },
       this.options.daemonEnv,
     );
     deadline.release();

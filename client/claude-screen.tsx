@@ -31,7 +31,7 @@ import {
   accountEdit,
   accountOptions,
   accountRows,
-  ACCOUNTS_INFO,
+  accountsInfo,
   ADD_ROW,
   AT_THE_LIMIT_INFO,
   checkedLine,
@@ -297,7 +297,7 @@ function Accounts({
         ]),
   ];
   return (
-    <InfoSection title="Accounts" info={ACCOUNTS_INFO} action={again} lines="paseo" theme={theme}>
+    <InfoSection title="Accounts" info={accountsInfo(values.probe)} action={again} lines="paseo" theme={theme}>
       {first.length === 0 ? null : <List rows={first} next="advice" lines="paseo" theme={theme} />}
       <List
         rows={[

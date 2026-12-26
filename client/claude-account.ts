@@ -12,7 +12,7 @@ import {
 } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { gatewayUrlProblem, type ClaudeAccount, type ClaudeSettings } from "../shared/claude-settings";
-import { checkErrorText, limitNotice, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
+import { checkErrorText, limitNotice, NO_GATEWAY, notChecked } from "../shared/claude-texts";
 import { clock } from "./clock";
 import type { Tone } from "./colors";
 import type { PillWord } from "./ui-texts";
@@ -74,18 +74,18 @@ function standingOf(state: AccountState, gateway: boolean): Standing {
   }
 }
 
-function reasonOf(state: AccountState, gateway: boolean, now: number): AccountJudgement["reason"] {
+function reasonOf(state: AccountState, gateway: boolean, timed: boolean, now: number): AccountJudgement["reason"] {
   if (!gateway) return { text: NO_GATEWAY, tone: "warning" };
   switch (state.kind) {
     case "limited": {
       // In the pill's colour: red only where a failed check came after the limit (`standingOf`).
       const failed = failedCheck(state);
-      return { text: limitNotice(`at ${clock(state.until, now)}`, failed), tone: failed ? "danger" : "warning" };
+      return { text: limitNotice(`at ${clock(state.until, now)}`, failed, timed), tone: failed ? "danger" : "warning" };
     }
     case "error":
-      return { text: checkErrorText(state.error, state.status), tone: "danger" };
+      return { text: checkErrorText(state.error, state.status, timed), tone: "danger" };
     case "unknown":
-      return { text: NOT_CHECKED, tone: "warning" };
+      return { text: notChecked(timed), tone: "warning" };
     case "ok":
       return null;
   }
@@ -118,7 +118,7 @@ export function accountJudge(
       state,
       standing,
       pill: PILLS[standing],
-      reason: reasonOf(state, gateway, now),
+      reason: reasonOf(state, gateway, settings.probe, now),
       room: hasRoom(state),
       checkedAt: latest?.at ?? null,
       numbers: latest?.kind === "ok" ? latest : null,

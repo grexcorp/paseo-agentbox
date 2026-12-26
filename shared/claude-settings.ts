@@ -20,8 +20,8 @@ export const accountNameSchema = z
   .regex(ACCOUNT_NAME, `Lowercase letters and digits, at most ${ACCOUNT_NAME_MAX}`);
 
 /**
- * The environment variable the plugin sets for the agent start; your launcher maps it to a gateway route. In a
- * built-in box the plugin sets the route itself (`gatewayRoute`).
+ * The environment variable the plugin sets for the agent start: the account's name. The account's way through the
+ * gateway the plugin sets beside it (`gatewayRoute`).
  */
 export const ACCOUNT_ENV = "CLAUDE_GATEWAY_ACCOUNT";
 
@@ -68,7 +68,7 @@ export const claudeSettingsSchema = z.object({
   /** Check every account's usage every ten minutes. */
   probe: z.boolean().default(true),
   accounts: cappedArray(claudeAccountSchema, MAX_ACCOUNTS).superRefine(namedOnce).default([]),
-  /** The account new agents get; empty: none is set, and the launcher's default applies. */
+  /** The account new agents get; empty: none is set, and the plugin sets no account for them. */
   activeAccount: z.union([accountNameSchema, z.literal("")]).default(""),
   /** Paseo project ID → account name, for projects that use another account than the active one. */
   projectAccounts: projectRecord(accountNameSchema).default({}),

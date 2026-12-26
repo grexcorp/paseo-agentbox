@@ -17,8 +17,10 @@ import {
   connectedSubscription,
   credentialsRpc,
   deleteCredentialsRpc,
+  resourcesRpc,
   proxyCaRpc,
   saveCredentialsRpc,
+  renewRpc,
   restartRpc,
   revokeRpc,
   statusRpc,
@@ -36,7 +38,15 @@ import {
   type Settings,
 } from "../shared/settings";
 import { UNTRUSTED_KEY } from "../shared/settings";
-import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
+import { LOG_LINE_MAX } from "../shared/one-line";
+import {
+  fileChangeRpc,
+  fileEntriesRpc,
+  fileListRpc,
+  filePlacesRpc,
+  fileReadRpc,
+  fileWriteRpc,
+} from "../shared/box-files";
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { snapshotsDoRpc, snapshotsRpc } from "../shared/box-snapshots";
@@ -52,7 +62,10 @@ import { DataFolder, defaultDataDir } from "./data-dir";
 import { InfisicalClient } from "./infisical";
 import { LeftoverChecks } from "./leftovers";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import { HostLock, SerialQueue } from "./host-lock";
+import { AgentReopener, goneFromPaseo } from "./agent-reopen";
+import { AgentStarts } from "./agent-starts";
+import { HostLock, SerialQueue, type Lease } from "./host-lock";
+import { askProxy } from "./proxy-session";
 import { fetchProxyCa, ProxyCaStore, type FetchedCa } from "./proxy-ca";
 import { sameList, SessionManager, VaultUnavailableError, type VaultApi } from "./sessions";
 import { UntrustedStore } from "./untrusted-store";
@@ -119,6 +132,8 @@ export interface PluginDeps {
   /** The plugin's own folder; defaults to `$PASEO_HOME/plugin-data/agentbox`. */
   dataDir?: string;
   fetchCa?: (proxyUrl: string, signal?: AbortSignal) => Promise<FetchedCa>;
+  /** Replaces the question to the proxy whether it accepts a session, for tests. */
+  askProxy?: typeof askProxy;
   /**
    * For tests: a signal that ends the time limit of a start, a stop or the stop's read of the settings instead of its
    * `ms` (the model of `test/session-model.ts` ends one start's limit alone this way), or undefined to keep its `ms`.
@@ -141,6 +156,8 @@ export interface PluginDeps {
   boxModeKernel?: () => Promise<KernelFacts>;
   /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
   daemonCgroup?: () => Promise<string>;
+  /** Where the kernel shows the boxes' control groups (`server/box-cgroup.ts`), for tests. */
+  boxCgroups?: string;
   /** The host user's login shell and home folder, for box mode's setup; from the system's user list by default. */
   hostUser?: () => HostUser;
   /** Replaces what starts the app's git commands (`BoxCommand.wrapped`), for tests. */
@@ -252,7 +269,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // The sessions' stop steps (`stopTurn` and the revoke and report steps below); the manager takes its time from the
   // registration of the first.
   const sessions = stop.own("read", (limit) => stopTurn(limit));
-  const manager = new SessionManager(deps.hostId ?? computeHostId(daemonEnv), forLaunches, sessions, now, log);
+  const askSession = deps.askProxy ?? askProxy;
+  const manager = new SessionManager(
+    deps.hostId ?? computeHostId(daemonEnv),
+    forLaunches,
+    sessions,
+    now,
+    log,
+    async ({ token }, { settings: { proxyUrl, infisicalUrl } }, signal) =>
+      !proxyUrl || proxyUrlProblem(proxyUrl) ? "unknown" : askSession({ proxyUrl, infisicalUrl, token }, signal),
+  );
   const settingsHandle = host.registerSettings(settingsDefinition);
   // The Boxes tab's own groups: kept by Paseo for the app, never read here; they only sort the tab.
   host.registerSettings(boxGroupsDefinition);
@@ -261,7 +287,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const previewsNow = async (): Promise<number> => {
     const state = await boxSettings.read().catch(() => null);
     if (state?.status === "ready") return (state.values as BoxSettings).previews;
-    log(logLine`the boxes' settings could not be read; the box gets ${outside(DEFAULT_BOX_SETTINGS.previews)} preview`);
+    log(
+      logLine`the boxes' settings could not be read; the box gets ${outside(DEFAULT_BOX_SETTINGS.previews)} preview and ${outside(DEFAULT_BOX_SETTINGS.memory)} GB of memory`,
+    );
     return DEFAULT_BOX_SETTINGS.previews;
   };
   /** Whether snapshots are taken by themselves and how much a box's may take, as saved; null where that cannot be read. */
@@ -275,6 +303,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const weeklyNow = async (): Promise<boolean | null> => {
     const state = await boxSettings.read().catch(() => null);
     return state?.status === "ready" ? (state.values as BoxSettings).updates === "weekly" : null;
+  };
+  /** How much memory the boxes may use, as saved; null where that cannot be read. */
+  const memoryNow = async (): Promise<BoxSettings | null> => {
+    const state = await boxSettings.read().catch(() => null);
+    return state?.status === "ready" ? (state.values as BoxSettings) : null;
   };
   const data = new DataFolder(deps.dataDir ?? defaultDataDir(daemonEnv), stop);
   const proxyCa = new ProxyCaStore(data, stop, deps.fetchCa ?? fetchProxyCa, now, log, () =>
@@ -294,6 +327,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     caFile: boxCaFile,
     previews: previewsNow,
     weekly: weeklyNow,
+    memory: memoryNow,
+    cgroups: deps.boxCgroups,
     snapshots: snapshotsNow,
     // One that began while the image was built.
     endBackground: async (name) => appGit?.endBackground(name),
@@ -373,6 +408,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const workspaces = new Map<string, WorkspaceInfo>();
   const claude = createClaudeAccounts(host, {
     lifetime: stop,
+    // The turn an agent's reopening waited for may have been this one.
+    turnEnded: () => reopener.soon(),
     log,
     data,
     probe: deps.claudeProbe,
@@ -388,6 +425,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     },
   });
 
+  // The starts of an open agent's process that Paseo makes without a hook (server/agent-starts.ts).
+  const agentStarts = new AgentStarts({
+    lifetime: stop,
+    data,
+    ended: (agentId, by) => manager.untrackAgent(agentId, by),
+    log,
+  });
   // Every start of the three launch hooks, prepared in one order (server/launches.ts); the own starter of the built-in
   // boxes behind it, while Podman is on the daemon's PATH.
   const launches = new Launches({
@@ -405,7 +449,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     workspace: resolveWorkspace,
     projects: projectFolders,
     claude,
+    agentStarts,
   });
+  // Agents whose session ended, or was replaced from the panel, get another once they rest.
+  const reopener = new AgentReopener({
+    lifetime: stop.own("begin", () => undefined),
+    paseo: () => stop.paseoSeen,
+    waiting: () => manager.agentsToReopen(),
+    forget: (agentId) => manager.untrackAgent(agentId),
+    starts: agentStarts,
+    ready: (projectId) => underStartLimit((lease) => manager.ready(projectId, lease)),
+    now,
+    log,
+  });
+  manager.onEnded = () => reopener.soon();
   if (inBoxMode) keepNeutral();
   // In box mode, Paseo's own fetch, pull and push run in the project's box (server/app-git.ts).
   if (profile.kind === "boxMode" && profile.gitSocket !== null) {
@@ -460,15 +517,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   }
 
   /**
-   * Same vault, new settings. Sessions that no longer match are revoked in each project's turn,
-   * after the decisions made with the settings before; a session fetched for the new assignment
-   * in the meantime stays.
+   * Same vault, new settings. Sessions that hold a service taken away are revoked in each project's turn,
+   * after the decisions made with the settings before; the others stay, and the next start of a project whose
+   * entries changed gets a session made for them.
    */
   function applyOrdinary(next: Settings): void {
     const before = connection!.settings;
     connection = makeConnection(next, connection!.vault, connection!.key);
-    // Projects whose entries this change rewrote; in the others, only a session holding a service
-    // the assignment no longer reaches can go.
+    // Projects whose entries this change rewrote: their next start gets exactly what they reach now.
     const touched = (projectId: string) =>
       !sameList(assignedServices(before, projectId), assignedServices(next, projectId));
     void manager
@@ -833,6 +889,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     async ({ agent }, { paseo }) => {
       claude.seen(paseo);
       manager.untrackAgent(agent.id);
+      agentStarts.forget(agent.id);
       claude.untrack(agent.id);
     },
     { budgetMs: NOTE_SHARE_MS, boundMs: 0 },
@@ -842,6 +899,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     async ({ agent }, { paseo }) => {
       claude.seen(paseo);
       manager.untrackAgent(agent.id);
+      agentStarts.forget(agent.id);
       claude.forget(agent.id);
     },
     { budgetMs: NOTE_SHARE_MS, boundMs: 0 },
@@ -906,17 +964,47 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.handle(revokeRpc, async ({ projectId }) => {
     // In the project's turn: sessions of the project being fetched now are revoked too, and
     // launches of other projects go on.
-    const r = await manager.revokeProject(projectId, "revoked from the panel");
+    const r = await manager.revokeProject(projectId);
     log(logLine`revoked ${outside(r.revoked)} session(s) of project ${outside(projectId)} on request`);
     return r;
   });
 
-  host.handle(restartRpc, async ({ projectId }, { paseo }) => {
-    const agents = manager.staleAgents(projectId);
+  host.handle(renewRpc, async ({ projectId }) => {
+    const agents = await underStartLimit((lease) => manager.replace(projectId, lease));
+    log(logLine`new session for project ${outside(projectId)} on request; ${outside(agents)} agent(s) change over`);
+    return { agents };
+  });
+
+  /** `work` on a project's sessions as a start does it: with a hold on the host lock, within a start's budget. */
+  async function underStartLimit<T>(task: (lease: Lease) => Promise<T>): Promise<T> {
+    const limit = limitOf(hookBudget, "start");
+    try {
+      const work = lock.shared(limit.signal(Infinity)).then(async (lease) => {
+        try {
+          return await task(lease);
+        } finally {
+          lease.release();
+        }
+      });
+      return await stop.wait(
+        work,
+        limit,
+        timeout(logLine`Agent Vault did not answer within ${outside(Math.round(hookBudget / 1000))} s`),
+      );
+    } finally {
+      limit.release();
+    }
+  }
+
+  host.handle(restartRpc, async ({ projectId, which }, { paseo }) => {
+    const behind = which === "behind";
+    const agents = behind
+      ? await underStartLimit((lease) => manager.agentsBehind(projectId, lease))
+      : manager.staleAgents(projectId);
     const failures = await Promise.all(
       agents.map(async (id) => {
         try {
-          await paseo.agents.ref(id).reload();
+          await reopener.changeOver(paseo, id);
           return null;
         } catch (reason) {
           return { id, reason };
@@ -928,9 +1016,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       if (!f) continue;
       failed++;
       // Keep agents that failed for a passing reason, so the card stays.
-      if (/not found|unknown agent|archived/i.test(messageOf(f.reason))) manager.untrackAgent(f.id);
+      if (goneFromPaseo(f.reason)) manager.untrackAgent(f.id);
     }
-    manager.clearStaleTerminals(projectId);
+    if (!behind) manager.clearStaleTerminals(projectId);
     return { reloaded: agents.length - failed, failed };
   });
 
@@ -1002,6 +1090,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   // Never an error: without a box list the answer says it is not available, and the log says why.
   host.handle(boxesRpc, () => boxes.answer());
+  host.handle(resourcesRpc, () => boxes.resourcesNow());
 
   // Answers at once; the job's progress comes with the boxes answer. The input goes to the plan builder as it came,
   // so the builder's check holds whether Paseo checked it or not.
@@ -1018,6 +1107,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     return boxes.update(input);
   });
 
+  // The files in a box (B43): each input goes to `BoxFiles` as it came, which checks it whether Paseo did or not.
+  host.handle(filePlacesRpc, (input) => boxes.files.places(input));
+  host.handle(fileListRpc, (input) => boxes.files.list(input));
+  host.handle(fileReadRpc, (input) => boxes.files.read(input));
+  host.handle(fileWriteRpc, (input) => boxes.files.write(input));
+  host.handle(fileEntriesRpc, (input) => boxes.files.entries(input));
+  host.handle(fileChangeRpc, (input) => boxes.files.change(input));
   // The snapshots of a box (B46): each input goes to `BoxSnapshots` as it came, which checks it whether Paseo did or
   // not. Both answer at once; how a job goes comes with the first.
   host.handle(snapshotsRpc, (input) => boxes.snapshots.answer(input));
@@ -1167,6 +1263,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     manager.prune();
     refreshCaIfDue(connection?.settings ?? null);
     void manager.flushRevokeQueue().catch(() => undefined);
+    void manager.confirmUsed().catch(() => undefined);
+    reopener.run();
     leftovers.tick();
     if (inBoxMode) keepNeutral();
   });

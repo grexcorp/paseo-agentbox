@@ -5,6 +5,8 @@ import type {
   PluginWorkspacePanelProps,
 } from "@getpaseo/plugin/client";
 import { VaultBadge } from "./client/badge";
+import { BoxFilesScreen } from "./client/box-files-screen";
+import { FILES_SCREEN, FILES_TEXTS } from "./client/box-files-view";
 import { BoxesScreen } from "./client/boxes-screen";
 import { ClaudeScreen } from "./client/claude-screen";
 import { sayConnected } from "./client/connected";
@@ -16,6 +18,8 @@ import {
   NavProvider,
   navOf,
   openPushTab,
+  RESOURCES_ICON,
+  RESOURCES_SCREEN,
   SETTINGS_TABS,
   tabTitle,
   type Nav,
@@ -24,6 +28,8 @@ import {
 import { Overview } from "./client/overview";
 import { Page } from "./client/visuals";
 import { VaultPanel } from "./client/panel";
+import { ResourcesScreen } from "./client/resources-screen";
+import { RESOURCES_TEXTS } from "./client/resources-texts";
 import { SbMessagesScreen } from "./client/sb-messages-screen";
 import { SbRunsScreen } from "./client/sb-runs-screen";
 import { SbThreadsScreen, THREADS_ICON, THREADS_SCREEN, ThreadsSidebarRow } from "./client/sb-threads-screen";
@@ -44,6 +50,8 @@ export default function contribute(client: PluginClientContext) {
   const nav: Nav = {
     ...navOf(client),
     openThreads: () => client.openScreen({ screenId: THREADS_SCREEN }),
+    openResources: () => client.openScreen({ screenId: RESOURCES_SCREEN }),
+    openFiles: (box) => client.openScreen({ screenId: FILES_SCREEN, params: { box } }),
   };
   const removers = SETTINGS_TABS.flatMap(({ id, title, icon }) => {
     if (isPage(id)) return [];
@@ -93,6 +101,18 @@ export default function contribute(client: PluginClientContext) {
       onSelect: ({ openScreen }) => openScreen({ screenId: THREADS_SCREEN }),
     }),
   );
+  // The files of one box, opened from its row in the Boxes tab.
+  removers.push(
+    client.addScreen({
+      id: FILES_SCREEN,
+      title: ({ box = "" }) => FILES_TEXTS.title(box),
+      Component: (props: PluginScreenProps) => (
+        <NavProvider value={nav}>
+          <BoxFilesScreen {...props} />
+        </NavProvider>
+      ),
+    }),
+  );
   // The Connections page: from the sidebar's footer, the command center and every line that leads to Connections.
   removers.push(
     client.addScreen({
@@ -116,6 +136,26 @@ export default function contribute(client: PluginClientContext) {
       icon: CONNECTIONS_ICON,
       keywords: ["connections", "projects", "services", "accounts", "map"],
       onSelect: ({ openScreen }) => openScreen({ screenId: CONNECTIONS_SCREEN }),
+    }),
+  );
+  // The Resources screen, opened from a row of the Boxes tab and from the command center.
+  removers.push(
+    client.addScreen({
+      id: RESOURCES_SCREEN,
+      title: RESOURCES_TEXTS.title,
+      Component: (props: PluginScreenProps) => (
+        <NavProvider value={nav}>
+          <ResourcesScreen {...props} />
+        </NavProvider>
+      ),
+    }),
+    client.addCommandCenterItem({
+      id: RESOURCES_SCREEN,
+      context: "global",
+      title: RESOURCES_TEXTS.title,
+      icon: RESOURCES_ICON,
+      keywords: ["resources", "memory", "processor", "usage", "monitor", "boxes"],
+      onSelect: ({ openScreen }) => openScreen({ screenId: RESOURCES_SCREEN }),
     }),
   );
   // The push about a schedule an agent set up opens the tab `SCHEDULE_PUSH_TAB` (client/nav.tsx); any other push

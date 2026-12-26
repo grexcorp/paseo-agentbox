@@ -25,8 +25,17 @@ export function inTime(ms: number): string {
   return `in ${hours ? `${hours} h ` : ""}${rest ? `${rest} min` : ""}`.trimEnd();
 }
 
-/** Why an account shows no numbers, and what to do about it. */
-export function checkErrorText(error: CheckError, status: number | null): string {
+/**
+ * How the owner has an account checked at once while the timed checks are off. Paseo's usage list is no sure way to it:
+ * a check of the last `CHECK_EVERY_MS`, also a failed one, answers it.
+ */
+const WHEN_ASKED = "when you press Check Again under Settings, Claude accounts";
+/** When else an account is checked then: as an agent opens, once one stopped, and while one waits for an account. */
+export const FOR_AN_AGENT = "as agents open or reach a limit";
+
+/** Why an account shows no numbers, and what to do about it; `timed`: whether the timed checks are on. */
+export function checkErrorText(error: CheckError, status: number | null, timed: boolean): string {
+  const next = `The plugin checks again ${timed ? `in ${CHECK_EVERY}` : WHEN_ASKED}.`;
   switch (error) {
     case "unreachable":
     case "timeout":
@@ -44,9 +53,9 @@ export function checkErrorText(error: CheckError, status: number | null): string
     case "limited":
       return "This account is at its limit.";
     case "anthropic":
-      return `Claude answered with an error${status ? ` (${status})` : ""}. The plugin checks again in ${CHECK_EVERY}.`;
+      return `Claude answered with an error${status ? ` (${status})` : ""}. ${next}`;
     case "gateway":
-      return `The gateway answered with an error${status ? ` (${status})` : ""}. The plugin checks again in ${CHECK_EVERY}.`;
+      return `The gateway answered with an error${status ? ` (${status})` : ""}. ${next}`;
   }
 }
 
@@ -82,14 +91,20 @@ export const LIMIT_REACHED = "Limit reached";
  * A limit reached, with when it is free again (`free`: "at 14:00" in the app, "in 3 days" on the
  * daemon), and the failed check after it, if any: the limit holds, and the failure is still told.
  */
-export function limitNotice(free: string, failed: { error: CheckError; status: number | null } | null = null): string {
-  return `${LIMIT_REACHED}, free again ${free}.${failed ? ` ${checkErrorText(failed.error, failed.status)}` : ""}`;
+export function limitNotice(
+  free: string,
+  failed: { error: CheckError; status: number | null } | null,
+  timed: boolean,
+): string {
+  return `${LIMIT_REACHED}, free again ${free}.${failed ? ` ${checkErrorText(failed.error, failed.status, timed)}` : ""}`;
 }
 
 /** Adding an account: the field on the Claude accounts tab, and the jump to it from a list with none. */
 export const ADD_ACCOUNT = "Add an account";
 
-export const NOT_CHECKED = `Not checked yet. The plugin checks every account every ${CHECK_EVERY}.`;
+/** An account without a check that still counts; `timed`: whether the timed checks are on. */
+export const notChecked = (timed: boolean): string =>
+  `Not checked yet. ${timed ? `The plugin checks every account every ${CHECK_EVERY}` : `The plugin checks it ${WHEN_ASKED}`}.`;
 
 export const NO_GATEWAY =
   "Set the gateway address under Settings, Claude accounts, Gateway, so the plugin can check this account.";
@@ -130,6 +145,10 @@ export const notifications = {
     title: `Agent moved to Claude account ${to}`,
     body: `${from} is at its limit, free again ${inTime(until - now)}. The agent goes on with ${to}.`,
   }),
+  moveFailed: (from: string, to: string) => ({
+    title: `Agent couldn't go on with Claude account ${to}`,
+    body: `${from} is at its limit, so the agent was moved to ${to}, but it couldn't be opened again and told to go on: open it and send a message.`,
+  }),
   allFull: (from: string, firstFree: { name: string; at: number } | null, now: number) => ({
     title: "All Claude accounts are at their limit",
     body: firstFree
@@ -147,8 +166,8 @@ export const notifications = {
     body: `${account} has room again, so the agent was opened again and told to go on.`,
   }),
   resumeFailed: (account: string) => ({
-    title: `Agent could not go on with Claude account ${account}`,
-    body: `${account} has room again, but the agent could not be opened again: open it and send a message.`,
+    title: `Agent couldn't go on with Claude account ${account}`,
+    body: `${account} has room again, but the agent couldn't be opened again: open it and send a message.`,
   }),
   openWarning: (account: string, error: CheckError) => ({
     title: `Claude account ${account}: ${checkErrorShort(error)}`,

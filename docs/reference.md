@@ -17,17 +17,40 @@
 - **Reuse and renewal:** one session per project is reused. When less than half of its lifetime is left, a new
   one is fetched in the background for the following launches; the old one stays valid until it expires. While a session is
   reused, launches get exactly the same variables. A restart of the plugin ends all sessions ([Limits](limits.md)).
-- **Revocation:** when a project's assignment changes (in the settings or the panel), from the panel's
-  *Revoke*, when the plugin stops, and at start for sessions an earlier run of this host left behind (for example after the daemon was killed).
-  A session that holds a service the assignment no longer reaches, such as one taken out of a whole bundle in
-  Infisical, is revoked once the plugin has read the service list again. *Revoke* waits for the project's own
+- **Revocation:** when a service a session holds is taken out of the project's assignment (in the settings or the
+  panel), from the panel's *Revoke*, when the plugin stops, and at start for sessions an earlier run of this host left behind (for example after the daemon was killed).
+  Taking a service out of a whole bundle in Infisical counts too, once the plugin has read the service list again; so
+  does choosing a single service for the host of a bundle's service, which that choice puts out (switching one service
+  of a bundle off makes the rest of that bundle single services). Adding a service or a bundle revokes nothing.
+  *Revoke* waits for the project's own
   session requests under way and does not hold up launches of other projects; a stop and a change of the
   connection or the credentials wait for every launch under way. Either way, sessions those launches fetch are
   revoked too. When credentials are replaced or deleted while Infisical cannot be reached, the app says how many
   sessions stay valid.
-- **Running agents:** variables only apply at launch. After a change or expiry, running agents and terminals
-  of the project lose access within about a minute. The panel then shows *Restart needed* with a button that
-  reopens the project's agents (this interrupts a running step). Reopen terminals yourself.
+- **Running agents:** variables only apply at launch, and Infisical can't add a service to a session. After a service
+  was added, running agents and terminals keep the access they have; the next start gets the new service, and the panel
+  shows *New services* with a button that reopens the agents started before, once a session with those services is
+  there; when none can be fetched it says why and the agents run on. After a revocation or expiry, running
+  agents and terminals of the project lose access within about a minute. An agent at rest then gets another session by
+  itself, one at work as soon as its turn has ended (after a failed turn once someone has looked at the chat); the panel shows *Access ended* until then. *Reopen Agents* there
+  doesn't wait: it interrupts a running step. A background agent changes over when Paseo ends its process after an hour
+  without work (not with `agents.idleRuntimeCleanup` off in Paseo's config), or with *Reopen Agents*. After *Revoke* they stay without access until you press it or their
+  process starts again; the panel shows *Restart needed*. Reopen terminals yourself.
+- **How an agent changes over:** Claude's process is ended, and Paseo starts another with your next message; the chat stays
+  open. Every start of an agent's process asks the plugin for the session of that moment, also after its box was
+  restarted. Chats with other providers are reloaded by Paseo. A message sent just as the process ends has to be sent
+  again. A wakeup Claude planned for itself ends with its process.
+- **A session the proxy refuses:** the plugin asks the proxy about a session before a start reuses it, and every 5 minutes
+  about those in use. One that is refused, whoever ended it, is replaced. When the proxy refuses the next one too, the
+  panel says to check in Infisical which Agent Vault project the proxy belongs to, and an hour later another is tried.
+- **New session on request:** *Renew* in the panel's row *Session in use* fetches a new session, and the agents change over
+  to it once they rest. The old one stays valid until it expires, as terminals and commands may still use it. To end it at
+  once, press *Revoke*.
+- <a id="sessions-in-the-log"></a>**Sessions in the log:** the plugin log names each session by its ID, never its token.
+  `fetched session <id> of project <p> for its starts (… sessionKey <key> in the proxy's log)` when it is fetched, with the
+  name the proxy's log has for it; `for one Git command` for the short ones of pull, push and fetch in box mode;
+  `agent <a> (<reason>) starts with session <id> of project <p> (new)` or `(reused)` at each start, with the reason
+  `its process` for the starts of the process in the open chat; `session <id> of project <p> ended: <why>` at its end.
 - **Display:** a badge *Blocked* on the row of a workspace that came from a fork's change request and is not allowed
   yet, while its project has services (read from the saved settings and the workspace's metadata only), and session
   state, errors and services that are no longer granted in the panel.
@@ -35,8 +58,10 @@
   middle, with everything it is connected to around it, and changes a project's services, account and routes
   ([The Connections page](#the-connections-page)).
 - **Boxes:** a *Boxes* tab with each project's box and the boxes no project uses, read with rootless Podman, and
-  buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)). See
-  [Setup](setup.md#boxes).
+  buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)); and a screen with
+  the files of each running box ([The files of a box](#the-files-of-a-box)). See [Setup](setup.md#boxes).
+- **Resources:** a screen with the memory and the processor time the host and each running box use, live
+  ([The Resources screen](#the-resources-screen)).
 - **Pull and push in box mode:** from the app they use the access of the project's bundles, for remotes under one of the
   *Git addresses* (or with *Also set as general proxy*), never over SSH. When Git fails at the access, the message starts
   with what is missing ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
@@ -127,6 +152,7 @@ agent gets a badge; the plugin reads them again every 10 seconds until it can.
 | `AGENT_VAULT_PROXY` | The proxy URL with `x-agent-vault:<token>@` in it |
 | `INFISICAL_AGENT_VAULT_URL` | The same, under the name Infisical's own agent skill expects |
 | `AGENT_VAULT_CA_FILE` | The proxy CA: the path set under *Proxy CA*, else the file fetched from the proxy |
+| `AGENTBOX_SERVICES` | The names of the session's services, separated by commas |
 | `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` | Per Git address whose host a service in the session covers: `http.<address>.proxy`, `http.<address>.sslCAInfo` and `http.<address>.proxyAuthMethod=basic`. Numbering continues after an existing `GIT_CONFIG_COUNT`, so entries set by others stay intact. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy`, `http_proxy`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `GIT_SSL_CAINFO` | Only with *Also set as general proxy* |
 | `NO_PROXY`, `no_proxy` | Only with *Also set as general proxy*, in a built-in box: always `127.0.0.1,localhost,::1`, the box's own servers |
@@ -174,8 +200,11 @@ Paseo does not remove it when you uninstall the plugin.
   *Create Box* took a copy over, until *Delete Box* with its chats removes both. `boxes/<name>/home-removed/` is what a
   *Delete Box* cut off midway left; the next one removes it. While a copy is made it lies in the box homes' folder as
   `.taking-over-<name>`.
+- `starts.sock`: the socket where the starters of agents ask for the session of each start, and `starts.key` (mode 600),
+  the key of the tickets they show there ([Security](security.md#sessions-of-an-agents-later-starts)).
 - `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock, one file per session the own starter holds
-  and one while *Stop* or *Delete* runs or *Set Up Again* swaps the container (then with the word `swap`), each with its
+  and one while *Stop*, *Restart* or *Delete* runs or *Set Up Again* swaps the container (at that swap and at *Restart* with
+  the word `swap`), each with its
   process's pid and start time (invariant B32).
 - `boxes/<name>/creating`: the daemon's pid and start time while the box is being created or *Set Up Again* replaces its
   container, `missing` after a creation that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
@@ -283,7 +312,8 @@ logged or shown, and the panel shows only "valid until". The connection test's s
 ## The Boxes tab
 
 The tab shows two things, each a card with a row per thing: the projects with their boxes, and the
-[setup](setup.md#setup-checklist), which stands above them only while something in it does not work. In
+[setup](setup.md#setup-checklist), which stands above them only while something in it does not work. Below them a row
+leads to the [Resources screen](#the-resources-screen), and the settings of the boxes stand at the end. In
 box mode its check *Box mode* is yellow while the host's files are older than the plugin or their version isn't known
 (`BOX_MODE_FILES_VERSION`, set by box mode's starter from `~/.local/lib/paseo-box/state/version`); it closes no start. Without
 [own groups](#own-groups) the boxes have two sections: *Projects*, every project of the host, and *Other boxes*, the
@@ -312,14 +342,15 @@ name after the icon of a box). Under the name stands one quiet line: the box's s
 *Update failed* until one succeeds. A project without a box says *No box yet*, or why
 it gets none: its folder name is no box name, or another project has the same.
 At the row's right end stands at most one button, for what comes next: *Create Box* for a project without a box (*Create Box…* in box mode, when an earlier box of this name left its files: it asks first whether they are this project's, [Setup](setup.md#box-mode-set-up-and-back)), *Update…* where an update is there or the last one failed, *Start*
-for a stopped box, *Preview ↗* for one that runs and has a preview address, *Stop* for one that runs without a network.
+for a stopped box, *Preview ↗* for one that runs and has a preview address, *Restart* for one that runs without a network, *Force Stop…* or *Force Restart…* where that action just found the box in use.
 
 A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
-project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, the state
+project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, how much memory the box may use, the state
 as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
 Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
-↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where *Update…* has the row's place, *Stop*, *Update…* where the
-row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Move to Group…* and *Delete
+↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Files* for a box that runs
+([The files of a box](#the-files-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
+row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Move to Group…* and *Delete
 Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete the box's chats and settings* is the only way the tab deletes them; with it on, *Delete Box and Chats*
 stays disabled until the box name is typed exactly (case counts, no spaces trimmed).
@@ -339,7 +370,14 @@ error ("The plugin stopped") in the opened row.
 
 *Preview addresses per box* at the end of the tab (1 to 5, 1 unless set) is saved at once, in a host settings document of
 its own, `boxes` (`previews`). It holds for new boxes, and for others after *Set Up Again…*
-([Setup](setup.md#built-in-boxes)). A document the daemon cannot read counts as 1, with one line in its log.
+([Setup](setup.md#built-in-boxes)). A document the daemon cannot read counts as 1, with one line in its log. The tab says so
+only where the saved values don't fit. After a failed read it says that what is saved stays as it is, and that what the
+boxes get isn't known: the app can't tell whether only its own read failed or the daemon's too.
+
+*Memory per box* (`memory` in the same document, 6 unless set) is the most memory a box may use, in GB: 2, 4, 6, 8, 12, 16,
+24, 32, 48 or 64, as far as the host has it. *Memory…* in a box's opened row gives that box a number of its own (`ownMemory`,
+by box name; a deleted box's stays for the next box of its name), or takes it back to the one for all. Both hold for running
+boxes too, without a restart ([Setup](setup.md#built-in-boxes)).
 
 *Update boxes automatically* (`updates` in the same document: `off`, unless set, or `weekly`) runs *Update All* every week
 ([Setup](setup.md#weekly-update)). *Weekly* is saved once its dialog is confirmed, *Off* at once. While the daemon can't
@@ -391,9 +429,9 @@ instead, never a clear.
   Podman refused. `updates` is what waits for an update, the last *Update All* and each box's failed update (every
   field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them; `weekly`, null likewise, is when
   the weekly update ran last, what became of it, and when it runs next while it is on.
-- `agentbox.boxes.action`, input `{ action, name, data?, project?, home? }` and no other key: `action` is `new`, `renew`,
-  `stop`, `start` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
-  chats and settings, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes
+- `agentbox.boxes.action`, input `{ action, name, data?, force?, project?, home? }` and no other key: `action` is `new`, `renew`,
+  `stop`, `start`, `restart` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
+  chats and settings, `force` (only with `stop` and `restart`) ends what runs in the box first, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes
   of a box home already there without a record: `takeOver` or `setAside`. `rm` of `none` is refused. It
   starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
   or `{ ok: false, reason }` with `invalid` (a request the plugin does not run, such as `rm none`), `noProject` (a
@@ -412,7 +450,72 @@ instead, never a clear.
 - `agentbox.setup.box-mode`, no input: starts [box mode's setup](setup.md#box-mode-set-up-from-the-app), or answers
   `{ ok: false, reason }` with `unavailable` or `failed`.
 
+- `agentbox.resources`, no input: what the host and each running box use now, in numbers that only mean something
+  beside those of another answer where they count up (every field: `shared/resources.ts`).
+
 What each action runs in Podman is in [Setup](setup.md#built-in-boxes).
+
+## The files of a box
+
+*Files* in the opened row of a running box opens a screen of its own. It lists the box's folders first: *Project folder*,
+*Worktrees* where the box has that folder mounted, and *Home*, the box's own home (`/home/node`); the shared box and one
+without a record have only the home. A press on a folder opens it, *Up to …* leads back. Folders stand first, then by name, each file with
+its size and date.
+
+- **Above the list:** *Upload…* (one file or several), and in the opened row *New Folder…*, *Select*, and *Rename…* and
+  *Delete…* for the folder you are in. A press on a file opens its row with *Download*, *Rename…* and *Delete…*. *Delete…*
+  asks first, a folder goes with everything in it, and nothing brings it back.
+- **Several at once.** After *Select* a press on a row marks it, *Select All* marks all that are listed. *Move* takes the marked
+  entries along: open the folder they go to and press *Move Here*. That works within one of the box's folders, not from the project to the
+  home, and what has the name of something there already stays where it was. *Compress…* packs them into one `.tar.gz`
+  in the same folder, a way to download a whole folder. *Delete…* asks once and names all that goes. A line says how many were done, what stayed and why.
+- **Upload.** Files with the names of files already there are replaced only after a dialog that names them. A file shows
+  under its name only once all of it is there. A file that can't be uploaded holds up none of the others. One upload, download,
+  move or deletion runs at a time. A row says how far it is, with *Cancel*: that of the file or folder it was started from, or one
+  of its own above the list. What became of it stands there too, until you dismiss it, leave that
+  folder or start the next one. Leaving the screen ends it as well.
+- **Rights.** Everything happens as the box's user: what that user can't read or change, the screen can't either. A new
+  file belongs to the box's user, and a replaced one keeps its rights.
+- **Links** are listed, and can be renamed, moved, packed and deleted themselves. They are never followed.
+- **Not shown:** Claude's and Codex's own files in the home (every name that begins with `.claude` or `.codex`), as their
+  logins and chats are among them; a line says so where there are some. Entries whose name is no readable text are only
+  counted.
+
+What the screen can't do (large files, whole folders, Paseo's phone app): [Limits](limits.md#files-of-a-box). Why it is built this
+way: [Security](security.md#box-files).
+
+The calls behind it take the box's name, `place` (`project`, `worktrees` or `home`) and `path`, the list of names below it, and
+answer `{ ok: true, … }` or `{ ok: false, why }` with one of `FILE_REFUSALS`: `agentbox.files.places` (only the box),
+`agentbox.files.list`, `agentbox.files.read` and `agentbox.files.write` (one part of a file each), `agentbox.files.entries`
+(deletes or moves entries of one folder; answers how many it came to in its time and which stayed) and `agentbox.files.change`
+(a new folder, a rename, an archive, or the end of an upload given up). Every field: `shared/box-files.ts`.
+
+## The Resources screen
+
+A screen of Paseo's main window, opened from *Resources* in the *Boxes* tab or from the command center. It shows what the
+host and each running box use right now, and the last 3 minutes as bars; it changes nothing, and a press on a box opens
+the *Boxes* tab.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/screenshot-resources-dark.png">
+  <img alt="The Resources screen: the host in the middle with bars of its memory and processor, five boxes at its sides, and lines of different width with dots to each; one box is yellow, its memory nearly full" src="images/screenshot-resources.png">
+</picture>
+
+- **The picture.** The host stands in the middle, the running boxes at its sides, each with its project's name and
+  [icon](#project-icons). A line runs from the host to each box: the thicker, the more memory the box uses, and the faster its
+  dots move, the more its processor works. A narrower window has the boxes at one side, a phone has them under the host,
+  without lines. With the system's Reduce Motion on, the dots stand.
+- **Memory** is what programs hold and what they share, such as a database's buffers. Files that the system only keeps in
+  memory to read them faster don't count, as it gives those back by itself; other tools may count differently. A box's bars
+  reach the top at its limit, the host's when nothing is left. The host's bars show the boxes' part apart from everything
+  else; one drawn as an outline is of a time in which that part is not known, as while a box starts or stops.
+- **Processor** is how many cores are busy, as a mean over the last 2 seconds. The bars of all boxes share one scale, so a higher bar is a busier box.
+- **When it measures.** Every 2 seconds, and only while someone looks at the screen: nothing is measured or kept
+  otherwise, so the bars begin anew each time it is opened.
+
+A box or a host from nine tenths of its memory on says *Memory nearly full*. While Podman fails, the boxes it named last
+stay for about a minute. What the numbers come from and who can read them:
+[Security](security.md#box-overview-and-actions).
 
 ## The Connections page
 
@@ -524,8 +627,8 @@ state as "no accounts" or "no services".
 
 ### Project icons
 
-In every list of the Boxes tab, the Connections page and what a row of the Scheduled runs tab opens that names a project (the
-page's list, its card in the middle and the lists beside it, and the Boxes tab's rows), its icon stands before
+In every list of the Boxes tab, the Resources screen, the Connections page and what a row of the Scheduled runs tab opens that names a project (the
+page's list, its card in the middle and the lists beside it, and the rows of the Boxes tab and the Resources screen), its icon stands before
 its name: Paseo's own icon of the project, as its sidebar shows it, or the coloured initial Paseo shows
 while it has none. A row of the Scheduled runs tab starts with the icon of its schedule's project, a row of the threads
 screen with that of the project its agent works in. A screen reader skips it and reads the name. Paseo's icon loads the picture through Paseo's own

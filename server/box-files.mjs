@@ -1,0 +1,356 @@
+// What the Files screen does in a box (invariant B43): the one program the plugin runs there for it, as the box's user
+// (`podmanFilesArgv` in server/podman-boxes.ts), so a link the box plants leads nowhere but into the box. The request
+// comes on its input, `<bytes of the JSON> <bytes of the data>`, a line break, the JSON and the data, so no name and no
+// path is ever an argument; it answers one line of JSON, `{ok: true, …}` or `{ok: false, why}`, and ends by itself.
+// Plain JavaScript that imports only Node's own modules, which nothing in the box's folders can replace; its text goes
+// to the box as server/box-files-source.ts, made from it by scripts/starter-sources.mjs, with the call after it.
+import { randomBytes } from "node:crypto";
+import { constants } from "node:fs";
+import { access, link, lstat, mkdir, open, readdir, realpath, rename, rm, rmdir, unlink } from "node:fs/promises";
+
+/** Claude's and Codex's own files in the box's home, their logins and chats among them: neither shown nor touched. */
+const KEPT = /^\.(?:claude|codex)/;
+/** An upload under way, beside its place; one older than a day was cut off. */
+const UPLOAD = /^\.agentbox-upload-[0-9a-f]{16}$/;
+const CUT_OFF_MS = 86_400_000;
+/** How long a request for many entries begins with one more; the app asks again for the rest. */
+const SPELL_MS = 5_000;
+/** What `tar` leaves of the program's time, to take away what it did not finish. */
+const AFTER_TAR_MS = 3_000;
+
+/** A refusal the app has words for (`FILE_REFUSALS` in shared/box-files.ts). */
+class Refusal extends Error {
+  constructor(why) {
+    super(why);
+    this.why = why;
+  }
+}
+
+const WHY = {
+  ENOENT: "gone",
+  EACCES: "denied",
+  EPERM: "denied",
+  EROFS: "denied",
+  EBUSY: "denied",
+  EEXIST: "exists",
+  ENOTEMPTY: "exists",
+  ENOTDIR: "otherKind",
+  EISDIR: "otherKind",
+  ELOOP: "otherKind",
+  ENXIO: "otherKind",
+  ENOSPC: "full",
+  EDQUOT: "full",
+  ENAMETOOLONG: "badName",
+  EXDEV: "otherDisk",
+};
+const whyOf = (error) => (error instanceof Refusal ? error.why : (WHY[error?.code] ?? "failed"));
+
+/** The request and its data, once they are there in full: Podman may not pass on its input's end. */
+async function request(input) {
+  const parts = [];
+  let size = 0;
+  let head = null;
+  for await (const part of input) {
+    parts.push(part);
+    size += part.length;
+    if (head === null) {
+      const start = Buffer.concat(parts);
+      const end = start.indexOf(10);
+      if (end < 0) continue;
+      const [json, data] = start.subarray(0, end).toString("latin1").split(" ").map(Number);
+      head = { at: end + 1, json, data };
+    }
+    if (size >= head.at + head.json + head.data) break;
+  }
+  const all = Buffer.concat(parts);
+  if (head === null || all.length < head.at + head.json + head.data) throw new Refusal("failed");
+  const json = head.at + head.json;
+  return { ...JSON.parse(all.subarray(head.at, json).toString("utf8")), data: all.subarray(json, json + head.data) };
+}
+
+/** The folder `path` names below the place `root`; never one behind a link on the way. */
+async function folderAt(root, path) {
+  const folder = [await realpath(root), ...path].join("/");
+  if ((await realpath(folder)) !== folder || !(await lstat(folder)).isDirectory()) throw new Refusal("otherKind");
+  return folder;
+}
+
+const kindOf = (stat) =>
+  stat.isDirectory() ? "folder" : stat.isFile() ? "file" : stat.isSymbolicLink() ? "link" : "other";
+
+/** By name as people read it, small and capital letters together; the same order for the same names every time. */
+function byName(a, b) {
+  const [x, y] = [a.name.toLowerCase(), b.name.toLowerCase()];
+  return x < y ? -1 : x > y ? 1 : a.name < b.name ? -1 : 1;
+}
+
+/** Ends an upload that was cut off a day ago or more, in the folder a new one goes into. */
+async function endCutOff(folder, now) {
+  for (const name of await readdir(folder)) {
+    if (!UPLOAD.test(name)) continue;
+    const at = `${folder}/${name}`;
+    const stat = await lstat(at).catch(() => null);
+    if (stat?.isFile() && now() - stat.mtimeMs > CUT_OFF_MS) await unlink(at).catch(() => undefined);
+  }
+}
+
+/** Gives `from` the name `to` in one step, never over what is there. */
+async function place(from, to) {
+  try {
+    await link(from, to);
+  } catch (error) {
+    // A file system without hard links, or a file the kernel lets only its owner link: looked at, then renamed.
+    if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EMLINK"].includes(error?.code)) throw error;
+    if ((await lstat(to).catch(() => null)) !== null) throw new Refusal("exists");
+    await rename(from, to);
+    return;
+  }
+  try {
+    await unlink(from);
+  } catch (error) {
+    // It may not leave where it is, so it is not in both.
+    await unlink(to).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** What the folder holds: folders first, each with its size and date, up to `shown`; how many more, and unnamable. */
+async function list({ root, path, home, shown }) {
+  const folder = await folderAt(root, path);
+  const all = [];
+  let unnamable = 0;
+  let kept = 0;
+  for (const entry of await readdir(folder, { withFileTypes: true, encoding: "buffer" })) {
+    const name = entry.name.toString("utf8");
+    // A name that is no text can't be sent back as it is, so nothing can be done with its file.
+    if (!Buffer.from(name, "utf8").equals(entry.name)) unnamable++;
+    else if (home && path.length === 0 && KEPT.test(name)) kept++;
+    else all.push({ name, kind: kindOf(entry) });
+  }
+  all.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder") || byName(a, b));
+  const entries = [];
+  for (const { name, kind } of all.slice(0, shown)) {
+    const stat = await lstat(`${folder}/${name}`).catch(() => null);
+    if (stat !== null) entries.push({ name, kind, size: stat.size, at: Math.round(stat.mtimeMs) });
+  }
+  return { entries, more: Math.max(0, all.length - shown), unnamable, kept };
+}
+
+/** One part of a file, and what tells whether it is still the same file at the next part. */
+async function read({ file, offset, stamp, max, part }) {
+  // Without waiting for a pipe's other end, and never through a link.
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await handle.stat({ bigint: true });
+    if (!stat.isFile()) throw new Refusal("otherKind");
+    const now = [stat.dev, stat.ino, stat.size, stat.mtimeNs].join("-");
+    if (stamp !== null && stamp !== now) throw new Refusal("changed");
+    if (stat.size > BigInt(max)) throw new Refusal("tooBig");
+    const size = Number(stat.size);
+    const data = Buffer.alloc(Math.max(0, Math.min(part, size - offset)));
+    for (let done = 0; done < data.length;) {
+      const { bytesRead } = await handle.read(data, done, data.length - done, offset + done);
+      if (bytesRead === 0) throw new Refusal("changed");
+      done += bytesRead;
+    }
+    return { size, stamp: now, data: data.toString("base64") };
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * One part of an upload, into a file beside its place; the last part puts it there in one step. Over a file that is
+ * there only with `replace`, whose rights it takes over, and until then only the box's user reads what came in; never
+ * over anything else.
+ */
+async function write({ folder, file, id, offset, size, replace, data, now, umask }) {
+  const beside = `${folder}/.agentbox-upload-${id}`;
+  const there = await lstat(file).catch(() => null);
+  if (there !== null && !replace) throw new Refusal("exists");
+  if (there !== null && !there.isFile()) throw new Refusal("otherKind");
+  if (offset === 0) await endCutOff(folder, now);
+  const begin = offset === 0 ? constants.O_CREAT | constants.O_EXCL : 0;
+  const flags = constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | begin;
+  const handle = await open(beside, flags, there === null ? 0o666 : 0o600);
+  try {
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size !== offset) throw new Refusal("changed");
+      for (let done = 0; done < data.length;)
+        done += (await handle.write(data, done, data.length - done, offset + done)).bytesWritten;
+      if (offset + data.length < size) return {};
+      // The rights of the file it replaces; a new file's if that one is gone by now.
+      if (replace) await handle.chmod(there === null ? 0o666 & ~umask : there.mode & 0o777);
+    } finally {
+      await handle.close();
+    }
+    if (replace) await rename(beside, file);
+    else await place(beside, file);
+    return {};
+  } catch (error) {
+    await unlink(beside).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** Ends an upload the app gave up. */
+async function drop({ folder, id }) {
+  await unlink(`${folder}/.agentbox-upload-${id}`);
+  return {};
+}
+
+async function makeFolder({ file }) {
+  await mkdir(file);
+  return {};
+}
+
+/** Gives an entry another name or folder, never over what is there: a folder takes the place of an empty one made for it. */
+async function moveTo(from, target) {
+  if (!(await lstat(from)).isDirectory()) return place(from, target);
+  await mkdir(target);
+  try {
+    await rename(from, target);
+  } catch (error) {
+    await rmdir(target).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function renameTo({ folder, file, to }) {
+  await moveTo(file, `${folder}/${to}`);
+  return {};
+}
+
+/**
+ * Does `one` to each entry in turn, but begins with none once `SPELL_MS` are over. `far` holds how many it came to, from
+ * the first on, and which of them were not done and why; it is the answer too when the program's time ends at a later one.
+ */
+async function each(entries, { now, far }, one) {
+  const end = now() + SPELL_MS;
+  for (const entry of entries) {
+    if (far.did > 0 && now() > end) break;
+    await one(entry).catch((error) => far.stayed.push({ name: entry.name, why: whyOf(error) }));
+    far.did++;
+  }
+  return far;
+}
+
+/**
+ * Removes what the app showed, a folder with all in it, a link itself; not another kind of thing in its place. What is
+ * gone already is as good as removed.
+ */
+function remove({ folder, entries, ...world }) {
+  return each(entries, world, async ({ name, kind }) => {
+    const file = `${folder}/${name}`;
+    const stat = await lstat(file).catch((error) => (error?.code === "ENOENT" ? null : Promise.reject(error)));
+    if (stat === null) return;
+    if (kindOf(stat) !== kind) throw new Refusal("changed");
+    if (kind !== "folder") return rm(file, { force: true });
+    // Where nothing may leave, what it holds stays too.
+    await access(folder, constants.W_OK | constants.X_OK);
+    await rm(file, { recursive: true, force: true }).catch(() => {
+      throw new Refusal("partly");
+    });
+  });
+}
+
+/** Moves entries into another folder of the same place, each under its own name. */
+async function move({ folder, root, entries, into, ...world }) {
+  const target = await folderAt(root, into);
+  return each(entries, world, async ({ name }) => {
+    const from = `${folder}/${name}`;
+    if (`${target}/`.startsWith(`${from}/`)) throw new Refusal("intoItself");
+    await moveTo(from, `${target}/${name}`);
+  });
+}
+
+const TAR_SAYS = [
+  [/No space left|Disk quota/, "full"],
+  [/Permission denied/, "denied"],
+  [/No such file/, "gone"],
+];
+/** Why `tar` did not pack everything, from what it says; a file that changed while it was read (1) is packed as read. */
+function whyNoTar(code, signal, said) {
+  if (signal !== null) return "tooMuch";
+  if (code === 0 || code === 1) return null;
+  const [, why = "failed"] = TAR_SAYS.find(([words]) => words.test(said)) ?? [];
+  return why;
+}
+
+/**
+ * Packs entries into one archive `as` beside them, which shows under its name only once it is whole. The box's own
+ * `tar`, with fixed words, does it: the names go in on its input, and it packs a link as a link.
+ */
+async function pack({ folder, entries, as, start, limitMs }) {
+  if ((await lstat(`${folder}/${as}`).catch(() => null)) !== null) throw new Refusal("exists");
+  const beside = `${folder}/.agentbox-upload-${randomBytes(8).toString("hex")}`;
+  const handle = await open(beside, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o666);
+  try {
+    try {
+      const tar = start("/usr/bin/tar", ["--create", "--gzip", "--null", "--verbatim-files-from", "--files-from=-"], {
+        cwd: folder,
+        env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
+        stdio: ["pipe", handle.fd, "pipe"],
+        timeout: limitMs - AFTER_TAR_MS,
+        killSignal: "SIGKILL",
+      });
+      let said = "";
+      tar.stderr.setEncoding("utf8").on("data", (text) => (said = (said + text).slice(-10_000)));
+      tar.stdin.on("error", () => undefined).end(entries.map(({ name }) => `${name}\0`).join(""));
+      const why = await new Promise((resolve) => {
+        // A box without this `tar` can't pack; none of the entries is gone for it.
+        tar.on("error", () => resolve("failed")).on("close", (code, signal) => resolve(whyNoTar(code, signal, said)));
+      });
+      if (why !== null) throw new Refusal(why);
+    } finally {
+      await handle.close();
+    }
+    await place(beside, `${folder}/${as}`);
+    return {};
+  } catch (error) {
+    await unlink(beside).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** What is done in the folder `path` names, and what to the one entry it names. */
+const IN_FOLDER = { remove, move, pack };
+const TO_ENTRY = { read, write, drop, makeFolder, rename: renameTo };
+
+/** Every path a request names, from its place on. */
+function named({ does, path, to, entries = [], into, as }) {
+  const folders = into === undefined ? [path] : [path, into];
+  return [
+    ...folders,
+    ...(does === "rename" ? [[...path.slice(0, -1), to]] : []),
+    ...folders.flatMap((folder) => entries.map(({ name }) => [...folder, name])),
+    ...(as === undefined ? [] : [[...path, as]]),
+  ];
+}
+
+async function run({ input, ...rest }) {
+  const asked = { ...(await request(input)), ...rest };
+  const { does, root, path, home } = asked;
+  // At the home's top the names of Claude's and Codex's own files are nobody's to list, to read, to change or to take.
+  if (home && named(asked).some(([top]) => KEPT.test(top ?? ""))) throw new Refusal("kept");
+  if (does === "list") return list(asked);
+  if (does in IN_FOLDER) return IN_FOLDER[does]({ ...asked, folder: await folderAt(root, path) });
+  const folder = await folderAt(root, path.slice(0, -1));
+  return TO_ENTRY[does]({ ...asked, folder, file: `${folder}/${path.at(-1)}` });
+}
+
+/**
+ * Reads the one request from `input`, does what it asks for and answers with one line; says so in any case `limitMs`
+ * after its start. `end` writes the line and ends the program, with all that still runs or waits. `after` is the
+ * program's `setTimeout`, `now` its `Date.now`, `start` its `spawn`, `umask` what its new files are not open for.
+ */
+export function filesInBox({ limitMs, input, end, after, now, start, umask }) {
+  const answer = (value) => end(`${JSON.stringify(value)}\n`);
+  const far = { did: 0, stayed: [] };
+  after(() => answer(far.did > 0 ? { ok: true, ...far } : { ok: false, why: "late" }), limitMs);
+  run({ input, now, start, umask, limitMs, far }).then(
+    (result) => answer({ ok: true, ...result }),
+    (error) => answer({ ok: false, why: whyOf(error) }),
+  );
+}

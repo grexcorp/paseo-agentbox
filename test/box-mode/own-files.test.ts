@@ -34,6 +34,7 @@ import {
 import { until } from "../harness";
 import { BOX_IMAGE_BASE, NS_UID_OF_BOX_USER, sh, testPreviewPort } from "./daemon";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
+import { DEFAULT_BOX_MEMORY } from "../../shared/box-memory";
 import { tempDir } from "../temp-dir";
 
 const NAME = `b76-${process.pid}`;
@@ -158,6 +159,7 @@ test("B76 box mode: the own Containerfile builds on the plugin's image; the box 
         },
       ],
       port: await testPreviewPort(),
+      memory: DEFAULT_BOX_MEMORY,
       previews: 1,
       seccomp,
       image,
@@ -245,6 +247,7 @@ test("B95 box mode: a helper lists and copies a box's project rules as the host 
       previewBase: DEFAULT_PREVIEW_BASE,
       readOnly: read.mounts,
       port: await testPreviewPort(),
+      memory: DEFAULT_BOX_MEMORY,
       previews: 1,
       preview: false,
       seccomp,

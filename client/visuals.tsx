@@ -42,7 +42,7 @@ import {
   SPACE,
   TARGET,
 } from "./shapes";
-import { cardDivider, cardEdge } from "./edges";
+import { cardDivider, cardEdge, CORNERS } from "./edges";
 import { fieldOf, textOf, typeScale, WEIGHTS, type TypeScale } from "./type-scale";
 import { DIALOG_TEXTS, DISCLOSURE_TEXTS, SAVE_TEXTS, spokenLine, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 import { SoftPart } from "./soft";
@@ -570,6 +570,27 @@ export function StateDot({ dot, theme }: { dot: "on" | "off" | "bad" | "busy"; t
   );
 }
 
+/** The box of a tick, filled while it is set. It is no button: the whole line it stands in is pressed and says it is set. */
+export function TickBox({ on, theme }: { on: boolean; theme: PluginTheme }) {
+  const scale = typeScale(theme.fontSize);
+  return (
+    <View
+      style={{
+        width: scale.px(18),
+        height: scale.px(18),
+        ...CORNERS.chip,
+        borderWidth: 1.5,
+        borderColor: on ? theme.colors.foreground : quietTextColor(theme.colors),
+        backgroundColor: on ? theme.colors.foreground : "transparent",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      {on ? <Icon name="Check" size={scale.px(14)} color={theme.colors.surface1} /> : null}
+    </View>
+  );
+}
+
 /** Where a line of a More panel leads: another tab, named for a screen reader. */
 export interface FactJump {
   /** The tab it opens, in Title Case ("Open in Claude Accounts", `openIn`); the line says it after its label and value (`spokenLine`). */
@@ -940,11 +961,20 @@ export function DialogText({
 /**
  * What more a dialog says before the press, under its sentences: how long it takes, what stays, what goes, as the lines
  * of a More panel at the dialog's own edge. Paseo draws a dialog outside the page, where `usePhone` says nothing, and on
- * a phone as wide as the window, so the window says whether each label stands above its value.
+ * a phone as wide as the window, so the window says whether each label stands above its value; `stacked` has it there
+ * always, for a value of many lines, beside whose middle the label would stand.
  */
-export function DialogFacts({ facts, theme }: { facts: readonly Fact[]; theme: PluginTheme }) {
+export function DialogFacts({
+  facts,
+  stacked = false,
+  theme,
+}: {
+  facts: readonly Fact[];
+  stacked?: boolean;
+  theme: PluginTheme;
+}) {
   const { width } = useWindowDimensions();
-  return <Facts facts={facts} inset={0} narrow={width < PHONE_MAX} theme={theme} />;
+  return <Facts facts={facts} inset={0} narrow={stacked || width < PHONE_MAX} theme={theme} />;
 }
 
 /**

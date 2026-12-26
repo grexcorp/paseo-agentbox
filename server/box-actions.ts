@@ -47,6 +47,7 @@ export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
   renew: 15 * 60_000,
   stop: 2 * 60_000,
   start: 2 * 60_000,
+  restart: 4 * 60_000,
   rm: 2 * 60_000,
 };
 /**
@@ -74,8 +75,8 @@ export interface BoxActionsOptions {
   /** Creating, setting up again and deleting a box: the built-in steps. */
   builtIn: BuiltInBoxes;
   /**
-   * A built-in box's state folder, where its lock lies (`server/box-lock.ts`): *Stop* and *Delete* take the box alone
-   * and end `inUse` while a session holds it; *Set Up Again* does so itself, once the image is built.
+   * A built-in box's state folder, where its lock lies (`server/box-lock.ts`): *Stop*, *Restart* and *Delete* take the
+   * box alone and end `inUse` while a session holds it, the first two unless they are forced; *Set Up Again* does so itself, once the image is built.
    */
   stateFolder: (name: string) => string;
   log: (text: LogText) => void;
@@ -217,7 +218,7 @@ export class BoxActions {
           ? builtIn.remove(plan.name, plan.data, timeoutMs)
           : plan.action === "renew"
             ? builtIn.renew(plan.name, timeoutMs)
-            : builtIn.setState(plan.action, plan.name, timeoutMs);
+            : builtIn.setState(plan.action, plan.name, timeoutMs, plan.force);
     const stateFolder = this.options.stateFolder;
     const alone = takesAlone(plan.action);
     // A creation marks the box as being created first: a start waits for it (server/box-lock.ts).
@@ -229,7 +230,11 @@ export class BoxActions {
       return creates ? markCreating(stateFolder(plan.name)) : null;
     });
     const run = alone
-      ? aloneOnBox(stateFolder(plan.name), act)
+      ? aloneOnBox(stateFolder(plan.name), act, {
+          // The box is there again in a moment: a start waits for it.
+          starts: plan.action === "restart" ? "wait" : "refused",
+          sessions: plan.force ? "end" : "keep",
+        })
       : creates
         ? marked.then(async (unmarked) => {
             const end = (await there) ?? unmarked;
@@ -239,7 +244,7 @@ export class BoxActions {
             return result;
           })
         : act();
-    this.enter(job, run, marked, plan.action === "new" ? plan.project : null);
+    this.enter(job, run, marked, plan.action === "new" ? plan.project : null, plan.force);
     return { ok: true };
   }
 
@@ -249,9 +254,10 @@ export class BoxActions {
     run: Promise<BoxOutcome>,
     marked: Promise<BoxOutcome | null>,
     project: string | null,
+    force = false,
   ): void {
     const { log, ended } = this.options;
-    const label = `${job.action} ${job.name}${job.data ? " --data" : ""}`;
+    const label = `${job.action} ${job.name}${job.data ? " --data" : ""}${force ? " --force" : ""}`;
     const done = run.then((result) => {
       const { state, reason, detail } = jobEnd(result);
       const port = result.kind === "failed" && result.port !== undefined ? { port: result.port } : {};
@@ -335,9 +341,9 @@ export class BoxActions {
 
 /**
  * The actions that take the box alone from their begin to their end (spec S5): a session in the box makes them end
- * `inUse`. *Set Up Again* takes it only for its swap (`BuiltInBoxes.renew`).
+ * `inUse`, unless they are forced. *Set Up Again* takes it only for its swap (`BuiltInBoxes.renew`).
  */
-const takesAlone = (action: BoxAction): boolean => action === "stop" || action === "rm";
+const takesAlone = (action: BoxAction): boolean => action === "stop" || action === "restart" || action === "rm";
 
 const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);
 

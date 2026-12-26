@@ -26,7 +26,7 @@ refuses it when that is not possible. While it is turned off, Paseo starts agent
 box mode.
 
 With Agent Vault connected, each start gets the proxy's address and a session for exactly the services of its project.
-Sessions are renewed while they are in use, and revoked when you change what the project may use.
+Sessions are renewed while they are in use, and revoked when you take away a service they hold.
 
 *Box mode* is an optional step up. Without it an agent can leave something in its project, such as a program in its Git
 configuration, that Paseo then runs on your computer, outside the box. With it such a program is refused or runs only in
@@ -95,7 +95,8 @@ What is loaded for the box image, and when, stands under *Setup* above.
 - **On your computer.** The plugin runs as the user Paseo runs as, starts Podman, and reads Paseo's list of projects.
   When it creates a project's box, it gives the project's files to the box's user: you no longer write them yourself,
   and files only their owner may read are closed to you ([how to take a project
-  back](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#take-a-project-back)).
+  back](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#take-a-project-back)). *Files* in the *Boxes*
+  tab shows, uploads, downloads, renames, moves, compresses and deletes files of a running box, from inside that box.
 - **What it keeps.** Settings lie in Paseo; the Infisical client ID and secret and the plugin's records lie in its own
   data folder, readable only by that user. The boxes' homes, with logins and chats, lie there too, in box mode in a
   folder you name ([every

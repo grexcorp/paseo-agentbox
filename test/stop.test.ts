@@ -98,6 +98,8 @@ function files(dir: string): Record<string, string> {
     for (const entry of readdirSync(at, { withFileTypes: true })) {
       const path = join(at, entry.name);
       if (entry.isDirectory()) walk(path);
+      // A socket has a mode, and nothing to read.
+      else if (entry.isSocket()) out[path] = `${statSync(path).mode}`;
       else out[path] = `${statSync(path).mode} ${createHash("sha256").update(readFileSync(path)).digest("hex")}`;
     }
   };
@@ -419,6 +421,7 @@ test("an error field of an answer takes only a LogText: a string fails the typec
     session: null,
     liveSessions: 0,
     restartNeeded: null,
+    behind: null,
     untrusted: false,
   };
   handle(statusRpc, () => ({ ...status, lastError: { message: made, at: "now" } }));

@@ -2,10 +2,13 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import { z } from "zod";
+import { fileDoneSchema, fileEachSchema, fileListSchema, filePartSchema, fileRefusedSchema } from "../shared/box-files";
+import { BOX_MEMORY, type BoxMemory } from "../shared/box-memory";
 import { CONTAINER_PREFIX, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
+import { SNAPSHOT_REFUSALS, snapshotChangesSchema, snapshotId, snapshotSchema } from "../shared/box-snapshots";
 import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, PREVIEW_PORTS, previewAddress, type Box } from "../shared/boxes";
 import type { PreviewBase } from "../shared/preview-base";
-import { SNAPSHOT_REFUSALS, snapshotChangesSchema, snapshotId, snapshotSchema } from "../shared/box-snapshots";
+import { BOX_FILES_SOURCE } from "./box-files-source";
 import { BOX_SNAPSHOTS_SOURCE } from "./box-snapshots-source";
 import type { SnapshotAsk, SnapshotBounds, SnapshotPlace, SnapshotRequest } from "./box-snapshots.mjs";
 import { BOX_IMAGE, BOX_IMAGE_REPOSITORY, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
@@ -96,9 +99,82 @@ export const PODMAN_LIST_ARGV: PodmanArgv = podman([
   "json",
 ]);
 
-/** Stops or starts the box's container (*Stop*, *Start*). Pure. */
+/** Stops or starts the box's container (*Stop*, *Start*; *Restart* is both). Pure. */
 export function podmanStateArgv(action: "stop" | "start", name: string): PodmanArgv {
   return podman([action, containerName(name)]);
+}
+
+/** Asks where the control groups of the running boxes `names` stand, a line each (`boxCgroupsFromPodman`). Pure. */
+export function podmanCgroupsArgv(names: readonly string[]): PodmanArgv {
+  return podman(["container", "inspect", "--format={{.Name}} {{.State.CgroupPath}}", ...names.map(containerName)]);
+}
+
+/** A path below the kernel's folder of control groups that ends at the group Podman made for one container. */
+const CGROUP_PATH = /^(?:\/[A-Za-z0-9_][A-Za-z0-9_.@:\\-]*)*\/libpod-(?:payload-)?[0-9a-f]{64}(?:\.scope)?$/;
+
+/**
+ * The control group of each box in the output of `podmanCgroupsArgv`, by box name. A box without a group of its own is
+ * left out: one that does not run has none, and where Podman can make none, the path is of the group Podman runs in. Pure.
+ */
+export function boxCgroupsFromPodman(stdout: string): Map<string, string> {
+  const groups = new Map<string, string>();
+  for (const line of stdout.split("\n")) {
+    const [container = "", path = "", ...more] = line.trim().split(" ");
+    const name = container.startsWith(CONTAINER_PREFIX) ? container.slice(CONTAINER_PREFIX.length) : "";
+    if (more.length === 0 && BOX_NAME_PATTERN.test(name) && CGROUP_PATH.test(path)) groups.set(name, path);
+  }
+  return groups;
+}
+
+/** How long the programs in a box have to end by themselves before a forced *Stop* or *Restart* ends them. */
+export const PROGRAMS_END_MS = 5_000;
+
+/**
+ * Asks every program in a container to end (SIGTERM) and waits until none is left, at most `PROGRAMS_END_MS`. All but
+ * the first process and the second, which that one was given to run (`--init`), with all that one started: once the
+ * second ends, the container does, and the kernel then kills the others at once, in the middle of what they do. An own
+ * image's command may stay and run another (`tini -- sleep infinity`), whose end is its own.
+ */
+export const END_PROGRAMS_SCRIPT = `const { readdirSync, readFileSync } = require("node:fs");
+/** The parent of a process: the second value after its name, which may hold any character. 0 once it is gone. */
+const parent = (pid) => {
+  try {
+    const stat = readFileSync("/proc/" + pid + "/stat", "latin1");
+    return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+  } catch {
+    return 0;
+  }
+};
+const others = () => readdirSync("/proc").map(Number).filter((pid) => {
+  if (!(pid > 2) || pid === process.pid) return false;
+  let above = parent(pid);
+  while (above > 2) above = parent(above);
+  return above !== 2;
+});
+for (const pid of others()) {
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    // Gone meanwhile, or not the box user's.
+  }
+}
+const until = Date.now() + ${PROGRAMS_END_MS};
+(function look() {
+  if (others().length > 0 && Date.now() < until) setTimeout(look, 50);
+})();`;
+
+/** `END_PROGRAMS_SCRIPT` in the box as its user, before a forced *Stop* or *Restart* (B47). Pure. */
+export function podmanEndProgramsArgv(name: string): PodmanArgv {
+  return podman([
+    "exec",
+    `--user=${BOX_USER}`,
+    "--workdir=/",
+    containerName(name),
+    "node",
+    "--input-type=commonjs",
+    "-e",
+    END_PROGRAMS_SCRIPT,
+  ]);
 }
 
 /** Lets the box's paused container go on, as Podman stops none that is paused. Pure. */
@@ -290,6 +366,9 @@ export function takenPort(stderr: string, ports: readonly number[]): number {
 /** The user namespace of every built-in box, which also decides whose files Podman makes the image's (`podmanReadyArgv`). */
 const BOX_USERNS = "--userns=nomap";
 
+/** How many processes a box may have. */
+const BOX_PIDS = "4096";
+
 /** The fixed options of every built-in box; nothing from a setting or a name. */
 export const BOX_OPTIONS = Object.freeze([
   "--init",
@@ -302,11 +381,32 @@ export const BOX_OPTIONS = Object.freeze([
   "--cap-drop=all",
   "--security-opt",
   "no-new-privileges",
-  "--memory",
-  "6g",
   "--pids-limit",
-  "4096",
+  BOX_PIDS,
 ] as const);
+
+/** A box's memory limit as Podman's option: only one of the numbers that can be chosen (`BOX_MEMORY`). */
+function memoryOption(memory: BoxMemory): string[] {
+  if (!BOX_MEMORY.includes(memory)) throw new Error("not a memory limit");
+  return ["--memory", `${memory}g`];
+}
+
+/**
+ * Changes the memory limit of the box's running container (invariant B44), without a restart. The swap goes with it, twice
+ * the memory with the memory itself in it, as Podman sets it at `run`; and so does the limit of the processes, as Podman
+ * before 5.4 otherwise puts back its own. From Podman 4.4 on; an older one refuses it. Pure.
+ */
+export function podmanMemoryArgv(name: string, memory: BoxMemory): PodmanArgv {
+  return podman([
+    "update",
+    ...memoryOption(memory),
+    "--memory-swap",
+    `${2 * memory}g`,
+    "--pids-limit",
+    BOX_PIDS,
+    containerName(name),
+  ]);
+}
 
 /**
  * Whether `path` may be a mount's source or target: absolute and normalized, with no `:` or `,` (which `--volume`
@@ -350,6 +450,8 @@ export interface BoxSetup {
    */
   readOnly: readonly ReadOnlyMount[];
   port: number;
+  /** How much memory the box may use, in GB. */
+  memory: BoxMemory;
   /** How many preview addresses the box gets, 1 to `PREVIEWS_MAX`: `port`, and what follows from it (`previewPorts`). */
   previews: number;
   /**
@@ -380,6 +482,7 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     home,
     readOnly,
     port,
+    memory,
     previews,
     preview = true,
     previewBase: base,
@@ -409,6 +512,7 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
     ...(preview ? [`--label=${PREVIEW_PORT_LABEL}=${port}`] : []),
     ...(several ? [`--label=${MORE_PREVIEW_PORTS_LABEL}=${ports.slice(1).join(",")}`] : []),
     ...BOX_OPTIONS,
+    ...memoryOption(memory),
     "--security-opt",
     `seccomp=${seccomp}`,
     ...(preview ? [...ports.map((p) => `--publish=127.0.0.1:${p}:${p}`), `--env=PREVIEW_URL=${urls[0]}`] : []),
@@ -468,6 +572,62 @@ export function podmanGitIdentityArgv(
     "sh",
     ...changes.flatMap(({ key, value }) => [key, value ?? ""]),
   ]);
+}
+
+/** The program of `podmanFilesArgv`, which ends by itself `limitMs` after its start: nothing on the host ends it. Pure. */
+export const filesProgram = (limitMs: number): string => `${BOX_FILES_SOURCE}
+import { spawn } from "node:child_process";
+filesInBox({
+  limitMs: ${limitMs},
+  input: process.stdin,
+  end: (line) => process.stdout.write(line, () => process.exit(0)),
+  after: setTimeout,
+  now: Date.now,
+  start: spawn,
+  umask: process.umask(),
+});`;
+
+/**
+ * The Files screen's one command (B43): runs the program `server/box-files.mjs` in the box as its user, never as root,
+ * and from `/`, so nothing in the box's folders joins it. Always the same words: what is asked for, with every name in
+ * it, goes in on the program's input. Pure.
+ */
+export function podmanFilesArgv(name: string, limitMs: number): PodmanArgv {
+  return podman([
+    "exec",
+    "--interactive",
+    `--user=${BOX_USER}`,
+    "--workdir=/",
+    containerName(name),
+    "node",
+    "--input-type=module",
+    "-e",
+    filesProgram(limitMs),
+  ]);
+}
+
+/** What that program may answer to each request; `refused` to every one. */
+const FILE_ANSWERS = {
+  list: fileListSchema,
+  part: filePartSchema,
+  done: fileDoneSchema,
+  each: fileEachSchema,
+} as const;
+export type FileAnswer<K extends keyof typeof FILE_ANSWERS> =
+  z.output<(typeof FILE_ANSWERS)[K]> | z.output<typeof fileRefusedSchema>;
+
+/** The answer of the program behind `podmanFilesArgv`, or null when the box printed something else. Pure. */
+export function fileAnswer<K extends keyof typeof FILE_ANSWERS>(stdout: string, kind: K): FileAnswer<K> | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  const refused = fileRefusedSchema.safeParse(parsed);
+  if (refused.success) return refused.data;
+  const answer = FILE_ANSWERS[kind].safeParse(parsed);
+  return answer.success ? (answer.data as FileAnswer<K>) : null;
 }
 
 /**

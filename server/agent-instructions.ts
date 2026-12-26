@@ -1,5 +1,5 @@
 import { oneLine } from "../shared/one-line";
-import { carriesToken, parseGitConfigCount } from "./env";
+import { carriesToken, parseGitConfigCount, SERVICES_ENV } from "./env";
 
 /*
  * The agent instructions (S5, "Agent instructions"): the one text source for what an agent in its box must know about
@@ -45,6 +45,11 @@ function shownName(name: string): string {
     .trim();
 }
 
+/** The value of `SERVICES_ENV`: the names as the text shows them. */
+export const servicesValue = (services: readonly string[]): string => shownNames(services).join(", ");
+
+const shownNames = (services: readonly string[]): string[] => services.map(shownName).filter((name) => name !== "");
+
 /** Whether the variables hold a Git entry this plugin made: an `http.<address>.proxy` key with the session's token. */
 function hasGitEntry(env: Readonly<Record<string, string>>): boolean {
   const count = parseGitConfigCount(env.GIT_CONFIG_COUNT) ?? 0;
@@ -75,7 +80,7 @@ export function instructionFacts(
       ca: (env.AGENT_VAULT_CA_FILE ?? "") !== "",
       general: carriesToken(env.HTTPS_PROXY),
       git: hasGitEntry(env),
-      services: services.map(shownName).filter((name) => name !== ""),
+      services: shownNames(services),
     },
     preview,
   };
@@ -85,7 +90,7 @@ function servicesLine(services: readonly string[]): string {
   if (services.length === 0) return "This session covers no service.";
   const shown = services.slice(0, NAMES_MAX).map((name) => `\`${name}\``);
   const more = services.length > NAMES_MAX ? ` and ${services.length - NAMES_MAX} more` : "";
-  return `This session covers these services: ${shown.join(", ")}${more}.`;
+  return `This session covers these services: ${shown.join(", ")}${more}. When they change, \`${SERVICES_ENV}\` names the ones your process has.`;
 }
 
 function proxyPart(session: NonNullable<InstructionFacts["session"]>): string {
@@ -133,7 +138,8 @@ const NO_SESSION_PART = [
   "## No Agent Vault session",
   "",
   "No Agent Vault session for this start: no service of the project is reachable through the proxy. Say so; do not " +
-    "look for credentials or another way.",
+    `look for credentials or another way. Once \`${SERVICES_ENV}\` is set, the project has got the services it names ` +
+    "since: they are reached once the user opens a new chat, which gets these notes with how.",
 ].join("\n");
 
 function previewPart(port: number | null): string {

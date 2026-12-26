@@ -111,6 +111,9 @@ export const SWITCH: Readonly<Record<ControlSizing, { width: number; height: num
   pointer: { width: 34, height: 20, thumb: 16 },
 };
 
+/** A figure's thin bars (`UseFigure` in `client/use-figure.tsx`): their height at scale 1, the gap between two, and the size of a part's colour before its word. */
+export const BARS = { height: 32, gap: 2, sign: 8 } as const;
+
 /** The gap between a More line's label and its value, and between the value and its action. */
 export const MORE_GAP = 12;
 
@@ -125,6 +128,9 @@ export const MORE_BLEED = 8;
 
 /** A page narrower than this is a phone's: a row or More line with a pill puts the pill on a line of its own. */
 export const PHONE_MAX = 600;
+
+/** How high the names a dialog asks about stand before they scroll by themselves: its buttons stay in sight. */
+export const DIALOG_NAMES = 220;
 
 /**
  * A project's mark before its name (`ProjectMark` in `client/visuals.tsx`): Paseo's project icon at `size` (at scale 1,

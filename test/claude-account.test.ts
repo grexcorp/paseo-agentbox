@@ -8,7 +8,7 @@ import { accountRows, claudeTile, recommendationView } from "../client/claude-vi
 import { CHECK_ERRORS, HOUR, MINUTE, recommend, type CheckError, type Reading } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
-import { checkErrorShort, checkErrorText, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
+import { checkErrorShort, checkErrorText, NO_GATEWAY, notChecked } from "../shared/claude-texts";
 import { propertyOptions } from "./property";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
@@ -80,7 +80,7 @@ test("the account module judges an account by its checks: room, running low, at 
 
 test("the account module gives the reason beside the pill: what went wrong, when a limit ends, or that nothing is checked", () => {
   assert.equal(standingOf({ work: [ok(0.42, 0.61)] }).reason, null, "room needs no reason");
-  assert.deepEqual(standingOf({}).reason, { text: NOT_CHECKED, tone: "warning" });
+  assert.deepEqual(standingOf({}).reason, { text: notChecked(true), tone: "warning" });
   assert.deepEqual(standingOf({ work: [ok(0.1, 0.1)] }, settings({ gatewayUrl: "" })).reason, {
     text: NO_GATEWAY,
     tone: "warning",
@@ -92,7 +92,7 @@ test("the account module gives the reason beside the pill: what went wrong, when
   assert.equal(standingOf({ work: [ok(1, 0.5, NOW - 5 * MINUTE), failed("timeout")] }).reason!.tone, "danger");
   const problem = standingOf({ work: [failed("token-rejected")] }).reason!;
   assert.equal(problem.tone, "danger");
-  assert.equal(problem.text, checkErrorText("token-rejected", null));
+  assert.equal(problem.text, checkErrorText("token-rejected", null, true));
 });
 
 test("the account module: without a usable gateway address nothing counts as checked, whatever the checks say", () => {

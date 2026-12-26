@@ -81,7 +81,7 @@ export const MESSAGES_TEXTS = {
   about: "What Messages Does",
   status: "Status",
   unreadSettings:
-    "The messages settings can't be read right now. Read them again; if that does not help, the plugin log says why.",
+    "The messages settings can't be read right now. Read them again; if that doesn't help, the plugin log says why.",
   reload: "Reload",
   switch: {
     label: "Messages between projects",
@@ -262,7 +262,7 @@ export const MESSAGES_TEXTS = {
       send: "Store",
       sending: "Storing…",
     },
-    notStored: "The secret could not be stored.",
+    notStored: "The secret couldn't be stored.",
   },
   service: {
     label: "Messages service",

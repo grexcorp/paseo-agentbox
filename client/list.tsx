@@ -19,6 +19,7 @@ import {
   Prose,
   StateDot,
   StatusPill,
+  TickBox,
   Toggle,
   ToneIcon,
   useControlSizing,
@@ -75,6 +76,12 @@ export interface RowSwitch {
   onChange(on: boolean): void;
 }
 
+/** Whether a row is marked for what is done with several at once: a tick at its end, in the chevron's place. */
+export interface RowTick {
+  on: boolean;
+  onToggle(): void;
+}
+
 /** What happened to a row's thing, under the row until it is dismissed. */
 export interface RowNote {
   key: string;
@@ -83,7 +90,7 @@ export interface RowNote {
   onDismiss(): void;
 }
 
-/** One thing of a list. A row opens a part under it (`more`) or leads elsewhere (`go`), never both. */
+/** One thing of a list. A row opens a part under it (`more`), leads elsewhere (`go`) or is marked (`tick`), never two. */
 export type ListRow = {
   key: string;
   lead?: RowLead;
@@ -101,7 +108,11 @@ export type ListRow = {
   /** Lies over the whole row, right in its box, so what measures it measures the row; it takes no press. */
   spot?: ReactNode;
   notes?: readonly RowNote[];
-} & ({ more?: ReactNode; opened?: RowOpened; go?: undefined } | { more?: undefined; opened?: undefined; go(): void });
+} & (
+  | { more?: ReactNode; opened?: RowOpened; go?: undefined; tick?: undefined }
+  | { more?: undefined; opened?: undefined; go(): void; tick?: undefined }
+  | { more?: undefined; opened?: undefined; go?: undefined; tick?: RowTick }
+);
 
 /** Whether a row is open, where the screen says so instead of the row itself. */
 export interface RowOpened {
@@ -611,8 +622,18 @@ function Row({
   const shown = open || held;
   const scale = typeScale(theme.fontSize);
   const sizing = useControlSizing();
-  const pressed = opens(row);
-  const { action, pill, toggle } = row;
+  const { action, pill, toggle, tick } = row;
+  const pressed = opens(row) || tick !== undefined;
+  const press = (state: { pressed: boolean }) =>
+    ({
+      position: "absolute",
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      outlineOffset: -2,
+      backgroundColor: state.pressed ? theme.colors.surface2 : "transparent",
+    }) as const;
   return (
     <View>
       <View
@@ -620,7 +641,16 @@ function Row({
         onPointerLeave={() => setOver(false)}
         style={{ backgroundColor: pressed && over ? theme.colors.surface2 : "transparent" }}
       >
-        {pressed ? (
+        {tick ? (
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityLabel={row.title}
+            accessibilityState={{ checked: tick.on }}
+            aria-checked={tick.on}
+            onPress={tick.onToggle}
+            style={press}
+          />
+        ) : pressed ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={row.title}
@@ -629,15 +659,7 @@ function Row({
               : {})}
             disabled={held}
             onPress={row.go ?? onToggle}
-            style={(state) => ({
-              position: "absolute",
-              top: 0,
-              right: 0,
-              bottom: 0,
-              left: 0,
-              outlineOffset: -2,
-              backgroundColor: state.pressed ? theme.colors.surface2 : "transparent",
-            })}
+            style={press}
           />
         ) : null}
         <View
@@ -728,7 +750,11 @@ function Row({
               />
             </View>
           ) : null}
-          {pressed ? (
+          {tick ? (
+            <View style={{ marginLeft: SPACE.m, pointerEvents: "none" }}>
+              <TickBox on={tick.on} theme={theme} />
+            </View>
+          ) : pressed ? (
             // Its ink ends where a button would, not its box.
             <View style={{ marginLeft: SPACE.m, marginRight: -ROW.chevronOut, pointerEvents: "none" }}>
               <Chevron down={shown} theme={theme} />

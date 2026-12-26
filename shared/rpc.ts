@@ -2,11 +2,13 @@ import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
 import { boxImageSchema } from "./box-image";
+import { boxMemoryViewSchema } from "./box-memory";
 import { boxUpdateAnswerSchema, boxUpdateInputSchema, boxUpdatesSchema, boxWeeklySchema } from "./box-updates";
 import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
 import { cappedArray } from "./capped";
 import { type PreviewBase, previewBase } from "./preview-base";
 import type { LogText } from "./log-text";
+import { resourcesSchema } from "./resources";
 import { SETUP_CHECKS, setupLineSchema } from "./setup-checklist";
 
 /**
@@ -82,6 +84,8 @@ export type CatalogResult = z.output<typeof catalogRpc.output>;
 
 const restartSchema = z.object({
   agents: z.number().int(),
+  /** Those of `agents` the plugin opens again by itself once they rest. */
+  waiting: z.number().int(),
   terminals: z.number().int(),
   reason: z.string(),
 });
@@ -100,6 +104,8 @@ export const projectStatusSchema = z.object({
   liveSessions: z.number().int(),
   lastError: z.object({ message: errorText, at: z.string() }).nullable(),
   restartNeeded: restartSchema.nullable(),
+  /** Agents that go on with their session, the services assigned since, and terminals that lack one of these too. */
+  behind: z.object({ agents: z.number().int(), terminals: z.number().int(), services: z.array(z.string()) }).nullable(),
   /** The workspace asked about gets no session until someone allows it. */
   untrusted: z.boolean(),
 });
@@ -121,8 +127,22 @@ export const revokeRpc = defineRpc({
 
 export const restartRpc = defineRpc({
   name: "agentbox.restart",
-  input: z.object({ projectId: z.string().min(1) }),
+  /**
+   * `ended` reopens the agents whose session ended, `behind` those that lack services assigned since, once a session
+   * with those is there: it fails, and reopens none, when none can be fetched.
+   */
+  input: z.object({ projectId: z.string().min(1), which: z.enum(["ended", "behind"]).default("ended") }),
   output: z.object({ reloaded: z.number().int(), failed: z.number().int() }),
+});
+
+/**
+ * Fetches a new session for a project though the one in use seems valid; the agents change over by themselves, each once
+ * it rests. `agents`: how many there are.
+ */
+export const renewRpc = defineRpc({
+  name: "agentbox.renew",
+  input: z.object({ projectId: z.string().min(1) }),
+  output: z.object({ agents: z.number().int() }),
 });
 
 /** Lets a workspace Paseo marked untrusted (a fork's change request) get sessions again. */
@@ -297,6 +317,7 @@ export type HomeWithoutRecord = z.output<typeof homeWithoutRecordSchema>;
  * first what becomes of it (`HomeChoice` in `shared/box-actions.ts`).
  * `updates` is what waits for an update, *Update All* and each box's failed update (`shared/box-updates.ts`), null while
  * that is not known; `weekly` is the weekly update's last and next time, null likewise.
+ * `memory` is the host's memory and what each running box uses and may use of it (`shared/box-memory.ts`).
  * `previewBase` is the base of built-in boxes' previews (`shared/preview-base.ts`), the one the daemon gives
  * `PREVIEW_URL`; every box's preview is one `safePreview` keeps at it, and the app opens a preview only at it.
  */
@@ -317,11 +338,23 @@ export const boxesRpc = defineRpc({
       homesWithoutRecord: cappedArray(homeWithoutRecordSchema, MAX_BOXES),
       updates: boxUpdatesSchema.nullable(),
       weekly: boxWeeklySchema.nullable(),
+      memory: boxMemoryViewSchema,
       previewBase: previewBaseSchema,
     })
     .refine(({ boxes, previewBase }) => previewsSafe(boxes, previewBase), "a preview not safe at the preview base"),
 });
 export type BoxesResult = z.output<typeof boxesRpc.output>;
+
+/**
+ * What the host and each running box use right now (`shared/resources.ts`), for the *Resources* screen, which asks every
+ * few seconds while it is open. Only reads, and measures only when asked. Never an error: `boxes` is null while
+ * Podman gives no list, and the *Boxes* tab says why.
+ */
+export const resourcesRpc = defineRpc({
+  name: "agentbox.resources",
+  input: z.object({}).strict(),
+  output: resourcesSchema,
+});
 
 /**
  * Starts a box action (`shared/box-actions.ts`) and answers at once, since Paseo gives up on a

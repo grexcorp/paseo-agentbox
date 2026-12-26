@@ -27,6 +27,7 @@ import { DataFolder } from "../../server/data-dir";
 import { BOX_HOME, containerName, podmanChownArgv, podmanRunArgv } from "../../server/podman-boxes";
 import { PREVIEW_PORTS } from "../../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../../shared/preview-base";
+import { DEFAULT_BOX_MEMORY } from "../../shared/box-memory";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "../mock-infisical";
 import { until } from "../harness";
 import { installDir } from "../install-dir";
@@ -288,6 +289,7 @@ export async function makeBuiltInBox(box: {
     readOnly: [],
     image: BOX_IMAGE,
     port: await testPreviewPort(),
+    memory: DEFAULT_BOX_MEMORY,
     previews: 1,
     seccomp,
   });

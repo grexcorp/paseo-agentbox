@@ -59,6 +59,88 @@ test("B9: box fields are shown as plain text only, and links open only through o
   assert.match(readFileSync(join(dir, "setup-section.tsx"), "utf8"), /openDocs\([^,]+, openExternalUrl\)/);
 });
 
+/** Where client code reaches for the page or makes something it can show of bytes, as the compiler reads it. */
+function pageUses(file: string, code: string): string[] {
+  const anywhere = new Set(["Blob", "FileReader", "createObjectURL", "createElement", "srcdoc", "openURL"]);
+  const roots = new Set(["globalThis", "Linking", "eval", "Function"]);
+  const set = new Set(["href", "src", "download", "location", "type"]);
+  const ofPage = new Set(["location", "open", "write", "writeln", "assign", "replace"]);
+  const page = /(^|\b(page\(\)|document|globalThis|window|self|location|top|parent)\W*)$/;
+  const isType = (node: ts.Node): boolean =>
+    ts.isTypeNode(node) || ts.isTypeElement(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node);
+  const uses: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (isType(node) || ts.isImportDeclaration(node)) return;
+    // What is taken apart from the page, whole: a name taken more shows.
+    if (ts.isVariableDeclaration(node) && ts.isObjectBindingPattern(node.name) && node.initializer !== undefined)
+      if (page.test(printed(node.initializer))) uses.push(printed(node));
+    const member = ts.isPropertyAccessExpression(node)
+      ? node.name.text
+      : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
+        ? node.argumentExpression.text
+        : null;
+    if (member !== null) {
+      const of = printed((node as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression);
+      const isSet =
+        ts.isBinaryExpression(node.parent) &&
+        node.parent.left === node &&
+        node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+      if (anywhere.has(member) || (ofPage.has(member) && page.test(of)) || (isSet && set.has(member)))
+        uses.push(printed(isSet || ts.isCallExpression(node.parent) ? node.parent : node));
+    } else if (ts.isIdentifier(node) && (anywhere.has(node.text) || roots.has(node.text))) {
+      const { parent } = node;
+      if (!(ts.isPropertyAccessExpression(parent) && parent.name === node)) uses.push(printed(parent));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(parseSource(file, code));
+  return uses;
+}
+
+test("B43: a file reaches or leaves this device only through client/box-files-transfer.ts, as bytes of no kind", () => {
+  const home = "client/box-files-transfer.ts";
+  const files = [...sourcesIn(["client"]), ["index.client.tsx", readFileSync(join(ROOT, "index.client.tsx"), "utf8")]];
+  const uses = files.flatMap(([file, code]) => pageUses(file!, code!).map((use) => `${file}: ${use}`));
+  const transfer = (use: string) => use.startsWith(`${home}: `);
+  // Elsewhere only the question whether the reader wants less movement.
+  assert.deepEqual(
+    uses.filter((use) => !transfer(use)),
+    ["client/visuals.tsx: globalThis as { matchMedia?: (query: string) => { matches: boolean; }; }"],
+  );
+  // There: a file dialog, and a download of bytes the browser takes for nothing it could show.
+  const known = [
+    "globalThis as unknown",
+    'page().document.createElement("input")',
+    'input.type = "file"',
+    "{ Blob, URL, document } = page()",
+    "Blob",
+    'URL.createObjectURL(new Blob(parts, { type: "application/octet-stream" }))',
+    'new Blob(parts, { type: "application/octet-stream" })',
+    'document.createElement("a")',
+    "link.href = url",
+    "link.download = name",
+  ];
+  assert.deepEqual(
+    uses.filter(transfer),
+    known.map((use) => `${home}: ${use}`),
+  );
+  // Any other way to show, open or run those bytes is seen, however it is written.
+  const code = files.find(([file]) => file === home)![1]!;
+  for (const more of [
+    'const shown = new Blob(parts, { type: "text/html" });',
+    "const { Blob: Bytes } = page();",
+    "const { open } = page();",
+    "location.replace(url);",
+    "location.assign(url);",
+    'page()["location"] = url;',
+    "globalThis.open(url);",
+    "frame.src = url;",
+    'link["href"] = url;',
+    "Linking.openURL(url);",
+  ])
+    assert.equal(pageUses(home, `${code}\n${more}`).length > known.length, true, more);
+});
+
 test("G7: nothing on the box action path reads the groups; the daemon only registers their document", () => {
   const root = join(import.meta.dirname, "..");
   const read = (file: string) => readFileSync(join(root, file), "utf8");

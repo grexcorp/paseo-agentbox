@@ -52,8 +52,9 @@ script is a fixed text of the plugin's; the one shell that reads your own files 
 
 ### A program's output stays out of logs and answers
 
-Podman's for a box action (but for why it failed, in the daemon log) and the Paseo CLI's ([Podman](security.md#box-output), also for the one exception, Git's own
-words when the app pulls or pushes in box mode; [Paseo CLI](security.md#paseo-cli-arguments)).
+Podman's for a box action (but for why it failed, in the daemon log) and the Paseo CLI's ([Podman](security.md#box-output), also for the two exceptions, Git's own
+words when the app pulls or pushes in box mode and what the [*Files* screen](security.md#box-files) shows and downloads;
+[Paseo CLI](security.md#paseo-cli-arguments)).
 
 <a id="standard-one-log-line-per-value"></a>
 
@@ -264,8 +265,8 @@ secret can do the same from anywhere Infisical accepts the login. Keep that reac
   project that only reads does not get write access along with them.
 - **Short-lived, rotated secrets.** Give client secrets a TTL (such as 90 days) when you create them. To
   rotate, create a new secret, click *Replace* under *Credentials* in the plugin settings and store it,
-  wait for *Connected*, then revoke the old secret in Infisical. Replacing revokes the host's sessions, so
-  running agents need a restart.
+  wait for *Connected*, then revoke the old secret in Infisical. Replacing revokes the host's sessions:
+  running agents get another once they rest, terminals once you reopen them.
 - **Lockout.** Keep Universal Auth's lockout after failed logins switched on; the plugin takes care not to trigger it
   itself ([When the test fails](setup.md#when-the-test-fails)).
 

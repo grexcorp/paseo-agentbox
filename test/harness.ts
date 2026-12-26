@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { randomInt } from "node:crypto";
 import { after, afterEach } from "node:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import http from "node:http";
+import { syncBuiltinESMExports } from "node:module";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { join } from "node:path";
 import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { isPreviewPort } from "../shared/box-record";
@@ -14,6 +16,7 @@ import { InfisicalClient, InfisicalError } from "../server/infisical";
 import { TOOL_PACKAGES } from "../server/newest-tools";
 import { BOUND_PASSED } from "../server/stop";
 import { hostProfile, type HostProfile } from "../server/host-profile";
+import { TICKET_ENV } from "../server/own-starter";
 import { agreeToBuilds, nodeFolder, podmanFolder } from "./box-fixtures";
 import { CAPABILITIES, createHost, type FakeAgent, type Host } from "./fake-host";
 import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "./mock-infisical";
@@ -29,6 +32,43 @@ globalThis.fetch = async (input, init) => {
   npmAsked.push(url);
   return Response.json({ version: "1.0.0" });
 };
+
+/** The host of the proxy address the harness's settings name. */
+const PROXY_HOST = "vault.internal";
+
+/**
+ * The Agent Vault proxy at `PROXY_HOST`, as far as the plugin asks it about a session (server/proxy-session.ts): it
+ * accepts every session but those in `refused` (tokens), whose CONNECT it answers as the real one does for Infisical's
+ * own host. `asked` holds the tokens it was asked about, in order.
+ */
+export const agentVaultProxy = { asked: [] as string[], refused: new Set<string>(), silent: false };
+const proxyServer = http.createServer().on("connect", (request, socket) => {
+  const basic = Buffer.from((request.headers["proxy-authorization"] ?? "").replace(/^Basic /, ""), "base64").toString();
+  const token = basic.slice(basic.indexOf(":") + 1);
+  agentVaultProxy.asked.push(token);
+  // Closed with the plugin's end of it, and never what keeps a test's process alive.
+  socket.on("error", () => undefined).on("end", () => socket.destroy());
+  (socket.resume() as Socket).unref();
+  if (agentVaultProxy.silent) return;
+  const refusal = agentVaultProxy.refused.has(token)
+    ? "X-Agent-Vault-Decision: blocked\r\nX-Agent-Vault-Error: session_invalid\r\n"
+    : "";
+  socket.write(`HTTP/1.1 200 Connection Established\r\n${refusal}\r\n`);
+});
+await new Promise<void>((resolve) => proxyServer.listen(0, "127.0.0.1", resolve));
+proxyServer.unref();
+const realRequest = http.request;
+http.request = ((options: http.RequestOptions, ...rest: []) =>
+  options.hostname === PROXY_HOST
+    ? realRequest({ ...options, hostname: "127.0.0.1", port: (proxyServer.address() as AddressInfo).port }, ...rest)
+    : realRequest(options, ...rest)) as typeof http.request;
+// The named imports of the server's modules follow.
+syncBuiltinESMExports();
+afterEach(() => {
+  agentVaultProxy.asked.length = 0;
+  agentVaultProxy.refused.clear();
+  agentVaultProxy.silent = false;
+});
 
 /**
  * A daemon environment of built-in mode, the one mode there is: Podman (the stand-in of test/fixtures/podman.mjs) and
@@ -152,7 +192,7 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
       projectId: PROJECT_ID,
       clientIdFile: join(dir, "client-id"),
       clientSecretFile: join(dir, "client-secret"),
-      proxyUrl: "http://vault.internal:17323",
+      proxyUrl: `http://${PROXY_HOST}:17323`,
       caFile: "/etc/agent-vault/ca.pem",
       ...initial,
     }),
@@ -365,6 +405,47 @@ export function openRequest(over: Record<string, unknown> = {}) {
     mcpServers: {},
     ...over,
   };
+}
+
+/**
+ * The process of an agent, as far as its starter speaks with the plugin (server/agent-starts.ts): asks with what the
+ * open answered (`agent.open.before`), and is over once the plugin ends it or `end` does. Never keeps a test alive.
+ */
+export async function agentProcess(opened: Record<string, unknown>) {
+  const process = startsProcess(opened);
+  return Object.assign(process, await process.answered);
+}
+
+/** As `agentProcess`, before the plugin has answered. */
+export function startsProcess(opened: Record<string, unknown>) {
+  const wrap = opened.wrap as string[];
+  const socket = connect(nth(wrap, wrap.indexOf("--ask") + 1)).setEncoding("utf8");
+  socket.unref();
+  socket.on("error", () => undefined);
+  const over = new Promise<void>((resolve) => socket.on("close", () => setImmediate(resolve)));
+  const answered = new Promise<{ env?: Record<string, string>; refused?: string }>((resolve, reject) => {
+    socket.once("close", () => reject(new Error("no answer")));
+    socket.on("data", (lines: string) => {
+      for (const line of lines.trim().split("\n")) {
+        const said = JSON.parse(line);
+        if (said.end) socket.destroy();
+        else resolve(said);
+      }
+    });
+    socket.write(`${JSON.stringify({ ticket: (opened.env as Record<string, string>)[TICKET_ENV] })}\n`);
+  });
+  answered.catch(() => undefined);
+  const process = {
+    over: false,
+    answered,
+    /** Ends it, and resolves once the plugin has seen that too: its side closes first. */
+    end: () => {
+      socket.end();
+      return over;
+    },
+  };
+  void over.then(() => (process.over = true));
+  return process;
 }
 
 /** Whether nothing listens at `port` of this host's 127.0.0.1: it can be bound. */

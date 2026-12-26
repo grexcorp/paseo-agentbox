@@ -102,7 +102,7 @@ const TEST_READS = [CREDENTIALS_KEY, PROXY_CA_KEY];
 const STATUS_KEYS = [CATALOG_KEY, ...TEST_READS];
 
 const PROJECTS_INFO = ["Projects are kept apart only if their agents run in separate boxes or as separate users."];
-const LIST_NOT_READ = "The service list has not been read yet; read it again under Status";
+const LIST_NOT_READ = "The service list hasn't been read yet; read it again under Status";
 
 function draftProblems(d: Draft): Partial<Record<Field, string | null>> {
   const git = parseGitUrls(d.gitUrls)

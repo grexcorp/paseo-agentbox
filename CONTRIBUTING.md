@@ -247,6 +247,8 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    - **Opening:** the whole row is pressed, and its chevron stands at the right end: pointing right while closed and
      where the row leads elsewhere, down while open. A section that folds has its chevron right after the title, as in
      Paseo's sidebar, because what the section does stands at the right.
+   - **Marking several rows:** a tick stands at each row's right end in the chevron's place, and the whole row is
+     pressed; how many are marked and what can be done with them stands in one row above them.
    - **Dialogs:** the title is a verb and a name; at most two sentences say what happens, and what more there is (what
      stays, what goes, how to go back) stands as facts under them (`DialogFacts`); at the end *Cancel*, always there to press,
      and then the verb (`DialogButtons`), which says itself that it works (`ButtonWork`).

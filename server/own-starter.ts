@@ -51,9 +51,9 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    holds it as it is), where `--net-guard-*` say (the neutral start file's) or else at `NET_GUARD_PATHS`; no, or no
  *    answer, starts nothing. The setup checklist closes the starts through the hook before; this closes those without.
  * 1. It holds the box's shared lock: it writes `<state>/sessions/<pid>` (its pid and start time, `HOLDER`), then
- *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Stop* or *Delete* under way,
- *    `server/box-lock.ts`) refuses the start; for the swap of a *Set Up Again* it says so once on its error output and
- *    waits until that job ends, at most `SWAP_WAIT_MS`. Each side writes before it reads, so one of the two always sees the
+ *    reads `<state>/job`. A job of a live process there (*Set Up Again*, *Restart*, *Stop* or *Delete* under
+ *    way, `server/box-lock.ts`) refuses the start; for the swap of a *Set Up Again* and a *Restart* it says so once on
+ *    its error output and waits until that job ends, at most `SWAP_WAIT_MS`. Each side writes before it reads, so one of the two always sees the
  *    other. Each file counts only while a process with its pid and start time lives (`holds` of server/lock-reader.mjs,
  *    whose text the starter's holds as it is: `LOCK_READER_SOURCE`).
  * 1b. A box being created (`CREATING_FILE` names the daemon of the creation job, server/box-lock.ts): it says so
@@ -69,6 +69,11 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    text the starter's holds as it is: `SERVICE_FORWARD_SOURCE`); a port it cannot have, or a preview port not the
  *    box's own, starts nothing. The box's own preview ports Podman publishes already: no listener, and `HOST` is 0.0.0.0 in the box.
  *    A box without a preview gets no listener, and the starter says so.
+ * 2d. An agent's process (`--ask`, invariant S13) asks the plugin for the variables the plugin sets, as they are now
+ *    (server/agent-starts.ts), and takes them in place of those its environment holds, which are of the time the chat
+ *    was opened. Without an answer, or refused, it starts nothing. The connection stays open while the session runs;
+ *    told to end over it, the starter ends the session as for a signal, and itself with 0: for Paseo a process that
+ *    ended at rest, not one that crashed.
  * 3. `podman exec -i [-t] --user --workdir --env=NAME… <box> sh -c …` runs the command (without box mode's guard
  *    before it, `HOST_GUARD_FILE`) in the box as its user, in the request's working folder, with only the named
  *    variables its environment holds in the form the table of server/start-env.mjs asks for (its text is in the
@@ -113,6 +118,12 @@ export function neutralStartScript(wrap: PluginLaunchWrap): string {
   const quoted = wrap.map((word) => `'${word.replaceAll("'", `'\\''`)}'`);
   return `# Written by the Agentbox plugin (NEUTRAL_START_FILE in server/own-starter.ts); run by box mode's guard.\nexec ${quoted.join(" ")} "$@"\n`;
 }
+
+/** The variable that holds the ticket an agent's starter asks with (server/agent-starts.ts); never passed on. */
+export const TICKET_ENV = "AGENTBOX_START_TICKET";
+
+/** How long the starter waits for the plugin's answer: a little longer than the plugin takes at most (`ANSWER_MS`). */
+const ASK_MS = 35_000;
 
 /** The mode of the own starter and the neutral start file, as the plugin and box mode's setup write them. */
 const STARTER_MODE = 0o600;
@@ -248,6 +259,8 @@ export interface OwnStarterStart {
    * Absent for a start through the hook: in box mode the starter then reads `NET_GUARD_PATHS`.
    */
   netGuard?: NetGuardPaths;
+  /** For an agent: the socket its starter asks at for the variables of each start (server/agent-starts.ts). */
+  ask?: string;
 }
 
 /** The wrap of a start in a built-in box: the starter's fixed arguments, then `--`; Paseo appends the command. Pure. */
@@ -269,6 +282,7 @@ export function ownStarterWrap(start: OwnStarterStart): PluginLaunchWrap {
     ...start.env.flatMap((name) => ["--env", name]),
     ...(start.transcripts === null ? [] : ["--transcripts", start.transcripts]),
     ...(start.servicePort === undefined ? [] : ["--service-port", String(start.servicePort)]),
+    ...(start.ask === undefined ? [] : ["--ask", start.ask]),
     ...(start.containerHost ? ["--container-host"] : []),
     ...(start.netGuard === undefined
       ? []
@@ -305,12 +319,12 @@ export const SESSION_MARK_ENV = "AGENTBOX_SESSION";
 /** The starter's sentences, each after "Agentbox: "; `<port>` stands for the service's port. */
 export const OWN_STARTER_SENTENCES = Object.freeze({
   usage: "the box starter got arguments it does not take, so nothing starts.",
-  busy: "the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.",
+  busy: "the box is being set up again, restarted, stopped or deleted, so nothing starts. Try again once that is done.",
   lock: "the box's lock could not be taken, so nothing starts.",
   start: "the box could not start (or its image is missing), so nothing starts. Open the Boxes tab to set it up again.",
   podman: "Podman could not be started, so nothing starts.",
-  noNetwork: "the box has no network, so nothing starts. Stop and start it in the Boxes tab.",
-  swapping: `the box is being set up again. This start waits for it, ${SWAP_WAIT_MS / 60_000} minutes at most.`,
+  noNetwork: "the box has no network, so nothing starts. Restart it in the Boxes tab.",
+  swapping: `the box is being set up again or restarted. This start waits for it, ${SWAP_WAIT_MS / 60_000} minutes at most.`,
   creating: "the box is being created. The first start waits for it, which takes a few minutes.",
   created: "the box could not be created, so nothing starts. The Boxes tab says why.",
   pasta:
@@ -324,6 +338,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   previewPort: `port <port> is kept for the boxes' previews (${PREVIEW_PORTS.first} to ${PREVIEW_PORTS.last} and ${MORE_PREVIEW_PORTS.first} to ${MORE_PREVIEW_PORTS.last}), so the service does not start. Start it again, or set another "port" or "servicePorts" for it in paseo.json.`,
   previewUnread: "the box's preview port could not be read, so the service does not start.",
   noPreview: "this box has no preview (the host's rule no-preview), so the service cannot be reached from outside it.",
+  noAnswer: "the plugin did not answer, so nothing starts. Send the message again in a moment.",
   netGuard:
     "box mode's network guard is off, set up for another user, or could not be read, so nothing starts without the plugin's hook. Turn it on with sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you> (docs/setup.md, \"Box mode: the network guard\").",
 });
@@ -372,6 +387,8 @@ const END_PAUSE_MS = 500;
 const PARENT_POLL_MS = 1000;
 const TRANSCRIPTS_MS = 3000;
 const STEP_MS = 120000;
+const TICKET_ENV = ${JSON.stringify(TICKET_ENV)};
+const ASK_MS = ${JSON.stringify(ASK_MS)};
 const LIST = ${JSON.stringify(PODMAN_LIST_ARGV)};
 const PREVIEW_PORT_LABEL = ${JSON.stringify(PREVIEW_PORT_LABEL)};
 const MORE_PREVIEW_PORTS_LABEL = ${JSON.stringify(MORE_PREVIEW_PORTS_LABEL)};
@@ -388,7 +405,7 @@ function fail(key, code = 1) {
 }
 
 function parse(argv) {
-  const options = { env: [], startThrough: [], transcripts: null, containerHost: false, netGuard: null, servicePort: null };
+  const options = { env: [], startThrough: [], transcripts: null, containerHost: false, netGuard: null, servicePort: null, ask: null };
   const netGuard = {};
   let i = 0;
   for (; i < argv.length; i++) {
@@ -410,6 +427,7 @@ function parse(argv) {
     // Only the port Paseo gave this service: the one in its variables.
     else if (arg === "--service-port" && servicePort(value) !== null && value === process.env.PASEO_PORT)
       options.servicePort = Number(value);
+    else if (arg === "--ask") options.ask = value;
     else if (arg === "--net-guard-running") netGuard.running = value;
     else if (arg === "--net-guard-rules") netGuard.rules = value;
     else if (arg === "--net-guard-uid-map") netGuard.uidMap = value;
@@ -428,7 +446,7 @@ function parse(argv) {
   if (i >= argv.length || command.length === 0) return null;
   if (!podman || !state || !workdir || !container || !CONTAINER.test(container))
     return null;
-  for (const path of [podman, state, workdir, ...options.startThrough.slice(0, 1), ...(transcripts === null ? [] : [transcripts])])
+  for (const path of [podman, state, workdir, options.ask ?? workdir, ...options.startThrough.slice(0, 1), ...(transcripts === null ? [] : [transcripts])])
     if (!isAbsolute(path)) return null;
   return options;
 }
@@ -451,12 +469,6 @@ for (const name of options.env) {
   const value = process.env[name];
   // Not the form Paseo or the plugin sets: another's value, such as the daemon's own.
   if (value !== undefined && startEnvFits(startEnvRow(name), value)) sessionEnv[name] = value;
-}
-// Another plugin may change the variables after the wrap is made: no Claude token but the placeholder goes in,
-// and no route without it.
-if (sessionEnv[CLAUDE_TOKEN_ENV] !== TOKEN_PLACEHOLDER) {
-  delete sessionEnv[CLAUDE_URL_ENV];
-  delete sessionEnv[CLAUDE_TOKEN_ENV];
 }
 // A named TZ the daemon does not set: the host's zone, as Node reads it from /etc/localtime.
 if (options.env.includes("TZ") && sessionEnv.TZ === undefined) {
@@ -580,6 +592,64 @@ if (routes.status === 0) {
     else rmSync(mark, { force: true });
   } catch {}
   if (lost) fail("noNetwork");
+}
+
+// 2d. An agent's process: the plugin's variables as they are now, in place of those from the open of the chat.
+/** Whether the plugin asked for the session's end, and what does that once the session runs. */
+let endAsked = false;
+let endNow = () => {};
+/** The plugin's answer, or null without one. Its connection stays open: it says that the session runs. */
+function askPlugin() {
+  return new Promise((resolve) => {
+    const socket = connect(options.ask);
+    const limit = setTimeout(() => socket.destroy(), ASK_MS);
+    const answered = (answer) => {
+      clearTimeout(limit);
+      resolve(answer);
+    };
+    let text = "";
+    socket.setEncoding("utf8");
+    socket.on("connect", () => socket.write(JSON.stringify({ ticket: process.env[TICKET_ENV] ?? "" }) + "\\n"));
+    socket.on("error", () => socket.destroy());
+    socket.on("close", () => answered(null));
+    socket.on("data", (chunk) => {
+      text += chunk;
+      for (let at = text.indexOf("\\n"); at >= 0; at = text.indexOf("\\n")) {
+        let said = null;
+        try {
+          said = JSON.parse(text.slice(0, at));
+        } catch {}
+        text = text.slice(at + 1);
+        if (said?.end === true) {
+          endAsked = true;
+          endNow();
+        } else answered(said);
+      }
+    });
+  });
+}
+if (options.ask !== null) {
+  const answer = await askPlugin();
+  if (typeof answer?.refused === "string") {
+    leave();
+    process.stderr.write(answer.refused + "\\n");
+    process.exit(1);
+  }
+  if (typeof answer?.env !== "object" || answer.env === null) fail("noAnswer");
+  const ofPlugin = (name) => startEnvRow(name)?.by === "plugin";
+  for (const name of options.env.filter(ofPlugin)) delete sessionEnv[name];
+  options.env = options.env.filter((name) => !ofPlugin(name));
+  for (const [name, value] of Object.entries(answer.env)) {
+    if (!ofPlugin(name) || typeof value !== "string" || !startEnvFits(startEnvRow(name), value)) continue;
+    sessionEnv[name] = value;
+    options.env.push(name);
+  }
+}
+// Another plugin may change the variables after the wrap is made: no Claude token but the placeholder goes in,
+// and no route without it.
+if (sessionEnv[CLAUDE_TOKEN_ENV] !== TOKEN_PLACEHOLDER) {
+  delete sessionEnv[CLAUDE_URL_ENV];
+  delete sessionEnv[CLAUDE_TOKEN_ENV];
 }
 
 // The session's id, and where its shell in the box notes its pid and start time.
@@ -806,9 +876,11 @@ async function end(noted) {
   clearTimeout(late);
   // Something may still run in the box: the session file stays, so the watcher tries once more and removes it.
   if (!gone) leave = () => {};
-  process.exit(code);
+  process.exit(endAsked && gone ? 0 : code);
 }
 child.on("exit", (code) => void end(code !== null));
+endNow = () => void end(false);
+if (endAsked) endNow();
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(signal, () => void end(false));
 
 setInterval(() => {
@@ -840,7 +912,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   noName: logLine`Agentbox: this project's folder name can't be a box name, so nothing starts.`,
   otherBox: logLine`Agentbox: the box of this name was made for another project folder, so nothing starts.`,
   sharedHistory: logLine`Agentbox: Claude names this worktree's folder like another box's project folder, so their chats would mix and nothing starts.`,
-  busy: logLine`Agentbox: the box is being set up again, stopped or deleted, so nothing starts. Try again once that is done.`,
+  busy: logLine`Agentbox: the box is being set up again, restarted, stopped or deleted, so nothing starts. Try again once that is done.`,
   notCreated: logLine`Agentbox: the box could not be created, so nothing starts. The daemon log says why.`,
   imageFailed: logLine`Agentbox: the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.`,
   buildNotAllowed: outside(BUILD_IMAGE_FIRST),
@@ -871,9 +943,12 @@ export interface BuiltInStart {
 /**
  * Makes the wrap from the final variables of the start; the own starter's throws the account sentence. `inBox`: the
  * command starts in a fresh environment of the box, which has none of the daemon's own variables, so the session's
- * variables must not build on them (Git's numbered entries start at 0).
+ * variables must not build on them (Git's numbered entries start at 0). `ask`: where an agent's starter asks for the
+ * variables of each start (`OwnStarterStart.ask`).
  */
-export type FinishWrap = ((env: Readonly<Record<string, string>>) => PluginLaunchWrap) & { readonly inBox: boolean };
+export type FinishWrap = ((env: Readonly<Record<string, string>>, ask?: string) => PluginLaunchWrap) & {
+  readonly inBox: boolean;
+};
 
 export interface OwnStarterOptions {
   data: DataFolder;
@@ -1027,10 +1102,11 @@ export class OwnStarter {
       ...(netGuard === undefined ? {} : { netGuard }),
     };
     const startOf = await start.startOf();
-    const finish = (env: Readonly<Record<string, string>>) => {
+    const finish = (env: Readonly<Record<string, string>>, ask?: string) => {
       const names = wrapEnvNames(env, daemonEnv, startOf);
       if (names === null) return refuse(BUILT_IN_REFUSED.account, logLine`the account name fails the rule`);
-      if (startOf.kind !== "service") return ownStarterWrap({ ...fixed, env: names });
+      if (startOf.kind !== "service")
+        return ownStarterWrap({ ...fixed, env: names, ...(ask === undefined ? {} : { ask }) });
       const given = env.PASEO_PORT ?? "";
       const port = servicePort(given);
       if (port === null)
