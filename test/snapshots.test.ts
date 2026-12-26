@@ -13,11 +13,18 @@ import {
   podmanDropSnapshotsArgv,
   podmanRmSnapshotsArgv,
   podmanSnapshotsArgv,
+  snapshotsName,
   SNAPSHOTS_PROGRAM,
   type PodmanArgv,
   type SnapshotFolders,
 } from "../server/podman-boxes";
-import { BoxSnapshots, SNAPSHOTS_AGAIN_MS, SNAPSHOTS_LOOK_MS, type SnapshotSettings } from "../server/snapshots";
+import {
+  BoxSnapshots,
+  SNAPSHOTS_AGAIN_MS,
+  SNAPSHOTS_LOOK_MS,
+  SNAPSHOTS_READ_AGAIN_MS,
+  type SnapshotSettings,
+} from "../server/snapshots";
 import { SNAPSHOT_YOUNG_MS, type Snapshot, snapshotsRpc } from "../shared/box-snapshots";
 import { manualClock } from "./manual-clock";
 
@@ -184,7 +191,7 @@ test("B46: the container has the box's image, user and folders and its snapshots
   ]);
   for (const ask of [{ does: "read" }, { does: "remove", ids: [id] }] as const) assert.deepEqual(volumes(ask), []);
   assert.equal(volumes({ does: "compare", id }, { ...FOLDERS, worktrees: null }).length, 2);
-  assert.deepEqual([...podmanDropSnapshotsArgv("web")], ["volume", "rm", "--force", "paseo-agentbox-web.snapshots"]);
+  assert.deepEqual([...podmanDropSnapshotsArgv("web")], ["volume", "rm", "paseo-agentbox-web.snapshots"]);
   assert.deepEqual([...podmanRmSnapshotsArgv("web")], ["rm", "paseo-agentbox-web.snapshots"]);
   assert.equal(NO_SUCH_VOLUME, 1);
   for (const [box, image, folders] of [
@@ -202,7 +209,7 @@ test("B46: the first look reads the snapshots; the app hears at once that they a
   const { held, go } = gate();
   w.now.held = held;
   w.container(() => says({ ok: true, shots, used: 5_000_000 }));
-  const before = { ok: true, limit: 2 * GB, hourly: true, compared: null } as const;
+  const before = { ok: true, limit: 2 * GB, hourly: true, missed: null, compared: null } as const;
   assert.deepEqual(await w.all.answer({ box: "web" }), {
     ...before,
     shots: null,
@@ -233,6 +240,24 @@ test("B46: the first look reads the snapshots; the app hears at once that they a
   });
 });
 
+test("B46: snapshots that couldn't be read are read again when the app asks a little later, and what else failed stays said", async () => {
+  const w = snapshots();
+  w.now.made = [];
+  const read = async () => {
+    const answer = await w.answer();
+    assert.ok(answer.ok);
+    return [answer.shots?.length ?? null, answer.last?.does, answer.last?.outcome.ok];
+  };
+  await w.answer();
+  assert.deepEqual(await read(), [null, "read", false]);
+  const calls = w.calls.length;
+  assert.deepEqual([await read(), w.calls.length], [[null, "read", false], calls], "its answer first");
+  w.now.made = ["web"];
+  await w.pass(SNAPSHOTS_READ_AGAIN_MS + 1);
+  await w.answer();
+  assert.deepEqual(await read(), [0, "read", true]);
+});
+
 test("B46: one job of a box at a time, for each its own words at the end; a box that is none and what no app would ask get nothing", async () => {
   const w = snapshots();
   const old = shot(w.wall() - 7_200_000, "own", "0000000a");
@@ -244,9 +269,9 @@ test("B46: one job of a box at a time, for each its own words at the end; a box 
     const kept = { ok: true, shots: ask.does === "take" ? [taken, old] : [old], used: 9 };
     if (ask.does === "take") return says({ ...kept, taken: taken.id });
     if (ask.does === "compare")
-      return says({ ...kept, groups: [{ name: "project", back: 3, gone: 1, again: 0, stays: 2 }] });
+      return says({ ...kept, groups: [{ name: "project", back: 3, gone: 1, again: 0, folders: 1, stays: 2 }] });
     if (ask.does === "restore")
-      return says({ ...kept, saved: taken.id, done: { back: 3, gone: 1, again: 0, stays: 2 } });
+      return says({ ...kept, saved: taken.id, done: { back: 3, gone: 1, again: 0, folders: 1, stays: 2 } });
     return says(kept);
   });
   assert.deepEqual(await w.all.ask({ does: "take", box: "web" }), { ok: true });
@@ -261,7 +286,7 @@ test("B46: one job of a box at a time, for each its own words at the end; a box 
   };
   assert.deepEqual(await last(), ["take", { ok: true, taken: taken.id }, null]);
   assert.deepEqual(w.asks[0], { ...w.asks[0], does: "take", why: "own", limit: 2 * GB });
-  const groups = [{ name: "project", back: 3, gone: 1, again: 0, stays: 2 }];
+  const groups = [{ name: "project", back: 3, gone: 1, again: 0, folders: 1, stays: 2 }];
   await w.all.ask({ does: "compare", box: "web", id });
   assert.deepEqual(await last(), ["compare", { ok: true }, { id, groups }]);
   await w.all.ask({ does: "restore", box: "web", id, groups: ["project"] });
@@ -440,27 +465,47 @@ test("B46: one by itself that finds nothing changed waits for the next look; one
   await w.pass(SNAPSHOTS_LOOK_MS);
   assert.equal(w.asks.length, 4);
   assert.deepEqual(w.logs, ["snapshots: web: none taken by itself (disk)"]);
+  const missed = async () => {
+    const answer = await w.answer();
+    assert.ok(answer.ok);
+    return answer.missed;
+  };
+  assert.deepEqual(await missed(), { why: "disk", at: w.wall() }, "the app hears it");
   // The user's own is tried at any time.
   assert.deepEqual(await w.all.ask({ does: "take", box: "web" }), { ok: true });
   await w.all.settled();
   assert.equal(w.asks.length, 5);
+  assert.equal((await missed())?.why, "disk");
+  w.container(() => says({ ok: true, shots: [old], used: 1, same: old.id }));
+  await w.pass(SNAPSHOTS_AGAIN_MS);
+  assert.equal(w.asks.length, 6);
+  assert.equal(await missed(), null);
 });
 
-test("B46: a box deleted with its data loses its snapshots, also when one was just being taken, and none comes back", async () => {
+test("B46: a box deleted with its data loses its snapshots once nothing is at them: one being taken is ended, one being brought back goes through; and none comes back", async () => {
   const w = snapshots();
-  const { held, go } = gate();
-  w.now.held = held;
-  await w.all.ask({ does: "take", box: "web" });
-  let drops = 0;
-  const dropped = w.all.drop("web", async () => {
-    // Podman ends the container that is at them.
-    drops += 1;
+  const turns = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  for (const ask of [
+    { does: "take", box: "web" },
+    { does: "restore", box: "web", id: shot(w.wall()).id, groups: ["project"] },
+  ]) {
+    const { held, go } = gate();
+    w.now.held = held;
+    assert.deepEqual(await w.all.ask(ask), { ok: true });
+    await turns();
+    w.calls.length = 0;
+    let dropped = false;
+    const dropping = w.all.drop("web", async () => (dropped = true));
+    await turns();
+    const ended = ask.does === "take" ? [["rm", "--force", "--ignore", snapshotsName("web")]] : [];
+    assert.deepEqual([dropped, w.calls], [false, ended], ask.does);
     go();
-    return null;
-  });
-  assert.equal(await dropped, null);
-  assert.equal(drops, 2, "once more after the job under way, which could have made them again");
-  assert.equal(await w.all.drop("web", async () => (drops += 1)), 3, "nothing under way: once");
+    assert.equal(await dropping, true);
+  }
+  let drops = 0;
+  assert.equal(await w.all.drop("web", async () => (drops += 1)), 1, "nothing under way: at once");
   // What is asked for while they go gets none.
   const before = w.asks.length;
   await w.all.drop("web", async () => {

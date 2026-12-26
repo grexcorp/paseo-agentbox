@@ -2,7 +2,8 @@
 // a temp folder and with a store of its own.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import {
+import fs, {
+  linkSync,
   chmodSync,
   existsSync,
   lstatSync,
@@ -17,6 +18,7 @@ import {
   truncateSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import fc from "fast-check";
@@ -144,11 +146,11 @@ test("B46: a snapshot brings back what was changed, removed or made since: files
   b.put("project/new/one.txt", "new");
 
   assert.deepEqual(b.ask({ does: "compare", id }).groups, [
-    { name: "project", back: 3, gone: 1, again: 2, stays: 0 },
-    { name: "chats", back: 0, gone: 0, again: 0, stays: 0 },
+    { name: "project", back: 3, gone: 1, again: 2, folders: 4, stays: 0 },
+    { name: "chats", back: 0, gone: 0, again: 0, folders: 0, stays: 0 },
   ]);
   const done = b.restore(id);
-  assert.deepEqual([done.ok, done.back, done.gone, done.again, done.stays], [true, 3, 1, 2, 0]);
+  assert.deepEqual([done.ok, done.back, done.gone, done.again, done.folders, done.stays], [true, 3, 1, 2, 4, 0]);
   assert.equal(b.text("project/a.txt"), "one");
   assert.equal(statSync(b.at("project/run.sh")).mode & 0o777, 0o755);
   assert.equal(b.text("project/deep/er/b.txt"), "deep");
@@ -176,7 +178,8 @@ test("B46: a snapshot costs only what is new: each piece once, whatever file hol
   // Only the last piece of a file that grew is another one.
   b.put("project/a.bin", Buffer.concat([big, Buffer.from("more")]));
   const grown = b.ask({ does: "take", why: "own" });
-  assert.ok(grown.shots[0]!.added < 4_000, `${grown.shots[0]!.added}`);
+  // On the disk that piece and the list take a whole block of 4 KB each.
+  assert.equal(grown.shots[0]!.added, 2 * 4096);
   assert.equal(grown.shots[0]!.bytes, 4 * MB + 14);
   const same = b.ask({ does: "take", why: "own" });
   assert.deepEqual([same.ok, same.same, same.shots.length], [true, grown.taken, 2]);
@@ -221,6 +224,9 @@ test("B46: what a command makes again, Git's own folder and a file too large sta
   b.put("project/env/pyvenv.cfg", "home = /usr");
   b.put("project/target/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n# cache");
   b.put("project/kept/CACHEDIR.TAG", "just a name");
+  // Only its first bytes count, however large the box makes it.
+  b.put("project/huge/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55");
+  truncateSync(b.at("project/huge/CACHEDIR.TAG"), 3 * 1024 * MB);
   b.put("project/model.bin", "");
   truncateSync(b.at("project/model.bin"), 3 * MB + 1);
   // A worktree's own pointer is a file: it comes back with it.
@@ -240,7 +246,7 @@ test("B46: what a command makes again, Git's own folder and a file too large sta
   // A file that grew past the limit since is in no snapshot: it stays too.
   truncateSync(b.at("project/a.txt"), 3 * MB + 1);
   const said = b.ask({ does: "compare", id });
-  assert.deepEqual(said.groups[0], { name: "project", back: 0, gone: 1, again: 0, stays: 1 });
+  assert.deepEqual(said.groups[0], { name: "project", back: 0, gone: 1, again: 0, folders: 0, stays: 1 });
   const done = b.restore(id, ["project", "worktree/fix"]);
   assert.deepEqual([done.gone, done.again, done.stays], [1, 2, 1]);
   assert.deepEqual([b.text("project/.git/HEAD"), b.text("project/node_modules/y/i.js")], ["newer", "newer"]);
@@ -274,6 +280,147 @@ test("B46: nothing is overwritten or removed that is not in a snapshot as it is,
   );
 });
 
+test("B46: a file that changes while its older content is written beside it stays as it is", (t) => {
+  const b = box();
+  b.put("project/a.txt", "one");
+  const id = b.take();
+  b.put("project/a.txt", "two");
+  const { fchmodSync } = fs;
+  // The last step before the older content takes its place.
+  t.mock.method(fs, "fchmodSync", (fd: number, mode: number) => {
+    b.put("project/a.txt", "three");
+    fchmodSync(fd, mode);
+  });
+  syncBuiltinESMExports();
+  try {
+    const done = b.restore(id);
+    assert.deepEqual([done.back, done.stays], [0, 1]);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(b.text("project/a.txt"), "three");
+  assert.deepEqual(readdirSync(b.at("project")), ["a.txt"], "nothing half-written is left");
+});
+
+test("B46: a file or link comes back where a folder stands now, unless that holds what no snapshot has", () => {
+  const b = box();
+  b.put("project/a", "file");
+  symlinkSync("a", b.at("project/link"));
+  b.put("project/kept", "file");
+  const id = b.take();
+  for (const name of ["a", "link", "kept"]) {
+    rmSync(b.at(`project/${name}`));
+    b.put(`project/${name}/in/it.txt`, "now");
+  }
+  b.put("project/kept/node_modules/x.js", "made");
+  const done = b.restore(id);
+  assert.deepEqual([done.again, done.gone, done.stays], [2, 3, 1]);
+  assert.deepEqual([b.text("project/a"), readlinkSync(b.at("project/link"))], ["file", "a"]);
+  assert.equal(b.text("project/kept/node_modules/x.js"), "made");
+  b.restore(done.saved);
+  assert.deepEqual(
+    ["a", "link", "kept"].map((name) => b.text(`project/${name}/in/it.txt`)),
+    ["now", "now", "now"],
+  );
+});
+
+test("B46: a link the box puts in the place of a folder leads a snapshot and a restore nowhere, least of all into the store", (t) => {
+  const b = box();
+  const heads = join(b.store, "heads");
+  const chats = "home/.claude/projects";
+  b.put(`${chats}/evil.json`, JSON.stringify({ v: 1, id: "evil", at: 1, why: "own" }));
+  b.put("project/a.txt", "one");
+  b.put("project/closed/b.txt", "one");
+  chmodSync(b.at("project/closed"), 0o500);
+  const id = b.take();
+
+  // One that stands there already: the folder of the chats, and the one it lies in.
+  for (const folder of [chats, "home/.claude"]) {
+    renameSync(b.at(folder), b.at("home/aside"));
+    symlinkSync(folder === chats ? heads : b.at("home/aside"), b.at(folder));
+    const there = b.ask({ does: "compare", id }).groups.at(-1);
+    assert.deepEqual([there.again, there.stays], [0, 1], folder);
+    const done = b.restore(id, ["chats"]);
+    assert.deepEqual([done.again, done.stays], [0, 1], folder);
+    rmSync(b.at(folder));
+    renameSync(b.at("home/aside"), b.at(folder));
+  }
+  assert.ok(!existsSync(join(heads, "evil.json")));
+
+  // One that takes a folder's place while the snapshot is brought back.
+  chmodSync(b.at("project/closed"), 0o755);
+  b.put("project/a.txt", "two");
+  const { fchmodSync } = fs;
+  t.mock.method(fs, "fchmodSync", (fd: number, mode: number) => {
+    renameSync(b.at("project/closed"), b.at("project/moved"));
+    symlinkSync(heads, b.at("project/closed"));
+    fchmodSync(fd, mode);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(b.restore(id).back, 1);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(statSync(heads).mode & 0o777, 0o700);
+  assert.ok(!existsSync(join(heads, "b.txt")));
+});
+
+test("B46: what can't be looked at is said to be so, never taken for gone: nothing in it is removed later, or counted as brought back", () => {
+  const b = box();
+  b.put("project/top.txt", "one");
+  b.put("project/in/a.txt", "one");
+  b.put("project/in/b.txt", "one");
+  const good = b.take();
+  // Its names can be read, what they name can't.
+  chmodSync(b.at("project/in"), 0o600);
+  const taken = b.ask({ does: "take", why: "own" });
+  assert.deepEqual([taken.shots[0]!.files, taken.shots[0]!.unread], [1, 2]);
+  const said = b.ask({ does: "compare", id: good }).groups[0];
+  assert.deepEqual([said.again, said.folders, said.stays], [0, 1, 2]);
+  // The first restore gives the folder its rights back, so the next one finds what is in it.
+  assert.deepEqual([b.restore(good).stays, b.restore(good).stays, b.text("project/in/a.txt")], [2, 0, "one"]);
+  const done = b.restore(taken.taken);
+  assert.deepEqual([done.gone, done.stays], [0, 0]);
+  chmodSync(b.at("project/in"), 0o755);
+  assert.equal(b.text("project/in/b.txt"), "one");
+});
+
+test("B46: a change of folders alone is one: an empty one that is gone or new, and other rights; a file in a worktree's place stays", () => {
+  const b = box();
+  b.put("project/a.txt", "one");
+  b.put("project/rights/a.txt", "one");
+  mkdirSync(b.at("project/empty"));
+  b.put("worktrees/fix/a.txt", "one");
+  const id = b.take();
+  rmSync(b.at("project/empty"), { recursive: true });
+  mkdirSync(b.at("project/new"));
+  chmodSync(b.at("project/rights"), 0o500);
+  rmSync(b.at("worktrees/fix"), { recursive: true });
+  b.put("worktrees/fix", "a file");
+  const none = { back: 0, gone: 0, again: 0 };
+  assert.deepEqual(b.ask({ does: "compare", id }).groups[0], { name: "project", ...none, folders: 3, stays: 0 });
+  const done = b.restore(id, ["project", "worktree/fix"]);
+  assert.deepEqual([done.ok, done.done], [true, { ...none, folders: 3, stays: 1 }]);
+  assert.deepEqual(readdirSync(b.at("project")).sort(), ["a.txt", "empty", "rights"]);
+  assert.deepEqual([statSync(b.at("project/rights")).mode & 0o777, b.text("worktrees/fix")], [0o755, "a file"]);
+});
+
+test("B46: each name of a file with several is brought back, and a snapshot with as many entries as there may be can be compared", () => {
+  const b = box();
+  b.put("project/a", "one");
+  linkSync(b.at("project/a"), b.at("project/b"));
+  for (let i = 0; i < 20; i++) b.put(`project/more/${i}`, `${i}`);
+  Object.assign(b.options, { entriesMax: 25 });
+  const id = b.take();
+  writeFileSync(b.at("project/a"), "two");
+  assert.equal(b.ask({ does: "compare", id }).groups?.[0].back, 2);
+  const done = b.restore(id);
+  assert.deepEqual([done.back, done.stays, b.text("project/a"), b.text("project/b")], [2, 0, "one", "one"]);
+});
+
 test("B46: of the chats only those come back that are missing; none is changed or removed", () => {
   const b = box();
   b.put("home/.claude/projects/-p/one.jsonl", "1");
@@ -292,6 +439,7 @@ test("B46: of the chats only those come back that are missing; none is changed o
     back: 0,
     gone: 0,
     again: 2,
+    folders: 0,
     stays: 0,
   });
   b.restore(id, ["chats"]);
@@ -491,7 +639,7 @@ function tree(root: string, path = ""): string[] {
 }
 
 test("B46: whatever is done to the folder, a snapshot brings it back whole, and the one from right before undoes that", () => {
-  const name = fc.constantFrom("a", "b", "c", "node_modules");
+  const name = fc.oneof({ weight: 6, arbitrary: fc.constantFrom("a", "b") }, fc.constant("node_modules"));
   const path = fc.array(name, { minLength: 1, maxLength: 3 }).map((names) => names.join("/"));
   const step = fc.oneof(
     fc.record({

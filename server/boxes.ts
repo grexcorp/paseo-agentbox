@@ -130,6 +130,9 @@ export type StartRefusal =
   | "imageFailed"
   | "buildNotAllowed";
 
+/** What a start for a git command of the app is called (`Launches.appGit`): it is no agent's work. */
+export const APP_GIT = "app git";
+
 /** One start in a box, as `Boxes.prepareStart` checks it. */
 export interface StartInBox {
   /** The box the start goes into. */
@@ -524,7 +527,7 @@ export class Boxes {
     // The start may start the box, which has its limit of before then.
     this.memory.soon();
     // An agent goes to work: a snapshot of how it finds the box, when they are taken by themselves. The start never waits.
-    if (folder !== null && !start.forFile) this.snapshots.begun(box);
+    if (folder !== null && !start.forFile && hook !== APP_GIT) this.snapshots.begun(box);
     return { ok: true, podman: podman.path, startThrough: scope.through, inWorktree };
   }
 }

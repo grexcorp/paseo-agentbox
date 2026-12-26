@@ -56,10 +56,14 @@ const RUN_MS: Record<SnapshotJob, number> = {
   restore: 60 * MINUTE,
   remove: 5 * MINUTE,
 };
+/** A read that failed is tried again when the app asks later than this: its answer before then says how it failed. */
+export const SNAPSHOTS_READ_AGAIN_MS = 5_000;
 /** How many automatic ones never go to make room for another: the way back is never only the last hour. */
 const FLOOR = 3;
 const ANSWER_BYTES = 1024 * 1024;
 const STATE_MS = 10_000;
+/** How long Podman may take to end a container: it waits 10 seconds for the program in it. */
+const END_MS = 30_000;
 
 /** What the settings say; `gb` is what the snapshots of one box may take. */
 export interface SnapshotSettings {
@@ -88,6 +92,7 @@ interface BoxState {
   known: Known | null;
   doing: { job: SnapshotJob; ended: Promise<void> } | null;
   last: Shown["last"];
+  missed: Shown["missed"];
   compared: Shown["compared"];
   /** Until when no automatic one is tried. */
   notBefore: number;
@@ -126,8 +131,10 @@ export class BoxSnapshots {
     const { box } = asked.data;
     if ((await this.options.folders(box)) === null) return refused("noBox");
     const state = this.state(box);
-    if (state.known === null && state.doing === null && state.last === null) this.begin(box, { does: "read", box });
-    const { known, doing, last, compared } = state;
+    const since = state.last === null ? Infinity : this.now() - state.last.at;
+    if (state.known === null && state.doing === null && (since < 0 || since > SNAPSHOTS_READ_AGAIN_MS))
+      this.begin(box, { does: "read", box });
+    const { known, doing, last, missed, compared } = state;
     const settings = await this.options.settings();
     return {
       ok: true,
@@ -137,6 +144,7 @@ export class BoxSnapshots {
       hourly: settings?.on ?? null,
       doing: doing?.job ?? null,
       last,
+      missed,
       compared,
     };
   }
@@ -156,17 +164,18 @@ export class BoxSnapshots {
   }
 
   /**
-   * The box is being deleted with its snapshots: `drop` removes them. No container is at them any more once it has ended,
-   * and none makes them again. What `drop` answers goes through.
+   * The box is being deleted with its snapshots: `drop` removes them, once nothing is at them any more, and none makes
+   * them again. One being brought back goes through first: cut off, the project folder, which stays, would be half of
+   * then and half of now, and what it had removed would be gone with the snapshots. Any other job is ended. What `drop`
+   * answers goes through.
    */
   async drop<T>(box: string, drop: () => Promise<T>): Promise<T> {
     this.dropping.add(box);
     try {
-      const under = this.boxes.get(box)?.doing?.ended;
-      const first = await drop();
-      if (under === undefined) return first;
-      // Its container went with them; one that was only about to start may have made them again.
-      await under;
+      const under = this.boxes.get(box)?.doing ?? null;
+      if (under !== null && under.job !== "restore")
+        await this.options.command.podman(podmanRmSnapshotsArgv(box, true), limitsOf(END_MS));
+      await under?.ended;
       return await drop();
     } finally {
       this.boxes.delete(box);
@@ -186,7 +195,7 @@ export class BoxSnapshots {
   private state(box: string): BoxState {
     let state = this.boxes.get(box);
     if (state === undefined) {
-      state = { known: null, doing: null, last: null, compared: null, notBefore: 0, said: null };
+      state = { known: null, doing: null, last: null, missed: null, compared: null, notBefore: 0, said: null };
       this.boxes.set(box, state);
     }
     return state;
@@ -201,6 +210,7 @@ export class BoxSnapshots {
       const run = await this.run(box, askOf(asked));
       state.last = { does: asked.does, at: this.now(), outcome: outcomeOf(asked.does, run) };
       if (!run.ok) return;
+      if (asked.does === "take") state.missed = null;
       if (asked.does === "compare") state.compared = { id: asked.id, groups: run.groups ?? [] };
       this.note(box, asked, run);
     });
@@ -256,12 +266,13 @@ export class BoxSnapshots {
       if (!run.ok && run.why === "noBox") return;
       if (!run.ok) {
         state.notBefore = now + SNAPSHOTS_AGAIN_MS;
+        state.missed = { why: run.why, at: now };
         if (state.said !== run.why)
           this.options.log(logLine`snapshots: ${outside(box)}: none taken by itself (${outside(run.why)})`);
         state.said = run.why;
         return;
       }
-      state.said = null;
+      state.said = state.missed = null;
       // Nothing changed: the next look comes with the timer, not with each program that starts in the box meanwhile.
       if (run.taken === undefined) return void (state.notBefore = now + SNAPSHOTS_LOOK_MS);
       state.compared = null;

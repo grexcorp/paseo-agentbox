@@ -72,11 +72,11 @@ test("B46 with a real Podman: what the box deleted and changed comes back as the
   const groups = ["project", "chats"];
   const { compared } = await does({ does: "compare", id: shot!.id });
   assert.deepEqual(compared?.groups, [
-    { name: "project", back: 1, gone: 1, again: 3, stays: 0 },
-    { name: "chats", back: 0, gone: 0, again: 1, stays: 0 },
+    { name: "project", back: 1, gone: 1, again: 3, folders: 1, stays: 0 },
+    { name: "chats", back: 0, gone: 0, again: 1, folders: 0, stays: 0 },
   ]);
   const { outcome, shots } = await does({ does: "restore", id: shot!.id, groups });
-  assert.deepEqual(outcome, { ok: true, done: { back: 1, gone: 1, again: 4, stays: 0 } });
+  assert.deepEqual(outcome, { ok: true, done: { back: 1, gone: 1, again: 4, folders: 1, stays: 0 } });
   assert.equal(state(), first);
   assert.equal(inBox(`cat ${chat}`), "{}");
   // One of right before stays, with which that is undone; the host's own file is in none.

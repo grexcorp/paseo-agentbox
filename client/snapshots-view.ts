@@ -44,14 +44,14 @@ export const SNAPSHOTS_TEXTS = {
   doing: {
     read: "Reading",
     take: "Taking a snapshot",
-    compare: "Looking what changed",
+    compare: "Checking what changed",
     restore: "Restoring",
     remove: "Deleting",
   } satisfies Record<SnapshotJob, string>,
   takes: (used: string, limit: string | null) => (limit === null ? used : `${used} of ${limit}`),
   hourly: "One an hour while agents work",
   asked: "Only when you take one",
-  holds: `A snapshot holds the project folder, its worktrees and the box's chats as they are. ${LEFT_OUT}, is left out.`,
+  holds: `A snapshot holds the project folder, its worktrees and the box's chats as they are. Left out are ${LEFT_OUT}.`,
   keeps: `Of those taken by themselves ${KEEPS} stay, as far as the space goes. Yours stay until you delete them.`,
   why: {
     own: "Taken by you",
@@ -68,8 +68,10 @@ export const SNAPSHOTS_TEXTS = {
   restoreDialog: {
     title: (when: string) => `Restore the Snapshot of ${asWritten(when)}`,
     text: "What you choose goes back to how it was then, and files made since are removed. A snapshot of now is taken first, so you can undo it.",
-    looking: "Looking what has changed since…",
+    looking: "Checking what has changed since…",
     same: "Nothing has changed since, so there is nothing to restore.",
+    stays: (n: number) =>
+      `Nothing can be restored. Too large by now, or not readable: ${count(n, "file")}. The rest hasn't changed.`,
     facts: [
       { label: "Not touched", value: LEFT_OUT },
       { label: "Chats", value: "Only missing ones come back, none is changed" },
@@ -92,7 +94,7 @@ export const SNAPSHOTS_TEXTS = {
       on: "One an hour while agents work in a box",
     },
     space: "Space for snapshots per box",
-    spaceHint: "When it's full, the oldest taken by themselves go; yours stay",
+    spaceHint: "When full, the oldest taken by themselves go; the newest three and yours stay",
     gb: (gb: number) => `${gb} GB`,
     dialog: {
       title: "Take Snapshots Every Hour",
@@ -169,12 +171,22 @@ export function endedText({ does, at, outcome }: Last, now: number): Pick<RowNot
   };
 }
 
-/** What bringing one back changes in a group, as a quiet line; "" for nothing. */
-export function changesText({ back, gone, again, stays }: Omit<SnapshotChanges, "name">): string {
+/** Why the last one that was due by itself is none, while they are taken so; `now` is the reader's clock. */
+export function missedText({ missed, hourly }: SnapshotsShown, now: number): Pick<RowNote, "tone" | "text"> | null {
+  if (missed === null || hourly !== true) return null;
+  return {
+    tone: "warning",
+    text: `At ${clock(missed.at, now)} none could be taken by itself. ${SNAPSHOT_REFUSAL_TEXTS[missed.why]}`,
+  };
+}
+
+/** What bringing one back changes in a group, as a quiet line; folders are named when nothing else changes. */
+export function changesText({ back, gone, again, folders, stays }: Omit<SnapshotChanges, "name">): string {
   const said = [
     back > 0 && `${back} changed back`,
     again > 0 && `${again} brought back`,
     gone > 0 && `${gone} removed`,
+    back + again + gone === 0 && folders > 0 && count(folders, "folder"),
     stays > 0 && `${stays} left as they are`,
   ].filter((part) => part !== false);
   return said.length === 0 ? "nothing to change" : said.join(", ");
@@ -194,13 +206,19 @@ export interface RestoreGroup {
 
 /** The groups the dialog offers. With no change in the project folder the only other one is chosen. */
 export function restoreGroups(changes: readonly SnapshotChanges[]): RestoreGroup[] {
-  const moved = changes.filter(({ back, gone, again }) => back + gone + again > 0);
+  const moved = changes.filter(({ back, gone, again, folders }) => back + gone + again + folders > 0);
   return moved.map((group) => ({
     name: group.name,
     title: groupTitle(group.name),
     text: changesText(group),
     chosen: group.name === "project" || moved.length === 1,
   }));
+}
+
+/** Why there is no group to choose: nothing has changed, or only what can't be brought back. */
+export function nothingText(changes: readonly SnapshotChanges[]): string {
+  const stays = changes.reduce((all, group) => all + group.stays, 0);
+  return stays === 0 ? T.restoreDialog.same : T.restoreDialog.stays(stays);
 }
 
 export interface SnapshotRow {

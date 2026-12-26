@@ -13,6 +13,8 @@ import {
   changesText,
   endedText,
   groupTitle,
+  missedText,
+  nothingText,
   restoreGroups,
   SNAPSHOT_REFUSAL_TEXTS,
   SNAPSHOTS_TEXTS as T,
@@ -43,6 +45,7 @@ const answer = (patch: Partial<SnapshotsShown> = {}): SnapshotsAnswer => ({
   hourly: true,
   doing: null,
   last: null,
+  missed: null,
   compared: null,
   ...patch,
 });
@@ -102,20 +105,33 @@ test("B46: the first row says how many snapshots there are, what they take and w
   ]);
 });
 
+test("B46: that none could be taken by itself is said with why, while they are taken so", () => {
+  const shown = (patch: Partial<SnapshotsShown>) => answer(patch) as SnapshotsShown;
+  const missed = { why: "full" as const, at: AT };
+  assert.deepEqual(missedText(shown({ missed }), AT), {
+    tone: "warning",
+    text: `At ${clock(AT, AT)} none could be taken by itself. ${SNAPSHOT_REFUSAL_TEXTS.full}`,
+  });
+  assert.equal(missedText(shown({ missed, hourly: false }), AT), null);
+  assert.equal(missedText(shown({}), AT), null);
+});
+
 test("B46: what bringing one back changes stands per folder; only what changes can be chosen, and to begin with only the project folder", () => {
   const change = (name: string, patch: Partial<SnapshotChanges> = {}): SnapshotChanges => ({
     name,
     back: 0,
     gone: 0,
     again: 0,
+    folders: 0,
     stays: 0,
     ...patch,
   });
   const groups = restoreGroups([
-    change("project", { back: 3, gone: 1, again: 2, stays: 4 }),
+    change("project", { back: 3, gone: 1, again: 2, folders: 5, stays: 4 }),
     change("worktree/fix-it", { gone: 1 }),
     change("worktree/same"),
     change("worktree/other", { stays: 2 }),
+    change("worktree/rights", { folders: 1 }),
     change("chats", { again: 1 }),
   ]);
   assert.deepEqual(groups, [
@@ -126,6 +142,7 @@ test("B46: what bringing one back changes stands per folder; only what changes c
       chosen: true,
     },
     { name: "worktree/fix-it", title: "Worktree “fix-it”", text: "1 removed", chosen: false },
+    { name: "worktree/rights", title: "Worktree “rights”", text: "1 folder", chosen: false },
     { name: "chats", title: "Chats", text: "1 brought back", chosen: false },
   ]);
   assert.deepEqual(
@@ -133,6 +150,11 @@ test("B46: what bringing one back changes stands per folder; only what changes c
     [["worktree/a", true]],
   );
   assert.deepEqual(restoreGroups([change("project"), change("chats")]), []);
+  assert.equal(nothingText([change("project"), change("chats")]), T.restoreDialog.same);
+  assert.equal(
+    nothingText([change("project", { stays: 2 }), change("chats", { stays: 1 })]),
+    "Nothing can be restored. Too large by now, or not readable: 3 files. The rest hasn't changed.",
+  );
   assert.equal(groupTitle("chats"), "Chats");
 });
 
@@ -147,7 +169,7 @@ test("B46: what became of a job is said in its own words; one that failed says w
     tone: "warning",
     text: "Nothing has changed since the last snapshot, so there is no new one.",
   });
-  const done = { back: 3, gone: 1, again: 0, stays: 0 };
+  const done = { back: 3, gone: 1, again: 0, folders: 2, stays: 0 };
   assert.deepEqual(ended({ does: "restore", at, outcome: { ok: true, done } }), {
     tone: "success",
     text: `Restored at ${clock(AT, AT)}: 3 changed back, 1 removed.`,
@@ -183,7 +205,8 @@ test("B46: while something is being done the screen asks every second, else once
 test("L27: what the Snapshots screen says in a row is short: a title of at most 40 characters, a quiet line of at most 80 without a full stop", () => {
   const S = T.settings;
   for (const title of [T.count(0), T.unread, S.label, S.space]) assert.ok(title.length <= 40, title);
-  const most: SnapshotChanges = { name: "project", back: 99_999, gone: 99_999, again: 99_999, stays: 99_999 };
+  const n = 99_999;
+  const most: SnapshotChanges = { name: "project", back: n, gone: n, again: n, folders: n, stays: n };
   const lines = [
     `${T.doing.compare} · ${T.takes("9.9 GB", "10 GB")} · ${T.hourly}`,
     `${T.why.restore} · 1023 bytes`,

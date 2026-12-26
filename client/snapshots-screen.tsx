@@ -15,6 +15,8 @@ import { known } from "./sb-route-reads";
 import { SPACE } from "./shapes";
 import {
   endedText,
+  missedText,
+  nothingText,
   restoreGroups,
   SNAPSHOT_REFUSAL_TEXTS,
   SNAPSHOTS_TEXTS as T,
@@ -56,6 +58,8 @@ function Snapshots({ box, theme }: { box: string; theme: PluginTheme }) {
   const [dialog, setDialog] = useState<SnapshotsDialog | null>(null);
   /** When what the last job came to was dismissed, or was there already when the screen opened. */
   const [seen, setSeen] = useState<number | null | undefined>(undefined);
+  /** When the one that is none was due, once its note was dismissed. */
+  const [seenMissed, setSeenMissed] = useState<number | null>(null);
   /** Why the last press began nothing. */
   const [unbegun, setUnbegun] = useState<string | null>(null);
 
@@ -89,11 +93,15 @@ function Snapshots({ box, theme }: { box: string; theme: PluginTheme }) {
   const view = snapshotsView(known(query));
   const busy = view.state === "read" && view.top.doing !== null;
   const ended = last === null || last.at === seen || last.does === "compare" ? null : endedText(last, Date.now());
+  const missed = shown === null || shown.missed?.at === seenMissed ? null : missedText(shown, Date.now());
   const notes: RowNote[] = [
     ...(unbegun === null
       ? []
       : [{ key: "unbegun", tone: "danger" as const, text: unbegun, onDismiss: () => setUnbegun(null) }]),
     ...(ended === null || busy ? [] : [{ key: "ended", ...ended, onDismiss: () => setSeen(last!.at) }]),
+    ...(missed === null || busy
+      ? []
+      : [{ key: "missed", ...missed, onDismiss: () => setSeenMissed(shown!.missed!.at) }]),
   ];
   const rows: ListRow[] =
     view.state !== "read"
@@ -243,7 +251,7 @@ function RestoreModal({
       ) : groups === null ? (
         <DialogText text={texts.looking} tone="quiet" theme={theme} />
       ) : groups.length === 0 ? (
-        <DialogText text={texts.same} tone="quiet" theme={theme} />
+        <DialogText text={nothingText(changes ?? [])} tone="quiet" theme={theme} />
       ) : (
         <SettingsCard>
           {groups.map((group) => (

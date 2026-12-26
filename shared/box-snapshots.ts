@@ -58,6 +58,8 @@ export const snapshotChangesSchema = z.object({
   back: count,
   gone: count,
   again: count,
+  /** Folders made, removed or given their rights of then; none is counted of the chats. */
+  folders: count,
   stays: count,
 });
 export type SnapshotChanges = z.output<typeof snapshotChangesSchema>;
@@ -125,6 +127,8 @@ export const snapshotsRpc = defineRpc({
       doing: z.enum(SNAPSHOT_JOBS).nullable(),
       /** How the last job the user asked for ended, and when, in ms since 1970; null before the first. */
       last: z.object({ does: z.enum(SNAPSHOT_JOBS), at: z.number(), outcome }).nullable(),
+      /** Why the last one that was due by itself is none, and when, in ms since 1970; null once there is a newer one. */
+      missed: z.object({ why: z.enum(SNAPSHOT_REFUSALS), at: z.number() }).nullable(),
       /** What the last look at `id` found that bringing it back would change; null once something else was done. */
       compared: z.object({ id: snapshotId, groups: z.array(snapshotChangesSchema) }).nullable(),
     }),

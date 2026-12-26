@@ -1,7 +1,8 @@
 // The snapshots of one box (invariant B46): takes one of the box's folders, says what bringing one back would change,
 // brings it back, and keeps their number and size within bounds. It runs as a program of its own in a throwaway
 // container (`SNAPSHOTS_PROGRAM` in server/podman-boxes.ts) that has the box's folders and the box's store and nothing
-// else, as the box's user: whatever a link in those folders points to is the container's own, never the host's.
+// else, as the box's user: whatever a link in those folders points to is the container's own, never the host's. Nor is a
+// link there ever followed (`reach`), which could lead into the store.
 //
 // The store holds `parts/`, each 1 MB piece of a file once, packed, by its SHA-256; `lists/<id>.gz`, what one snapshot
 // holds, piece by piece; `heads/<id>.json`, written last: a snapshot without its head is none; and `of`, the project
@@ -38,6 +39,14 @@ import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 const PART = 1024 * 1024;
+/** Opens only the place itself, whatever its rights are; Node has no name for it. */
+const O_PATH = 0o10000000;
+/** Opens a folder, never a link to one. */
+const FOLDER = O_PATH | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+/** The most bytes a path may have, about as many as Linux takes of one. */
+const PATH_MAX = 4_000;
+/** What a file takes on the disk, which holds whole blocks: many small files take more than their bytes. */
+const onDisk = (size) => Math.ceil(size / 4096) * 4096;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How often what is free on the disk is looked at while pieces are written, in bytes. */
 const LOOK = 64 * PART;
@@ -80,14 +89,6 @@ const within = (root, path) => (path === "" ? root : `${root}/${path}`);
 const parentOf = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const deepestFirst = (paths) => paths.sort((a, b) => b.split("/").length - a.split("/").length);
 
-function lstat(path) {
-  try {
-    return lstatSync(raw(path), { bigint: true });
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Does what `request` asks for, and answers how it went with the snapshots there are now. `now` is the wall clock, `free`
  * says how many bytes are free on the store's disk, `sync` has the disk hold what was written.
@@ -109,6 +110,11 @@ export function boxSnapshots(request, { store, now, free, sync }) {
   let bounded = true;
   const inTime = () => {
     if (bounded && now() - began > request.limitMs) throw new Refused("late");
+  };
+  let looks = 0;
+  /** `inTime` for what is done many times. */
+  const nowAndThen = () => {
+    if (++looks % 256 === 0) inTime();
   };
 
   // ---- The store ----
@@ -168,7 +174,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     const fresh = `${path}.new`;
     const fd = openSync(fresh, "w", 0o600);
     try {
-      writeSync(fd, bytes);
+      writeFileSync(fd, bytes);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
@@ -190,17 +196,17 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     return into;
   };
 
-  /** The pieces there are, by hash with their size. */
+  /** The pieces there are, by hash with what each takes. */
   function pieces() {
     const have = new Map();
     for (const start of readdirSync(folder("parts")))
       for (const rest of readdirSync(folder(`parts/${start}`)))
-        have.set(start + rest, statSync(folder(`parts/${start}/${rest}`)).size);
+        have.set(start + rest, onDisk(statSync(folder(`parts/${start}/${rest}`)).size));
     return have;
   }
 
   const listsSize = () =>
-    readdirSync(folder("lists")).reduce((all, name) => all + statSync(folder(`lists/${name}`)).size, 0);
+    readdirSync(folder("lists")).reduce((all, name) => all + onDisk(statSync(folder(`lists/${name}`)).size), 0);
   const sizeOf = (have) => [...have.values()].reduce((all, size) => all + size, listsSize());
 
   /** Removes every piece and list no snapshot names; one whose list can't be read goes itself. Answers what is there. */
@@ -230,91 +236,176 @@ export function boxSnapshots(request, { store, now, free, sync }) {
 
   // ---- The box's folders ----
 
-  /** The groups of the box now: its project folder, each of its worktrees, and its chats. */
+  /** The groups of the box now, by name (`placeOf`): its project folder, each of its worktrees, and its chats. */
   function groupsNow() {
     const groups = new Map();
     for (const { place, at, only } of request.places) {
-      if (place !== "worktrees") groups.set(place, { at, only });
-      else
-        for (const name of namesIn(at) ?? [])
-          if (WORKTREE.test(name) && lstat(within(at, name))?.isDirectory())
-            groups.set(`worktree/${name}`, { at: within(at, name) });
+      if (place !== "worktrees") {
+        groups.set(place, { root: at, under: "", only });
+        continue;
+      }
+      const names = namesIn({ root: at, under: "" }, "");
+      if (names === null) throw new Refused("unread");
+      for (const name of names) {
+        const group = { root: at, under: name };
+        if (WORKTREE.test(name) && isThere(group)) groups.set(`worktree/${name}`, group);
+      }
     }
     return groups;
   }
 
-  /** Where the group `name` of a snapshot stands in the box, also when it is not there now; null for one of no place. */
+  /**
+   * Where the group `name` of a snapshot stands in the box, also when it is not there now: the mounted folder `root`, the
+   * folder `under` in it, and with `only` no more than these of it. Null for one of no place.
+   */
   function placeOf(name) {
     const [place, worktree] = name.split("/");
     const found = request.places.find((one) => one.place === (worktree === undefined ? place : "worktrees"));
-    if (found === undefined) return null;
-    return worktree === undefined ? { at: found.at, only: found.only } : { at: within(found.at, worktree) };
+    return found === undefined ? null : { root: found.at, under: worktree ?? "", only: found.only };
   }
 
-  function namesIn(path) {
+  /** The folder last reached, held open: most of what is done next is done in the same one. */
+  let reached = { root: "", dir: "", fd: null };
+  function leave() {
+    if (reached.fd !== null) closeSync(reached.fd);
+    reached = { root: "", dir: "", fd: null };
+  }
+
+  /**
+   * The path at which the kernel finds `path` of the group and nothing else: the folder it is in, opened step by step and
+   * never through a link, and its name there. So where the box puts a link in the place of a folder, also at this very
+   * moment, nothing is read, written or removed at the link's other end.
+   */
+  function reach({ root, under }, path) {
+    const steps = [under, path].filter((part) => part !== "").join("/");
+    if (steps === "") return root;
+    const dir = parentOf(steps);
+    if (reached.fd === null || reached.root !== root || reached.dir !== dir) {
+      leave();
+      let fd = openSync(raw(root), FOLDER);
+      for (const step of dir === "" ? [] : dir.split("/")) {
+        const above = fd;
+        try {
+          fd = openSync(raw(`/proc/self/fd/${above}/${step}`), FOLDER);
+        } finally {
+          closeSync(above);
+        }
+      }
+      reached = { root, dir, fd };
+    }
+    return `/proc/self/fd/${reached.fd}/${steps.slice(dir === "" ? 0 : dir.length + 1)}`;
+  }
+
+  /** What stands at `path`: null for nothing, undefined when that can't be told. */
+  function stand(group, path) {
     try {
-      return readdirSync(raw(path), { encoding: "latin1" });
-    } catch {
-      return null;
+      return lstatSync(raw(reach(group, path)), { bigint: true });
+    } catch (error) {
+      return ["ENOENT", "ENOTDIR"].includes(errno(error)) ? null : undefined;
     }
   }
 
-  /** Whether a folder with these `names` is one a command makes again: a Python environment, or a tagged cache. */
-  function madeAgain(path, names) {
-    if (names.includes("pyvenv.cfg")) return true;
-    if (!names.includes("CACHEDIR.TAG") || !lstat(within(path, "CACHEDIR.TAG"))?.isFile()) return false;
+  /** Whether the group's folder is there; one that can't be looked at counts, and is refused once it is read. */
+  function isThere(group) {
+    const st = stand(group, "");
+    return st === undefined || st?.isDirectory() === true;
+  }
+
+  /** The names in the folder `path`; null when they can't be read. */
+  function namesIn(group, path) {
+    let fd = null;
     try {
-      return readFileSync(raw(within(path, "CACHEDIR.TAG")), "latin1").startsWith(CACHE_TAG);
+      fd = openSync(raw(reach(group, path)), FOLDER);
+      return readdirSync(`/proc/self/fd/${fd}`, { encoding: "latin1" });
+    } catch {
+      return null;
+    } finally {
+      if (fd !== null) closeSync(fd);
+    }
+  }
+
+  /** Sets the rights of the folder or file at `path`, never of what a link there points to. */
+  function allow(group, path, mode, isFolder) {
+    const fd = openSync(raw(reach(group, path)), isFolder ? FOLDER : O_PATH | constants.O_NOFOLLOW);
+    try {
+      chmodSync(`/proc/self/fd/${fd}`, mode);
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  /** Opens the file at `path` for reading, never a link, and without waiting for one that writes into a pipe. */
+  const openFile = (group, path) =>
+    openSync(raw(reach(group, path)), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+
+  /** Whether a folder with these `names` is one a command makes again: a Python environment, or a tagged cache. */
+  function madeAgain(group, path, names) {
+    if (names.includes("pyvenv.cfg")) return true;
+    if (!names.includes("CACHEDIR.TAG")) return false;
+    let fd = null;
+    try {
+      fd = openFile(group, within(path, "CACHEDIR.TAG"));
+      const begins = Buffer.alloc(CACHE_TAG.length);
+      return fstatSync(fd).isFile() && begins.toString("latin1", 0, readSync(fd, begins)) === CACHE_TAG;
     } catch {
       return false;
+    } finally {
+      if (fd !== null) closeSync(fd);
+    }
+  }
+
+  /** What a snapshot leaves out, with why. */
+  const leftOut = (why) => ["x", 0, 0, "", why];
+
+  /** What a snapshot holds of `st`, which stands at `path`: `f` a file, without its pieces, `l` a link, `d` a folder, or `leftOut`. */
+  function entryOf(group, path, st) {
+    if (st === undefined || path.length > PATH_MAX) return leftOut("unread");
+    const [mode, stamp] = [Number(st.mode) & 0o7777, `${st.ctimeNs}`];
+    if (st.isFile()) return st.size > request.fileMax ? leftOut("big") : ["f", mode, Number(st.size), stamp, null];
+    if (st.isDirectory()) return ["d", mode, 0, "", null];
+    if (!st.isSymbolicLink()) return leftOut("other");
+    try {
+      return ["l", 0, 0, stamp, readlinkSync(raw(reach(group, path)), { encoding: "latin1" })];
+    } catch {
+      return leftOut("unread");
     }
   }
 
   let counted = 0;
 
-  /**
-   * What lies in the group's folder now, by path: `f` a file, without its pieces, `d` a folder, `l` a link, and `x` what
-   * a snapshot leaves out, with why. Never through a link.
-   */
-  function walk({ at, only }) {
+  /** What lies in the group's folder now, by path, each as `entryOf` has it. */
+  function walk(group) {
+    const { only } = group;
     const found = new Map();
-    const left = (path, why) => found.set(path, ["x", 0, 0, "", why]);
+    leave();
     const look = (path, name) => {
       if (++counted > request.entriesMax && bounded) throw new Refused("many");
-      if (counted % 256 === 0) inTime();
-      const st = lstat(within(at, path));
+      nowAndThen();
+      const st = stand(group, path);
       if (st === null) return;
-      const mode = Number(st.mode) & 0o7777;
-      const stamp = `${st.ctimeNs}`;
-      if (st.isFile()) {
-        if (st.size > request.fileMax) left(path, "big");
-        else found.set(path, ["f", mode, Number(st.size), stamp, null]);
-      } else if (st.isSymbolicLink()) {
-        try {
-          found.set(path, ["l", 0, 0, stamp, readlinkSync(raw(within(at, path)), { encoding: "latin1" })]);
-        } catch {
-          left(path, "unread");
-        }
-      } else if (!st.isDirectory()) left(path, "other");
-      else if (only === undefined && (name === ".git" || MADE_AGAIN.has(name))) left(path, "again");
-      else {
-        const names = namesIn(within(at, path));
-        if (names === null) return left(path, "unread");
-        if (only === undefined && madeAgain(within(at, path), names)) return left(path, "again");
-        found.set(path, ["d", mode, 0, "", null]);
-        open.push([path, names]);
-      }
+      const entry = entryOf(group, path, st);
+      found.set(path, entry);
+      if (entry[0] !== "d") return;
+      const byName = only === undefined && (name === ".git" || MADE_AGAIN.has(name));
+      const names = byName ? [] : namesIn(group, path);
+      if (names === null) found.set(path, leftOut("unread"));
+      else if (byName || (only === undefined && madeAgain(group, path, names))) found.set(path, leftOut("again"));
+      else open.push([path, names]);
     };
     const open = [];
     if (only === undefined) {
-      const names = namesIn(at);
+      const names = namesIn(group, "");
       if (names === null) throw new Refused("unread");
       open.push(["", names]);
     } else
       for (const path of only) {
-        const steps = path.split("/");
-        steps.slice(0, -1).forEach((_, i) => found.set(steps.slice(0, i + 1).join("/"), ["d", 0o755, 0, "", null]));
-        look(path, steps.at(-1));
+        const above = [];
+        for (let dir = parentOf(path); dir !== ""; dir = parentOf(dir)) if (stand(group, dir) !== null) above.push(dir);
+        for (const dir of above) found.set(dir, ["d", 0o755, 0, "", null]);
+        // Behind a link, or anything else that is no folder, nothing is looked at.
+        const barred = above.some((dir) => namesIn(group, dir) === null);
+        if (barred) found.set(path, leftOut("unread"));
+        else look(path, path.slice(path.lastIndexOf("/") + 1));
       }
     for (let next = open.pop(); next !== undefined; next = open.pop())
       for (const name of next[1]) look(next[0] === "" ? name : `${next[0]}/${name}`, name);
@@ -324,11 +415,11 @@ export function boxSnapshots(request, { store, now, free, sync }) {
   const buffer = Buffer.allocUnsafe(PART);
   const hashOf = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-  /** The file's pieces, each handed to `each` by its hash; null when it can't be read, or is a larger one by now. */
-  function read(path, each = () => undefined) {
+  /** The pieces of the file at `path`, each handed to `each` by its hash; null when it can't be read, or is a larger one by now. */
+  function read(group, path, each = () => undefined) {
     let fd;
     try {
-      fd = openSync(raw(path), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      fd = openFile(group, path);
     } catch {
       return null;
     }
@@ -409,14 +500,15 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     const groups = new Map([...groupsNow()].map(([name, group]) => [name, { ...group, entries: walk(group) }]));
     const listed = () => new Map([...groups].map(([name, { entries }]) => [name, entries]));
     let [added, looked] = [0, 0];
-    /** The pieces that did not fit, by their size, once one did not, or the limit was set lower: the rest is only counted. */
+    /** The pieces that did not fit, by what they take, once one did not, or the limit was set lower: the rest is only counted. */
     let over = used > request.limit ? new Map() : null;
     const put = (hash, bytes) => {
       if (have.has(hash) || over?.has(hash)) return;
       const packed = gzipSync(bytes, { level: 1 });
-      if (over === null && used + packed.length > request.limit) over = new Map();
-      if (over !== null) return void over.set(hash, packed.length);
-      if ((looked += packed.length) > LOOK) {
+      const size = onDisk(packed.length);
+      if (over === null && used + size > request.limit) over = new Map();
+      if (over !== null) return void over.set(hash, size);
+      if ((looked += size) > LOOK) {
         looked = 0;
         if (free() < request.freeMin) throw new Refused("disk");
       }
@@ -425,12 +517,12 @@ export function boxSnapshots(request, { store, now, free, sync }) {
       const fresh = folder("fresh");
       writeFileSync(fresh, packed, { mode: 0o600 });
       renameSync(fresh, file);
-      have.set(hash, packed.length);
-      used += packed.length;
-      added += packed.length;
+      have.set(hash, size);
+      used += size;
+      added += size;
     };
     const fill = (wanted) => {
-      for (const [name, { at, entries }] of groups)
+      for (const [name, { entries, ...group }] of groups)
         for (const [path, entry] of entries) {
           if (entry[0] !== "f" || !wanted(entry)) continue;
           const [, , size, stamp] = entry;
@@ -442,8 +534,8 @@ export function boxSnapshots(request, { store, now, free, sync }) {
             }
           }
           inTime();
-          const now = read(within(at, path), put);
-          if (now === null) entries.set(path, ["x", 0, 0, "", lstat(within(at, path)) === null ? "gone" : "unread"]);
+          const now = read(group, path, put);
+          if (now === null) entries.set(path, left(stand(group, path) === null ? "gone" : "unread"));
           else [entry[2], entry[3], entry[4]] = [now.size, now.stamp, now.parts];
         }
       // A file that went away meanwhile is none.
@@ -453,7 +545,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     fill(() => true);
     if (over !== null) {
       // Older ones make room, but only when that is enough: else each stays, and the new one is none.
-      makeRoom(there, listed(), have, used + [...over.values()].reduce((all, size) => all + size, 0), keep);
+      makeRoom(listed(), have, used + [...over.values()].reduce((all, size) => all + size, 0), keep);
       have = tidyFor(listed());
       used = sizeOf(have);
       over = null;
@@ -475,9 +567,13 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     }
     const id = `${new Date(began).toISOString().slice(0, -".000Z".length).replace(/[-:]/g, "")}-${randomBytes(4).toString("hex")}`;
     const list = gzipSync(Buffer.from(JSON.stringify({ groups: out }), "latin1"), { level: 6 });
+    if (used + onDisk(list.length) > request.limit) {
+      makeRoom(listed(), have, used + onDisk(list.length), keep);
+      tidyFor(listed());
+    }
     writeWhole(listFile(id), list);
     sync();
-    const head = { v: 1, id, at: began, why, files, bytes, added: added + list.length, big, unread };
+    const head = { v: 1, id, at: began, why, files, bytes, added: added + onDisk(list.length), big, unread };
     writeWhole(headFile(id), JSON.stringify(head));
     sync();
     rmSync(CUT, { force: true });
@@ -507,7 +603,8 @@ export function boxSnapshots(request, { store, now, free, sync }) {
    * within the limit. The newest `request.floor` stay whatever comes, so one that is too large never takes the way back,
    * and so does `keep`.
    */
-  function makeRoom(there, taking, have, need, keep) {
+  function makeRoom(taking, have, need, keep) {
+    const there = heads();
     const old = there
       .filter(({ why }) => why !== "own")
       .slice(request.floor)
@@ -525,7 +622,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     for (const { id } of old) {
       if (need <= request.limit) break;
       go.push(id);
-      need -= statSync(listFile(id)).size;
+      need -= onDisk(statSync(listFile(id)).size);
       for (const hash of partsOf.get(id)) {
         const left = uses.get(hash) - 1;
         uses.set(hash, left);
@@ -538,45 +635,65 @@ export function boxSnapshots(request, { store, now, free, sync }) {
 
   // ---- Bringing one back ----
 
-  const isLeft = (entries, path) => {
-    for (let at = path; at !== ""; at = parentOf(at)) if (entries.get(at)?.[0] === "x") return true;
+  /** Whether `path` is, or lies in, one of `kinds` in `entries`: with `x` in what is left out there. */
+  const isIn = (entries, path, kinds) => {
+    for (let at = path; at !== ""; at = parentOf(at)) if (kinds.includes(entries.get(at)?.[0])) return true;
     return false;
   };
 
   /** Whether the file or link `path` of the group holds now what `then` says; `known` are entries read before. */
-  function holds(at, path, entry, then, known) {
+  function holds(group, path, entry, then, known) {
     if (then === undefined || then[0] !== entry[0]) return false;
     if (entry[0] === "l") return then[4] === entry[4];
     if (then[2] !== entry[2]) return false;
     for (const one of [then, known])
       if (one?.[0] === "f" && one[3] !== "" && one[3] === entry[3] && one[2] === entry[2])
         return `${one[4]}` === `${then[4]}`;
-    return `${read(within(at, path))?.parts}` === `${then[4]}`;
+    return `${read(group, path)?.parts}` === `${then[4]}`;
   }
 
-  /** What bringing the group back to `then` takes: which files and links to remove and to write, and what stays. */
-  function plan({ at, only }, then, now, known) {
+  /**
+   * What bringing the group back from `now` to `then` takes: which files and links to remove, to write and to set the
+   * rights of, which folders to remove, to make and to set the rights of, and which files and links stay as they are.
+   */
+  function plan(group, then, now, known) {
+    const { only } = group;
     const [remove, write, modes, stays] = [[], [], [], []];
-    if (only === undefined)
+    const folders = { remove: [], make: [], modes: [] };
+    if (only === undefined) {
+      /** The folders with something in them that no snapshot has. */
+      const holding = new Set();
+      for (const [path, [kind]] of now)
+        if (kind === "x") for (let dir = parentOf(path); dir !== ""; dir = parentOf(dir)) holding.add(dir);
       for (const [path, entry] of now) {
-        if (entry[0] === "d" || entry[0] === "x" || isLeft(then, path)) continue;
+        if (entry[0] === "x" || isIn(then, path, "x")) continue;
         const its = then.get(path);
-        if (its === undefined || its[0] === "d") remove.push(path);
+        if (entry[0] === "d") {
+          if (its?.[0] !== "d" && !holding.has(path)) folders.remove.push(path);
+        } else if (its === undefined || its[0] === "d") remove.push(path);
       }
+    }
     for (const [path, entry] of then) {
-      if (entry[0] !== "f" && entry[0] !== "l") continue;
-      if (counted++ % 256 === 0) inTime();
+      if (entry[0] === "x") continue;
+      nowAndThen();
       const its = now.get(path);
-      if (isLeft(now, path)) stays.push(path);
+      // Of the chats nothing makes room: what lies in the way of a folder there stays.
+      const barred = isIn(now, path, "x") || (only !== undefined && isIn(now, parentOf(path), "fl"));
+      if (entry[0] === "d") {
+        if (barred) continue;
+        if (its?.[0] !== "d") folders.make.push(path);
+        else if (only === undefined && its[1] !== entry[1]) folders.modes.push(path);
+      } else if (barred) stays.push(path);
       else if (its === undefined || its[0] === "d") write.push(path);
       else if (only !== undefined) continue;
-      else if (!holds(at, path, its, entry, known?.get(path))) write.push(path);
+      else if (!holds(group, path, its, entry, known?.get(path))) write.push(path);
       else if (entry[0] === "f" && entry[1] !== its[1]) modes.push(path);
     }
-    return { remove, write, modes, stays };
+    return { remove, write, modes, stays, folders };
   }
 
-  const isThere = (at) => lstat(at)?.isDirectory() === true;
+  /** Whether `entries` has a file or link at `path`: where there is none now, one that is written comes back. */
+  const hasFile = (entries, path) => ["f", "l"].includes(entries.get(path)?.[0]);
 
   function compare(id) {
     const then = load(id);
@@ -585,10 +702,18 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     for (const [name, entries] of then) {
       const place = placeOf(name);
       if (place === null) continue;
-      const now = isThere(place.at) ? walk(place) : new Map();
-      const { remove, write, modes, stays } = plan(place, entries, now, last.get(name));
-      const again = write.filter((path) => !now.has(path)).length;
-      groups.push({ name, back: write.length - again + modes.length, gone: remove.length, again, stays: stays.length });
+      const now = isThere(place) ? walk(place) : new Map();
+      const { remove, write, modes, stays, folders } = plan(place, entries, now, last.get(name));
+      const again = write.filter((path) => !hasFile(now, path)).length;
+      groups.push({
+        name,
+        back: write.length - again + modes.length,
+        gone: remove.length,
+        again,
+        // Of the chats those that are made say nothing beside the files that need them.
+        folders: place.only === undefined ? folders.remove.length + folders.make.length + folders.modes.length : 0,
+        stays: stays.length,
+      });
     }
     return { groups };
   }
@@ -601,7 +726,7 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     const before = load(saved);
     // From here on it goes through: cut off by a limit, some files would be brought back and others not.
     bounded = false;
-    const done = { back: 0, gone: 0, again: 0, stays: 0 };
+    const done = { back: 0, gone: 0, again: 0, folders: 0, stays: 0 };
     for (const name of names) {
       const [place, entries, kept] = [placeOf(name), then.get(name), before.get(name) ?? new Map()];
       if (place === null || entries === undefined) continue;
@@ -611,58 +736,66 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     return { saved, done };
   }
 
-  function restoreGroup(place, then, kept, done) {
-    const { at, only } = place;
-    if (!isThere(at)) mkdirSync(raw(at), { recursive: true });
-    const now = walk(place);
-    const { remove, write, modes, stays } = plan(place, then, now, kept);
+  function restoreGroup(group, then, kept, done) {
+    const { only } = group;
+    leave();
+    // Where something else has the worktree's place, that stays.
+    if (!isThere(group) && !worked(() => mkdirSync(raw(reach(group, "")))))
+      return void (done.stays += [...then.keys()].filter((path) => hasFile(then, path)).length);
+    const now = walk(group);
+    const { remove, write, modes, stays, folders } = plan(group, then, now, kept);
     done.stays += stays.length;
-    /** Whether what stands at `path` is as it was looked at, and in the snapshot from right before. */
-    const isKept = (path) => {
-      const entry = now.get(path);
-      const st = lstat(within(at, path));
-      if (entry === undefined) return st === null;
-      return st !== null && `${st.ctimeNs}` === entry[3] && holds(at, path, entry, kept.get(path));
+    /** The stamp of what stands at `path`, "" for nothing. */
+    const stampOf = (path) => `${stand(group, path)?.ctimeNs ?? ""}`;
+    /**
+     * `stampOf`, when the snapshot from right before has that as it is, else null. A file with another stamp is read
+     * again: the stamp changes too when another name of the same file goes.
+     */
+    const keptAt = (path) => {
+      const st = stand(group, path);
+      if (st === null) return "";
+      const [entry, was] = [entryOf(group, path, st), kept.get(path)];
+      if (entry[0] !== "f" && entry[0] !== "l") return null;
+      return was?.[1] === entry[1] && holds(group, path, entry, was) ? entry[3] : null;
     };
     const attempt = (path, count, work) => {
-      try {
-        if (isKept(path)) {
-          work(within(at, path));
-          done[count] += 1;
-          return;
-        }
-      } catch {
-        // It stays as it is.
-      }
-      done.stays += 1;
-    };
-    const folders = (entries) => [...entries].filter(([, entry]) => entry[0] === "d").map(([path]) => path);
-    // A folder nobody may write into takes no change: open to its owner until its own rights are set below.
-    const opened = folders(now).filter((path) => (now.get(path)[1] & 0o700) !== 0o700);
-    if (only === undefined) for (const path of opened) quietly(() => chmodSync(raw(within(at, path)), 0o700));
-    for (const path of remove) attempt(path, "gone", (file) => unlinkSync(raw(file)));
-    // Folders made since go once they are empty: one that holds what no snapshot has stays.
-    if (only === undefined)
-      for (const path of deepestFirst(folders(now).filter((dir) => then.get(dir)?.[0] !== "d" && !isLeft(then, dir))))
-        quietly(() => rmdirSync(raw(within(at, path))));
-    const made = [];
-    for (const path of deepestFirst(folders(then)).reverse())
-      quietly(() => {
-        mkdirSync(raw(within(at, path)), 0o700);
-        made.push(path);
+      const did = worked(() => {
+        const stamp = keptAt(path);
+        if (stamp === null) throw new Error("in no snapshot");
+        work(() => stampOf(path) === stamp);
       });
+      done[did ? count : "stays"] += 1;
+    };
+    // A folder nobody may write into takes no change: open to its owner until its own rights are set below.
+    const opened = [];
+    if (only === undefined)
+      for (const [path, [kind, mode]] of now)
+        if (kind === "d" && (mode & 0o700) !== 0o700 && worked(() => allow(group, path, 0o700, true)))
+          opened.push(path);
+    for (const path of remove) attempt(path, "gone", () => unlinkSync(raw(reach(group, path))));
+    // Folders made since go once they are empty: one an agent put something into meanwhile stays.
+    for (const path of deepestFirst(folders.remove))
+      if (worked(() => rmdirSync(raw(reach(group, path))))) done.folders += 1;
+    const made = deepestFirst(folders.make)
+      .reverse()
+      .filter((path) => worked(() => mkdirSync(raw(reach(group, path)), 0o700)));
     for (const path of write)
-      attempt(path, now.has(path) && now.get(path)[0] !== "d" ? "back" : "again", (file) =>
-        writeEntry(file, then.get(path)),
-      );
-    for (const path of modes) attempt(path, "back", (file) => chmodSync(raw(file), then.get(path)[1]));
-    for (const path of deepestFirst(folders(then)))
-      if (only === undefined ? then.get(path)[1] !== now.get(path)?.[1] || opened.includes(path) : made.includes(path))
-        quietly(() => chmodSync(raw(within(at, path)), then.get(path)[1]));
+      attempt(path, hasFile(now, path) ? "back" : "again", (asKept) => writeEntry(group, path, then.get(path), asKept));
+    for (const path of modes) attempt(path, "back", () => allow(group, path, then.get(path)[1], false));
+    if (only === undefined) done.folders += made.length;
+    const ownRights = new Set(folders.modes);
+    for (const path of deepestFirst([...new Set([...made, ...ownRights, ...opened])])) {
+      const [, mode] = (then.get(path)?.[0] === "d" ? then : now).get(path);
+      if (worked(() => allow(group, path, mode, true)) && ownRights.has(path)) done.folders += 1;
+    }
   }
 
-  /** Writes the file or link beside its place first, each piece checked, and then puts it there in one step. */
-  function writeEntry(file, [kind, mode, , , of]) {
+  /**
+   * Writes the file or link beside its place first, each piece checked, and then puts it there in one step, unless what
+   * stands there changed while it was written (`asKept`).
+   */
+  function writeEntry(group, path, [kind, mode, , , of], asKept) {
+    const file = reach(group, path);
     const fresh = `${parentOf(file)}/.agentbox-${randomBytes(6).toString("hex")}`;
     try {
       if (kind === "l") symlinkSync(raw(of), raw(fresh));
@@ -679,20 +812,23 @@ export function boxSnapshots(request, { store, now, free, sync }) {
           closeSync(fd);
         }
       }
+      if (!asKept()) throw new Error("changed meanwhile");
       renameSync(raw(fresh), raw(file));
     } catch (error) {
-      quietly(() => unlinkSync(raw(fresh)));
+      worked(() => unlinkSync(raw(fresh)));
       throw error;
     }
   }
 
   // ---- What was asked for ----
 
-  function quietly(work) {
+  /** Whether `work` went through; what fails leaves what it is for as it is. */
+  function worked(work) {
     try {
       work();
+      return true;
     } catch {
-      // What it was for says itself how it went.
+      return false;
     }
   }
 
@@ -722,8 +858,9 @@ export function boxSnapshots(request, { store, now, free, sync }) {
     const why = error instanceof Refused ? error.why : error instanceof Broken ? "broken" : "failed";
     done = { ok: false, why, code: String(errno(error) ?? "") };
     // What was written of one that is none goes, so it takes no space.
-    if (isTaking()) quietly(tidy);
+    if (isTaking()) worked(tidy);
   }
+  leave();
   const shots = heads().map(({ v: _, ...head }) => head);
   return { ...done, shots, used: sizeOf(pieces()) };
 }

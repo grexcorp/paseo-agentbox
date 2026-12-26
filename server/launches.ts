@@ -2,7 +2,7 @@ import type { PluginHookPayload, PluginHookResult, PluginLaunchWrap } from "@get
 import { proxyUrlProblem, type Settings } from "../shared/settings";
 import { agentInstructions, instructionFacts, servicesValue } from "./agent-instructions";
 import type { AgentProcess, AgentStarts } from "./agent-starts";
-import type { Boxes, ProjectFolder } from "./boxes";
+import { APP_GIT, type Boxes, type ProjectFolder } from "./boxes";
 import { ACCOUNT_ENV, type ClaudeAccounts, type OpenAccount } from "./claude-accounts";
 import type { Connection } from "./connection";
 import type { DataFolder } from "./data-dir";
@@ -204,9 +204,9 @@ export class Launches {
   async appGit(start: AppGitStart, paseo: PaseoCalls, limit: Deadline): Promise<AppGitReady> {
     const { checklist, lifetime, vault } = this.options;
     const late = { reject: () => new VaultUnavailableError(logLine`the command was not ready to start in time`) };
-    await checklist.gate("app git", limit, paseo);
+    await checklist.gate(APP_GIT, limit, paseo);
     const wrap = await lifetime.wait(
-      this.starter.prepare("app git", {
+      this.starter.prepare(APP_GIT, {
         cwd: start.cwd,
         startOf: () => Promise.resolve({ kind: "command", workspace: false }),
         project: () => Promise.resolve(start.project),

@@ -97,6 +97,7 @@ import {
   podmanRemoveHomeArgv,
   podmanRightsArgv,
   podmanRmArgv,
+  podmanRmSnapshotsArgv,
   podmanRunArgv,
   podmanMadeByArgv,
   podmanRmMadeArgv,
@@ -1916,8 +1917,12 @@ export class BuiltInBoxes {
     return done();
   }
 
-  /** Removes the volume with the box's snapshots; a box that never had any has none. */
+  /**
+   * Removes the volume with the box's snapshots; a box that never had any has none. A container left at them goes first,
+   * but not one that runs, from before a restart of the daemon: it may be bringing a snapshot back, and is refused.
+   */
   private async removeSnapshots(name: string, left: Deadline): Promise<BoxOutcome | null> {
+    await this.exit(podmanRmSnapshotsArgv(name), left);
     const ended = await this.exit(podmanDropSnapshotsArgv(name), left);
     if ("kind" in ended) return ended;
     return ended.code === 0 || ended.code === NO_SUCH_VOLUME ? null : refused("removeSnapshots", ended);

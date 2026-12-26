@@ -24,7 +24,7 @@ import { MEMORY_LOOK_MS } from "../server/box-memory";
 import { GB } from "../shared/box-memory";
 import { boxSettingsSchema } from "../shared/box-settings";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
-import { Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
+import { APP_GIT, Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
 import { hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
@@ -1379,9 +1379,9 @@ test("B46: through the plugin, a box's project folder comes back from a snapshot
   writeFileSync(file, "second");
   writeFileSync(join(rootPath, "made.txt"), "since");
   const { compared } = await does({ does: "compare", id: shot!.id });
-  assert.deepEqual(compared?.groups[0], { name: "project", back: 1, gone: 1, again: 0, stays: 0 });
+  assert.deepEqual(compared?.groups[0], { name: "project", back: 1, gone: 1, again: 0, folders: 0, stays: 0 });
   const { last } = await does({ does: "restore", id: shot!.id, groups: ["project"] });
-  assert.deepEqual(last?.outcome, { ok: true, done: { back: 1, gone: 1, again: 0, stays: 0 } });
+  assert.deepEqual(last?.outcome, { ok: true, done: { back: 1, gone: 1, again: 0, folders: 0, stays: 0 } });
   assert.deepEqual([readFileSync(file, "utf8"), readdirSync(rootPath)], ["first", ["a.txt"]]);
 
   // What no app would ask for runs nothing.
@@ -1415,6 +1415,41 @@ test("B46: through the plugin, a box's project folder comes back from a snapshot
   assert.equal(existsSync(volume), false);
   assert.doesNotMatch(logs.join("\n"), /\.txt/);
   await stop();
+});
+
+test("B46: a snapshot by itself is asked for when an agent, a terminal or a command begins in a box, not for the app's own Git", async () => {
+  const dir = runDir();
+  const root = join(dir, "web");
+  mkdirSync(root);
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  const daemonEnv = { ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") };
+  const data = new DataFolder(tempDir("av-boxes-data-"), { land: (write) => write() });
+  agreeToBuilds(data.dir);
+  const boxes = new Boxes({
+    data,
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    lifetime: new Lifetime(),
+    caFile: async () => null,
+    log: () => undefined,
+  });
+  const begun: string[] = [];
+  boxes.snapshots.begun = (box) => void begun.push(box);
+  const projects = async () => [{ id: "prj-web", rootPath: root }];
+  const start = { box: "web", folder: root, projectId: "prj-web", cwd: root, workdir: root, projects, forFile: false };
+  for (const [hook, n] of [
+    [APP_GIT, 0],
+    ["agent.open.before", 1],
+    ["terminal.create.before", 2],
+  ] as const) {
+    assert.equal((await boxes.prepareStart(hook, start)).ok, true, hook);
+    assert.deepEqual(
+      begun,
+      Array.from({ length: n }, () => "web"),
+      hook,
+    );
+  }
+  await boxes.settled();
 });
 
 // The list (B3 to B5, B7, B8, B23) and Podman's environment.

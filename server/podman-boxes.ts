@@ -1069,20 +1069,19 @@ export function podmanSnapshotsArgv(
 const ofProject = (path: string): string => createHash("sha256").update(path).digest("hex");
 
 /** Removes that container when it does not run: one Podman could not remove at its end. Pure. */
-export function podmanRmSnapshotsArgv(box: string): PodmanArgv {
-  return podman(["rm", snapshotsName(box)]);
+export function podmanRmSnapshotsArgv(box: string, force = false): PodmanArgv {
+  return podman(["rm", ...(force ? ["--force", "--ignore"] : []), snapshotsName(box)]);
 }
 
-/** Removes the box's snapshots, all of them, and a container that is at them. Pure. */
+/** Removes the box's snapshots, all of them; Podman refuses while a container is at them. Pure. */
 export function podmanDropSnapshotsArgv(box: string): PodmanArgv {
-  return podman(["volume", "rm", "--force", snapshotsName(box)]);
+  return podman(["volume", "rm", snapshotsName(box)]);
 }
 /** How `podman volume rm` ends when there is no such volume. */
 export const NO_SUCH_VOLUME = 1;
 
 const total = z.number().int().nonnegative();
 const store = { shots: z.array(snapshotSchema), used: total };
-const { back, gone, again, stays } = snapshotChangesSchema.shape;
 const snapshotsAnswerSchema = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(false), why: z.enum(SNAPSHOT_REFUSALS), code: z.string().max(40).default(""), ...store }),
   z.object({
@@ -1095,7 +1094,7 @@ const snapshotsAnswerSchema = z.discriminatedUnion("ok", [
     groups: z.array(snapshotChangesSchema).optional(),
     /** Of `restore`: the one from right before, and what was done. */
     saved: snapshotId.optional(),
-    done: z.object({ back, gone, again, stays }).optional(),
+    done: snapshotChangesSchema.omit({ name: true }).optional(),
     ...store,
   }),
 ]);
