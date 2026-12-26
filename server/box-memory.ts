@@ -1,0 +1,200 @@
+import { totalmem } from "node:os";
+import {
+  memoryOf,
+  memoryState,
+  type BoxMemory,
+  type BoxMemoryView,
+  type MemoryChoice,
+  type RunningMemory,
+} from "../shared/box-memory";
+import { MAX_BOXES } from "../shared/boxes";
+import { boxCgroups, readBoxUse } from "./box-cgroup";
+import type { BoxCommand, RunLimits } from "./box-command";
+import type { BoxSource } from "./box-source";
+import type { Registrar, Registration } from "./lifetime";
+import { logLine, outside, type LogText } from "./log-text";
+import { podmanMemoryArgv } from "./podman-boxes";
+import { podmanExit } from "./podman-exit";
+import { SharedRead } from "./shared-read";
+
+/*
+ * The memory limits of the running boxes (invariant B44). A box gets its limit when its container is made; one chosen
+ * later reaches a running box without a restart, by a look: read which boxes run, what is chosen and what each uses and may
+ * use, and have Podman change the limits that differ. A look comes when a choice is saved, some time after the plugin's
+ * start, after each start in a box and each box action (a container Podman before 5.1 starts again has its limit of before),
+ * after an answer that found a box without its limit, and again as long as one could not do all. A limit Podman refused is
+ * tried again only at the next of these.
+ */
+
+/** How long after a start or an action the look comes, and the next one after a look that could not do all. */
+export const MEMORY_LOOK_MS = 30_000;
+/** How long the boxes answer waits for a look under way, so a choice just saved shows as it went. */
+const MEMORY_ANSWER_MS = 2_000;
+
+const LIMITS: RunLimits = { timeoutMs: 5_000, maxBytes: 1 << 20, whenOver: "fail", stderr: true };
+
+export interface BoxMemoryLimitsOptions {
+  command: BoxCommand;
+  source: Pick<BoxSource, "read">;
+  /** What is chosen now; null while that can't be read: then every box keeps its limit. Never rejects. */
+  choice: () => Promise<MemoryChoice | null>;
+  /** Whether Podman is on the daemon's PATH; without it there are no boxes to look at. Never rejects. */
+  podman: () => Promise<boolean>;
+  lifetime: Registrar;
+  log: (line: LogText) => void;
+  /** The host's memory in bytes; read by default. */
+  hostMemory?: (() => number) | undefined;
+  /** Where the kernel shows the control groups; its own folder by default. */
+  cgroups?: string | undefined;
+}
+
+export class BoxMemoryLimits {
+  private readonly looks = new SharedRead(() => this.look());
+  /** The limit Podman refused a box last. */
+  private readonly refused = new Map<string, BoxMemory>();
+  /** What the log said last of a box (by its name) or of the read of them all (""), so each is said once. */
+  private readonly said = new Map<string, LogText>();
+  /**
+   * What the last look read as chosen; null while none could read it, undefined before the first. The answer reads no
+   * settings itself, so it comes also while they give no answer.
+   */
+  private chosen: MemoryChoice | null | undefined = undefined;
+  private planned = false;
+  private again = false;
+  private readonly registration: Registration;
+  private readonly host: () => number;
+
+  constructor(private readonly options: BoxMemoryLimitsOptions) {
+    this.host = options.hostMemory ?? totalmem;
+    this.registration = options.lifetime.own("begin", () => undefined);
+    this.soon();
+  }
+
+  /** A choice was saved: looks at once. */
+  changed(): void {
+    this.registration.background(() => this.looks.latest());
+  }
+
+  /** A box may run anew: looks in `MEMORY_LOOK_MS`, and once more when asked again meanwhile. */
+  soon(): void {
+    if (this.planned) {
+      this.again = true;
+      return;
+    }
+    this.planned = true;
+    this.registration.later(MEMORY_LOOK_MS, () => {
+      this.planned = false;
+      const again = this.again;
+      this.again = false;
+      if (again) this.soon();
+      this.changed();
+    });
+  }
+
+  /** An action at the box `name` ended: its container may be another one now, so what Podman refused before is over. */
+  ended(name: string): void {
+    this.forget(name);
+    this.soon();
+  }
+
+  /** For the boxes answer: the running boxes `names` as they are now, after a moment for a look under way. Never throws. */
+  async answer(names: readonly string[]): Promise<BoxMemoryView> {
+    if (this.looks.busy) await this.registration.answerWithin(MEMORY_ANSWER_MS, () => this.looks.settled());
+    const found = (await this.read(names)) ?? new Map<string, RunningMemory["now"]>();
+    const { chosen } = this;
+    const host = this.host();
+    const running = names
+      .slice(0, MAX_BOXES)
+      .map((name): RunningMemory => ({ name, now: found.get(name) ?? null, refused: this.refused.get(name) ?? null }));
+    const soon = (box: RunningMemory) =>
+      chosen === undefined || (chosen !== null && memoryState(box, memoryOf(chosen, box.name), host) === "soon");
+    const moving = running.some(soon);
+    // Whatever made it differ, such as a start or a change outside the plugin: "soon" is only said when a look comes.
+    if (moving && !this.planned) this.soon();
+    return { host, running, moving };
+  }
+
+  /** Resolves once no look is under way. */
+  settled(): Promise<void> {
+    return this.looks.settled();
+  }
+
+  private async look(): Promise<void> {
+    if (!(await this.lookOnce())) this.soon();
+  }
+
+  /** One look: false when it has to be done again, as it could not do all. */
+  private async lookOnce(): Promise<boolean> {
+    const { command, source, choice, podman } = this.options;
+    if (!(await podman())) return true;
+    const list = await source.read();
+    if (command.stopping) return true;
+    if (!list.available) return false;
+    const running = list.boxes.filter(({ state }) => state === "running").map(({ name }) => name);
+    for (const name of this.said.keys()) if (name !== "" && !running.includes(name)) this.forget(name);
+    if (running.length === 0) return true;
+    // Read after the list, so a choice saved meanwhile counts; without a running box it is not needed.
+    const chosen = await choice();
+    if (command.stopping) return true;
+    this.chosen = chosen ?? this.chosen ?? null;
+    if (chosen === null) return false;
+    const found = await this.read(running);
+    if (found === null) return command.stopping;
+    let all = true;
+    for (const [name, now] of found) {
+      const wanted = memoryOf(chosen, name);
+      const state = memoryState({ now, refused: null }, wanted, this.host());
+      if (state === "set") this.forget(name);
+      else if (state === "inUse") all = false;
+      else if (!(await this.give(name, wanted))) all = false;
+      if (command.stopping) return true;
+    }
+    return all;
+  }
+
+  /** Has Podman give the box the limit; false when it gave no answer, so it has to be asked again. */
+  private async give(name: string, wanted: BoxMemory): Promise<boolean> {
+    const result = await this.options.command.podman(podmanMemoryArgv(name, wanted), LIMITS);
+    if (result.ok && result.code === 0) {
+      this.forget(name);
+      this.options.log(logLine`box ${outside(name)}: may use ${outside(wanted)} GB of memory from now on`);
+      return true;
+    }
+    if (result.ok) this.refused.set(name, wanted);
+    if (!this.options.command.stopping) {
+      const why = result.ok ? podmanExit(result) : result.reason;
+      this.say(
+        name,
+        logLine`box ${outside(name)}: its memory limit stays, Podman did not change it to ${outside(wanted)} GB: ${why}`,
+      );
+    }
+    return result.ok;
+  }
+
+  /** What each of the boxes `names` has and uses, without those that can't be read; null when Podman does not say. */
+  private async read(names: readonly string[]): Promise<Map<string, { has: number; uses: number }> | null> {
+    const { command, cgroups } = this.options;
+    const groups = await boxCgroups(command, names);
+    if (!(groups instanceof Map)) {
+      if (!command.stopping) this.say("", logLine`the boxes' memory could not be read: ${groups.failed}`);
+      return null;
+    }
+    this.said.delete("");
+    const found = new Map<string, { has: number; uses: number }>();
+    for (const [name, group] of groups) {
+      const use = await readBoxUse(group, cgroups);
+      if (use !== null) found.set(name, { has: use.limit ?? this.host(), uses: use.uses });
+    }
+    return found;
+  }
+
+  private forget(name: string): void {
+    this.refused.delete(name);
+    this.said.delete(name);
+  }
+
+  private say(of: string, line: LogText): void {
+    if (this.said.get(of) !== line) this.options.log(line);
+    this.said.set(of, line);
+  }
+}

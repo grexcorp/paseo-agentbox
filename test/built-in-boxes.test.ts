@@ -56,7 +56,11 @@ import {
   COPY_SCRIPT,
   asideName,
   containerName,
+  END_PROGRAMS_SCRIPT,
   onlyIdles,
+  podmanBoxContainersArgv,
+  podmanEndProgramsArgv,
+  PROGRAMS_END_MS,
   GIT_IDENTITY_SCRIPT,
   pastaTooOld,
   RUN_LABEL,
@@ -137,6 +141,8 @@ function world(
     endBackground?: (name: string) => Promise<void>;
     /** How long the look for programs without a session is made again; once when unset. */
     lookAgainMs?: number;
+    /** How long a forced Stop looks for a start that starts the box again; once when unset. */
+    sessionsGoneMs?: number;
     /** The root of an earlier world: the plugin started anew on the same host. */
     root?: string;
   } = {},
@@ -205,6 +211,7 @@ function world(
     ...(previews === undefined ? {} : { previews: async () => previews() }),
     endBackground: more.endBackground,
     lookAgainMs: more.lookAgainMs ?? 0,
+    sessionsGoneMs: more.sessionsGoneMs ?? 0,
     log: (m) => logs.push(m),
   });
   const actions = new BoxActions({
@@ -320,10 +327,10 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
       "--cap-drop=all",
       "--security-opt",
       "no-new-privileges",
-      "--memory",
-      "6g",
       "--pids-limit",
       "4096",
+      "--memory",
+      "6g",
       "--security-opt",
       `seccomp=${join(w.dataDir, SECCOMP_FILE)}`,
       "--publish=127.0.0.1:47100:47100",
@@ -349,7 +356,7 @@ test("B29: Create Box gives the box's folders to its user once, then runs it wit
     ],
   ]);
   // The fixed options, all of them, and nothing names paseo.json on its own.
-  assert.equal(BOX_OPTIONS.length, 14);
+  assert.equal(BOX_OPTIONS.length, 12);
   // The seccomp profile the box runs with is the package's, as Podman reads it (B31).
   const profile = join(w.dataDir, SECCOMP_FILE);
   assert.equal(readFileSync(profile, "utf8"), SECCOMP_PROFILE_TEXT);
@@ -1013,6 +1020,154 @@ test("B32: a start while Set Up Again swaps the box waits and then runs in the n
   assertOneBox(w, "web", "running", "after the swap");
 });
 
+test("B47: Restart stops and starts the box as one job that holds it alone: in use while a session holds it, and nothing stopped where the start could not get its network", async () => {
+  const w = world(undefined, undefined, false, { cgroup: IN_UNIT, systemdRun: true });
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  w.podmanRuns();
+  const [stop, start] = [
+    ["stop", containerName("web")],
+    ["start", containerName("web")],
+  ];
+  assert.equal((await w.act({ action: "restart", name: "web" })).state, "done");
+  assert.deepEqual(w.podmanRuns(), [stop, start]);
+  assertOneBox(w, "web", "running", "after the restart");
+  assert.ok(!existsSync(join(w.dataDir, "boxes", "web", JOB_FILE)), "the job file goes with the job");
+
+  const ends = sessionIn(w, "web");
+  assert.equal((await w.act({ action: "restart", name: "web" })).state, "inUse");
+  assert.deepEqual(w.podmanRuns(), []);
+  ends();
+
+  // A stop Podman refused starts nothing, and a start it refused says so.
+  for (const [step, ran] of [
+    ["stop", [stop]],
+    ["start", [stop, start]],
+  ] as const) {
+    writeFileSync(join(w.run, "podman-fail"), `${step}\n`);
+    const job = await w.act({ action: "restart", name: "web" });
+    assert.deepEqual([job.state, job.reason], ["refused", PODMAN_STEP_REFUSED[step]], step);
+    assert.deepEqual(w.podmanRuns(), ran, step);
+    rmSync(join(w.run, "podman-fail"));
+  }
+
+  // The scope the start needs is asked for before the stop (B154), also with a force.
+  const bare = world(undefined, undefined, false, { cgroup: IN_UNIT });
+  for (const force of [false, true]) {
+    const job = await bare.act({ action: "restart", name: "old", force });
+    assert.deepEqual([job.state, job.reason], ["failed", NO_SYSTEMD_RUN]);
+    assert.deepEqual(bare.podmanRuns(), [], "the box runs on as it was");
+  }
+});
+
+test("B47: a forced Stop or Restart asks what runs in the box to end and then stops it, also while a session holds it; without the force it is in use", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const asks = [...podmanEndProgramsArgv("web")];
+  const [stop, start] = [
+    ["stop", containerName("web")],
+    ["start", containerName("web")],
+  ];
+  const look = [...podmanBoxContainersArgv("web")];
+  const ends = sessionIn(w, "web");
+  for (const [action, after] of [
+    ["restart", [stop, start]],
+    ["stop", [stop, look]],
+  ] as const) {
+    w.podmanRuns();
+    for (const request of [
+      { action, name: "web" },
+      { action, name: "web", force: false },
+    ]) {
+      assert.equal((await w.act(request)).state, "inUse", JSON.stringify(request));
+      assert.deepEqual(w.podmanRuns(), [], JSON.stringify(request));
+    }
+    assert.equal((await w.act({ action, name: "web", force: true })).state, "done", action);
+    assert.deepEqual(w.podmanRuns(), [asks, ...after], action);
+    assert.ok(w.logs.includes(`box action: ${action} web --force: done`), w.logs.join(" | "));
+    assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
+    // A box in which nothing can be asked is stopped all the same.
+    writeFileSync(join(w.run, "podman-fail"), "exec\n");
+    w.podmanRuns();
+    assert.equal((await w.act({ action, name: "web", force: true })).state, "done", action);
+    assert.deepEqual(w.podmanRuns(), [asks, ...after], action);
+    rmSync(join(w.run, "podman-fail"));
+    assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
+  }
+  ends();
+});
+
+test("B47: a force whose question the box does not answer stops it all the same, five seconds after its programs' time", async (t) => {
+  const { clock, advance } = manualClock();
+  const w = world(undefined, undefined, false, { clock });
+  // Also after a failed assertion: the exec that waits for it would keep the test process running.
+  t.after(() => writeFileSync(join(w.run, "podman-exec-go"), ""));
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(join(w.run, "podman-exec-gate"), "");
+  w.podmanRuns();
+  const job = w.act({ action: "stop", name: "web", force: true });
+  await until(() => steps(w).includes("exec"), "the programs are asked");
+  advance(PROGRAMS_END_MS + 5_000);
+  let state: string | null = null;
+  void job.then((ended) => (state = ended.state));
+  await until(() => state !== null, "the job goes on without an answer");
+  assert.equal(state, "done");
+  assertOneBox(w, "web", "exited", "stopped all the same");
+});
+
+test("B47: a start that was past the lock as a forced Stop began starts the box again: it is stopped again, until no session is left", async () => {
+  const w = world(undefined, undefined, false, { sessionsGoneMs: 60_000 });
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const ends = sessionIn(w, "web");
+  const file = join(w.run, "podman-containers");
+  const state = () => containersOf(w)[0]?.[1];
+  const job = w.act({ action: "stop", name: "web", force: true });
+  for (let round = 0; round < 2; round++) {
+    await until(() => state() === "exited", "the box is stopped");
+    writeFileSync(file, readFileSync(file, "utf8").replace('"exited"', '"running"'));
+  }
+  await until(() => state() === "exited", "and stopped again");
+  ends();
+  assert.equal((await job).state, "done");
+  assertOneBox(w, "web", "exited", "the box stays stopped");
+});
+
+test("B47: a start while the box is restarted waits and then runs in it, one while it is stopped is refused, with and without a force", async (t) => {
+  for (const force of [false, true])
+    for (const action of ["restart", "stop"] as const) {
+      const w = world();
+      // Also after a failed assertion: the stop that waits for it would keep the test process running.
+      t.after(() => writeFileSync(join(w.run, "podman-stop-go"), ""));
+      w.project("web");
+      await w.act({ action: "new", name: "web", project: "prj_web" });
+      writeFileSync(join(w.run, "podman-session-ms"), "1");
+      writeFileSync(join(w.run, "podman-stop-gate"), "");
+      w.podmanRuns();
+      assert.deepEqual(
+        w.actions.start({ action, name: "web", force }, async () => w.projects),
+        { ok: true },
+      );
+      await until(() => steps(w).includes("stop"), "the box is being stopped");
+      const starter = starterIn(w, "web");
+      if (action === "stop") {
+        assert.notEqual(await starter.code, 0);
+        assert.equal(starter.stderr(), `Agentbox: ${OWN_STARTER_SENTENCES.busy}\n`);
+      } else {
+        await until(() => starter.stderr() !== "", "the start says that it waits");
+        assert.equal(starter.stderr(), `Agentbox: ${OWN_STARTER_SENTENCES.swapping}\n`);
+      }
+      writeFileSync(join(w.run, "podman-stop-go"), "");
+      if (action === "restart") assert.equal(await starter.code, 0, starter.stderr());
+      await w.actions.settled();
+      assert.equal(w.actions.list().find((j) => j.name === "web")?.state, "done");
+      assert.ok(!existsSync(join(w.run, "podman-broken")), "the session ran in a running box");
+      assertOneBox(w, "web", action === "stop" ? "exited" : "running", action);
+    }
+});
+
 test("B32: a program that runs in the box without a session keeps Set Up Again from swapping it: in use, the box as it was, a paused one paused", async () => {
   for (const state of ["running", "paused"]) {
     const w = world();
@@ -1077,6 +1232,75 @@ test("B32: only a box's first process and its sleep are nothing that runs in it"
 });
 
 const SWAP_RUNS = propertyOptions({ seed: 215, numRuns: 6 });
+
+test("B47: a force asks every program of the box but its first process and the command that one runs, with all that belongs to it, to end, and waits for them, five seconds at most", () => {
+  const argv = podmanEndProgramsArgv("web");
+  assert.deepEqual(argv.slice(0, 6), [
+    "exec",
+    "--user=1000:1000",
+    "--workdir=/",
+    containerName("web"),
+    "node",
+    "--input-type=commonjs",
+  ]);
+  assert.deepEqual(argv.slice(6), ["-e", END_PROGRAMS_SCRIPT]);
+  // The script with a box made up around it: it gets no process and no clock of this machine.
+  const run = (stubborn: readonly number[]) => {
+    const self = 40;
+    // By pid, with its parent: 3 and 5 belong to the command the box was given (`tini -- sleep infinity`).
+    const running = new Map([
+      [1, 0],
+      [2, 1],
+      [3, 2],
+      [5, 3],
+      [7, 0],
+      [19, 7],
+      [33, 1],
+      [self, 0],
+    ]);
+    const asked: Array<[number, string]> = [];
+    let now = 0;
+    const later: Array<() => void> = [];
+    const world = {
+      require: (module: string) => {
+        assert.equal(module, "node:fs");
+        return {
+          readdirSync: (folder: string) => {
+            assert.equal(folder, "/proc");
+            return ["self", "net", "uptime", ...[...running.keys()].map(String)];
+          },
+          readFileSync: (path: string) => {
+            const pid = Number(/^\/proc\/(\d+)\/stat$/.exec(path)?.[1]);
+            // 19 ends while the look at it runs.
+            if (!running.has(pid) || pid === 19) throw new Error("ENOENT");
+            return `${pid} (a) b) S ${running.get(pid)} ${pid} ${pid} 0 -1`;
+          },
+        };
+      },
+      process: {
+        pid: self,
+        kill: (pid: number, signal: string) => {
+          asked.push([pid, signal]);
+          if (pid === 19) throw new Error("ESRCH");
+        },
+      },
+      Date: { now: () => now },
+      setTimeout: (work: () => void, ms: number) => {
+        now += ms;
+        // 7 takes a tenth of a second for its last writes; 19 was gone before it was asked.
+        if (now >= 100) for (const pid of [7, 19, 33]) if (!stubborn.includes(pid)) running.delete(pid);
+        later.push(work);
+      },
+    };
+    new Function(...Object.keys(world), "globalThis", END_PROGRAMS_SCRIPT)(...Object.values(world));
+    for (let work = later.shift(); work !== undefined; work = later.shift()) work();
+    return { asked, waited: now };
+  };
+  const all = [7, 19, 33].map((pid) => [pid, "SIGTERM"]);
+  assert.deepEqual(run([]), { asked: all, waited: 100 });
+  assert.deepEqual(run([33]), { asked: all, waited: PROGRAMS_END_MS });
+  assert.equal(PROGRAMS_END_MS, 5_000);
+});
 
 test("B32: starts and Set Up Again in any order: each start runs in a box that runs, and no box is swapped while a session runs in it", async () => {
   const w = world();
@@ -1635,12 +1859,12 @@ test("B154: a user service counts whatever its name, and with a cgroup of its ow
   }
 });
 
-test("B154: Stop, Start and Set Up Again each take the mark of a box without a network away", async () => {
+test("B154: Stop, Start, Restart and Set Up Again each take the mark of a box without a network away", async () => {
   const w = world();
   w.project("web");
   await w.act({ action: "new", name: "web", project: "prj_web" });
   const mark = join(w.dataDir, "boxes", "web", NO_NETWORK_FILE);
-  for (const action of ["stop", "start", "renew"]) {
+  for (const action of ["stop", "start", "restart", "renew"]) {
     writeFileSync(mark, "");
     assert.equal((await w.act({ action, name: "web" })).state, "done", action);
     assert.equal(existsSync(mark), false, action);
@@ -2356,19 +2580,25 @@ function builtInWith(w: ReturnType<typeof world>, ca: string, fetched = false) {
 test("B29: a CA setting that names another file of the host brings nothing of it into a box, in box mode and outside it", async () => {
   const SECRET = "SECRET-MARKER-51c0";
   const key = `-----BEGIN PRIVATE KEY-----\n${SECRET}\n-----END PRIVATE KEY-----\n`;
-  const cases: Array<[string, string]> = [
-    ["a stored secret", `${SECRET}\n`],
-    ["a private key", key],
-    ["a certificate with its private key", CA_PEM + key],
-    ["a certificate with other text", `${CA_PEM}${SECRET}\n`],
+  const NO_BLOCK = "holds no certificate";
+  const OTHER = "holds a block that is no readable certificate";
+  const cases: Array<[string, string, string]> = [
+    ["a stored secret", `${SECRET}\n`, NO_BLOCK],
+    ["a private key", key, OTHER],
+    ["a certificate with its private key", CA_PEM + key, OTHER],
+    ["a private key and its certificate, with text", `The key\n${key}The certificate\n${CA_PEM}`, OTHER],
+    ["a certificate and a private key within a line", `${CA_PEM}"key": "${key.replaceAll("\n", "\\n")}"\n`, OTHER],
     [
       "a certificate block with other content",
       `-----BEGIN CERTIFICATE-----\n${btoa(SECRET)}\n-----END CERTIFICATE-----\n`,
+      OTHER,
     ],
-    ["a certificate block without its end", `${CA_PEM}-----BEGIN CERTIFICATE-----\n${btoa(SECRET)}\n`],
+    ["a certificate block with a line of text", CA_PEM.replace("\n", `\n# ${SECRET}\n`), OTHER],
+    ["a certificate block without its end", `${CA_PEM}-----BEGIN CERTIFICATE-----\n${btoa(SECRET)}\n`, OTHER],
+    ["the end of a block that has no begin", `${SECRET}\n-----END CERTIFICATE-----\n${CA_PEM}`, OTHER],
   ];
   for (const boxMode of [true, false]) {
-    for (const [what, text] of cases) {
+    for (const [what, text, why] of cases) {
       const label = `${what}, ${boxMode ? "box mode" : "outside box mode"}`;
       const w = world(undefined, undefined, boxMode);
       w.project("web");
@@ -2381,9 +2611,7 @@ test("B29: a CA setting that names another file of the host brings nothing of it
       assert.ok(!argvs.includes(file), label);
       assert.ok(!logs.join("\n").includes(SECRET), label);
       assert.ok(
-        logs.includes(
-          "box new: the proxy's CA file holds something other than readable certificates, comments and empty lines, the box gets none",
-        ),
+        logs.includes(`box new: the proxy's CA file ${why}, the box gets none`),
         `${label}: ${logs.join("\n")}`,
       );
     }
@@ -2397,7 +2625,8 @@ test("B29: of a CA file a box gets only its certificates, written anew, without 
     const w = world(undefined, undefined, boxMode);
     w.project("web");
     const bundle = join(w.root, "bundle.pem");
-    writeFileSync(bundle, `# COMMENT-MARKER \u00e9\r\n\n${CA_PEM.replaceAll("\n", "\r\n")}\n# two\n${other}`);
+    const out = CA_PEM.trim().replaceAll(/^/gm, "# ");
+    writeFileSync(bundle, `# COMMENT-MARKER \u00e9\r\n\n${CA_PEM.replaceAll("\n", "\r\n")}\n${out}\n# two\n${other}`);
     const { builtIn, logs } = builtInWith(w, bundle);
     assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" }, label);
     const run = w.podmanRuns().find((argv) => argv[0] === "run" && !argv.includes("--rm"));
@@ -2405,6 +2634,33 @@ test("B29: of a CA file a box gets only its certificates, written anew, without 
     assert.ok(run?.includes(`--volume=${copy}:${bundle}:ro`), `${label}: ${JSON.stringify(run)} ${logs.join("\n")}`);
     assert.equal(readFileSync(copy, "utf8"), CA_PEM + other, label);
     assert.equal(lstatSync(copy).mode & 0o777, 0o644, label);
+  }
+});
+
+test("B29: a CA file with text between its certificates, as curl's cacert.pem and openssl x509 -text have it, gives the box exactly its certificates", async () => {
+  const SECRET = "SECRET-MARKER-51c0";
+  const other = readFileSync(join(import.meta.dirname, "fixtures/ca-b.pem"), "utf8");
+  const curl = `##\n## Bundle of CA Root Certificates\n##\n\n\nCA One ${SECRET}\n======\n${CA_PEM}\nCA Zwölf\n========\n${other}`;
+  const openssl = [CA_PEM, other]
+    .map((pem) => `Certificate:\n    Data:\n        Version: 3 (0x2)\n        Issuer: CN=${SECRET}\n${pem}`)
+    .join("");
+  for (const boxMode of [true, false]) {
+    for (const [what, text] of [
+      ["cacert.pem", curl],
+      ["openssl x509 -text", openssl],
+    ] as const) {
+      const label = `${what}, ${boxMode ? "box mode" : "outside box mode"}`;
+      const w = world(undefined, undefined, boxMode);
+      w.project("web");
+      const bundle = join(w.root, "bundle.pem");
+      writeFileSync(bundle, text);
+      const { builtIn, logs } = builtInWith(w, bundle);
+      assert.deepEqual(await builtIn.create("web", "prj_web", async () => w.projects, 10_000), { kind: "done" }, label);
+      const copy = boxMode ? join(w.root, "proxy-ca", CA_COPY_FILE) : w.caCopy;
+      assert.equal(readFileSync(copy, "utf8"), CA_PEM + other, label);
+      assert.ok(!JSON.stringify(w.podmanRuns()).includes(SECRET), label);
+      assert.ok(!logs.join("\n").includes(SECRET), label);
+    }
   }
 });
 
@@ -2482,7 +2738,7 @@ test("B29: outside box mode a CA file larger than 64 KiB is taken, one larger th
   }
 });
 
-test("B29 box mode: a CA file larger than 64 KiB, without a certificate, with other text, or a FIFO, is not copied and the box gets none", async () => {
+test("B29 box mode: a CA file larger than 64 KiB, without a certificate, with another block, or a FIFO, is not copied and the box gets none", async () => {
   const cases: Array<[string, (file: string) => void, string]> = [
     [
       "large",
@@ -2491,9 +2747,9 @@ test("B29 box mode: a CA file larger than 64 KiB, without a certificate, with ot
     ],
     ["empty", (file) => writeFileSync(file, "# a comment\n\n"), "holds no certificate"],
     [
-      "bytes",
-      (file) => writeFileSync(file, `${CA_PEM}\u00e9\n`),
-      "holds something other than readable certificates, comments and empty lines",
+      "another block",
+      (file) => writeFileSync(file, `${CA_PEM}-----BEGIN X509 CRL-----\n\u00e9\n-----END X509 CRL-----\n`),
+      "holds a block that is no readable certificate",
     ],
     ["fifo", (file) => execFileSync("mkfifo", [file]), "is not there"],
   ];

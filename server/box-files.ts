@@ -1,0 +1,184 @@
+import type { z } from "zod";
+import {
+  FILE_MAX_BYTES,
+  FILE_PART_BYTES,
+  FILES_LISTED_MAX,
+  fileChangeRpc,
+  fileEntriesRpc,
+  fileListRpc,
+  filePlacesRpc,
+  fileReadRpc,
+  type FilePlace,
+  type FileRefusal,
+  fileWriteRpc,
+} from "../shared/box-files";
+import type { BoxRecord } from "../shared/box-record";
+import type { BoxCommand, RunLimits } from "./box-command";
+import { logLine, outside, type LogText } from "./log-text";
+import {
+  BOX_HOME,
+  boxContainers,
+  type FileAnswer,
+  fileAnswer,
+  podmanBoxContainersArgv,
+  podmanFilesArgv,
+} from "./podman-boxes";
+
+/*
+ * The Files screen's part of the boxes (B43): lists, reads, writes and changes the files of one box. All of it happens
+ * in the box, as the box's user, through the one program `podmanFilesArgv` runs there: the plugin itself opens, writes
+ * or removes no file of a box on the host, where a link the box plants would lead into the host's own files. So the app
+ * can do here what an agent in the box can do, and no more. What the box answers is the box's word: it is read as data
+ * of a fixed form and shown, and nothing on the host follows from it.
+ */
+
+/** How long the program in the box may take; it then ends by itself. Below `RUN_MS`, so its answer still comes. */
+const PROGRAM_MS = 15_000;
+/** How long Podman may take with it: below the 25 s the plugin has for a call's answer, with time left for `state`. */
+const RUN_MS = 18_000;
+const STATE_MS = 5_000;
+/** One part as base64, or the longest names of a full list, with room to spare. */
+const ANSWER_BYTES = 4 * 1024 * 1024;
+
+type Refused = { ok: false; why: FileRefusal };
+const refused = (why: FileRefusal): Refused => ({ ok: false, why });
+/** A request that is not one: nothing runs. Only its names come from a person. */
+const NOT_ONE = refused("badName");
+
+type Places = z.output<typeof filePlacesRpc.output>;
+
+/** What is done, in the log's words; a rename's and an upload's end included, never a name of the box's files. */
+const DONE = {
+  write: "uploaded a file",
+  makeFolder: "made a folder",
+  rename: "renamed an entry",
+  pack: "packed an archive",
+} as const;
+const DONE_TO_EACH = { remove: "deleted", move: "moved" } as const;
+const IN_PLACE = {
+  project: "in the project folder",
+  worktrees: "in the worktrees folder",
+  home: "in its home",
+} as const satisfies Record<FilePlace, string>;
+
+export interface BoxFilesOptions {
+  command: BoxCommand;
+  /** The box's record, null without one: its home can be looked at all the same. */
+  record: (name: string) => Promise<BoxRecord | null>;
+  log: (line: LogText) => void;
+}
+
+export class BoxFiles {
+  constructor(private readonly options: BoxFilesOptions) {}
+
+  /** The places of a running box. */
+  async places(input: unknown): Promise<Places> {
+    const asked = filePlacesRpc.input.safeParse(input);
+    if (!asked.success) return NOT_ONE;
+    const { box } = asked.data;
+    const why = await this.notThere(box);
+    if (why !== null) return refused(why);
+    const folders = await this.folders(box);
+    const places = (["project", "worktrees", "home"] as const).flatMap((place) => {
+      const folder = folders[place];
+      return folder === null ? [] : [{ place, folder }];
+    });
+    return { ok: true, places };
+  }
+
+  async list(input: unknown): Promise<FileAnswer<"list">> {
+    const asked = fileListRpc.input.safeParse(input);
+    if (!asked.success) return NOT_ONE;
+    const { box, place, path } = asked.data;
+    return this.run(box, place, "list", { does: "list", path, shown: FILES_LISTED_MAX });
+  }
+
+  async read(input: unknown): Promise<FileAnswer<"part">> {
+    const asked = fileReadRpc.input.safeParse(input);
+    if (!asked.success) return NOT_ONE;
+    const { box, place, ...rest } = asked.data;
+    return this.run(box, place, "part", { does: "read", ...rest, max: FILE_MAX_BYTES, part: FILE_PART_BYTES });
+  }
+
+  async write(input: unknown): Promise<FileAnswer<"done">> {
+    const asked = fileWriteRpc.input.safeParse(input);
+    if (!asked.success) return NOT_ONE;
+    const { box, place, data: text, ...rest } = asked.data;
+    const data = Buffer.from(text, "base64");
+    const end = rest.offset + data.length;
+    // Every part full but the last: what an upload costs follows from the file's size alone.
+    if (end > rest.size || (end < rest.size && data.length !== FILE_PART_BYTES)) return NOT_ONE;
+    const answer = await this.run(box, place, "done", { does: "write", ...rest }, data);
+    if (!answer.ok || end === rest.size) this.note(box, place, "write", answer);
+    return answer;
+  }
+
+  async change(input: unknown): Promise<FileAnswer<"done">> {
+    const asked = fileChangeRpc.input.safeParse(input);
+    if (!asked.success) return NOT_ONE;
+    const { box, place, ...rest } = asked.data;
+    const answer = await this.run(box, place, "done", rest);
+    if (rest.does !== "drop") this.note(box, place, rest.does, answer);
+    return answer;
+  }
+
+  async entries(input: unknown): Promise<FileAnswer<"each">> {
+    const asked = fileEntriesRpc.input.safeParse(input);
+    if (!asked.success) return NOT_ONE;
+    const { box, place, ...rest } = asked.data;
+    const answer = await this.run(box, place, "each", rest);
+    const what = logLine`box files: ${outside(box)}: ${outside(DONE_TO_EACH[rest.does])}`;
+    const where = logLine`entries ${outside(IN_PLACE[place])}`;
+    if (!answer.ok) this.options.log(logLine`${what} ${where}: refused (${outside(answer.why)})`);
+    else {
+      const [done, asked] = [answer.did - answer.stayed.length, answer.did].map((n) => outside(String(n)));
+      this.options.log(logLine`${what} ${done!} of ${asked!} ${where}`);
+    }
+    return answer;
+  }
+
+  /** The folders of the box's places, as the box has them: each is mounted on itself. */
+  private async folders(box: string): Promise<Record<FilePlace, string | null>> {
+    const record = await this.options.record(box);
+    return { project: record?.project ?? null, worktrees: record?.worktrees ?? null, home: BOX_HOME };
+  }
+
+  /** Runs the program in the box for one request; every name in it goes in on the program's input. */
+  private async run<K extends "list" | "part" | "done" | "each">(
+    box: string,
+    place: FilePlace,
+    kind: K,
+    request: { does: string; path: readonly string[] } & Record<string, unknown>,
+    data: Buffer = Buffer.alloc(0),
+  ): Promise<FileAnswer<K>> {
+    const root = (await this.folders(box))[place];
+    if (root === null) return refused("noBox");
+    const json = Buffer.from(JSON.stringify({ ...request, root, home: place === "home" }), "utf8");
+    const input = Buffer.concat([Buffer.from(`${json.length} ${data.length}\n`, "latin1"), json, data]);
+    const limits: RunLimits = { timeoutMs: RUN_MS, maxBytes: ANSWER_BYTES, whenOver: "fail", stderr: false };
+    const run = await this.options.command.podman(podmanFilesArgv(box, PROGRAM_MS), limits, input);
+    const answer = run.ok && run.code === 0 ? fileAnswer(run.stdout, kind) : null;
+    if (answer !== null) return answer;
+    if (!run.ok && run.kind === "timeout") return refused("late");
+    const why = await this.notThere(box);
+    if (why !== null) return refused(why);
+    const reason = !run.ok ? run.reason : run.code === 0 ? outside("no answer") : logLine`exit ${outside(run.code)}`;
+    this.options.log(logLine`box files: ${outside(box)}: ${outside(request.does)} failed (${reason})`);
+    return refused("failed");
+  }
+
+  /** Why nothing can run in the box, null when it runs; also null when Podman does not say, as the run then does. */
+  private async notThere(box: string): Promise<"noBox" | "notRunning" | null> {
+    const limits: RunLimits = { timeoutMs: STATE_MS, maxBytes: ANSWER_BYTES, whenOver: "fail", stderr: false };
+    const listed = await this.options.command.podman(podmanBoxContainersArgv(box), limits);
+    const states = listed.ok && listed.code === 0 ? boxContainers(listed.stdout, box) : null;
+    if (states === null) return null;
+    if (states.box === null) return "noBox";
+    return states.box === "running" ? null : "notRunning";
+  }
+
+  private note(box: string, place: FilePlace, does: keyof typeof DONE, answer: FileAnswer<"done">): void {
+    const what = logLine`box files: ${outside(box)}: ${outside(DONE[does])} ${outside(IN_PLACE[place])}`;
+    this.options.log(answer.ok ? what : logLine`${what}: refused (${outside(answer.why)})`);
+  }
+}

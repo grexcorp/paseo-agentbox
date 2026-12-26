@@ -148,7 +148,7 @@ The *Boxes* tab shows each project of the host with its box: the box named like 
 the project's Agent Vault services and Claude account. A box name is at most 63 lower-case letters, digits and hyphens
 and begins with a letter or digit: in a project whose folder has another name (`MyShop`, `my_shop`, `example.com`) or is
 called `none`, nothing starts until you rename the folder. The tab's buttons create, update, set up again, stop, start and
-delete boxes. The boxes are the plugin's own, run with rootless Podman ([Built-in boxes](#built-in-boxes)). Without
+delete boxes, and open the [files of a box](reference.md#the-files-of-a-box). The boxes are the plugin's own, run with rootless Podman ([Built-in boxes](#built-in-boxes)). Without
 `podman` on the daemon's `PATH` the tab still shows the projects, each with *Box state unknown*, and above them its
 [setup](#setup-checklist) says to install it; when Podman fails, the setup says so and the daemon log says why.
 
@@ -201,8 +201,8 @@ each project's folder a name of its own. The tab keeps at most the first
 at once, and the tab follows the job in the box list. A box has at most one job at a time, and at most 4 run at once. A
 finished job shows for 10 minutes, or until the next job for that box; at most 50 finished jobs are kept, the oldest go
 first. *Create Box* and *Set Up Again* may take up to 15 minutes, *Set Up Again* also the image build's 30 before, and
-*Create Box* the build's 30 before only when it builds the image (that is, when it is not built yet); *Stop*, *Start*
-and *Delete Box* 2 minutes; then Podman's process group is killed. After a normal end nothing is killed, so the
+*Create Box* the build's 30 before only when it builds the image (that is, when it is not built yet); *Restart* 4 minutes, *Stop*, *Start*
+and *Delete Box* 2; then Podman's process group is killed. After a normal end nothing is killed, so the
 containers Podman started keep running. Of each output the plugin reads at most 64 KiB and drops the rest; none of it
 is shown, and only why Podman refused is logged. The daemon log gets one line per finished job, with the action, the box and how it went; a job
 Podman refused names the step, its exit code and Podman's reason there, and the step in the tab. The plugin never deletes the shared box
@@ -256,7 +256,7 @@ pasta; without `systemd-run` on the daemon's `PATH` no box is made or started th
 daemon in no user unit, or on a host without systemd, needs none. For a daemon in a system unit (`User=`), run
 `loginctl enable-linger <user>` once: Podman then keeps pasta in a scope of its own. A box that lost its network all the
 same (its pasta ended) starts no new agent or terminal: the start says so, and the *Boxes* tab shows *No network* from
-then on. Stop the box and start it again there; the plugin never restarts it itself, as other agents may run in it
+then on. Press *Restart* there; the plugin never restarts it itself, as other agents may run in it
 (invariant OS9).
 
 - **Which containers are boxes.** Only a container with the label `paseo-agentbox.box=NAME` whose one name is
@@ -301,12 +301,16 @@ then on. Stop the box and start it again there; the plugin never restarts it its
 - **Agents in the box:** Claude Code and Codex are tested; other providers are untested. The host needs their programs
   too ([Setup checklist](#setup-checklist)). Claude Code's own sandbox
   does not start in a box and Codex's is unchecked there ([Limits](limits.md#inside-a-built-in-box)).
-- **Stop** and **Start** run Podman's `stop` and `start` on the box's container, as [jobs](#boxes). Podman's exit 0 is
+- **Stop**, **Start** and **Restart** run Podman's `stop` and `start` on the box's container, as [jobs](#boxes). Podman's exit 0 is
   done, any other exit shows as refused, and the daemon log says why. While an agent, terminal or command
-  runs in the box, *Stop*, *Set Up Again* and *Delete* answer that the box is still in use, and a start while *Stop* or
+  runs in the box, *Stop*, *Restart*, *Set Up Again* and *Delete* answer that the box is still in use, and a start while *Stop* or
   *Delete* runs is refused. While *Set Up Again* builds the image the box stays free to use; only while it then swaps the
-  container a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`,
+  container, or while *Restart* runs, a start waits, two minutes at most. Whatever runs in the box by then, also a program you started with `podman exec`
+  or a part of a file that is just going up or down on the *Files* screen,
   keeps the box as it is: *Set Up Again* answers that it is still in use, with the image built (invariant B32).
+- **Force Stop** and **Force Restart** end what runs in the box, also an agent in the middle of its work. The row offers
+  them after *Stop* or *Restart* found the box in use, and a dialog asks first. The programs are asked to end and get five
+  seconds for it, then the box stops. Files, chats and the preview addresses stay (invariant B47).
 - **Create Box** makes the box for the project in whose row you press it; the box is called like the project's last
   folder. For another folder, add it as a project in Paseo first. A project folder reached through a link, one whose
   last folder is not the box name, one whose path holds `:` or `,`, or one that is, holds or lies in another box's
@@ -324,7 +328,7 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     project folder, each while it is still yours, are given to the box's user with `podman unshare chown -R -P -h 1001:1001` (user 1000 in the
     box): the project's files become the box's, with the rights they had. You no longer write them, and you read only what
     everyone may read: a file or folder only its owner may read, such as an `.env` with mode 600, is closed to you from
-    then on (`podman unshare cat <file>` shows it all the same). Before that, each file that shares
+    then on (`podman unshare cat <file>` shows it all the same, and the box's [*Files* screen](reference.md#the-files-of-a-box) downloads it). Before that, each file that shares
     its content with one elsewhere through a hard link (pnpm's packages, a local `git clone`) becomes a copy of its own, which
     takes disk space and, with very many files, a few minutes; if one cannot (no space, a folder of yours whose mode locks
     you out), no box is made and the daemon log names it. A folder of another user that you cannot read, such as a rootless
@@ -333,10 +337,10 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     and the project's transcripts folder 755 itself, with one `podman exec` right after its start.
   - **Fixed options:** `--init --network=pasta:--map-guest-addr,none,--map-host-loopback,none --pull=never
     --http-proxy=false --userns=nomap --user 1000:1000 --cap-drop=all
-    --security-opt no-new-privileges --memory 6g --pids-limit 4096`, then `--security-opt seccomp=<data
+    --security-opt no-new-privileges --pids-limit 4096`, then `--security-opt seccomp=<data
     folder>/box-seccomp.json`, the plugin's profile that blocks new namespaces, written there each time a box is made or
     set up again ([Security](security.md#box-seccomp)), the label and name above, from the image of this plugin version; nothing
-    from a setting or a name.
+    from a setting or a name. Only `--memory` between them comes from a setting (*Memory* below).
   - **Mounts.** The project folder on its own path (the folder itself, never one above it), Paseo's worktrees folder
     of the project on its own path (see *Worktrees* below), the home as `/home/node`,
     and read-only on the same path Paseo's `uploads` folder (`$PASEO_HOME/uploads`, else `~/.paseo/uploads`) and the
@@ -363,6 +367,11 @@ then on. Stop the box and start it again there; the plugin never restarts it its
     above holds for each; an address at `AGENTBOX_PREVIEW_BASE` needs its port forwarded too. Where another program
     holds one of them, the box can't be made, with that port named; at *Set Up Again* the box then stays as it was, with
     the previews it had (invariants B30 and B39).
+  - **Memory.** A box may use up to 6 GB of memory, and as much swap again where the host has some, or what
+    [*Memory per box*](reference.md#the-boxes-setting) or its own *Memory…* says; what such a limit is and is not stands
+    in [Limits](limits.md). A box that runs gets a new number within seconds, without a restart. One that uses more than
+    four fifths of a lower number keeps the one it has, which its opened row says, and gets the lower one by itself once it
+    uses less. That takes Podman 4.4.0 or later; with an older one the number holds from *Set Up Again* on (invariant B44).
   - **Services of `paseo.json`.** A service gets `HOST`, `PASEO_PORT`, `PASEO_URL` and each service's
     `PASEO_SERVICE_<NAME>_PORT` and `_URL`, and the port Paseo shows for it answers on the host's `127.0.0.1` while it
     runs, whether it listens on `HOST` or on every address in the box. Its `port` may be any free one from 1024, also
@@ -813,7 +822,7 @@ your local `podman` works as before. It sets `CONTAINER_HOST=unix://<socket>` in
 `podman` the daemon starts talks to the service (Podman runs remote when the variable is set). Restart the daemon
 after you restart the service: a new socket is your own again until the starter hands it over.
 A service unit of your own needs `KillMode=process`, as `box-mode/paseo-box-podman.service` has it: with systemd's
-default a restart of the service ends pasta too, and every running box loses its network until you stop and start it.
+default a restart of the service ends pasta too, and every running box loses its network until you restart it.
 
 It prints one sentence, exits 78 and starts nothing, and leaves the socket as it is, when the socket is no absolute
 path, no socket, a link, in a data root, in a folder others may write or below one that is neither root's nor yours
@@ -900,8 +909,8 @@ mode line is red, and nothing starts in a built-in box and no box is created unt
   mounts that copy read-only on the path the launches' variables name, so the CA the plugin fetched from the proxy
   works although it lies in `PASEO_HOME`. A CA that changes later reaches a box with *Set Up Again*. A helper that
   fails ends the job refused (at *Set Up Again* with the box left as it was). No CA, with a line in the daemon log,
-  when the CA file lies in a data root or the box homes' folder (a box could have changed it), when it holds anything but
-  certificates, comments and empty lines (invariant B29), and when the socket's
+  when the CA file lies in a data root or the box homes' folder (a box could have changed it), when it holds no
+  certificate or a block that is none, such as a private key (text between the certificates is passed over, invariant B29), and when the socket's
   folder is `PASEO_HOME`, a data root or the box homes' folder or lies in one.
 - **Preview base.** The [preview](#built-in-boxes)'s base reaches the daemon only as the starter's
   argument `--preview-base <base>`, which it passes on as `AGENTBOX_PREVIEW_BASE`. The starter checks it with the

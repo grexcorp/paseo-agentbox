@@ -11,8 +11,8 @@ import {
   accountEdit,
   accountOptions,
   accountRows,
+  accountsInfo,
   accountViews,
-  ACCOUNTS_INFO,
   ADD_ROW,
   AT_THE_LIMIT_INFO,
   checkedLine,
@@ -46,7 +46,8 @@ import { describeLeftOut } from "../shared/assignment";
 import { describeConflict } from "../shared/hosts";
 import type { ProjectStatus } from "../shared/rpc";
 import { connectionProblems, DEFAULT_SETTINGS, MAX_PROJECTS } from "../shared/settings";
-import { MOVED_AT_MOST, NO_GATEWAY, NOT_CHECKED } from "../shared/claude-texts";
+import { MOVED_AT_MOST, NO_GATEWAY, notChecked } from "../shared/claude-texts";
+import { usageReport } from "../server/claude-usage";
 import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 import { functionIn, jsxIn, nodesIn, parseSource, propertyName } from "./source-code";
@@ -112,7 +113,7 @@ test("without a gateway address the card says where to set it, and nothing count
 
 test("an account not checked yet says when it will be", () => {
   const [, priv] = accountViews(settings(), status({}), NOW);
-  assert.deepEqual(priv!.notice, { text: NOT_CHECKED, tone: "warning" });
+  assert.deepEqual(priv!.notice, { text: notChecked(true), tone: "warning" });
 });
 
 test("a failed check shows the problem and the next step, never numbers", () => {
@@ -310,7 +311,7 @@ test("an account's row says who uses it, has a pill only where there is somethin
   assert.equal(work!.kept, null);
   // Not checked asks for nothing, so it takes no pill's place; what is said of the checks waits for the first answer.
   const seen = (now: ClaudeStatus | null) => accountRows(two(), now, NOW).map((row) => [row.shown?.word, row.notes]);
-  const why = [{ text: NOT_CHECKED, tone: "warning" }];
+  const why = [{ text: notChecked(true), tone: "warning" }];
   assert.deepEqual(seen(status({})), [
     ["Active", why],
     ["Not checked", why],
@@ -487,7 +488,10 @@ test("the gateway stands first while its address is missing or not usable, else 
     line: "Usage is checked every 10 minutes",
     notice: null,
   });
-  assert.equal(gatewayView(settings({ probe: false })).line, "Usage is checked only when you ask for it");
+  assert.equal(
+    gatewayView(settings({ probe: false })).line,
+    "Usage is checked when you ask for it, and as agents open or reach a limit",
+  );
   assert.equal(
     gatewayView(settings({ accounts: [], activeAccount: "" })).line,
     "Nothing to check before you add an account",
@@ -790,7 +794,7 @@ test("a switch line names the agent's project and the accounts, and says when th
   };
   const line = switchLine(settings(), event, NOW);
   assert.match(line, /An agent in Demo moved from Work to private at the limit\./);
-  assert.match(line, /could not be told to go on/);
+  assert.match(line, /couldn't be told to go on/);
   assert.match(
     switchLine(settings(), { ...event, projectName: null, reason: "open", continued: null }, NOW),
     /Agent agent-12 opened with private, as Work was at its limit\./,
@@ -814,6 +818,8 @@ test("the tab lists the last five switches, the newest first, as the daemon hand
   );
   assert.deepEqual(lastSwitches(status({}, { switches: switches.slice(0, 2) })).length, 2);
   assert.deepEqual(lastSwitches(null), []);
+  const shown = lastSwitches(status({}, { switches })).length;
+  assert.ok(AT_THE_LIMIT_INFO.some((text) => text.includes(`The last ${shown} moves are listed here.`)));
 });
 
 test("F23: the overview's one Claude row: no accounts is muted; a problem shows first, then agents that wait", () => {
@@ -933,6 +939,34 @@ test("C10: a model at its own limit says other models have room only while the g
     fresh!.models[0]!,
     /^claude-fable-5-2: at its limit here, free again at [^.]+\. Agents with other models still have room\.$/,
   );
+});
+
+test("every text about the next check goes by the timer: in 10 minutes while it is on, when asked for and as agents open or reach a limit while it is off", () => {
+  // Every failed check, a limit with a failed check after it, and no check at all.
+  const cardText = (card: ReturnType<typeof usageReport>) => (card.status === "error" ? card.error : "");
+  const failed = CHECK_ERRORS.map((error) => ({ at: NOW, kind: "error", error, status: 529, retryAt: null }) as const);
+  const histories: Reading[][] = [[], ...failed.map((reading) => [reading]), [ok(1, 0.5, NOW - MINUTE), failed[0]!]];
+  for (const probe of [true, false]) {
+    const values = settings({ probe });
+    const [work] = values.accounts;
+    const texts = [
+      ...accountsInfo(probe),
+      gatewayView(values).line,
+      ...histories.flatMap((history) => [
+        ...accountRows(values, status({ work: history }), NOW)[0]!.notes.map((note) => note.text),
+        cardText(usageReport(work!, { active: true, timed: probe }, history, NOW)),
+      ]),
+    ];
+    const timed = texts.filter((text) => /10 minutes/.test(text));
+    // On the tab and on Paseo's card alike: no check yet, and Claude's or the gateway's own error.
+    if (probe) assert.equal(timed.length, 2 + 2 * 3);
+    else assert.deepEqual(timed, []);
+    assert.equal(texts.filter((text) => /press Check Again/.test(text)).length, probe ? 0 : 2 * 3);
+    // Paseo's usage list asks for its numbers, but the check of the last 10 minutes answers it.
+    assert.ok(!texts.some((text) => /usage list/.test(text)));
+    // With the timer off too, an agent's open, its failed turn and its wait check an account (`check` in the server).
+    assert.equal(texts.filter((text) => /and as agents open or reach a limit/.test(text)).length, probe ? 0 : 2);
+  }
 });
 
 test("the tab says how often an agent is moved at most by the pause the move decision keeps", () => {

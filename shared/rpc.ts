@@ -2,6 +2,7 @@ import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box-actions";
 import { boxImageSchema } from "./box-image";
+import { boxMemoryViewSchema } from "./box-memory";
 import { boxUpdateAnswerSchema, boxUpdateInputSchema, boxUpdatesSchema, boxWeeklySchema } from "./box-updates";
 import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
 import { cappedArray } from "./capped";
@@ -298,6 +299,7 @@ export type HomeWithoutRecord = z.output<typeof homeWithoutRecordSchema>;
  * first what becomes of it (`HomeChoice` in `shared/box-actions.ts`).
  * `updates` is what waits for an update, *Update All* and each box's failed update (`shared/box-updates.ts`), null while
  * that is not known; `weekly` is the weekly update's last and next time, null likewise.
+ * `memory` is the host's memory and what each running box uses and may use of it (`shared/box-memory.ts`).
  * `previewBase` is the base of built-in boxes' previews (`shared/preview-base.ts`), the one the daemon gives
  * `PREVIEW_URL`; every box's preview is one `safePreview` keeps at it, and the app opens a preview only at it.
  */
@@ -318,6 +320,7 @@ export const boxesRpc = defineRpc({
       homesWithoutRecord: cappedArray(homeWithoutRecordSchema, MAX_BOXES),
       updates: boxUpdatesSchema.nullable(),
       weekly: boxWeeklySchema.nullable(),
+      memory: boxMemoryViewSchema,
       previewBase: previewBaseSchema,
     })
     .refine(({ boxes, previewBase }) => previewsSafe(boxes, previewBase), "a preview not safe at the preview base"),

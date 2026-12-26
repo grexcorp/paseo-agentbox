@@ -38,6 +38,14 @@ import {
 } from "../shared/settings";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { LOG_LINE_MAX, messageOf } from "../shared/one-line";
+import {
+  fileChangeRpc,
+  fileEntriesRpc,
+  fileListRpc,
+  filePlacesRpc,
+  fileReadRpc,
+  fileWriteRpc,
+} from "../shared/box-files";
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { paseoHomeOf } from "./paseo-worktrees";
@@ -263,13 +271,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const previewsNow = async (): Promise<number> => {
     const state = await boxSettings.read().catch(() => null);
     if (state?.status === "ready") return (state.values as BoxSettings).previews;
-    log(logLine`the boxes' settings could not be read; the box gets ${outside(DEFAULT_BOX_SETTINGS.previews)} preview`);
+    log(
+      logLine`the boxes' settings could not be read; the box gets ${outside(DEFAULT_BOX_SETTINGS.previews)} preview and ${outside(DEFAULT_BOX_SETTINGS.memory)} GB of memory`,
+    );
     return DEFAULT_BOX_SETTINGS.previews;
   };
   /** Whether the boxes are updated every week, as saved; null where that cannot be read. */
   const weeklyNow = async (): Promise<boolean | null> => {
     const state = await boxSettings.read().catch(() => null);
     return state?.status === "ready" ? (state.values as BoxSettings).updates === "weekly" : null;
+  };
+  /** How much memory the boxes may use, as saved; null where that cannot be read. */
+  const memoryNow = async (): Promise<BoxSettings | null> => {
+    const state = await boxSettings.read().catch(() => null);
+    return state?.status === "ready" ? (state.values as BoxSettings) : null;
   };
   const data = new DataFolder(deps.dataDir ?? defaultDataDir(daemonEnv), stop);
   const proxyCa = new ProxyCaStore(data, stop, deps.fetchCa ?? fetchProxyCa, now, log, () =>
@@ -289,6 +304,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     caFile: boxCaFile,
     previews: previewsNow,
     weekly: weeklyNow,
+    memory: memoryNow,
     cgroups: deps.boxCgroups,
     // One that began while the image was built.
     endBackground: async (name) => appGit?.endBackground(name),
@@ -1013,6 +1029,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     if (input.ask === "update") await appGit?.endBackground(input.name);
     return boxes.update(input);
   });
+
+  // The files in a box (B43): each input goes to `BoxFiles` as it came, which checks it whether Paseo did or not.
+  host.handle(filePlacesRpc, (input) => boxes.files.places(input));
+  host.handle(fileListRpc, (input) => boxes.files.list(input));
+  host.handle(fileReadRpc, (input) => boxes.files.read(input));
+  host.handle(fileWriteRpc, (input) => boxes.files.write(input));
+  host.handle(fileEntriesRpc, (input) => boxes.files.entries(input));
+  host.handle(fileChangeRpc, (input) => boxes.files.change(input));
 
   // Answers at once; the build's progress comes with the boxes answer's image line.
   host.handle(boxImageBuildRpc, () => boxes.buildImage());

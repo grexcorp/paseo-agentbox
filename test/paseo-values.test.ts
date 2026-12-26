@@ -94,6 +94,7 @@ const NOT_A_MODEL_REF: ReadonlyArray<{ file: string; code: string; why: string }
     why: "the key of a box name's second and later rows",
   },
   { file: "client/bundle-picker.tsx", code: "`${key}/${service.name}`", why: "a React key of a bundle's service" },
+  { file: "shared/box-files.ts", code: `name.includes("/")`, why: "whether a file's name would be a path" },
 ];
 
 /**

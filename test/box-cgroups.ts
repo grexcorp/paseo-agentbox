@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -31,3 +31,11 @@ export function putCgroup(root: string, container: string, group: GroupFixture |
   writeFileSync(join(folder, "memory.max"), `${limit}\n`);
   writeFileSync(join(folder, "cpu.stat"), `usage_usec ${ran * 1000}\nuser_usec 5\nsystem_usec 7\n`);
 }
+
+/** The limit the group of `container` has now, as `podman update` left it. */
+export const limitIn = (root: string, container: string): string =>
+  readFileSync(join(root, cgroupOf(container), "memory.max"), "utf8").trim();
+
+/** Gives the group of `container` another limit, as `podman update` does. */
+export const setLimit = (root: string, container: string, limit: number): void =>
+  writeFileSync(join(root, cgroupOf(container), "memory.max"), `${limit}\n`);

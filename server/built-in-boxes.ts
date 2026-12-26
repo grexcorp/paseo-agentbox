@@ -16,6 +16,7 @@ import {
   type PodmanStep,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
+import { DEFAULT_BOX_MEMORY, type BoxMemory } from "../shared/box-memory";
 import {
   boxRecordText,
   BOXES_FOLDER,
@@ -84,7 +85,9 @@ import {
   mountable,
   podmanCaCopyArgv,
   podmanChownArgv,
+  podmanEndProgramsArgv,
   mountsCa,
+  PROGRAMS_END_MS,
   podmanContainerExistsArgv,
   podmanMountsArgv,
   podmanGitIdentityArgv,
@@ -180,10 +183,14 @@ export interface BuiltInBoxesOptions {
   caFile: () => Promise<CaFileNow>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
+  /** How much memory the box `name` may use, in GB; the default when not given. Never rejects. */
+  memory?: ((name: string) => Promise<BoxMemory>) | undefined;
   /** Ends what the plugin itself runs in the box `name` unseen (the app's background fetch), right before its swap. */
   endBackground?: ((name: string) => Promise<void>) | undefined;
   /** Replaces `LOOK_AGAIN_MS`, for tests. */
   lookAgainMs?: number;
+  /** Replaces `SESSIONS_GONE_MS`, for tests. */
+  sessionsGoneMs?: number;
   log: (text: LogText) => void;
   /** The host's agent rules; by default those the daemon's environment names. */
   own?: Pick<OwnFiles, "read">;
@@ -196,6 +203,10 @@ export interface BuiltInBoxesOptions {
  */
 const LOOK_AGAIN_MS = 10_000;
 const LOOK_EVERY_MS = 500;
+/** Beyond the time a box's programs have to end (`PROGRAMS_END_MS`): how long the exec that asks them may take. */
+const ASK_SPARE_MS = 5_000;
+/** How long a forced *Stop* waits for the sessions it ended, and looks whether one of them started the box again. */
+const SESSIONS_GONE_MS = 5_000;
 
 /** The largest CA file a box gets the certificates of: a system's whole bundle fits. */
 const CA_MAX_BYTES = 1024 * 1024;
@@ -1117,8 +1128,8 @@ export class BuiltInBoxes {
     // The agent rules before anything is made: a box never starts without those the daemon names.
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
-    const previews = await this.previews(left);
-    if (typeof previews !== "number") return previews;
+    const chosen = await this.chosen(name, left);
+    if ("kind" in chosen) return chosen;
     const found = project === null ? null : await this.worktreesFolder(name, project);
     // Before anything of the box is made, and only what the box then may write: outside box mode what the `chown` below
     // gives it, in box mode, where the daemon is the boxes' user, the folders of the project it mounts.
@@ -1131,13 +1142,13 @@ export class BuiltInBoxes {
     const kept = own.record === null && project !== null ? await this.keptHome(name, choice, left) : { aside: null };
     if ("kind" in kept) return kept;
 
-    const chosen = await this.port(own, found);
-    if ("kind" in chosen) {
+    const place = await this.port(own, found);
+    if ("kind" in place) {
       // No record was written: the home comes back, so the next *Create Box* asks again.
       if (kept.aside !== null) await data.moveFolder(kept.aside, this.homePath(name)).catch(() => undefined);
-      return chosen;
+      return place;
     }
-    const { port, worktrees } = chosen;
+    const { port, worktrees } = place;
 
     const home = this.homePath(name);
     // The chats the box had outside box mode come along (`own` as it was before the record was written).
@@ -1183,7 +1194,7 @@ export class BuiltInBoxes {
         home,
         readOnly,
         port,
-        previews,
+        ...chosen,
         preview: rules.preview,
         previewBase: this.previewBase(),
         seccomp,
@@ -1347,7 +1358,7 @@ export class BuiltInBoxes {
         if (thaw.goesOn) await this.pauseAgain(name);
       }
     };
-    return aloneOnBox(boxStateFolder(this.options.data, name), swap, "wait");
+    return aloneOnBox(boxStateFolder(this.options.data, name), swap, { starts: "wait" });
   }
 
   /**
@@ -1376,8 +1387,8 @@ export class BuiltInBoxes {
     if (!Array.isArray(ca)) return ca;
     const rules = await this.rules(name, left);
     if (!("mounts" in rules)) return rules;
-    const previews = await this.previews(left);
-    if (typeof previews !== "number") return previews;
+    const chosen = await this.chosen(name, left);
+    if ("kind" in chosen) return chosen;
     // In box mode the box writes a worktrees folder it did not mount before as the daemon's user: no hard link in it either.
     const found = project === null ? null : await this.worktreesFolder(name, project);
     if (this.boxMode && found !== null && found !== record.worktrees) {
@@ -1422,7 +1433,7 @@ export class BuiltInBoxes {
           home,
           readOnly,
           port,
-          previews,
+          ...chosen,
           preview: rules.preview,
           previewBase: this.previewBase(),
           seccomp,
@@ -1505,9 +1516,7 @@ export class BuiltInBoxes {
       for (;;) {
         const used = await this.runsMore(name, left);
         if (used?.kind !== "inUse" || again.passed) return used;
-        const next = this.options.command.deadline(LOOK_EVERY_MS);
-        await next.wait(() => new Promise<void>(() => undefined), { resolve: undefined });
-        next.release();
+        await this.pause(LOOK_EVERY_MS);
       }
     } finally {
       again.release();
@@ -1977,10 +1986,16 @@ export class BuiltInBoxes {
     return built.ok ? built.image : buildFailed(built.failure);
   }
 
-  /** How many previews the box gets, read before anything of a box is made or goes; or how the job ends once its time is up. */
-  private async previews(left: Deadline): Promise<number | Failed> {
-    const read = await left.wait(() => this.options.previews?.() ?? Promise.resolve(1), { resolve: null });
-    return read ?? timedOut(left);
+  /**
+   * What the boxes' settings give the box `name`, its previews and its memory, read before anything of a box is made or
+   * goes; or how the job ends once its time is up.
+   */
+  private async chosen(name: string, left: Deadline): Promise<Pick<BoxSetup, "previews" | "memory"> | Failed> {
+    const { previews, memory } = this.options;
+    const read = await left.wait(() => Promise.all([previews?.() ?? 1, memory?.(name) ?? DEFAULT_BOX_MEMORY]), {
+      resolve: null,
+    });
+    return read === null ? timedOut(left) : { previews: read[0], memory: read[1] };
   }
 
   /** Writes the box's seccomp profile: its path, or how the job ends when it cannot be written (B31). */
@@ -2047,15 +2062,38 @@ export class BuiltInBoxes {
     if (rm === null || (await this.step("rm", rm, left)) !== null) stays();
   }
 
-  /** *Stop* or *Start*: one Podman step on the box's container, within `timeoutMs`. Never throws. */
-  async setState(action: "stop" | "start", name: string, timeoutMs: number): Promise<BoxOutcome> {
+  /**
+   * *Stop*, *Start* or *Restart*: Podman's steps on the box's container, within `timeoutMs`. With `force` what runs in the
+   * box is asked to end first (B47). Never throws.
+   */
+  async setState(
+    action: "stop" | "start" | "restart",
+    name: string,
+    timeoutMs: number,
+    force = false,
+  ): Promise<BoxOutcome> {
     const begun = this.options.image.work.begin();
     const lease = begun instanceof Promise ? await begun : begun;
     const left = this.options.command.deadline(timeoutMs);
     try {
       if (this.settling.has(name)) await this.settling.get(name);
-      const ended = await this.step(action, podmanStateArgv(action, name), left);
+      // The scope the box's network needs, before it is stopped: without it the box is left as it was (B154).
+      const refusal = action === "restart" ? await this.options.command.networkRefusal() : null;
+      if (refusal !== null) return failedRun(refusal);
+      // How this ends says nothing, also when the box does not answer: what does not end by itself ends with the box.
+      if (force && !left.passed) {
+        const limits = { ...STEP_LIMITS, timeoutMs: left.limit(PROGRAMS_END_MS + ASK_SPARE_MS) };
+        await this.options.command.podman(podmanEndProgramsArgv(name), limits);
+      }
+      if (action === "restart") {
+        const stopped = await this.step("stop", podmanStateArgv("stop", name), left);
+        if (stopped !== null) return stopped;
+      }
+      const last = action === "restart" ? "start" : action;
+      const ended = await this.step(last, podmanStateArgv(last, name), left);
       if (ended !== null) return ended;
+      const again = force && action === "stop" ? await this.staysStopped(name, left) : null;
+      if (again !== null) return again;
       networkRenewed(boxStateFolder(this.options.data, name));
       return done();
     } finally {
@@ -2064,8 +2102,37 @@ export class BuiltInBoxes {
     }
   }
 
+  /**
+   * After a forced *Stop*: a start that was past the lock as the job began (server/box-lock.ts) starts the box again. So
+   * a box that runs is stopped again until no session is left, `SESSIONS_GONE_MS` at most, and no start comes meanwhile.
+   * Null once it stays stopped, else why it could not be stopped again. A look that fails says nothing: it is stopped.
+   */
+  private async staysStopped(name: string, left: Deadline): Promise<BoxOutcome | null> {
+    const gone = this.options.command.deadline(this.options.sessionsGoneMs ?? SESSIONS_GONE_MS);
+    try {
+      for (;;) {
+        // Read before the look at the box: whatever started it has ended then.
+        const over = gone.passed || (await sessionHolds(boxStateFolder(this.options.data, name))) === null;
+        const now = await this.containers(name, left);
+        if ("kind" in now) return null;
+        const ended = now.box === "running" ? await this.step("stop", podmanStateArgv("stop", name), left) : null;
+        if (ended !== null || over) return ended;
+        await this.pause(LOOK_EVERY_MS);
+      }
+    } finally {
+      gone.release();
+    }
+  }
+
+  /** Waits `ms` on the plugin's clock. */
+  private async pause(ms: number): Promise<void> {
+    const next = this.options.command.deadline(ms);
+    await next.wait(() => new Promise<void>(() => undefined), { resolve: undefined });
+    next.release();
+  }
+
   /** The box's record, or null when there is none or it is not one. */
-  private async record(name: string): Promise<BoxRecord | null> {
+  async record(name: string): Promise<BoxRecord | null> {
     try {
       return parseBoxRecord(await readFile(this.recordPath(name), "utf8"), name);
     } catch {

@@ -28,10 +28,13 @@
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints; 125
 // when its image is no line of podman-images.
 // `container inspect --format={{.Name}} {{.State.CgroupPath}}` prints each container's line of the file podman-cgroups
-// (`<container> <path>`).
+// (`<container> <path>`), and an `update` that ends 0 writes the limit of its `--memory` (in g) into `memory.max` of that
+// group below $XDG_RUNTIME_DIR/cgroup.
 // With $XDG_RUNTIME_DIR/podman-pasta, a `run` of a box (not `--rm`) fails as Podman does on a pasta older than
 // `--map-guest-addr none` (exit 126, pasta's error on stderr).
 // With $XDG_RUNTIME_DIR/podman-run-gate, such a `run` waits for the file $XDG_RUNTIME_DIR/podman-run-go first.
+// With $XDG_RUNTIME_DIR/podman-stop-gate, a `stop` waits for $XDG_RUNTIME_DIR/podman-stop-go in the same way, and an
+// `exec` with podman-exec-gate for podman-exec-go.
 // With $XDG_RUNTIME_DIR/podman-run-refuses, such a `run` fails with the file's text on stderr (exit 126). Both leave
 // their container, as Podman does, in `podman-containers`; a `run` of a name there fails as taken (exit 125), with the
 // words of `podman-name-words` when that is there. `container exists NAME` ends 0 for a name in `podman-containers`, else
@@ -220,8 +223,10 @@ if (sessionMs !== null) {
 }
 const failing = (what) => (read("podman-fail") ?? "").split("\n").includes(what);
 const refuses = read("podman-run-refuses");
-if (args[0] === "run" && !args.includes("--rm") && read("podman-run-gate") !== null)
-  while (!existsSync(join(dir, "podman-run-go"))) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+const gated = args[0] === "stop" || args[0] === "exec" || (args[0] === "run" && !args.includes("--rm"));
+if (gated && read(`podman-${args[0]}-gate`) !== null)
+  while (!existsSync(join(dir, `podman-${args[0]}-go`)))
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
 if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run="))) {
   const run = args.find((a) => a.startsWith("label=paseo-agentbox.run=")).split("=")[2];
   for (const c of containers()) if (c.run === run) process.stdout.write(`${c.id}\n`);
@@ -243,6 +248,16 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   const groups = cgroupLines();
   if (failing("container")) process.exitCode = 125;
   else for (const name of args.slice(3)) process.stdout.write(`${name} ${groups.get(name) ?? ""}\n`);
+} else if (args[0] === "update") {
+  const group = cgroupLines().get(args.at(-1));
+  if (failing("update")) {
+    process.stderr.write(`Error: unknown flag: --pids-limit ${MARKER}\n`);
+    process.exitCode = 125;
+  } else if (group !== undefined)
+    writeFileSync(
+      join(dir, "cgroup", group, "memory.max"),
+      `${parseInt(args[args.indexOf("--memory") + 1], 10) * 1024 ** 3}\n`,
+    );
 } else if (args[0] === "rename") {
   const [, from, to] = args;
   if (failing("rename") || !containers().some((c) => c.name === from) || containers().some((c) => c.name === to))

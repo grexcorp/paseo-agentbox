@@ -1,7 +1,8 @@
 # Boxes
 
-Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`, `server/program-check.ts`,
-`server/box-resources.ts`, `server/box-cgroup.ts`, `shared/resources.ts`, `client/resources-view.ts`, `client/resources-read.ts`, `client/resources-picture.tsx`, `client/resources-screen.tsx`, `client/resources-texts.ts`, `client/use-figure.tsx`
+Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`,
+`server/box-memory.ts`, `server/box-cgroup.ts`, `shared/box-memory.ts`, `server/program-check.ts`,
+`server/box-resources.ts`, `shared/resources.ts`, `client/resources-view.ts`, `client/resources-read.ts`, `client/resources-picture.tsx`, `client/resources-screen.tsx`, `client/resources-texts.ts`, `client/use-figure.tsx`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
@@ -136,7 +137,7 @@ The tab offers a preview only as the address `safePreview` gives at the boxes an
 answer that bypassed the schema, and opens one only through `openPreview`, which checks it again right before opening.
 A button of the setup opens only a page of the plugin's own docs, through `openDocs`, which checks that too.
 No client file renders markup or a web view, or opens a link any other way (`Linking.openURL`, `openExternalUrl` called
-directly).
+directly); the link a download goes through is B43's and names only bytes the app made.
 
 **Test:**
 
@@ -179,19 +180,20 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
 ### B11
 
 For any input, the plan builder (`boxActionPlan`) refuses or gives the request's own `action` (one of `new`, `renew`,
-`stop`, `start`, `rm`) and `name` (matching the box name pattern), with `data` true only for `rm` asked with data, and
-the project and what becomes of a home without a record (`home`, B29) only for `new`. Only a plain object's own properties count (an object with another prototype is refused,
-so an inherited `data` never sets `data`); an input with any other key, `__proto__` too, is
+`stop`, `start`, `restart`, `rm`) and `name` (matching the box name pattern), with `data` true only for `rm` asked with
+data, `force` true only for `stop` and `restart` asked with it (B47), and the project and what becomes of a home without a record (`home`, B29) only for `new`. Only a plain object's own properties count (an object with another prototype is refused,
+so an inherited `data` or `force` never sets one); an input with any other key, `__proto__` too, is
 refused, and so is one that throws when looked at (a revoked proxy, a proxy trap that throws).
-`rm none` is always refused, with or without `data`, and so is `data` (true) with
-any action but `rm`; any other well-formed request is accepted. The interface's action (`Boxes.act`) gives its
+`rm none` is always refused, with or without `data`, and so are `data` (true) with
+any action but `rm` and `force` with any but `stop` and `restart`; any other well-formed request is accepted. The interface's action (`Boxes.act`) gives its
 input to the builder as it came: it answers `invalid` for every input the builder refuses, and of the ones it takes
 only for a new box for a project under the neutral box's name.
 
 **Test:**
 
-- "B11: a plan is the request's own action, name and data (data only for rm), or the request is refused"
-- "B11: rm of none is always refused, and data with any action but rm"
+- "B11: a plan is the request's own action, name, data (only for rm) and force (only for stop and restart), or the
+  request is refused"
+- "B11: rm of none is always refused, data with any action but rm, and force with any but stop and restart"
 - "B11: examples"
 - "B11: the interface refuses as invalid the inputs the plan builder refuses, and only those"
 
@@ -208,7 +210,7 @@ variables of B4. A request the builder refuses starts no program and no job.
 
 ### B13
 
-Only `server/box-command.ts` starts Podman for the box list and the actions (a program starts only in
+Only `server/box-command.ts` starts Podman for the box list, the actions and the files of a box (B43; a program starts only in
 `server/child-run.ts`, which only it and the runner of Paseo's CLI, which starts only `paseo` (PC7), use; held by LG3's
 check of the shipped code, the one home of that rule), and only with a Podman argv (`PodmanArgv`), which is made only in
 `server/podman-boxes.ts` (its type cannot be made elsewhere without a cast, and there is none); the list runs the fixed
@@ -224,7 +226,7 @@ No setting reaches the program or its arguments.
 ### B14
 
 An action's outcome is a kind, for every action alike: exit 0 `done`; a box in use (B32) `inUse`; any other exit
-`refused`; a signal, a timeout (15 minutes for `new` and `renew`, 2 for the others; in built-in mode *Set Up Again*
+`refused`; a signal, a timeout (15 minutes for `new` and `renew`, 4 for `restart`, 2 for the others; in built-in mode *Set Up Again*
 has B30's limit, and the image build *Create Box* may run first one of its own, B29) or a program that cannot start
 `failed` with that fixed reason.
 Output past 64 KiB is dropped, not a failure.
@@ -266,18 +268,18 @@ A job under way is killed with its process group and ends `failed` with `stopped
 
 ### B17
 
-Every request the tab can send (a row's button, *Stop* in the opened row, the Create Box, Set Up Again and Delete dialogs), for any
-box list, jobs, projects and state of the tab, is
+Every request the tab can send (a row's button, *Stop* and *Restart* in the opened row, the Create Box, Set Up Again,
+Force Stop, Force Restart and Delete dialogs), for any box list, jobs, projects and state of the tab, is
 one `boxActionPlan` accepts, frozen, with exactly `action` and `name`, for the delete dialog with its option on also
-`data: true`, for *Create Box* in a project's row also `project`, the
-id of the project whose box name it is (B29), and from its dialog also the choice made there as `home`; `data` comes from nothing else.
+`data: true`, for the dialogs of a force `force: true` (B47), for *Create Box* in a project's row also `project`, the
+id of the project whose box name it is (B29), and from its dialog also the choice made there as `home`; `data` and `force` come from nothing else.
 No request removes `none`: the shared box's opened row offers no Delete, and that dialog for it does not exist.
 The tab makes a box only for a project, from the project's own row; a box of another name is made by no request of it.
 
 **Test:**
 
 - "B17: every request the tab can send is one the daemon runs: {action, name}, rm with data only from the delete
-  option; never rm of none"
+  option, a force only from its dialog; never rm of none"
 - "B17: the shared box's row never offers Delete"
 
 ### B18
@@ -298,8 +300,8 @@ writes its settings document and knows no request.
 
 A row reads as under way (the job's word with a spinner in its line; the button that started it keeps its word and
 can't be pressed, and neither can any in the opened row; no preview) from the moment its action is sent until a list
-read that began after the job ended; only then its outcome shows, as one fixed sentence under the row (a failure's fixed
-reason, and a refused job's step of Podman, only in the opened row, as *Last error*; nothing the program printed), and
+read that began after the job ended. A *Restart* stands in the row then, also when it was pressed in the opened one.
+Only after that its outcome shows, as one fixed sentence under the row (a failure's fixed reason, and a refused job's step of Podman, only in the opened row, as *Last error*; nothing the program printed), and
 a notice closed with ✕ stays closed until the box's next job.
 While a job runs, has ended after the list was read, or was just sent, or while an update moves by itself (B40), the list
 is read every 2 seconds, else every minute.
@@ -487,7 +489,7 @@ state, `imageCurrent` when its image is the present one (B28), as preview `<base
 label `paseo-agentbox.preview-port` when it holds a port of `PREVIEW_PORTS` written in plain decimal (else none, the
 entry kept);
 every other container is skipped and counted (but for one *Set Up Again* put aside, B1), and output that is not a JSON array fails as B3's. *Stop* and *Start* run exactly `stop` or `start` with the box's container
-name; Podman's exit 0 is `done`, any other `refused`, with why only in the log line (LG4). The error output of a box's `run`
+name, *Restart* the one and then the other (B47); Podman's exit 0 is `done`, any other `refused`, with why only in the log line (LG4). The error output of a box's `run`
 is searched for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
 fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
 (the job and the log line with the port, one of the box's own: the one Podman names, else its first). After any other refusal than the taken name the
@@ -541,7 +543,7 @@ button can't be pressed, and the list is read every 2 s.
 after it. So it is a build's last step, within its 30 minutes and before it counts as done: exactly `run --rm --pull=never
 --network=none --http-proxy=false --userns=nomap --user=1000:1000 --cap-drop=all --entrypoint=/bin/true <image>` on
 the image boxes start from; an exit other than 0 fails the build, and no box is touched. While it runs, *Create Box*,
-*Set Up Again*, *Stop*, *Start* and *Delete* that begin then wait for it before their first step, outside their own
+*Set Up Again*, *Stop*, *Start*, *Restart* and *Delete* that begin then wait for it before their first step, outside their own
 limits (`server/box-work.ts`), as they do while old images go; it waits before for the steps of those under way, at most 2 minutes. After it failed the
 neutral box is not tried again by itself, as after a failed build (B150). A list of images Podman does not give within
 5 s is a failed box list with a log line, never boxes out of date.
@@ -678,7 +680,7 @@ escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
 user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
 --label=paseo-agentbox.run=<UUID> --label=paseo-agentbox.preview-port=<port>` (the UUID this one run's, B27),
-the fixed options, `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
+the fixed options, the box's memory (B44), `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
 as `/home/node`, Paseo's uploads folder and the certificates of the launches' CA file read-only on their own paths when they are there,
 the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
@@ -726,8 +728,8 @@ BM28).
 The launches' CA file
 a setting names is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
 certificates read from it (`server/ca-file.ts`), each parsed and written anew. The file is read where it really lies
-(links resolved), without following a link; one with anything but readable certificates, comments (`#`) and empty lines
-(a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
+(links resolved), without following a link. Text between the certificates is passed over, as in curl's `cacert.pem` and the output of
+`openssl x509 -text`, and so is a certificate put out of use with a `#` before each line; one with a block that is no readable certificate (a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
 plugin's data folder, gives the box no CA, with a log line that says why and never what the file holds. Outside box mode
 the certificates are written to `box-proxy-ca.pem` (0644) in the data folder, which the box mounts read-only on the CA
 file's path; a copy that can't be written ends the job `failed` as *could not start* (at *Set Up Again* with the box left
@@ -901,12 +903,14 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   helper runs" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a socket reached through a link into Paseo's home or a data root gives no folder for the CA's copy,
   already at the first Create Box" (`test/built-in-boxes.test.ts`)
-- "B29 box mode: a CA file larger than 64 KiB, without a certificate, with other text, or a FIFO, is not copied and the
+- "B29 box mode: a CA file larger than 64 KiB, without a certificate, with another block, or a FIFO, is not copied and the
   box gets none" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a CA file reached through a link is copied from where it really lies, and refused when that lies
   where a box writes" (`test/built-in-boxes.test.ts`)
 - "B29: a CA setting that names another file of the host brings nothing of it into a box, in box mode and outside it"
   (`test/built-in-boxes.test.ts`)
+- "B29: a CA file with text between its certificates, as curl's cacert.pem and openssl x509 -text have it, gives the box
+  exactly its certificates" (`test/built-in-boxes.test.ts`)
 - "B29: of a CA file a box gets only its certificates, written anew, without its comments; outside box mode as a copy in
   the data folder" (`test/built-in-boxes.test.ts`)
 - "B29: a CA setting that names a file in the plugin's data folder, also through a link, gives the box no CA"
@@ -1078,7 +1082,7 @@ container can come back.
 
 Every built-in box runs with the plugin's seccomp profile (`server/box-seccomp.ts`).
 The profile `server/box-seccomp.json` is Podman's default of the version its test names with exactly three changes: `unshare` fails with `EPERM`, `clone3` with `ENOSYS`, and `clone` is allowed only without a `CLONE_NEW*` flag (else the default answer, `ENOSYS`).
-B29's and B30's `run` carries `--security-opt seccomp=<data folder>/box-seccomp.json` right after the fixed options; the plugin writes that file (mode 644) before each, after the project folder check and before any Podman step.
+B29's and B30's `run` carries `--security-opt seccomp=<data folder>/box-seccomp.json` right after the fixed options and the box's memory (B44); the plugin writes that file (mode 644) before each, after the project folder check and before any Podman step.
 When it cannot be written no Podman step runs: the job fails as *could not start*, with a fixed sentence in the log, and no box is made or replaced.
 In a real rootless Podman box made with these options, `unshare -U`, `-Ur`, `-m`, `-n` and `-p -f` fail with "Operation not permitted" and a `clone` with `CLONE_NEWUSER` with `ENOSYS`, while a box of the same image without the profile may do both; fork, Python threads, a Node worker and an offline `npm install` work, and `podman exec` shows `Seccomp: 2`.
 Invariant BM28 holds only with it: without a user namespace of its own, a box that has the daemon's uid on disk gains no capability over Paseo's attachment folders.
@@ -1100,11 +1104,11 @@ Invariant BM28 holds only with it: without a user namespace of its own, a box th
 
 ### B32
 
-In built-in mode, *Set Up Again*, *Stop* and *Delete* take the box alone (`server/box-lock.ts`): the job writes
+In built-in mode, *Set Up Again*, *Stop*, *Restart* and *Delete* take the box alone (`server/box-lock.ts`): the job writes
 `<data folder>/boxes/<box>/job` with the daemon's pid and start time (`/proc/<pid>/stat`, field 22), then reads
 `sessions/`; while a session file names a live process the job runs no Podman step on the box and ends `inUse` (a typed
-outcome, never a word in its output), and the job file goes.
-*Stop* and *Delete* hold the box from their begin to their end. *Set Up Again* looks at `sessions/` first and runs
+outcome, never a word in its output), and the job file goes. Only a forced *Stop* or *Restart* does not ask the sessions (B47).
+*Stop*, *Restart* and *Delete* hold the box from their begin to their end. *Set Up Again* looks at `sessions/` first and runs
 nothing while one holds the box, then builds the image with the box free, and holds the box only from the built image
 on: a session that came in meanwhile ends the job `inUse`, with the image built and the box as it was. Its job file says
 ` swap` after the holder, so a start waits for it (OS2). Right before it takes the box it ends the app's background
@@ -1115,7 +1119,7 @@ Containerfile's) and `sleep infinity`, such as a program started with `podman ex
 session (OS4), ends the job `inUse` too, and any exit of `top` but 0 ends it `refused`, the box as it was both times. A
 paused box goes on for that look and is paused again when the job ends before its `stop`. What it finds it looks for
 again for 10 seconds, as an ended session (the background fetch, whose starter is killed) is ended in the box a moment
-later. *Stop* and *Delete* do not ask that. Known limit: what
+later. *Stop*, *Restart* and *Delete* do not ask that. Known limit: what
 is started by hand between that look and the `stop` ends with the old container.
 A file names a live process only while a process with its pid and its start time runs (`holds` of
 `server/lock-reader.mjs`, whose text the own starter holds as it is, invariant OS2). A session file of a process that
@@ -1443,7 +1447,7 @@ takes the image that is there, also one that waits for days. The queue starts ea
   (`BuiltInBoxes.renew`, decided under the box's lock): one that comes for a deleted box after all ends there and the
   queue forgets the box. A *Delete* that ended halfway ends the box's waiting, and its reason stays in the tab.
 - **In the app** a box has one press for it, *Update…*, without tools or versions: in its row while there is an update
-  or the last one failed (but for a box without a network, which is stopped first), else in the opened row. How a box
+  or the last one failed (but for a box without a network, which is restarted first), else in the opened row. How a box
   is with its updates is decided once (`BoxUpdate` in `client/box-state.ts`): a box that waits says for what and can
   only stop waiting, and a failure is shown until an update succeeds, while the box waits again only in its opened
   row. *Update* and *Update All* ask in a dialog first, as programs installed in a box go; before the first agreed
@@ -1581,6 +1585,146 @@ redirect and with nothing of this host in the request.
   the build", "B42: a clean-up that began before a build ended leaves what was noted for its image", "B42: the plugin
   asks npm itself, at the build the user agreed to and not before" (`test/newest-tools.test.ts`)
 
+### B43
+
+The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-files.ts`; why it is built this way:
+[Security](../security.md#box-files)). The daemon opens, writes and removes no file of a box.
+
+- **One program in the box does all of it,** as the box's user (`1000:1000`), started by the one Podman argv
+  `podmanFilesArgv` makes, which holds the box's name and nothing else of a request. It imports only Node's own modules,
+  and starts nothing but the box's own `/usr/bin/tar` with fixed words (`pack`), which gets the names on its input.
+  The request comes on its input with its length in front; the answer is one line of JSON. It ends by itself after
+  `PROGRAM_MS`, Podman's run after `RUN_MS`, both within the time Paseo gives a call. Each call is a run of its own, so a
+  long transfer holds the box for no more than one part at a time (B32).
+- **Many entries go in calls of a set time.** A call deletes or moves entries of one folder in turn (`agentbox.files.entries`),
+  begins with none after `SPELL_MS`, and says how many it came to and which of them stayed and why; the app asks again for
+  the rest, and *Cancel* ends between two calls. A call whose time (`PROGRAM_MS`) ends at one entry answers with those before it
+  (`late` only at the first). A folder that can't go whole is `partly`, as some of it may be gone; one that may not leave its own folder stays with all
+  in it (`denied`). Uploads go one after the
+  other, and a refused one holds up none after it. A call whose answer does not come ends them all and says that more may be done
+  (`unread`). An archive is made within one call or not at all (`tooMuch`).
+- **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
+  not `.` or `..`, at most 255 bytes; at most `PATH_MAX` of them). The place's folder comes from the box's record. Anything
+  else runs nothing, whether Paseo checked the input or not.
+- **No link is followed:** the folder a request names is its own real path, and a file is opened with `O_NOFOLLOW`
+  and read only when it is a plain file. Rename, move and delete work on the link itself, a deleted folder's links go
+  without what they point to, and an archive holds a link as a link.
+- **Nothing takes another's place unasked.** A rename, a move, an archive and a new folder never replace anything: a file takes its
+  name by a hard link, which fails where something is, and only where the kernel or the file system allows none it looks and then
+  renames. What can't leave its folder is not left in both. A folder never goes into itself, and nothing leaves its place. An archive goes the way of an upload, which goes, part
+  by part, into a file of its own beside its place (`.agentbox-upload-…`) and takes its name in one step once it is whole, over a plain
+  file only with `replace`, which the app sends only for files its dialog named; what is to replace one is mode 0600 until then. An upload given up is removed at once, one cut off at
+  the next upload into that folder a day later.
+- **A file is read as it was at the first part:** another file, size or time at a later part ends the download, as does a size
+  over `FILE_MAX_BYTES`.
+- **Claude's and Codex's own files** (`.claude*` and `.codex*` at the home's top) are neither listed nor read, changed, made or
+  taken as a new name, whichever of a request's names is one of them. A list says that some are there.
+- **The answer is the box's word:** at most 4 MiB, read by a strict schema (`fileAnswer`), else the call fails and nothing of
+  it is kept. Names show on one line (`shown`), and a download is saved as `application/octet-stream` under a name of
+  `downloadName`; no client file but `client/box-files-transfer.ts` reaches for the page to pick or save one.
+- **The log** has one line for each finished or refused change (what, box, place, and why it was refused) and one when Podman failed,
+  never a name of a file.
+
+**Test:**
+
+- (`test/box-files.test.ts`, on real files, the program run as in the box)
+  - "B43: the program for a box's files is server/box-files.mjs as it is, and imports only Node's own modules"
+  - "B43: a folder's list has folders first, then by name, with kind, size and date; links and names that are no text are told apart"
+  - "B43: nothing follows a link: not the folder asked for, not one on the way, not the file, whatever is done"
+  - "B43: a deleted folder goes with all in it, but never with what a link in it points to"
+  - "B43: a file is read in parts, each from the same file as the first, and one that is no file is not opened"
+  - "B43: an upload shows under its name only once all of it is there, and takes a file's place only when asked to"
+  - "B43: a file made under the name while its upload ran stays, and the upload is refused without a rest"
+  - "B43: a part that does not follow the ones before it ends the upload, also one a link took the place of"
+  - "B43: what a cut-off upload left goes at the next one in its folder, a day later at the earliest"
+  - "B43: a new name never takes the place of what is there, for a file as for a folder"
+  - "B43: several entries are deleted or moved in one request, each on its own: what can't be stays and is named, and nothing takes another's place"
+  - "B43: an entry that can't leave its folder is not left in both, and a folder that can't go whole is told apart from one that stayed"
+  - "B43: a request for many entries that takes too long at one of them says how far it came, so the next begins with that one"
+  - "B43: a request for many entries begins with none of them once its time is over, and says how far it came"
+  - "B43: marked entries go into one archive, links as links, which shows only once it is whole and never over what is there"
+  - "B43: an archive that takes too long is given up in time, without a rest"
+  - "B43: Claude's and Codex's own files in the home are not listed, read, changed, made or taken; elsewhere such names are files as any"
+  - "B43: the program answers once the whole request is there, without its input's end, and ends by itself in time"
+  - "B43: every request runs the same command in the box, as its user and from its top folder; a name is in no argument and no log line"
+  - "B43: a place is only one the box's record has, its home without a record too, and a box that is not there or does not run is told"
+  - "B43: the home is the box's own, asked for as the place whose Claude and Codex files are kept"
+  - "B43: what a box prints that is no answer is none, and why nothing ran is told from the box's state"
+  - "B43: a request that is not one of the form runs nothing, whether Paseo checked it or not"
+  - "B43: a file of the largest size goes both ways in full parts, a larger one is not read"
+- (`test/box-files.view.test.ts`)
+  - "B43: the places of a box lead to its folders, each with where it lies"
+  - "B43: a folder's rows open the folders and offer files for download, never a link or a thing that is no file"
+  - "B43: what a list leaves out is said, and an app that can't pick or save files says so instead of offering it"
+  - "B43: why nothing is shown stands in plain words, and only a box that is gone or stopped leads to Boxes"
+  - "B43: a name shows on one line without what would turn it round, and goes back to the box as it came"
+  - "B43: the way up ends at the places, and a folder is called as its place or by its name"
+  - "B43: an upload asks before it takes the place of a listed file, and Delete says what goes, each with every name"
+  - "B43: what is marked goes only to another folder of its place, and never into itself"
+  - "B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used"
+  - "B43: many entries are asked for again and again until all are dealt with, and Cancel ends between two calls"
+  - "B43: of several uploads a file that is refused holds up none after it, and Cancel and a lost answer end them all"
+  - "B43: what became of several things says how many were done, also after Cancel, and each reason why others were not"
+  - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"
+  - "B43: a file goes up and comes down part by part, unchanged, an empty one too"
+  - "B43: an upload that is refused, given up or fails leaves nothing of it in the box; a refused name or size is never sent"
+  - "B43: a download gives nothing when a part is refused, is not the size the box said, or it is given up"
+  - "B43: each upload has a number of its own, in the form the box takes"
+- "B43: through the plugin, each call of the Files screen reaches the box it names, and one that names none runs nothing"
+  (`test/boxes-interface.test.ts`)
+- "B43: a file reaches or leaves this device only through client/box-files-transfer.ts, as bytes of no kind"
+  (`test/client.tree.test.ts`)
+- "B43 with a real Podman: files go into a box and out of it unchanged, as the box's user, and no link in it leads to the host's; also over Podman's socket" (`test/box-mode/files-of-a-box.test.ts`)
+
+### B44
+
+How much memory a box may use is one of the fixed numbers of `BOX_MEMORY` (`shared/box-memory.ts`, 2 to 64 GB, by default 6): one for all boxes and, by box name, one of its own, both in the boxes' settings document, which the daemon checks as it reads it.
+A document it can't read counts as the default where a box is made (*Create Box*, *Set Up Again*, a missing box's start) and changes nothing at a box that runs.
+The number reaches Podman only through `podmanRunArgv` and `podmanMemoryArgv`, which refuse any other, and is only a ceiling: nothing of it is reserved.
+The swap follows it: as much again.
+
+A box that runs gets another number without a restart, by a look (`server/box-memory.ts`): the daemon reads what is chosen, which boxes run and what each uses and may use, and has `podman update` change those that differ.
+What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`): `podman container inspect` says where the box's control group stands, and the daemon reads its files, taking only whole numbers.
+
+- **When.** At once when the settings are saved; `MEMORY_LOOK_MS` after the plugin's start, after each start in a box, after each box action (Podman before 5.1 starts a box with its number of before) and after a boxes answer that found a box without its number.
+  Again after as long while a look could not do all; a number Podman refused is tried again only by the next of these.
+  With nothing left to do there is no look.
+  Looks never overlap, and one asked for during another sees what was saved since.
+- **Never too low.** A lower number is given only to a box that uses at most `MEMORY_FITS` of it, as the kernel ends programs of a box over its limit; until then the box keeps the one it has.
+  What a box uses is what its programs hold: their own memory and what they share, such as a database's buffers.
+  Files the kernel keeps in memory to read them faster don't count, it gives those back by itself.
+  A box whose numbers can't be read keeps its limit.
+- **The other limits stay.** The same call names the limit of the processes, which Podman before 5.4 otherwise sets back to its own.
+- **Said.** The boxes answer has each running box's numbers as they are at that answer, and the limit Podman refused, if one.
+  One function (`memoryState`) judges them for the daemon and the app: an opened row names the number chosen as the box's only when the box was seen with it, else what it has and what comes next, or that it can't be read.
+  What Podman refused (before 4.4 it can't change a running box) one log line says once and *Set Up Again* solves; an action at the box ends it.
+- **To choose from** are the numbers up to the host's memory, and always the one chosen now.
+
+**Test:**
+
+- "B246: a limit is one of the fixed ones, for all boxes or for one; a document from before it reads as 6 GB for all",
+  "B246: Podman's update names the memory, the swap with it, the processes' limit as at the box's start, and the box; no
+  other number gets through", "B246: Podman is asked where the running boxes' control groups stand, and only the group it
+  made for a box counts", "B246: what a box uses is its programs' own memory and what they share, never the files the
+  kernel can drop; one that can't be read has no numbers", "B246: a limit saved reaches each running box that has another,
+  at once and without a restart; a stopped one gets it in the look after its start", "B246: a start asked for while a look
+  is planned gets one of its own after it", "B246: a box that uses too much for a lower limit keeps the one it has, the
+  answer says so, and it gets the new one once it uses less", "B246: whatever is chosen and used, no box gets a limit it
+  does not fit in, and after a look the answer says of each running box whether it has its limit, and why not", "B246: a
+  row never says that a running box has a limit it was not seen with", "B246: a limit above the host's memory is as good as
+  the host's, and is not set over and over", "B246: a box Podman does not change is named as refused, with one log line,
+  and is tried again at the next look only; an action at it ends that", "B246: what could not be read or done for a moment
+  is done at a later look; without Podman none comes", "B246: looks never overlap, and one asked for meanwhile sees what
+  was saved since" (`test/box-memory.test.ts`)
+- "B246: through the plugin, a box is made with the memory chosen for it, a new choice reaches it while it runs, and
+  settings that can't be read change nothing", "B246: after a start in a box and after an action at one a look comes, as a
+  box started again may have its limit of before" (`test/boxes-interface.test.ts`)
+- "B246: an opened row says how much memory its box may use, and of a running box that does not have it what it has and what
+  comes next; nothing while the settings are not read", "B246: the limits to choose from end at the host's memory, but the
+  one chosen stays; the dialog starts at the box's own choice and saves only that box's" (`test/boxes.view.test.ts`)
+- "B246 with a real Podman, the host user's and its socket: a running box's memory is read and its limit changed up and
+  down, its programs and other limits stay" (`test/box-mode/memory.test.ts`)
+
 ### B45
 
 The *Resources* screen shows what the host and each running box use, live, and only shows it: a press on a box leads to the *Boxes* tab.
@@ -1644,3 +1788,42 @@ The *Resources* screen shows what the host and each running box use, live, and o
   it promises no log line that may not be there"
 - in `test/connections-page.test.ts`: "B45: a curve with a stream is a faint line as wide as that with dots that move at
   its speed; the next picture goes on where they are, and without speed or under Reduce Motion nothing moves"
+
+### B47
+
+*Restart* stops the box and starts it again as one job on the same container; a *Stop* or *Restart* that found the box in
+use can be repeated with a force, which ends what runs in it. Nothing of the box goes: files, chats and preview ports
+stay, as with every *Stop*.
+
+- **Restart** runs exactly `stop` and then `start` (B27), from its begin to its end with the box alone (B32); a `stop`
+  Podman refused starts nothing. Its job file says ` swap`, so a start meanwhile waits for it (OS2). Where the start could not get
+  the scope its network needs (OS9), the job ends with that reason before the `stop`, and the box runs on.
+- **Force** (`force: true`, only with `stop` and `restart`, B11) is asked for only in a dialog that says what ends and
+  what stays. The tab offers it as the row's button after that box's *Stop* or *Restart* ended `inUse`, while that notice
+  stands and the box runs. *Set Up Again* and *Delete* have none, and neither do the updates.
+- **What it does.** The job does not ask the sessions, but holds the box as without it: a start that comes meanwhile is
+  refused or waits. Before the `stop` it runs one script in the box as its user (`END_PROGRAMS_SCRIPT`): SIGTERM for every
+  process but the container's first and the command that one was given, with all that command started, then a wait until
+  none is left, `PROGRAMS_END_MS` at most. The end of that command would end the container and so cut off all others in
+  the middle of what they do; what it started itself, such as a service of an own image, ends with it as at every *Stop*.
+  How the script ends changes nothing: whatever is left ends with the container, also when the
+  box does not answer (`ASK_SPARE_MS` more, then the `stop`).
+- **A start already past the lock** as a forced *Stop* begins can start the box once more (`podman start`, OS1). So the
+  job looks at the box after its `stop` until no session is left, `SESSIONS_GONE_MS` at most, and stops it again when it
+  runs. A forced *Restart* ends with the box running anyway: such a start runs in it.
+
+**Test:**
+
+- "B47: Restart stops and starts the box as one job that holds it alone: in use while a session holds it, and nothing
+  stopped where the start could not get its network", "B47: a forced Stop or Restart asks what runs in the box to end
+  and then stops it, also while a session holds it; without the force it is in use", "B47: a force whose question the
+  box does not answer stops it all the same, five seconds after its programs' time", "B47: a start that was past the
+  lock as a forced Stop began starts the box again: it is stopped again, until no session is left", "B47: a start while
+  the box is restarted waits and then runs in it, one while it is stopped is refused, with and without a force", "B47: a
+  force asks every program of the box but its first process and the command that one runs, with all that belongs to it, to
+  end, and waits for them, five seconds at most" (`test/built-in-boxes.test.ts`)
+- "B47: a Stop or Restart that found the box in use offers to force it, as the row's button and in the notice, until the
+  notice is closed", "B47: the dialogs of Force Stop and Force Restart say what ends and what stays, and send that one
+  box's forced step" (`test/boxes.view.test.ts`)
+- "B47 with a real Podman: a forced Restart lets a program in the box write its last before it ends, one that ignores that
+  ends with the box, and the box runs again with nothing else in it" (`test/box-mode/set-up-again.test.ts`)

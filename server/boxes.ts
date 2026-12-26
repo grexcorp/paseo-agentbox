@@ -1,4 +1,5 @@
 import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
+import { DEFAULT_BOX_MEMORY, memoryOf, type MemoryChoice } from "../shared/box-memory";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import type { Resources } from "../shared/resources";
 import type { BoxesResult } from "../shared/rpc";
@@ -7,8 +8,10 @@ import { join } from "node:path";
 import { boxNameOf } from "../shared/boxes";
 import { BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
+import { BoxFiles } from "./box-files";
 import { BoxImage } from "./box-image";
 import { CREATE_IMAGE_FAILED, CREATE_NOT_ALLOWED, creationMark, markMissing, networkLost } from "./box-lock";
+import { BoxMemoryLimits } from "./box-memory";
 import { BoxResources } from "./box-resources";
 import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
@@ -27,9 +30,10 @@ import { checkProgram } from "./program-check";
 
 /*
  * The built-in boxes behind one interface: what callers do with them. Read the Boxes tab's answer, start an action,
- * build the image, and prepare a start in a box (which creates a missing box). Inside: the one Podman runner
- * (`server/box-command.ts`) that takes only Podman's own argvs (`server/podman-boxes.ts`), and the internal seams of
- * the list (`server/box-source.ts`), the jobs (`server/box-actions.ts`), the steps of a box (`server/built-in-boxes.ts`),
+ * build the image, read and change the files in a box, and prepare a start in a box (which creates a missing box).
+ * Inside: the one Podman runner (`server/box-command.ts`) that takes only Podman's own argvs
+ * (`server/podman-boxes.ts`), and the internal seams of the list (`server/box-source.ts`), the jobs
+ * (`server/box-actions.ts`), a box's files (`server/box-files.ts`), the steps of a box (`server/built-in-boxes.ts`),
  * its lock (`server/box-lock.ts`), the image (`server/box-image.ts`) and the host's own files (`server/own-files.ts`).
  * Every file outside these imports only this one (`test/boxes-interface.tree.test.ts`); the code that runs the host's
  * own programs (`server/setup-facts.ts`, `server/box-mode-setup.ts`) gets the runner as `Boxes.command`.
@@ -72,6 +76,10 @@ export interface BoxesOptions {
   caFile: () => Promise<CaFileNow>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
+  /** How much memory the boxes may use, as saved now; null, or left out, while that can't be read. Never rejects. */
+  memory?: (() => Promise<MemoryChoice | null>) | undefined;
+  /** The host's memory in bytes, for tests; read by default. */
+  hostMemory?: (() => number) | undefined;
   /** Where the kernel shows the control groups (`server/box-cgroup.ts`), for tests; its own folder by default. */
   cgroups?: string | undefined;
   /** Whether the boxes are updated every week, as saved now; null, or left out, while that can't be read. */
@@ -138,6 +146,8 @@ export class Boxes {
   readonly command: BoxCommand;
   /** The box image's line and build; the setup checklist reads it. */
   readonly image: BoxImage;
+  /** The files in a box, for the Files screen (B43). */
+  readonly files: BoxFiles;
   private readonly tools: NewestTools | undefined;
   private readonly source: BoxSource;
   private readonly builtIn: BuiltInBoxes;
@@ -145,6 +155,7 @@ export class Boxes {
   private readonly updates: BoxUpdates;
   private readonly weekly: BoxWeekly;
   private readonly resources: BoxResources;
+  private readonly memory: BoxMemoryLimits;
   private swaps: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: BoxesOptions) {
@@ -161,6 +172,17 @@ export class Boxes {
     // unless npm has newer tools than at its build.
     this.source = new BoxSource({ command, currentImage: (failed) => this.image.currentId(failed), log, ...timing });
     this.resources = new BoxResources({ command, source: this.source, log, cgroups: options.cgroups });
+    const choice = options.memory ?? (async () => null);
+    this.memory = new BoxMemoryLimits({
+      command,
+      source: this.source,
+      choice,
+      podman: () => podmanOnPath(daemonEnv.PATH).catch(() => false),
+      lifetime,
+      log,
+      hostMemory: options.hostMemory,
+      cgroups: options.cgroups,
+    });
     // Set Up Again builds the image through the image line's build.
     this.builtIn = new BuiltInBoxes({
       command,
@@ -170,10 +192,15 @@ export class Boxes {
       profile,
       caFile,
       previews,
+      memory: async (name) => {
+        const chosen = await choice();
+        return chosen === null ? DEFAULT_BOX_MEMORY : memoryOf(chosen, name);
+      },
       endBackground: options.endBackground,
       log,
       own,
     });
+    this.files = new BoxFiles({ command, record: (name) => this.builtIn.record(name), log });
     this.actions = new BoxActions({
       command,
       source: this.source,
@@ -183,6 +210,7 @@ export class Boxes {
       ended: (job, outcome) => {
         this.updates.ended(job, outcome);
         this.resources.changed();
+        this.memory.ended(job.name);
       },
       ...timing,
     });
@@ -231,10 +259,11 @@ export class Boxes {
       ),
     );
     const weekly = await this.weekly.answer();
+    const memory = await this.memory.answer(list.boxes.filter((box) => box.state === "running").map((box) => box.name));
     // With the jobs in one step, so a box is never shown as waiting beside its running update.
     const updates = await this.updates.answer();
     const jobs = this.actions.list();
-    return { ...list, boxes, jobs, starter, image, attachmentsOld, homesWithoutRecord, updates, weekly };
+    return { ...list, boxes, jobs, starter, image, attachmentsOld, homesWithoutRecord, updates, weekly, memory };
   }
 
   /** What the host and each running box use now, for the *Resources* screen. Never throws. */
@@ -260,9 +289,10 @@ export class Boxes {
     return this.updates.begin();
   }
 
-  /** The boxes' settings were saved: whether the weekly update is on is read anew. */
+  /** The boxes' settings were saved: whether the weekly update is on is read anew, and the running boxes get their memory. */
   settingsChanged(): void {
     this.weekly.changed();
+    this.memory.changed();
   }
 
   /**
@@ -279,6 +309,7 @@ export class Boxes {
     await this.tools?.settled();
     await this.weekly.settled();
     await this.resources.settled();
+    await this.memory.settled();
     await this.updates.settled();
     await Promise.all([this.actions.settled(), this.swaps]);
     // What the ended actions left to the queue; boxes it updates next are not waited for.
@@ -440,6 +471,8 @@ export class Boxes {
     if (inWorktree) await this.builtIn.linkHistory(own, workdir);
     // In box mode Paseo's attachment folders, as the box mounts them: a box being created sets them up itself.
     if (!missing && mark !== "running") await this.builtIn.checkAttachments(box, hook);
+    // The start may start the box, which has its limit of before then.
+    this.memory.soon();
     return { ok: true, podman: podman.path, startThrough: scope.through, inWorktree };
   }
 }

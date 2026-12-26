@@ -53,7 +53,9 @@ host user's rootless namespace.
 The box overview and actions (behind one interface, server/boxes.ts: server/box-command.ts,
 server/box-source.ts, server/box-actions.ts, server/podman-boxes.ts, server/built-in-boxes.ts; with
 shared/boxes.ts, shared/box-actions.ts and client/boxes-view.ts) run rootless Podman from the daemon's PATH, show the boxes it lists and create,
-rebuild, stop, start and delete boxes with it. The Boxes
+rebuild, stop, start and delete boxes with it. The Files screen (server/box-files.ts, server/box-files.mjs, shared/box-files.ts,
+client/box-files-screen.tsx, client/box-files-view.ts, client/box-files-transfer.ts; invariant B43) lists, uploads, downloads, renames, moves,
+compresses and deletes files of a running box through one program in the box. The Boxes
 tab's own groups (shared/box-groups.ts, client/box-groups-dialogs.ts) only sort its rows into sections,
 saved in a settings document of their own; they are display only.
 The Resources screen (server/box-resources.ts, server/box-cgroup.ts, shared/resources.ts; client/resources-*.ts*,
@@ -121,14 +123,18 @@ Severity:
   or of another box that docs/security.md says it cannot. For the box
   overview and actions: the daemon runs a program other than the `podman` on its PATH (through `systemd-run` only as
   invariant OS9 says), or with
-  arguments other than its fixed ones (invariants B27 to B30) built from what the plan builder
-  (shared/box-actions.ts) gives (action, name, data only for `rm`), with a box name outside the box
+  arguments other than its fixed ones (invariants B27 to B30 and B47) built from what the plan builder
+  (shared/box-actions.ts) gives (action, name, data only for `rm`, force only for `stop` and `restart`), with a box name outside the box
   name pattern, or `rm` of `none`; Podman gets environment variables beyond the allowlist in
   docs/setup.md; its output reaches a log (other than why a call failed, as invariant LG4 says), an error, an RPC answer or a job
-  (other than the checked fields of the box list), or is shown as anything but plain text; or a preview link that is not https
+  (other than the checked fields of the box list, and of the Files screen the checked entries, sizes, dates and file
+  parts it asked for, invariant B43), or is shown as anything but plain text; or a preview link that is not https
   (other than `<base>:<port>/` with a port from 47100 to 47199 or 27100 to 27499 and the preview base, `http://127.0.0.1`
   unless the daemon's `AGENTBOX_PREVIEW_BASE` names another) can be opened. Any value
   of the groups (a group ID or name, a key, a membership) that reaches the box action path (an action request, the argv, Podman or its jobs).
+  For the files of a box (B43): the daemon itself opens, writes or removes a file of a box, a name, a path or data of a
+  request reaches an argument or a log line, a request reaches outside the box or runs as another user than the box's, a link
+  is followed, the program in the box starts anything but `tar` with its fixed words, a file is replaced or deleted without the dialog that names it, or a downloaded file is shown or opened by the app.
   For the Connections page: it shows an address, a port, a token, a folder path, a credential file or the text of a
   failed read (also behind Details; the services dialog, the Agent Vault tab's own editor, names the hosts and
   ports of the services, and no other address), makes a request other than the box list and the two reads

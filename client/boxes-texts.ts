@@ -6,8 +6,10 @@ import {
   type BoxJobAction,
   type BoxActionAnswer,
   type HomeChoice,
+  type Forceable,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
+import { DEFAULT_BOX_MEMORY } from "../shared/box-memory";
 import type { BoxSettings } from "../shared/box-settings";
 import {
   WEEKLY_AFTER_START_MS,
@@ -167,6 +169,7 @@ export const BOX_TEXTS = {
     renew: "Setting up…",
     stop: "Stopping…",
     start: "Starting…",
+    restart: "Restarting…",
     rm: "Deleting…",
     update: "Updating…",
   } satisfies Record<BoxJobAction, string>,
@@ -176,14 +179,20 @@ export const BOX_TEXTS = {
     renew: "set up",
     stop: "stop",
     start: "start",
+    restart: "restart",
     rm: "delete",
     update: "update",
   } satisfies Record<BoxJobAction, string>,
 
   start: "Start",
   stop: "Stop",
+  restart: "Restart",
+  /** Stop or restart a box all the same, after the plain one found it in use (B47): each opens its dialog. */
+  force: { stop: "Force Stop…", restart: "Force Restart…" } satisfies Record<Forceable, string>,
   create: "Create Box",
   preview: "Preview",
+  /** Opens the screen of the box's files (client/box-files-screen.tsx), whose title begins with it. */
+  files: "Files",
   previewFailed: "The preview didn't open. Try again.",
   /** An opened row's line for the box's preview `nth`, the first one's without a number. */
   previewLine: (nth: number) => (nth === 1 ? "Preview address" : `Preview address ${nth}`),
@@ -196,6 +205,8 @@ export const BOX_TEXTS = {
     title: "Settings",
     previews: "Preview addresses per box",
     previewsHint: "For new boxes, and for others after Set Up Again…",
+    memory: "Memory per box",
+    memoryHint: "For running boxes too; a box with a limit of its own keeps it",
     notSaved: "The setting wasn't saved. Try again.",
     updates: "Update boxes automatically",
     updatesOptions: { off: "Off", weekly: "Weekly" } satisfies Record<BoxSettings["updates"], string>,
@@ -231,19 +242,47 @@ export const BOX_TEXTS = {
       working: "Saving…",
     },
     unread: "The settings can't be read",
-    unreadHint: "No weekly update until then; a box made or set up again gets 1 preview address",
+    /** By why they can't be read (`unreadSettingsHint`): of invalid values the daemon takes none, but the defaults. */
+    unreadHint: {
+      invalid: `No weekly update; a box made or set up again gets 1 preview address and ${DEFAULT_BOX_MEMORY} GB`,
+      error: "What is saved stays as it is; what the boxes get isn't known right now",
+    },
     reload: "Reload",
     restore: "Restore the default settings",
-    restoreHint: "Back to 1 preview address and no weekly update; the boxes stay as they are",
+    restoreHint: `Back to 1 preview address, no weekly update and ${DEFAULT_BOX_MEMORY} GB of memory per box`,
     resetDialog: {
       open: "Reset…",
       title: "Restore the Default Settings?",
       text: [
-        "The number of preview addresses goes back to 1, and the weekly update is off. Your boxes keep their addresses until they are set up again.",
+        `The number of preview addresses goes back to 1, the weekly update is off, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again.`,
       ],
       confirm: "Restore Defaults",
       working: "Restoring…",
     },
+  },
+
+  /** How much memory a box may use (B44). */
+  memory: {
+    open: "Memory…",
+    size: (gb: number) => `${gb} GB`,
+    upTo: (gb: number) => `Up to ${gb} GB`,
+    ownUpTo: (gb: number) => `Up to ${gb} GB, set for this box`,
+    /** The running box uses too much for its new limit, a lower one, which it gets below `fits`. */
+    inUse: (has: string, gb: number, uses: string, fits: string) =>
+      `Up to ${has} for now: with ${uses} in use, the box is too full for ${gb} GB. It gets ${gb} GB by itself once it uses less than ${fits}, such as after a restart.`,
+    /** Podman did not change the running box. */
+    refused: (has: string, gb: number) =>
+      `Up to ${has} for now: Podman couldn't change the running box. Choose Set Up Again… to get ${gb} GB.`,
+    /** The daemon's next look at the running boxes changes it. */
+    soon: (has: string, gb: number) => `Up to ${has} for now. The running box gets ${gb} GB within a minute.`,
+    unknown: (gb: number) => `Up to ${gb} GB is chosen. What the running box has can't be read right now.`,
+    dialogTitle: (title: string) => `Change Memory of ${quoted(title)}`,
+    what: "The most memory everything in this box may use together; nothing is reserved. At its limit the box gets slow, and then Linux ends a program in it.",
+    asAll: (gb: number) => `Same as all boxes (${gb} GB)`,
+    goes: [
+      { label: "A running box", value: "Gets it within seconds; with Podman before 4.4 only with Set Up Again…" },
+      { label: "A full box", value: "Keeps its old limit until it uses less than four fifths of the new one" },
+    ],
   },
 
   facts: {
@@ -253,6 +292,7 @@ export const BOX_TEXTS = {
     /** Its last update, which failed, where `update` says something else. */
     updateLast: "Last update",
     previews: "Preview addresses",
+    memory: "Memory",
     state: "Reported state",
     error: "Last error",
     services: "Agent Vault services",
@@ -361,6 +401,9 @@ export const BOX_TEXTS = {
   } satisfies Record<CallRefusalReason, (name: string) => string>,
   inUse: (name: string) =>
     `${quoted(name)} is still in use: a chat, a terminal or another program runs in it. Close it, then try again.`,
+  /** The same where what runs in it can be ended with it; `force` is the label of the button that asks. */
+  inUseForce: (name: string, force: string) =>
+    `${quoted(name)} is still in use: a chat, a terminal or another program runs in it. Close it and try again, or choose ${force} to end it.`,
   /** `why`: the opened row has the reason, as its last error. */
   couldNot: (verb: string, name: string, why: boolean) =>
     `Couldn't ${verb} ${quoted(name)}. ${why ? TRY_OR_LOOK : "Try again."}`,
@@ -389,7 +432,7 @@ export const BOX_TEXTS = {
     `Couldn't ${verb} ${quoted(name)}: building the box image needs your OK first. Press Build Image… in the setup of this tab, then try again.`,
   /** A running box the last start found without a network (B154). */
   noNetworkNotice: (name: string) =>
-    `${quoted(name)} has no network, so no new chat starts in it. Stop it and start it again.`,
+    `${quoted(name)} has no network, so no new chat starts in it. Restart it to fix this.`,
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
   attachmentsOld: (name: string) =>
     `Files attached in the app don't reach ${quoted(name)}. Open its row and choose Set Up Again… to fix this.`,
@@ -411,6 +454,19 @@ export const BOX_TEXTS = {
     { label: "Yes", value: "Every agent of this project can then read the login and the chats in it" },
     { label: "No", value: "The old folder gets another name and stays; nothing is deleted" },
   ],
+
+  forceTitle: (action: Forceable, name: string) =>
+    action === "stop" ? `Force Stop ${quoted(name)}` : `Force Restart ${quoted(name)}`,
+  forceWhat: {
+    stop: "Everything that runs in the box ends, also in the middle of its work. Then the box stops.",
+    restart: "Everything that runs in the box ends, also in the middle of its work. Then the box starts again.",
+  } satisfies Record<Forceable, string>,
+  /** What else it means, one line each under `forceWhat`. */
+  forceFacts: [
+    { label: "Ends", value: "Agents at work, terminals, services and every other program in the box" },
+    { label: "Stays", value: "Your files, your chats and the preview address" },
+  ],
+  forceConfirm: { stop: "Force Stop", restart: "Force Restart" } satisfies Record<Forceable, string>,
 
   setUpTitle: (name: string) => `Set Up ${quoted(name)} Again`,
   setUpConfirm: "Set Up Again",

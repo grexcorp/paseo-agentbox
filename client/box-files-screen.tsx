@@ -1,0 +1,628 @@
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { View } from "react-native";
+import type { PluginTheme } from "@getpaseo/plugin";
+import { useRpc, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { ScrollView, SettingsRow } from "@getpaseo/plugin/client/ui";
+import {
+  fileChangeRpc,
+  fileEntriesRpc,
+  fileListRpc,
+  filePlacesRpc,
+  fileReadRpc,
+  fileWriteRpc,
+} from "../shared/box-files";
+import {
+  doEach,
+  download,
+  pickFiles,
+  saveFile,
+  uploadEach,
+  type Marked,
+  type PickedFile,
+  type TransferCalls,
+} from "./box-files-transfer";
+import {
+  above,
+  archiveName,
+  carriedTo,
+  doingText,
+  downloadName,
+  eachText,
+  FILES_TEXTS,
+  folderName,
+  folderView,
+  into,
+  isSame,
+  isWithin,
+  markedAt,
+  nameRefusal,
+  namesText,
+  pathText,
+  placesView,
+  REFUSAL_TEXTS,
+  removeText,
+  replaced,
+  shown,
+  type At,
+  type Carried,
+  type EntryRow,
+  type NameTexts,
+  type SaidRow,
+  type Target,
+} from "./box-files-view";
+import { CONNECTION_TEXTS } from "./connections-texts";
+import { useDialogWrite } from "./dialog-write";
+import { BOX_FILES_KEY, boxFolderKey, boxPlacesKey } from "./keys";
+import { List, RowMore, Section, type ListRow, type RowAction, type RowLine, type RowNote } from "./list";
+import { useNav } from "./nav";
+import { readAgainHead, useReadAgain } from "./read-again";
+import { known } from "./sb-route-reads";
+import { DIALOG_NAMES, SPACE } from "./shapes";
+import { AttentionCard, Button, Dialog, DialogButtons, DialogFacts, DialogText, Notice, Page } from "./visuals";
+import { Field } from "./words";
+
+/*
+ * The Files screen: the files in one box, folder by folder, with upload, download, new folders, rename and delete
+ * (invariant B43). A screen of Paseo's main window, opened from the box's row in the Boxes tab. What it shows and says
+ * comes from `client/box-files-view.ts`; how a file gets to the box and back is `client/box-files-transfer.ts`. It
+ * holds where it stands itself, so no folder's name gets into the app's address.
+ */
+
+export function BoxFilesScreen(props: PluginScreenProps) {
+  const { box = "" } = props.params;
+  return (
+    <ScrollView contentContainerStyle={{ padding: SPACE.l }}>
+      <View style={{ width: "100%", maxWidth: 860, alignSelf: "center" }}>
+        <Page compact={props.layout.compact}>
+          <Files key={`${props.host.id} ${box}`} box={box} {...props} />
+        </Page>
+      </View>
+    </ScrollView>
+  );
+}
+
+/** What Check Again reads again. */
+const FILES_KEYS = [BOX_FILES_KEY];
+
+/** Where a press was made: in the row of the entry `on`, or, null, in that of the folder `folder`. */
+interface Pressed {
+  folder: At;
+  on: At | null;
+}
+
+/** What is under way (an upload, a download, entries deleted or moved): one at a time, shown in every folder. */
+interface Moving extends Pressed {
+  title: string;
+  /** What it does, for the row of the entry it does it to. */
+  now: string;
+  /** Which of several files it is, or null for one alone. */
+  nth: string | null;
+  percent: number;
+}
+
+/** What became of the last of these, until it is dismissed or the next one begins. */
+type Said = Pick<RowNote, "tone" | "text">;
+type Outcome = Pressed & Said;
+
+type FilesDialog =
+  | { kind: "newFolder"; at: At }
+  | { kind: "rename"; target: Target }
+  | { kind: "remove"; from: At; entries: Marked[] }
+  | { kind: "pack"; at: At; entries: Marked[] }
+  | { kind: "replace"; at: At; picked: PickedFile[]; names: string[] };
+
+function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
+  const nav = useNav();
+  const queryClient = useQueryClient();
+  const again = useReadAgain(FILES_KEYS);
+  const [at, setAt] = useState<At | null>(null);
+  // Where the screen stands by the time something ends that began elsewhere.
+  const standing = useRef(at);
+  standing.current = at;
+  const [dialog, setDialog] = useState<FilesDialog | null>(null);
+  const [moving, setMoving] = useState<Moving | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // The names marked in the folder shown, null while nothing is to be marked; and what is on its way to another folder.
+  const [marks, setMarks] = useState<ReadonlySet<string> | null>(null);
+  const [carried, setCarried] = useState<Carried | null>(null);
+  // Given up by Cancel, and once the screen is gone, as nothing could say what became of it then.
+  const given = useRef(false);
+  // Whether one runs, as told at once: a file dialog that was open meanwhile still knows the screen from before it.
+  const runs = useRef(false);
+  useEffect(() => {
+    given.current = false;
+    return () => {
+      given.current = true;
+    };
+  }, []);
+
+  const getPlaces = useRpc(filePlacesRpc);
+  const getList = useRpc(fileListRpc);
+  const read = useRpc(fileReadRpc);
+  const write = useRpc(fileWriteRpc);
+  const change = useRpc(fileChangeRpc);
+  const changeEach = useRpc(fileEntriesRpc);
+  const calls: TransferCalls = { read, write, drop: (input) => change({ does: "drop", ...input }) };
+
+  // Paseo's own web view, in a browser or its desktop app: only there can a file be picked and saved.
+  const transfers = layout.platform === "web";
+  const places = useQuery({
+    queryKey: boxPlacesKey(box),
+    queryFn: () => getPlaces({ box }),
+    enabled: at === null,
+  });
+  const list = useQuery({
+    queryKey: boxFolderKey(box, at),
+    queryFn: () => getList({ box, place: at!.place, path: [...at!.path] }),
+    enabled: at !== null,
+  });
+  const readFiles = () => queryClient.invalidateQueries({ queryKey: BOX_FILES_KEY });
+
+  const entryAt = ({ place, path }: At) => ({ box, place, path: [...path] });
+  const going = (pressed: Pressed, title: string, now: string, nth: string | null = null) => {
+    const progress = (share: number) => setMoving({ ...pressed, title, now, nth, percent: Math.floor(share * 100) });
+    progress(0);
+    return { given: () => given.current, progress };
+  };
+  /** Runs one of these at a time; how it goes on and what it says stands where it was pressed. */
+  const move = async (pressed: Pressed, run: () => Promise<(Said & Partial<Pressed>) | null>) => {
+    if (runs.current) return;
+    runs.current = true;
+    given.current = false;
+    setOutcome(null);
+    let said: Awaited<ReturnType<typeof run>>;
+    try {
+      said = await run();
+    } catch {
+      said = { tone: "danger", text: REFUSAL_TEXTS.failed };
+    }
+    runs.current = false;
+    setMoving(null);
+    setOutcome(said === null ? null : { ...pressed, ...said });
+    void readFiles();
+  };
+  const uploadAll = (to: At, picked: readonly PickedFile[], replacing: readonly string[]) => {
+    const here: Pressed = { folder: to, on: null };
+    const nth = (index: number) => (picked.length === 1 ? null : FILES_TEXTS.nth(index + 1, picked.length));
+    void move(here, async () => {
+      const ended = await uploadEach(
+        calls,
+        picked,
+        ({ name }) => ({ entry: entryAt(into(to, name)), replace: replacing.includes(name) }),
+        ({ name }, index) => going(here, FILES_TEXTS.uploading(shown(name)), "", nth(index)),
+      );
+      return eachText("upload", picked, ended);
+    });
+  };
+  const downloadOne = ({ at: from }: Target) => {
+    const here: Pressed = { folder: above(from)!, on: from };
+    const name = from.path.at(-1)!;
+    const wrong = (why: string): Said => ({ tone: "danger", text: FILES_TEXTS.notDownloaded(shown(name), why) });
+    void move(here, async () => {
+      try {
+        const now = FILES_TEXTS.downloading;
+        const ended = await download(calls, entryAt(from), going(here, `${now} ${shown(name)}`, now));
+        if (!ended.ok) return ended.why === "cancelled" ? null : wrong(REFUSAL_TEXTS[ended.why]);
+        saveFile(downloadName(name), ended.value);
+        return null;
+      } catch {
+        return wrong(FILES_TEXTS.unread);
+      }
+    });
+  };
+  const pick = async (to: At, entries: readonly EntryRow[]) => {
+    const picked = await pickFiles();
+    if (picked.length === 0) return;
+    const names = replaced(picked, entries);
+    if (names.length === 0) return uploadAll(to, picked, []);
+    setDialog({ kind: "replace", at: to, picked, names });
+  };
+
+  const busy = moving !== null;
+  const ask = (does: FilesDialog) => ({ disabled: busy, onPress: () => setDialog(does) });
+  const targetActions = (target: Target): RowAction[] => [
+    { label: FILES_TEXTS.rename, ...ask({ kind: "rename", target }) },
+    { label: FILES_TEXTS.remove, ...ask({ kind: "remove", from: above(target.at)!, entries: [markedAt(target)] }) },
+  ];
+  const goTo = (to: At | null) => {
+    // Read where it stood; elsewhere it stays until it is dismissed.
+    if (outcome !== null && isSame(at, outcome.folder)) setOutcome(null);
+    setMarks(null);
+    setAt(to);
+  };
+  const removeAll = (from: At, entries: readonly Marked[]) => {
+    const alone = entries.length === 1 ? into(from, entries[0]!.name) : null;
+    const here: Pressed =
+      alone !== null && isSame(at, alone)
+        ? { folder: alone, on: null }
+        : { folder: from, on: marks === null ? alone : null };
+    void move(here, async () => {
+      const request = { does: "remove" as const, ...entryAt(from) };
+      const ended = await doEach(
+        (rest) => changeEach({ ...request, entries: rest }),
+        entries,
+        going(here, doingText("remove", entries), FILES_TEXTS.deleting),
+      );
+      setMarks(null);
+      const stayed = new Set(ended.stayed.map(({ name }) => name));
+      const gone = entries.slice(0, ended.did).filter(({ name }) => !stayed.has(name));
+      if (gone.some(({ name }) => isWithin(standing.current, into(from, name)))) setAt(from);
+      // What is gone has no row to say it in.
+      return { ...eachText("remove", entries, ended), ...(gone.length > 0 ? { folder: from, on: null } : {}) };
+    });
+  };
+  const moveAll = ({ from, entries }: Carried, to: At) => {
+    const here: Pressed = { folder: to, on: null };
+    void move(here, async () => {
+      const request = { does: "move" as const, ...entryAt(from), into: [...to.path] };
+      const ended = await doEach(
+        (rest) => changeEach({ ...request, entries: rest }),
+        entries,
+        going(here, doingText("move", entries), ""),
+      );
+      setCarried(null);
+      return eachText("move", entries, ended);
+    });
+  };
+  const mark = (name: string) => {
+    const now = new Set(marks);
+    if (!now.delete(name)) now.add(name);
+    setMarks(now);
+  };
+  const cancel: RowAction = { label: FILES_TEXTS.cancel, onPress: () => (given.current = true) };
+  const outcomeNotes: RowNote[] =
+    outcome === null ? [] : [{ key: "outcome", ...outcome, onDismiss: () => setOutcome(null) }];
+  const entryRow = ({ key, icon, title, text, target, opens, downloads }: EntryRow): ListRow => {
+    const name = target.at.path.at(-1)!;
+    const thing = { key, lead: { icon }, title };
+    if (marks !== null) return { ...thing, line: { text }, tick: { on: marks.has(name), onToggle: () => mark(name) } };
+    const mine = moving !== null && isSame(target.at, moving.on) ? moving : null;
+    const share = mine === null || mine.percent === 0 ? null : FILES_TEXTS.progress(mine.percent);
+    const line: RowLine = mine === null ? { text } : { state: { word: mine.now, dot: "busy" }, text: share };
+    const notes = outcome !== null && isSame(target.at, outcome.on) ? outcomeNotes : [];
+    const row = { ...thing, line, action: mine === null ? null : cancel, notes };
+    if (opens) return { ...row, go: () => goTo(target.at) };
+    const save: RowAction = { label: FILES_TEXTS.download, disabled: busy, onPress: () => downloadOne(target) };
+    return {
+      ...row,
+      more: <RowMore actions={[...(downloads ? [save] : []), ...targetActions(target)]} theme={theme} />,
+    };
+  };
+  const saidRow = ({ key, title, text }: SaidRow): ListRow => ({ key, title, line: { text } });
+  const movingRow = (moving: Moving): ListRow => ({
+    key: "moving",
+    lead: { icon: "ArrowUpDown" },
+    title: moving.title,
+    line: { state: { word: FILES_TEXTS.progress(moving.percent), dot: "busy" }, text: moving.nth },
+    action: cancel,
+  });
+
+  const placesShown = at === null ? placesView(known(places)) : null;
+  const folder = at === null ? null : folderView(known(list), at, transfers);
+  const entries = folder?.state === "read" ? folder.rows : [];
+  // What was marked and is there no more is marked no more.
+  const chosen = entries.map(({ target }) => markedAt(target)).filter(({ name }) => marks?.has(name) === true);
+  /** Whether the row of the entry `on` shows here, so what was pressed in it stands there. */
+  const inRow = (on: At | null) => marks === null && entries.some(({ target }) => isSame(target.at, on));
+  const hereNotes = outcome !== null && isSame(at, outcome.folder) && !inRow(outcome.on) ? outcomeNotes : [];
+  const hereRow = (here: At): ListRow => ({
+    key: "here",
+    lead: { icon: "FolderOpen" },
+    title: FILES_TEXTS.here,
+    line: { text: pathText(here) },
+    action: transfers ? { label: FILES_TEXTS.upload, disabled: busy, onPress: () => void pick(here, entries) } : null,
+    notes: hereNotes,
+    more: (
+      <RowMore
+        actions={[
+          ...(entries.length === 0
+            ? []
+            : [{ label: FILES_TEXTS.select, disabled: busy, onPress: () => setMarks(new Set()) } satisfies RowAction]),
+          { label: FILES_TEXTS.newFolder, ...ask({ kind: "newFolder", at: here }) },
+          ...(here.path.length === 0 ? [] : targetActions({ at: here, kind: "folder" })),
+        ]}
+        theme={theme}
+      />
+    ),
+  });
+  /** Stands in the folder's row's place while entries are marked: how many, and what can be done with them. */
+  const marksRow = (here: At, chosen: Marked[]): ListRow => {
+    const none = busy || chosen.length === 0;
+    const all = chosen.length === entries.length;
+    return {
+      key: "marks",
+      lead: { icon: "ListChecks" },
+      title: FILES_TEXTS.marked(chosen.length),
+      line: { text: pathText(here) },
+      action: { label: FILES_TEXTS.done, onPress: () => setMarks(null) },
+      notes: hereNotes,
+      below: (
+        <RowMore
+          actions={[
+            {
+              label: all ? FILES_TEXTS.selectNone : FILES_TEXTS.selectAll,
+              onPress: () => setMarks(new Set(all ? [] : entries.map(({ target }) => target.at.path.at(-1)!))),
+            },
+            {
+              label: FILES_TEXTS.move,
+              disabled: none,
+              onPress: () => (setMarks(null), setCarried({ from: here, entries: chosen })),
+            },
+            {
+              label: FILES_TEXTS.pack,
+              disabled: none,
+              onPress: () => setDialog({ kind: "pack", at: here, entries: chosen }),
+            },
+            {
+              label: FILES_TEXTS.remove,
+              disabled: none,
+              onPress: () => setDialog({ kind: "remove", from: here, entries: chosen }),
+            },
+          ]}
+          theme={theme}
+        />
+      ),
+    };
+  };
+  const carriedRow = (what: Carried): ListRow => {
+    const why = carriedTo(what, at);
+    return {
+      key: "carried",
+      lead: { icon: "FolderInput" },
+      title: FILES_TEXTS.carried(what.entries),
+      line: { text: why ?? `${FILES_TEXTS.from} ${pathText(what.from)}` },
+      action: {
+        label: FILES_TEXTS.moveHere,
+        disabled: busy || why !== null,
+        onPress: () => at !== null && moveAll(what, at),
+      },
+      below: (
+        <RowMore
+          actions={[{ label: FILES_TEXTS.cancel, disabled: busy, onPress: () => setCarried(null) }]}
+          theme={theme}
+        />
+      ),
+    };
+  };
+  /** What became of a press in a folder that isn't shown now, in that folder's row, which leads there. */
+  const elsewhereRow = ({ folder }: Outcome): ListRow => {
+    const row = {
+      key: "elsewhere",
+      lead: { icon: "FolderOpen" },
+      title: folderName(folder),
+      line: { text: pathText(folder) },
+      notes: outcomeNotes,
+    };
+    return isSame(at, folder) ? row : { ...row, go: () => goTo(folder) };
+  };
+  const upRow = (here: At): ListRow => {
+    const to = above(here);
+    return {
+      key: "up",
+      lead: { icon: "CornerLeftUp" },
+      title: to === null ? FILES_TEXTS.upToPlaces : FILES_TEXTS.up(folderName(to)),
+      go: () => goTo(to),
+    };
+  };
+  const view = placesShown ?? folder!;
+  const isRead = at !== null && folder?.state === "read";
+  const rows: ListRow[] = [
+    ...(at === null ? [] : [upRow(at)]),
+    ...(isRead ? [marks === null ? hereRow(at) : marksRow(at, chosen)] : []),
+    ...(outcome === null || (isRead && isSame(at, outcome.folder)) ? [] : [elsewhereRow(outcome)]),
+    ...(carried === null || moving !== null ? [] : [carriedRow(carried)]),
+    ...(moving === null || inRow(moving.on) ? [] : [movingRow(moving)]),
+    ...(placesShown?.state === "read"
+      ? placesShown.rows.map(({ key, title, text }): ListRow => ({
+          key,
+          lead: { icon: key === "home" ? "House" : "Folder" },
+          title,
+          line: { text },
+          go: () => goTo({ place: key, path: [] }),
+        }))
+      : []),
+    ...entries.map(entryRow),
+    ...(view.state === "read" ? view.said.map(saidRow) : []),
+  ];
+  const close = () => setDialog(null);
+  /** Sends a change; its refusal's words, or null once it is done and the list is read again. */
+  const send = async (request: Parameters<typeof change>[0]): Promise<string | null> => {
+    const answer = await change(request).catch(() => null);
+    void readFiles();
+    if (answer === null) return FILES_TEXTS.unread;
+    return answer.ok ? null : REFUSAL_TEXTS[answer.why];
+  };
+  /** Whether the screen stands in what `target` names, so it has to follow it. */
+  const inside = (target: Target) => at !== null && at.path.length === target.at.path.length;
+
+  return (
+    <View style={{ marginBottom: SPACE.xl }}>
+      <Section
+        title={at === null ? FILES_TEXTS.folders : folderName(at)}
+        action={readAgainHead(again)}
+        reading={view.state === "reading" ? { rows: 3, lines: "strong" } : null}
+        theme={theme}
+      >
+        <View style={{ gap: SPACE.m }}>
+          {view.state === "refused" ? (
+            <AttentionCard theme={theme} lines="strong">
+              {view.boxes ? (
+                <SettingsRow label={view.why}>
+                  <Button
+                    label={CONNECTION_TEXTS.openIn("boxes")}
+                    icon="ChevronRight"
+                    onPress={() => nav.openTab("boxes")}
+                    theme={theme}
+                  />
+                </SettingsRow>
+              ) : (
+                <Notice text={view.why} theme={theme} />
+              )}
+            </AttentionCard>
+          ) : null}
+          {rows.length > 0 ? <List rows={rows} lines="strong" theme={theme} /> : null}
+        </View>
+      </Section>
+      {dialog?.kind === "newFolder" ? (
+        <NameModal
+          texts={FILES_TEXTS.newFolderDialog}
+          name=""
+          theme={theme}
+          close={close}
+          send={(name) => send({ does: "makeFolder", ...entryAt(into(dialog.at, name)) })}
+        />
+      ) : null}
+      {dialog?.kind === "rename" ? (
+        <NameModal
+          texts={FILES_TEXTS.renameDialog(folderName(dialog.target.at))}
+          name={dialog.target.at.path.at(-1)!}
+          renames
+          theme={theme}
+          close={close}
+          send={(to) => send({ does: "rename", ...entryAt(dialog.target.at), to })}
+          then={(name) => (inside(dialog.target) ? goTo(into(above(dialog.target.at)!, name)) : undefined)}
+        />
+      ) : null}
+      {dialog?.kind === "remove" ? (
+        <RemoveModal
+          entries={dialog.entries}
+          theme={theme}
+          close={close}
+          remove={() => removeAll(dialog.from, dialog.entries)}
+        />
+      ) : null}
+      {dialog?.kind === "pack" ? (
+        <NameModal
+          texts={FILES_TEXTS.packDialog(dialog.entries)}
+          name={archiveName(dialog.entries, dialog.at)}
+          theme={theme}
+          close={close}
+          send={(as) => send({ does: "pack", ...entryAt(dialog.at), entries: dialog.entries, as })}
+          then={() => setMarks(null)}
+        />
+      ) : null}
+      {dialog?.kind === "replace" ? (
+        <ReplaceModal
+          names={dialog.names}
+          theme={theme}
+          close={close}
+          replace={() => uploadAll(dialog.at, dialog.picked, dialog.names)}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+interface FilesModalProps {
+  theme: PluginTheme;
+  close(): void;
+}
+
+/** Asks for a name and sends it; why it was refused stands under the field, and the dialog stays. */
+function NameModal({
+  texts,
+  name,
+  renames = false,
+  theme,
+  close,
+  send,
+  then,
+}: FilesModalProps & {
+  texts: NameTexts;
+  name: string;
+  /** Whether `name` is what the thing is called now, so there is nothing to send while it stands. */
+  renames?: boolean;
+  send(name: string): Promise<string | null>;
+  then?(name: string): void;
+}) {
+  const [typed, setTyped] = useState(name);
+  const [error, setError] = useState<string | null>(null);
+  const { busy, send: submit } = useDialogWrite(close);
+  const same = typed === "" || (renames && typed === name);
+  const write = () => {
+    if (same) return;
+    const wrong = nameRefusal(typed);
+    if (wrong !== null) return setError(wrong);
+    submit(
+      async () => {
+        const refusal = await send(typed);
+        setError(refusal);
+        return refusal === null;
+      },
+      { then: () => then?.(typed) },
+    );
+  };
+  return (
+    <Dialog title={texts.title} close={close}>
+      <Field
+        theme={theme}
+        value={typed}
+        editable={!busy}
+        onChangeText={(text) => (setTyped(text), setError(null))}
+        onSubmitEditing={write}
+        accessibilityLabel={texts.label}
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoFocus
+        error={error !== null}
+      />
+      {error !== null ? <DialogText text={error} tone="wrong" theme={theme} /> : null}
+      <DialogButtons
+        confirm={texts.confirm}
+        disabled={same}
+        work={{ word: texts.working, now: busy }}
+        onConfirm={write}
+        close={close}
+        theme={theme}
+      />
+    </Dialog>
+  );
+}
+
+/** Every name a dialog asks about; many scroll by themselves, so its buttons stay in sight. */
+function Names({ label, names, theme }: { label: string; names: readonly string[]; theme: PluginTheme }) {
+  return (
+    <ScrollView style={{ maxHeight: DIALOG_NAMES }} nestedScrollEnabled>
+      <DialogFacts facts={[{ label, value: namesText(names) }]} stacked theme={theme} />
+    </ScrollView>
+  );
+}
+
+/** Asks before entries go for good; that they go, and what stayed, shows in the list. */
+function RemoveModal({ entries, theme, close, remove }: FilesModalProps & { entries: Marked[]; remove(): void }) {
+  const texts = FILES_TEXTS.removeDialog;
+  return (
+    <Dialog title={texts.title(entries)} close={close}>
+      <DialogText text={removeText(entries)} theme={theme} />
+      {entries.length === 1 ? null : (
+        <Names label={texts.names} names={entries.map(({ name }) => name)} theme={theme} />
+      )}
+      <DialogButtons
+        kind="delete"
+        confirm={texts.confirm}
+        onConfirm={() => (close(), remove())}
+        close={close}
+        theme={theme}
+      />
+    </Dialog>
+  );
+}
+
+/** Asks before uploads take the place of files that are there; the upload itself shows in the list. */
+function ReplaceModal({ names, theme, close, replace }: FilesModalProps & { names: string[]; replace(): void }) {
+  const texts = FILES_TEXTS.replaceDialog;
+  return (
+    <Dialog title={texts.title(names)} close={close}>
+      <DialogText text={texts.text(names)} theme={theme} />
+      {names.length === 1 ? null : <Names label={texts.names} names={names} theme={theme} />}
+      <DialogButtons
+        kind="delete"
+        confirm={texts.confirm}
+        onConfirm={() => (close(), replace())}
+        close={close}
+        theme={theme}
+      />
+    </Dialog>
+  );
+}

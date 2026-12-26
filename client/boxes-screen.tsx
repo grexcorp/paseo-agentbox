@@ -4,7 +4,7 @@ import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { ExternalLink, SettingsCard, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
-import type { BoxAction, BoxActionAnswer, HomeChoice } from "../shared/box-actions";
+import type { BoxAction, BoxActionAnswer, Forceable, HomeChoice } from "../shared/box-actions";
 import {
   boxGroupsDefinition,
   EMPTY_GROUPS,
@@ -12,6 +12,7 @@ import {
   type BoxGroups,
   type GroupsChange,
 } from "../shared/box-groups";
+import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
@@ -36,6 +37,7 @@ import {
   type MoveChoice,
 } from "./box-groups-dialogs";
 import { boxSent, useBoxList } from "./box-list";
+import { MemoryModal } from "./box-memory";
 import { BoxSettingsSection, useBoxSettings } from "./box-settings";
 import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import {
@@ -48,6 +50,7 @@ import {
   NO_TAB_STATE,
   openPreview,
   refusalOf,
+  forceDialog,
   setUpDialog,
   updateDialog,
   weeklyHint,
@@ -118,7 +121,22 @@ export function BoxesScreen(props: PluginSurfaceProps) {
 }
 
 type Dialog =
-  | Extract<RowAct, { kind: "create" | "setUp" | "delete" | "update" | "updateAll" | "move" | "image" | "clearGroups" }>
+  | Extract<
+      RowAct,
+      {
+        kind:
+          | "create"
+          | "setUp"
+          | "force"
+          | "delete"
+          | "update"
+          | "updateAll"
+          | "move"
+          | "memory"
+          | "image"
+          | "clearGroups";
+      }
+    >
   | { kind: "groups" }
   /** Box mode's setup, asked before it starts (what happens, the restart, the way back). */
   | { kind: "boxMode"; unit: string | null }
@@ -127,10 +145,14 @@ type Dialog =
 /** What the tab shows, read again together (the head's Check Again, and the setup's Try Again). */
 const BOXES_TAB_KEYS = [BOXES_KEY, SETUP_KEY, STATUS_KEY, CLAUDE_STATUS_KEY];
 
-/** Every button a row of the list may have, so each section's buttons are equally wide and none moves when its word changes. */
+/**
+ * Every button a row of the list may have, so each section's buttons are equally wide and none moves when its word changes.
+ * Not the rare and longest ones that force a box (B47): a list makes room for its rows' own words anyway, and always
+ * counted they would leave every row's quiet line less of a phone's width.
+ */
 const ROW_BUTTONS = [
   { label: BOX_TEXTS.start },
-  { label: BOX_TEXTS.stop },
+  { label: BOX_TEXTS.restart },
   { label: BOX_TEXTS.update },
   { label: BOX_TEXTS.create },
   { label: BOX_TEXTS.createAsk },
@@ -169,6 +191,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
   const folded = useDeviceSetting("collapsedGroups");
   const toast = useToast();
+  const nav = useNav();
   const claudeStatus = useClaudeStatus();
   const { projects, refs } = useTabProjects(host.id);
   const checks = useSetup();
@@ -191,13 +214,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     collapsed: collapsedIn(folded.value, host.id),
   };
   const boxSettings = useBoxSettings();
-  const view = boxesView(
-    projects,
-    answer,
-    tab,
-    groups,
-    boxSettings.saved.state === "read" ? boxSettings.saved.value.previews : null,
-  );
+  const boxesSet = boxSettings.saved.state === "read" ? boxSettings.saved.value : null;
+  const hostMemory = answer.state === "read" ? answer.value.memory.host : null;
+  const view = boxesView(projects, answer, tab, groups, boxesSet);
   const setup = setupView(checks.answer, answer, asked);
   const settings = claudeSettings.status === "ready" && claudeSettings.values ? claudeSettings.values : null;
   const usage = claudeStatus.data ?? null;
@@ -294,6 +313,15 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     await queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
     noteAsked("boxMode", false, refusal);
   }
+  /** The next read says what the running boxes made of a new memory limit (B44). */
+  const readMemory = () => void queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
+  /** Saves the memory limit of one box; says so when it could not. Answers true once it is written. */
+  const changeMemory = async (change: (saved: BoxSettings) => BoxSettings): Promise<boolean> => {
+    const ok = await boxSettings.update(change);
+    if (ok) readMemory();
+    else toast.error(BOX_TEXTS.settings.notSaved);
+    return ok;
+  };
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   const readGroups = async () => {
     setGroupsAgain(true);
@@ -329,6 +357,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     if (does.kind === "ask") return void ask(does.input);
     if (does.kind === "readGroups") return void readGroups();
     if (does.kind === "preview") return void showPreview(does.name, does.link);
+    if (does.kind === "files") return nav.openFiles(does.name);
     return setDialog(does);
   };
   const actionOf = ({ label, act: does }: RowButton): RowAction => ({
@@ -447,7 +476,13 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
           theme={theme}
         />
       </View>
-      <BoxSettingsSection {...boxSettings} updatesHint={(updates) => weeklyHint(updates, answer)} theme={theme} />
+      <BoxSettingsSection
+        {...boxSettings}
+        updatesHint={(updates) => weeklyHint(updates, answer)}
+        hostMemory={hostMemory}
+        memorySaved={readMemory}
+        theme={theme}
+      />
       {dialog?.kind === "create" ? (
         <CreateModal
           key={dialog.home.name}
@@ -460,6 +495,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       ) : null}
       {dialog?.kind === "setUp" ? (
         <SetUpModal name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
+      ) : null}
+      {dialog?.kind === "force" ? (
+        <ForceModal action={dialog.action} name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
       ) : null}
       {dialog?.kind === "update" || dialog?.kind === "updateAll" ? (
         <UpdateModal
@@ -482,6 +520,18 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
           close={close}
           apply={changeGroups}
           onEdit={() => setDialog({ kind: "groups" })}
+        />
+      ) : null}
+      {dialog?.kind === "memory" && boxesSet !== null ? (
+        <MemoryModal
+          key={dialog.name}
+          name={dialog.name}
+          title={dialog.title}
+          settings={boxesSet}
+          host={hostMemory}
+          apply={changeMemory}
+          close={close}
+          theme={theme}
         />
       ) : null}
       {dialog?.kind === "groups" && saved !== null ? (
@@ -605,6 +655,24 @@ function CreateModal({ project, home, theme, close, send }: ModalProps & { proje
 /** Set Up Again: what happens, then Cancel or the verb; sends the request of the dialog shown. */
 function SetUpModal({ name, theme, close, send }: ModalProps & { name: string }) {
   const dialog = setUpDialog(name);
+  if (dialog === null) return null;
+  return (
+    <Dialog title={dialog.title} close={close}>
+      <DialogText text={dialog.text} theme={theme} />
+      <DialogFacts facts={dialog.facts} theme={theme} />
+      <DialogButtons
+        confirm={dialog.confirm}
+        onConfirm={() => (close(), send(dialog.request))}
+        close={close}
+        theme={theme}
+      />
+    </Dialog>
+  );
+}
+
+/** Force Stop or Force Restart: what ends with the box and what stays, then Cancel or the verb (B47). */
+function ForceModal({ action, name, theme, close, send }: ModalProps & { action: Forceable; name: string }) {
+  const dialog = forceDialog(action, name);
   if (dialog === null) return null;
   return (
     <Dialog title={dialog.title} close={close}>

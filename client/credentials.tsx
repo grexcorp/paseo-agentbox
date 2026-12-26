@@ -223,7 +223,7 @@ export const SETTING_TEXTS = {
   },
   caFile: {
     title: "Proxy CA file, as agents see it",
-    hint: "Empty: fetched from the proxy. A path here is not checked.",
+    hint: "Empty: fetched from the proxy. A path here isn't checked.",
     placeholder: "e.g. /etc/ssl/proxy-ca.pem",
   },
   clientIdFile: {
@@ -366,7 +366,7 @@ function useUnrevoked() {
     (n: number) => {
       if (n > 0) {
         toast.error(
-          `${n === 1 ? "1 session" : `${n} sessions`} of the old credentials could not be revoked and stay valid until they expire. Revoke them in the Agent Vault project in Infisical.`,
+          `${n === 1 ? "1 session" : `${n} sessions`} of the old credentials couldn't be revoked and stay valid until they expire. Revoke them in the Agent Vault project in Infisical.`,
         );
       }
     },

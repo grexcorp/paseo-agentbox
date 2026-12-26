@@ -129,6 +129,9 @@ export const MORE_BLEED = 8;
 /** A page narrower than this is a phone's: a row or More line with a pill puts the pill on a line of its own. */
 export const PHONE_MAX = 600;
 
+/** How high the names a dialog asks about stand before they scroll by themselves: its buttons stay in sight. */
+export const DIALOG_NAMES = 220;
+
 /**
  * A project's mark before its name (`ProjectMark` in `client/visuals.tsx`): Paseo's project icon at `size` (at scale 1,
  * drawn at `px` of it), and the gap between it and the name. One constant, so the icon and every layout that makes
