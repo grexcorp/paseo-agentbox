@@ -29,12 +29,14 @@ const BUNDLES_INFO =
   "Under Single services you can pick parts of a bundle instead. The bar on each card's top edge fills with the share of the bundle that is assigned.";
 
 const REVOKE_INFO =
-  "Changes apply right away and revoke the project's sessions. Running agents and terminals lose access " +
-  "within about a minute and need a restart; new starts get the new services.";
+  "Changes apply right away. Agents and terminals that run keep their access when you add a service; they get it once " +
+  "reopened, new starts at once. Taking out a service they have revokes their session: they lose access within about a " +
+  "minute. Agents get another session once idle, terminals once reopened.";
 
 const DEFAULTS_INFO =
-  "Changes apply right away and revoke the sessions of every project that follows the defaults. Their running " +
-  "agents and terminals lose access within about a minute and need a restart.";
+  "Changes apply right away in every project that follows the defaults. Agents and terminals that run there keep their " +
+  "access when you add a service; they get it once reopened, new starts at once. Taking out a service they have revokes " +
+  "their session: they lose access within about a minute. Agents get another session once idle, terminals once reopened.";
 
 /**
  * The one-line summary; without a readable catalog it lists the entries as they are stored. A list of summaries passes
@@ -188,7 +190,7 @@ export function ProjectServicesEditor({
         <SettingsCard>
           <SettingsRow
             label="Assigned"
-            hint={[summary, path, "Changes revoke this project's sessions; running agents then need a restart."]
+            hint={[summary, path, "Taking a service out ends the access of running agents, adding one doesn't"]
               .filter(Boolean)
               .join("\n")}
           />

@@ -17,17 +17,40 @@
 - **Reuse and renewal:** one session per project is reused. When less than half of its lifetime is left, a new
   one is fetched in the background for the following launches; the old one stays valid until it expires. While a session is
   reused, launches get exactly the same variables. A restart of the plugin ends all sessions ([Limits](limits.md)).
-- **Revocation:** when a project's assignment changes (in the settings or the panel), from the panel's
-  *Revoke*, when the plugin stops, and at start for sessions an earlier run of this host left behind (for example after the daemon was killed).
-  A session that holds a service the assignment no longer reaches, such as one taken out of a whole bundle in
-  Infisical, is revoked once the plugin has read the service list again. *Revoke* waits for the project's own
+- **Revocation:** when a service a session holds is taken out of the project's assignment (in the settings or the
+  panel), from the panel's *Revoke*, when the plugin stops, and at start for sessions an earlier run of this host left behind (for example after the daemon was killed).
+  Taking a service out of a whole bundle in Infisical counts too, once the plugin has read the service list again; so
+  does choosing a single service for the host of a bundle's service, which that choice puts out (switching one service
+  of a bundle off makes the rest of that bundle single services). Adding a service or a bundle revokes nothing.
+  *Revoke* waits for the project's own
   session requests under way and does not hold up launches of other projects; a stop and a change of the
   connection or the credentials wait for every launch under way. Either way, sessions those launches fetch are
   revoked too. When credentials are replaced or deleted while Infisical cannot be reached, the app says how many
   sessions stay valid.
-- **Running agents:** variables only apply at launch. After a change or expiry, running agents and terminals
-  of the project lose access within about a minute. The panel then shows *Restart needed* with a button that
-  reopens the project's agents (this interrupts a running step). Reopen terminals yourself.
+- **Running agents:** variables only apply at launch, and Infisical can't add a service to a session. After a service
+  was added, running agents and terminals keep the access they have; the next start gets the new service, and the panel
+  shows *New services* with a button that reopens the agents started before, once a session with those services is
+  there; when none can be fetched it says why and the agents run on. After a revocation or expiry, running
+  agents and terminals of the project lose access within about a minute. An agent at rest then gets another session by
+  itself, one at work as soon as its turn has ended (after a failed turn once someone has looked at the chat); the panel shows *Access ended* until then. *Reopen Agents* there
+  doesn't wait: it interrupts a running step. A background agent changes over when Paseo ends its process after an hour
+  without work (not with `agents.idleRuntimeCleanup` off in Paseo's config), or with *Reopen Agents*. After *Revoke* they stay without access until you press it or their
+  process starts again; the panel shows *Restart needed*. Reopen terminals yourself.
+- **How an agent changes over:** Claude's process is ended, and Paseo starts another with your next message; the chat stays
+  open. Every start of an agent's process asks the plugin for the session of that moment, also after its box was
+  restarted. Chats with other providers are reloaded by Paseo. A message sent just as the process ends has to be sent
+  again. A wakeup Claude planned for itself ends with its process.
+- **A session the proxy refuses:** the plugin asks the proxy about a session before a start reuses it, and every 5 minutes
+  about those in use. One that is refused, whoever ended it, is replaced. When the proxy refuses the next one too, the
+  panel says to check in Infisical which Agent Vault project the proxy belongs to, and an hour later another is tried.
+- **New session on request:** *Renew* in the panel's row *Session in use* fetches a new session, and the agents change over
+  to it once they rest. The old one stays valid until it expires, as terminals and commands may still use it. To end it at
+  once, press *Revoke*.
+- <a id="sessions-in-the-log"></a>**Sessions in the log:** the plugin log names each session by its ID, never its token.
+  `fetched session <id> of project <p> for its starts (… sessionKey <key> in the proxy's log)` when it is fetched, with the
+  name the proxy's log has for it; `for one Git command` for the short ones of pull, push and fetch in box mode;
+  `agent <a> (<reason>) starts with session <id> of project <p> (new)` or `(reused)` at each start, with the reason
+  `its process` for the starts of the process in the open chat; `session <id> of project <p> ended: <why>` at its end.
 - **Display:** a badge *Blocked* on the row of a workspace that came from a fork's change request and is not allowed
   yet, while its project has services (read from the saved settings and the workspace's metadata only), and session
   state, errors and services that are no longer granted in the panel.
@@ -127,6 +150,7 @@ agent gets a badge; the plugin reads them again every 10 seconds until it can.
 | `AGENT_VAULT_PROXY` | The proxy URL with `x-agent-vault:<token>@` in it |
 | `INFISICAL_AGENT_VAULT_URL` | The same, under the name Infisical's own agent skill expects |
 | `AGENT_VAULT_CA_FILE` | The proxy CA: the path set under *Proxy CA*, else the file fetched from the proxy |
+| `AGENTBOX_SERVICES` | The names of the session's services, separated by commas |
 | `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` | Per Git address whose host a service in the session covers: `http.<address>.proxy`, `http.<address>.sslCAInfo` and `http.<address>.proxyAuthMethod=basic`. Numbering continues after an existing `GIT_CONFIG_COUNT`, so entries set by others stay intact. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy`, `http_proxy`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `GIT_SSL_CAINFO` | Only with *Also set as general proxy* |
 | `NO_PROXY`, `no_proxy` | Only with *Also set as general proxy*, in a built-in box: always `127.0.0.1,localhost,::1`, the box's own servers |
@@ -174,6 +198,8 @@ Paseo does not remove it when you uninstall the plugin.
   *Create Box* took a copy over, until *Delete Box* with its chats removes both. `boxes/<name>/home-removed/` is what a
   *Delete Box* cut off midway left; the next one removes it. While a copy is made it lies in the box homes' folder as
   `.taking-over-<name>`.
+- `starts.sock`: the socket where the starters of agents ask for the session of each start, and `starts.key` (mode 600),
+  the key of the tickets they show there ([Security](security.md#sessions-of-an-agents-later-starts)).
 - `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock, one file per session the own starter holds
   and one while *Stop*, *Restart* or *Delete* runs or *Set Up Again* swaps the container (at that swap and at *Restart* with
   the word `swap`), each with its

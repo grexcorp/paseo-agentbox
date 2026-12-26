@@ -27,7 +27,7 @@ The plugin refuses other content in credential files the user manages (`server/c
 | Catalog | `GET /api/v1/agent-vault/services?projectId&limit&offset` | `limit` 1 to 100 (default 20), `{services, totalCount}`; a service has `name`, `type` (`http`, `mcp`, `postgres`, `mysql`, `ssh`), `hostPattern`, `allowedMethods`, `allowedPathPrefixes`, `accessBundles[{id,name}]`; no secret values |
 | Session | `POST /api/v1/agent-vault/sessions` `{projectId, services, ttl, label, metadata}` | `{session:{id, token, expiresAt, createdAt, services[{name,…}]}}`; the token (`agv_…`) is returned only here. `ttl` like `24h`, at least 1 minute. `label` up to 128 characters. `metadata` up to 20 string pairs, keys without `=`. No proxy URL in the answer. |
 | Own sessions | `GET /api/v1/agent-vault/sessions?projectId&scope=mine&status=active&metadata=key=value` | `scope=mine` lists the calling identity's sessions; the answer is `{sessions, totalCount}` (live checked 2026-12-02). `metadata` repeats for more pairs, all must match. `scope=all` needs more than Member. |
-| Revoke | `POST /api/v1/agent-vault/sessions/{id}/revoke` | `{session:{id, status:"revoked", …}}` (live checked 2026-12-02). Idempotent; a member may revoke its own sessions |
+| Revoke | `POST /api/v1/agent-vault/sessions/{id}/revoke` | `{session:{id, status:"revoked", …}}` (live checked 2026-12-02). Idempotent; a member may revoke its own sessions. These are all calls on a session Infisical documents: none adds a service to one or takes one out |
 
 ## Errors when fetching a session
 
@@ -49,4 +49,12 @@ The session request is all or nothing. Error bodies are `{reqId, statusCode, mes
   session covers gets `403` with `X-Agent-Vault-Error: host_not_allowed`.
 - A revoked session was refused about 36 seconds after the revocation in our test: the `CONNECT` itself gets
   `403` with `X-Agent-Vault-Error: session_invalid`. The proxy rechecks sessions once per poll interval,
-  60 seconds by default.
+  60 seconds by default. It remembers a refusal for 5 seconds.
+- `session_invalid` also means expired, or of another Agent Vault project than the proxy's. `host_not_allowed` comes only
+  for a session it accepts.
+- A `CONNECT` to Infisical's own host asks about a session without calling a service (`server/proxy-session.ts`), as
+  Infisical's CLI does. For that host a refused session gets `200` with `X-Agent-Vault-Decision: blocked` and
+  `X-Agent-Vault-Error: session_invalid`, and no error header when it is accepted. So the header decides, not the status
+  (read in the proxy's code).
+- Its log names a session it refuses by `sessionKey`, the first 16 hex digits of the token's SHA-256, not by its ID. The
+  plugin's log has both ([Sessions in the log](reference.md#sessions-in-the-log)).
