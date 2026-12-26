@@ -725,8 +725,8 @@ BM28).
 The launches' CA file
 a setting names is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
 certificates read from it (`server/ca-file.ts`), each parsed and written anew. The file is read where it really lies
-(links resolved), without following a link; one with anything but readable certificates, comments (`#`) and empty lines
-(a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
+(links resolved), without following a link. Text between the certificates is passed over, as in curl's `cacert.pem` and the output of
+`openssl x509 -text`; one with a block that is no readable certificate (a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
 plugin's data folder, gives the box no CA, with a log line that says why and never what the file holds. Outside box mode
 the certificates are written to `box-proxy-ca.pem` (0644) in the data folder, which the box mounts read-only on the CA
 file's path; a copy that can't be written ends the job `failed` as *could not start* (at *Set Up Again* with the box left
@@ -900,12 +900,14 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   helper runs" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a socket reached through a link into Paseo's home or a data root gives no folder for the CA's copy,
   already at the first Create Box" (`test/built-in-boxes.test.ts`)
-- "B29 box mode: a CA file larger than 64 KiB, without a certificate, with other text, or a FIFO, is not copied and the
+- "B29 box mode: a CA file larger than 64 KiB, without a certificate, with another block, or a FIFO, is not copied and the
   box gets none" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: a CA file reached through a link is copied from where it really lies, and refused when that lies
   where a box writes" (`test/built-in-boxes.test.ts`)
 - "B29: a CA setting that names another file of the host brings nothing of it into a box, in box mode and outside it"
   (`test/built-in-boxes.test.ts`)
+- "B29: a CA file with text between its certificates, as curl's cacert.pem and openssl x509 -text have it, gives the box
+  exactly its certificates" (`test/built-in-boxes.test.ts`)
 - "B29: of a CA file a box gets only its certificates, written anew, without its comments; outside box mode as a copy in
   the data folder" (`test/built-in-boxes.test.ts`)
 - "B29: a CA setting that names a file in the plugin's data folder, also through a link, gives the box no CA"

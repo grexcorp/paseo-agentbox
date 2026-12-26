@@ -23,7 +23,7 @@ export type CaFileNow = CaFile | "missing" | null;
 type Certificates = { ok: true; pem: string } | { ok: false; why: LogText };
 
 const no = (why: LogText): Certificates => ({ ok: false, why });
-const OTHER = logLine`holds something other than readable certificates, comments and empty lines`;
+const OTHER = logLine`holds a block that is no readable certificate`;
 
 /**
  * Reads the CA file `file` of at most `maxBytes`, opened without following a link and without waiting on a FIFO. A
@@ -54,7 +54,10 @@ export async function readCertificates(file: string, maxBytes: number): Promise<
   }
 }
 
-/** The certificates in `text`, each parsed and written anew; anything else but comments (`#`) and empty lines refuses it. */
+/**
+ * The certificates in `text`, each parsed and written anew. Text between them is passed over, as many bundles name each
+ * certificate there. A block of another kind, such as a private key, or one that doesn't parse refuses the whole file.
+ */
 function certificatesOf(text: string): Certificates {
   const pems: string[] = [];
   let block: string[] | null = null;
@@ -62,7 +65,7 @@ function certificatesOf(text: string): Certificates {
     const line = raw.trim();
     if (block === null) {
       if (line === "-----BEGIN CERTIFICATE-----") block = [line];
-      else if (line !== "" && !line.startsWith("#")) return no(OTHER);
+      else if (/-----(?:BEGIN|END)/.test(line)) return no(OTHER);
       continue;
     }
     block.push(line);
