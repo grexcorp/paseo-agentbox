@@ -88,12 +88,15 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
   answered after it is dropped, with its error", "a tab's own read of the service list that began before Check Again does
   not take the place of what that read anew", "a Check Again whose answer comes late takes no place of a list the tab
   read meanwhile, whether that one is there already or still on its way", "the list the plugin still had takes no place
-  of what Check Again read, also when the tab asked for it meanwhile" (`test/read-again.test.ts`), "the answer of a press takes the place of a tab's
-  read in one place only, which looks whether another read began meanwhile" (`test/client.tree.test.ts`)
+  of what Check Again read, also when the tab asked for it meanwhile", "Check Again in a tab that has no list yet: an
+  answer of its own read that is still on its way does not take the place of what the plugin says then"
+  (`test/read-again.test.ts`), "the answer of a press takes the place of a tab's read in one place only, which looks
+  whether another read began meanwhile" (`test/client.tree.test.ts`)
 - The Claude accounts settings and checks: "C16: of two changes the one saved last counts, also when the read of the
   earlier one answers after its own" (`test/settings-retry.test.ts`), "C1: a check counts only for the gateway address it
   ran for: with another one set meanwhile, that one is checked and the old answer is dropped", "C1: a dropped
-  answer has the other address checked only when nobody did meanwhile", "C1: once the gateway address changes no check of
+  answer has the other address checked only when nobody did meanwhile", "C1: a gateway address set while the other
+  accounts are checked with the agent's model does not leave the agent at its limit without a word", "C1: once the gateway address changes no check of
   the one before counts, general or with a model, also after a restart; the new one is asked at once while the timed
   checks are on" (`test/claude.plugin.test.ts`)
 - The field lock on the settings screen has no automated test

@@ -123,9 +123,11 @@ export async function showAnew<T>(
   });
   const answer = await read().finally(end);
   if (!counts()) return;
-  if (meanwhile) return client.refetchQueries({ queryKey, exact: true }, { throwOnError: true });
+  // Also one that began meanwhile: a tab without an answer so far would join it instead of asking once more.
   await client.cancelQueries({ queryKey, exact: true });
-  if (counts()) client.setQueryData(queryKey, answer);
+  if (!counts()) return;
+  if (meanwhile) return client.refetchQueries({ queryKey, exact: true }, { throwOnError: true });
+  client.setQueryData(queryKey, answer);
 }
 
 /** The number of the latest read of the service list anew, per client; only that one is shown. */
@@ -151,7 +153,7 @@ export async function readCatalogAnew(client: QueryClient, read: () => Promise<C
 /**
  * Reads every shown query under `keys` again and ends once each has answered, also one that failed (`readFailed`). The
  * daemon answers the service list of the last minute unless asked anew (`readCatalog`); when that fails, the list is
- * asked for as the tabs do, so the query holds the error. The daemon may well answer that, with the list it still has:
+ * asked for as the tabs do, so the query holds the error. The daemon may well answer that, with the list from before:
  * then this answers when that one was read, as it is not what the press asked for; else null.
  */
 export async function readAgain(
@@ -160,11 +162,13 @@ export async function readAgain(
   readCatalog: () => Promise<CatalogResult>,
 ): Promise<number | null> {
   let kept: number | null = null;
+  const before = oldestRead(client, [CATALOG_KEY]);
   await Promise.all(
     keys.map(async (queryKey) => {
       if (queryKey === CATALOG_KEY && (await readCatalogAnew(client, readCatalog)) === null) return;
       await client.invalidateQueries({ queryKey });
-      if (queryKey === CATALOG_KEY) kept = oldestRead(client, [CATALOG_KEY]);
+      // Another list than before: the daemon read it, though its answer to the press was lost.
+      if (queryKey === CATALOG_KEY && oldestRead(client, [CATALOG_KEY]) === before) kept = before;
     }),
   );
   return kept;

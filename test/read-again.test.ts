@@ -322,6 +322,38 @@ test("the list the plugin still had takes no place of what Check Again read, als
   }
 });
 
+test("Check Again in a tab that has no list yet: an answer of its own read that is still on its way does not take the place of what the plugin says then", async () => {
+  const client = new QueryClient();
+  const plugin = { has: list("before") };
+  let read!: () => void;
+  const again = readAgain(client, [CATALOG_KEY], () => new Promise((resolve) => (read = () => resolve(plugin.has))));
+  const tab = listTab(client, plugin);
+  plugin.has = list("fresh");
+  read();
+  await until(() => tab.asked() === 2, "the plugin asked once more");
+  tab.arrives();
+  await again;
+  assert.deepEqual(tab.shown, ["fresh"]);
+  tab.close();
+  client.clear();
+});
+
+test("Check Again whose answer is lost, though the plugin read the list, says nothing of a failure beside that list", async () => {
+  const client = new QueryClient();
+  const plugin = { has: list("before") };
+  const tab = listTab(client, plugin);
+  tab.arrives();
+  await until(() => tab.shown.length === 1, "the first list");
+  plugin.has = { ...list("fresh"), fetchedAt: "2026-12-23T12:01:00.000Z" };
+  const again = readAgain(client, [CATALOG_KEY], () => Promise.reject(new Error("the connection dropped")));
+  await until(() => tab.asked() === 2, "the plugin asked as the tab does");
+  tab.arrives();
+  assert.equal(readFailed(client, [CATALOG_KEY], await again), false);
+  assert.deepEqual(tab.shown, ["before", "fresh"]);
+  tab.close();
+  client.clear();
+});
+
 test("Check Again says that not everything could be read when it never reached the plugin, also where the list from before comes back; until another list is there", async () => {
   const client = new QueryClient();
   const plugin = { has: list("before") };
