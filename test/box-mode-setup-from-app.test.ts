@@ -131,11 +131,15 @@ test("B175: a setup killed before it had its files in LIB begins anew at the nex
     const args = onArgs(m);
     const dir = join(m.dir, "runtime");
     mkdirSync(dir);
-    // `cp` and `ln` wait here for the kill, so it comes at a known step: before the files are copied, or right after.
+    // `cp` and `ln` wait here for the kill, so it comes at a known step: before the files are copied, or right after. The
+    // `ln` of a check before that, the probe whether two folders are one mount, goes through.
     const slow = join(m.dir, "slow");
     mkdirSync(slow);
     const tool = again === 0 ? "cp" : "ln";
-    executable(join(slow, tool), `#!/bin/sh\n: >"${dir}/waits"\nwhile :; do sleep 0.05; done\n`);
+    executable(
+      join(slow, tool),
+      `#!/bin/sh\ncase "$*" in *box-mode-probe-*) exec env PATH="${m.env.PATH}" ${tool} "$@" ;; esac\n: >"${dir}/waits"\nwhile :; do sleep 0.05; done\n`,
+    );
     const env = { ...m.env, PATH: `${slow}:${m.env.PATH}`, RUNTIME_DIRECTORY: dir };
     const child = spawn("/bin/sh", [WRAPPER, ...args], { env, detached: true, stdio: "ignore" });
     const ended = new Promise((done) => child.once("exit", done));
