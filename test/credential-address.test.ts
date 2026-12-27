@@ -311,13 +311,15 @@ test("a folder that is a link only while the files in it are opened leads to not
   // afterwards never meets the link.
   const original = fsp.open;
   let swaps = 0;
-  let pair: { opened: number; back: PromiseWithResolvers<void> } | null = null;
+  let pair: { opened: number; back: Promise<void>; isBack: () => void } | null = null;
   const swapping = async (...args: Parameters<typeof original>) => {
     if (!String(args[0]).startsWith(folder)) return original(...args);
     if (pair === null) {
       renameSync(folder, `${folder}-aside`);
       symlinkSync(dir, folder);
-      pair = { opened: 0, back: Promise.withResolvers<void>() };
+      let isBack = () => {};
+      const back = new Promise<void>((resolve) => (isBack = resolve));
+      pair = { opened: 0, back, isBack };
     }
     const mine = pair;
     const handle = await original(...args);
@@ -326,9 +328,9 @@ test("a folder that is a link only while the files in it are opened leads to not
       renameSync(`${folder}-aside`, folder);
       pair = null;
       swaps++;
-      mine.back.resolve();
+      mine.isBack();
     }
-    await mine.back.promise;
+    await mine.back;
     return handle;
   };
   (fsp as { open: unknown }).open = swapping;
