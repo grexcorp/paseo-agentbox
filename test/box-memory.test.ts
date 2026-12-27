@@ -51,8 +51,9 @@ interface Running {
   uses: number;
   /** Bytes they share. */
   shared?: number;
-  /** Bytes of both that Linux swapped out. */
-  swapped?: number | null;
+  /** Bytes of both that Linux swapped out, and how many of them stand in memory too, read back. */
+  swapped?: number | null | "unread";
+  readBack?: number;
   limit: number;
   /** How many of its programs the kernel ended, null when it does not say. */
   ended?: number | null;
@@ -403,11 +404,25 @@ test("B44: what Linux swapped out of a box counts for whether a lower limit fits
   const w = looks({ web }, all(6));
   await w.save(all(2));
   assert.deepEqual(w.updates(), []);
-  assert.match(await w.line("web"), /^Up to 6 GB for now: with 5 GB in use, .* once it uses less than 1\.6 GB/);
+  assert.match(
+    await w.line("web"),
+    /^Up to 6 GB for now: with 5 GB in use, 4 GB of it swapped out, .* once it uses less than 1\.6 GB/,
+  );
+  // It can't be read: the box keeps its limit, as when any other number is missing.
+  web.swapped = "unread";
+  await w.pass(MEMORY_LOOK_MS);
+  assert.deepEqual(w.updates(), []);
   // A kernel that does not count it, as without swap: only what is in memory is known.
   web.swapped = null;
   await w.pass(MEMORY_LOOK_MS);
   assert.deepEqual(w.updates(), [[...podmanMemoryArgv("web", 2)]]);
+});
+
+test("B44: what Linux swapped out of a box and read back since counts once, though the kernel counts it in memory and in the swap", async () => {
+  const web: Running = { uses: 2 * GB, swapped: 1.5 * GB, readBack: 1.5 * GB, limit: 6 * GB };
+  const w = looks({ web }, all(6));
+  await w.save(all(4));
+  assert.deepEqual(w.updates(), [[...podmanMemoryArgv("web", 4)]]);
 });
 
 test("B246: whatever is chosen and used, no box gets a limit it does not fit in, and after a look the answer says of each running box whether it has its limit, and why not", async () => {

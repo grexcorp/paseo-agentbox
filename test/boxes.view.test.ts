@@ -554,9 +554,14 @@ test("B246: an opened row says how much memory its box may use, and of a running
   };
   const set = (memory: BoxMemory, ownMemory: Record<string, BoxMemory> = {}): BoxSettings =>
     boxSettingsSchema.parse({ memory, ownMemory });
-  const web = (has: number, uses: number, refused: BoxMemory | null = null): RunningMemory[] => [
+  const web = (has: number, uses: number, refused: BoxMemory | null = null, swapped?: number): RunningMemory[] => [
     { name: "research", now: { has: 2 * GB, uses: GB }, refused: 4, ranOut: null },
-    { name: "web-shop", now: { has: has * GB, uses: uses * GB }, refused, ranOut: null },
+    {
+      name: "web-shop",
+      now: { has: has * GB, uses: uses * GB, ...(swapped === undefined ? {} : { swapped: swapped * GB }) },
+      refused,
+      ranOut: null,
+    },
   ];
   const acts = [{ kind: "memory", name: "web-shop", title: "Web shop" }];
   assert.deepEqual(says(set(6), web(6, 1)), { line: ["Up to 6 GB"], acts });
@@ -570,6 +575,13 @@ test("B246: an opened row says how much memory its box may use, and of a running
   assert.deepEqual(says(set(6)).line, ["Up to 6 GB"]);
   assert.deepEqual(says(set(4), web(6, 5.23, 4)).line, [
     "Up to 6 GB for now: with 5.2 GB in use, the box is too full for 4 GB. It gets 4 GB by itself once it uses less than 3.2 GB, such as after a restart.",
+  ]);
+  // The Resources screen shows only what is in memory, so the line names the rest; none for less than a tenth of a GB.
+  assert.deepEqual(says(set(2), web(4, 7, null, 3.5)).line, [
+    "Up to 4 GB for now: with 7 GB in use, 3.5 GB of it swapped out, the box is too full for 2 GB. It gets 2 GB by itself once it uses less than 1.6 GB, such as after a restart.",
+  ]);
+  assert.deepEqual(says(set(2), web(4, 7, null, 0.04)).line, [
+    "Up to 4 GB for now: with 7 GB in use, the box is too full for 2 GB. It gets 2 GB by itself once it uses less than 1.6 GB, such as after a restart.",
   ]);
   assert.deepEqual(says(set(4), web(6, 1, 4)).line, [
     "Up to 6 GB for now: Podman couldn't change the running box. Choose Set Up Again… to get 4 GB.",

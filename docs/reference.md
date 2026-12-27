@@ -559,7 +559,7 @@ the *Boxes* tab.
   dots move, the more its processor works. A narrower window has the boxes at one side, a phone has them under the host,
   without lines. With the system's Reduce Motion on, the dots stand.
 - **Memory** is what programs hold and what they share, such as a database's buffers. Files that the system only keeps in
-  memory to read them faster don't count, as it gives those back by itself; other tools may count differently. A box's bars
+  memory to read them faster don't count, as it gives those back by itself, nor does what Linux swapped out to the disk; other tools may count differently. A box's bars
   reach the top at its limit, the host's when nothing is left. The host's bars show the boxes' part apart from everything
   else; one drawn as an outline is of a time in which that part is not known, as while a box starts or stops.
 - **Processor** is how many cores are busy, as a mean over the last 2 seconds. The bars of all boxes share one scale, so a higher bar is a busier box.

@@ -292,9 +292,9 @@ export const BOX_TEXTS = {
     size: (gb: number) => `${gb} GB`,
     upTo: (gb: number) => `Up to ${gb} GB`,
     ownUpTo: (gb: number) => `Up to ${gb} GB, set for this box`,
-    /** The running box uses too much for its new limit, a lower one, which it gets below `fits`. */
-    inUse: (has: string, gb: number, uses: string, fits: string) =>
-      `Up to ${has} for now: with ${uses} in use, the box is too full for ${gb} GB. It gets ${gb} GB by itself once it uses less than ${fits}, such as after a restart.`,
+    /** The running box uses too much for its new limit, a lower one, which it gets below `fits`; `swapped` out of `uses`, or null. */
+    inUse: (has: string, gb: number, uses: string, swapped: string | null, fits: string) =>
+      `Up to ${has} for now: with ${uses} in use${swapped === null ? "" : `, ${swapped} of it swapped out`}, the box is too full for ${gb} GB. It gets ${gb} GB by itself once it uses less than ${fits}, such as after a restart.`,
     /** Podman did not change the running box. */
     refused: (has: string, gb: number) =>
       `Up to ${has} for now: Podman couldn't change the running box. Choose Set Up Again… to get ${gb} GB.`,

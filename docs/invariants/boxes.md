@@ -1812,7 +1812,8 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
   With nothing left to do there is no look.
   Looks never overlap, and one asked for during another sees what was saved since.
 - **Never too low.** A lower number is given only to a box that uses at most `MEMORY_FITS` of it, as the kernel ends programs of a box over its limit; until then the box keeps the one it has.
-  What a box uses is what its programs hold: their own memory and what they share, such as a database's buffers, also what Linux swapped out of it (`memory.swap.current`).
+  What a box uses is what its programs hold: their own memory and what they share, such as a database's buffers, also what Linux swapped out of it (`memory.swap.current`, without what it read back since, `swapcached`, which is in memory too).
+  A kernel that doesn't count the swap has no such file: then only what is in memory counts.
   Files the kernel keeps in memory to read them faster don't count, it gives those back by itself.
   A box whose numbers can't be read keeps its limit, and holds up no other: where Podman ends at one box without a word about any, each half of them is asked about alone, down to that box, with `CGROUP_CALLS` calls at most.
 - **The other limits stay.** The same call names the limit of the processes, which Podman before 5.4 otherwise sets back to its own.
@@ -1852,7 +1853,8 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
 - "B246: an opened row says how much memory its box may use, and of a running box that does not have it what it has and what
   comes next; nothing while the settings are not read", "B246: the limits to choose from end at the host's memory, but the
   one chosen stays; the dialog starts at the box's own choice and saves only that box's" (`test/boxes.view.test.ts`)
-- "B44: what Linux swapped out of a box counts for whether a lower limit fits, as its programs hold it still"
+- "B44: what Linux swapped out of a box counts for whether a lower limit fits, as its programs hold it still", "B44: what
+  Linux swapped out of a box and read back since counts once, though the kernel counts it in memory and in the swap"
   (`test/box-memory.test.ts`)
 - "B44: programs the kernel ended in a box as memory ran out are counted since its start, and news for a day; where the
   kernel does not say, neither does the answer", "B44: a box started again counts from nothing, also when as many programs

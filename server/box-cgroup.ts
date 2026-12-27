@@ -25,7 +25,10 @@ export interface BoxUse {
    * Without the files the kernel keeps in memory to read them faster, which it drops by itself.
    */
   uses: number;
-  /** The bytes its programs hold besides, which Linux swapped out of memory; 0 where the kernel doesn't say. */
+  /**
+   * The bytes its programs hold besides, which Linux swapped out of memory; 0 where the kernel doesn't count them. What was
+   * read back may keep its copy there (`swapcached`): it is in memory, so it counts in `uses` alone.
+   */
   swapped: number;
   /** The most it may use, in bytes; null without a limit. */
   limit: number | null;
@@ -79,7 +82,11 @@ export async function readBoxUse(group: string, root: string = CGROUP_ROOT): Pro
   try {
     const began = await number();
     const events = text("memory.events").catch(() => "");
-    const swap = text("memory.swap.current").catch(() => "");
+    // Only a kernel that doesn't count it has no such file; one that can't be read is a number that is missing.
+    const swap = text("memory.swap.current").catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return "0";
+      throw error;
+    });
     const files = [text("memory.stat"), text("memory.max"), text("cpu.stat"), events, swap] as const;
     const use = boxUseOf(await Promise.all(files));
     // Another group by now: the box was started again in between, and the numbers may be of both.
@@ -89,7 +96,7 @@ export async function readBoxUse(group: string, root: string = CGROUP_ROOT): Pro
   }
 }
 
-/** The numbers of a `BoxUse` from the texts of the group's files; null when one but the last two lacks its number. Pure. */
+/** The numbers of a `BoxUse` from the texts of the group's files; null when one but `events` lacks its number. Pure. */
 export function boxUseOf([memory, max, cpu, events, swap]: readonly [
   memory: string,
   max: string,
@@ -98,11 +105,12 @@ export function boxUseOf([memory, max, cpu, events, swap]: readonly [
   swap: string,
 ]): Omit<BoxUse, "group"> | null {
   const [own, shared, ranUs] = [numberAt(memory, "anon"), numberAt(memory, "shmem"), numberAt(cpu, "usage_usec")];
-  const limit = max.trim() === "max" ? null : numberOf(max.trim());
-  if (own === undefined || shared === undefined || ranUs === undefined || limit === undefined) return null;
+  const [limit, inSwap] = [max.trim() === "max" ? null : numberOf(max.trim()), numberOf(swap.trim())];
+  if (own === undefined || shared === undefined || ranUs === undefined) return null;
+  if (limit === undefined || inSwap === undefined) return null;
   return {
     uses: own + shared,
-    swapped: numberOf(swap.trim()) ?? 0,
+    swapped: Math.max(0, inSwap - (numberAt(memory, "swapcached") ?? 0)),
     limit,
     ran: Math.floor(ranUs / 1000),
     ended: numberAt(events, "oom_kill") ?? null,

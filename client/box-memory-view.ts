@@ -41,7 +41,12 @@ export function memoryLine(settings: BoxSettings, { host, running }: BoxMemoryVi
   if (state === "set") return ownMemoryOf(settings, name) === null ? T.upTo(wanted) : T.ownUpTo(wanted);
   if (box === undefined || box.now === null) return T.unknown(wanted);
   const has = inGb(box.now.has);
-  if (state === "inUse") return T.inUse(has, wanted, inGb(box.now.uses), inGb(wanted * GB * MEMORY_FITS));
+  if (state === "inUse") {
+    const { uses, swapped = 0 } = box.now;
+    // Resources shows only what is in memory, so the rest is named here.
+    const out = inGb(swapped) === inGb(0) ? null : inGb(swapped);
+    return T.inUse(has, wanted, inGb(uses), out, inGb(wanted * GB * MEMORY_FITS));
+  }
   return state === "refused" ? T.refused(has, wanted) : T.soon(has, wanted);
 }
 

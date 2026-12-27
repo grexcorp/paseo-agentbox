@@ -43,11 +43,16 @@ export function memoryOf(choice: MemoryChoice, name: string): BoxMemory {
  */
 export const MEMORY_FITS = 0.8;
 
-/** A running box as the daemon found it: its limit and what its programs hold, also swapped out, both in bytes. */
-export interface MemoryNow {
-  has: number;
-  uses: number;
-}
+/**
+ * A running box as the daemon found it, in bytes: its limit, what its programs hold, and how much of that Linux swapped out
+ * (none without the number).
+ */
+const memoryNowSchema = z.object({
+  has: z.number().int().nonnegative(),
+  uses: z.number().int().nonnegative(),
+  swapped: z.number().int().positive().optional(),
+});
+export type MemoryNow = z.output<typeof memoryNowSchema>;
 
 /**
  * How a running box stands to the limit `wanted`, for the daemon and the app alike: it has it (`set`), or it does not yet,
@@ -83,7 +88,7 @@ export const boxMemoryViewSchema = z.object({
   running: cappedArray(
     z.object({
       name: z.string().regex(BOX_NAME_PATTERN),
-      now: z.object({ has: z.number().int().nonnegative(), uses: z.number().int().nonnegative() }).nullable(),
+      now: memoryNowSchema.nullable(),
       refused: boxMemorySchema.nullable(),
       ranOut: ranOutSchema.nullable(),
     }),

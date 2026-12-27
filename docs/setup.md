@@ -405,8 +405,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   - **Memory.** A box may use up to 6 GB of memory, and as much swap again where the host has some, or what
     [*Memory per box*](reference.md#the-boxes-setting) or its own *Memory…* says; what such a limit is and is not stands
     in [Limits](limits.md). A box that runs gets a new number within seconds, without a restart. One that uses more than
-    four fifths of a lower number keeps the one it has, which its opened row says, and gets the lower one by itself once it
-    uses less. That takes Podman 4.4.0 or later; with an older one the number holds from *Set Up Again* on (invariant B44).
+    four fifths of a lower number, what Linux swapped out of it included, keeps the one it has, which its opened row says, and
+    gets the lower one by itself once it uses less. That takes Podman 4.4.0 or later; with an older one the number holds from *Set Up Again* on (invariant B44).
     Podman before 5.1 starts a box again with the number it was made with; the one chosen follows about half a minute later.
     When a box runs out of memory, Linux ends a program in it, often a build or a test, of which the agent only sees
     `Killed`. The box's [row](reference.md#the-boxes-tab) says so.
