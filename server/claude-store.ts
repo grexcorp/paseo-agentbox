@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import {
   DAY,
@@ -25,6 +24,7 @@ import {
   switchEventSchema,
   type SwitchEvent,
 } from "../shared/claude-rpc";
+import { sameData } from "../shared/same-data";
 import type { DataFolder } from "./data-dir";
 import { failure, logLine, outside, type LogText } from "./log-text";
 
@@ -355,11 +355,11 @@ export class ClaudeStore {
     });
     const writes: Promise<void>[] = [];
     const next = { places: Object.fromEntries(places), overrides: Object.fromEntries(overrides) };
-    if (!isDeepStrictEqual(next.places, this.moved.places)) {
+    if (!sameData(next.places, this.moved.places)) {
       this.moved = { ...this.moved, places: next.places };
       writes.push(this.savePlaces());
     }
-    if (!isDeepStrictEqual(next.overrides, this.record.overrides)) {
+    if (!sameData(next.overrides, this.record.overrides)) {
       this.record = { ...this.record, overrides: next.overrides };
       writes.push(this.save());
     }
