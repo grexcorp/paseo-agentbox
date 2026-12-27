@@ -9,6 +9,7 @@ npm run typecheck
 npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
 npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone; -- --half=others or --half=costs runs one of the two, --half=others --part=1/3 one of three parts of the first
 npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures; for a machine with memory to spare
+npm run test:before-push -- test/<file>.test.ts ...  # the same, one file at a time, for a machine others share; at most 2 GB, about 5 minutes
 npm run test:box-mode # the real daemon in box mode, and a built-in box's seccomp profile, against a real rootless Podman (test/box-mode/); CI's job box-mode-tests, not npm test
 npm run test:box-mode:moved # the same daemon tests of PN01 to PN05 on a host box mode's setup moved (setup.sh on), then off and the old daemon's start (scripts/box-mode-moved.sh); CI's job box-mode-moved
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
@@ -16,11 +17,11 @@ npm run smoke         # compiles as build:check does, then runs the server bundl
 npm run check         # format:check, typecheck, lint, test and smoke (smoke holds the build check); CI runs the same parts in parallel jobs
 ```
 
-Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each change, and once the test files you
-changed, one at a time: `scripts/locked.sh node --import tsx --test test/<file>.test.ts`; the tree checks run in
-CI. On a machine with memory to spare (it can take over 2.5 GB and many minutes; never in the agent's box, which every
-session shares), `npm run test:touched -- test/<file>.test.ts ...` runs those files together and adds every tree check:
-a test file that reads the repo's folders rather than one module (the fixed waits, the test names in the docs, the
+Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each change, and before a push
+`npm run test:before-push -- test/<file>.test.ts ...` with the test files you changed: it runs them and every tree
+check, one file at a time. On a machine with memory to spare (it can take over 2.5 GB; never in the agent's box,
+which every session shares), `npm run test:touched` does the same with several files at once. A tree check is a test
+file that reads the repo's folders rather than one module (the fixed waits, the test names in the docs, the
 import allowlist and the others of that kind), so a change anywhere can break it. `scripts/tree-checks.mjs` finds
 them from their code, with no list to keep; each new one stands in a file of tree checks alone, named `.tree` ("Where
 tests live" below), so no file of slow tests runs along for one check of a few milliseconds. It prints one line per file, pass or FAIL, then only the failing tests

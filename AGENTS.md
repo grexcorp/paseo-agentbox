@@ -25,10 +25,12 @@ Paseo plugin "Agentbox".
 - Run heavy local commands (a test file, the typecheck, the lint (typed, it loads the whole program), `npm run setup`,
   the build check) through `scripts/locked.sh`: a lock shared by every session on this repository,
   so two test runs never share the machine.
-  Before a push, a ticket chat runs locally only `npm run format`, the typecheck, the lint and the test files it changed, one at a time:
+  Before each push, a ticket chat runs `npm run format`, the typecheck, the lint and
+  `npm run test:before-push -- test/<file>.test.ts ...` with the test files it changed: those and every tree check, one
+  file at a time (about 5 minutes; at most 2 GB). While building, one test file alone:
   `scripts/locked.sh node --import tsx --test test/<file>.test.ts`. Never `npm run test:touched` or `npm test`: they
-  take the memory every session shares; the tree checks and the full suite run in CI. Do not wait at the lock for a
-  long local run when CI checks the same state. Details: CONTRIBUTING.md, the paragraph after the commands.
+  take the memory every session shares; the full suite runs in CI. Do not wait at the lock for another long local run
+  when CI checks the same state. Details: CONTRIBUTING.md, the paragraph after the commands.
 - The extra files in the root (`paseo-plugin.json`, `index.client.tsx`, `index.server.ts`, `OVERVIEW.md`) stay
   there: Paseo's plugin format wants them there. `CHANGELOG.md` stays there too: each release adds a section to it
   (CONTRIBUTING.md, "Releasing").
@@ -74,17 +76,13 @@ Paseo plugin "Agentbox".
 
   ```sh
   # CI, right after the push, in the worktree
-  for i in $(seq 24); do gh api "repos/grexcorp/paseo-agentbox/commits/$(git rev-parse HEAD)/check-runs" \
-    --jq '.check_runs[].status' | grep -qE 'queued|in_progress|completed' && break; sleep 5; done
-  gh pr checks <n> -R grexcorp/paseo-agentbox --watch --fail-fast --interval 60
+  node scripts/wait-pr.mjs ci <n>
   # the merge, after the merge word
-  until gh pr view <n> -R grexcorp/paseo-agentbox --json state --jq .state | grep -E 'MERGED|CLOSED'; do sleep 60; done
+  node scripts/wait-pr.mjs merge <n>
   ```
 
-  The first loop waits for the checks of the pushed commit: in the first seconds after a push `gh pr checks` shows the
-  last commit's checks or none, and `--watch` can then end at once with exit 0, as if green. Green is exit 0 with the
-  checks listed as `pass`. A merge loop that reaches its time limit means the pull request is still open: look why, then
-  wait again.
+  Its exit code is the answer, so nothing follows it, no `| tail` either: 0 is green or merged; 1 is red (it names every
+  red job), closed or dropped from the merge queue; 3 and 4 say nothing about the pull request: wait again.
 - Ask the owner only through the question tool, never as plain text at the end of a turn: Paseo shows such a chat as
   finished, not as waiting.
 - Commit at every green intermediate state.

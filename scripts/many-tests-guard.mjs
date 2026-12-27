@@ -18,8 +18,8 @@ export function refusal(available, env) {
   const gb = (bytes) => (Math.floor((bytes / 2 ** 30) * 10) / 10).toFixed(1);
   return (
     `Not run: many test files at once need ${gb(MANY_TESTS_BYTES)} GB of available memory, there are ${gb(available)} GB; ` +
-    "run only the test file you changed (scripts/locked.sh node --import tsx --test test/<file>.test.ts) and leave " +
-    "the rest to CI (CONTRIBUTING.md says how to run them anyway)."
+    "run only the test file you changed (scripts/locked.sh node --import tsx --test test/<file>.test.ts), before a " +
+    "push npm run test:before-push, and leave the rest to CI (CONTRIBUTING.md says how to run them anyway)."
   );
 }
 
