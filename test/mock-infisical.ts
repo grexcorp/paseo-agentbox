@@ -55,6 +55,8 @@ export class MockInfisical {
   delays: Record<string, number> = {};
   /** Answer every request with this status, for outage tests. Not copied from Infisical: any outage. */
   failAll: number | null = null;
+  /** The next request with this method whose path matches gets this status; then it is null again. */
+  failNext: { method: string; path: RegExp; status: number } | null = null;
   /** Refuse every session request (400) with this message. Source: api, "Errors when fetching a session". */
   sessionError: string | null = null;
   /** Awaited at each request of a session before it is answered, for tests in which something changes meanwhile. */
@@ -141,6 +143,11 @@ export class MockInfisical {
       send(status, { reqId: "req-mock", statusCode: status, message, error });
 
     if (this.failAll) return fail(this.failAll, "Internal", "mock outage");
+    if (this.failNext && req.method === this.failNext.method && this.failNext.path.test(url.pathname)) {
+      const { status } = this.failNext;
+      this.failNext = null;
+      return fail(status, "Refused", "mock refusal");
+    }
 
     // Source: api, "Proxy". The fields next to `certificate`: source unknown (the plugin reads only `certificate`).
     if (req.method === "GET" && url.pathname === "/_agent-vault/ca") {

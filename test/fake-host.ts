@@ -731,12 +731,12 @@ export function createHost() {
       },
     },
     workspaces: {
-      /** The workspaces not archived, background ones only with `includeBackground`, in pages as Paseo's `fetch_workspaces_request` gives them. */
+      /** The workspaces not archived, background ones only with `includeBackground`, in pages as Paseo's `fetch_workspaces_request` gives them: of one, so who reads only the first misses the second. */
       async list(options?: { page?: { limit?: number; cursor?: string }; filter?: { includeBackground?: boolean } }) {
         await take({ op: "workspaces.list" });
         const hidden = options?.filter?.includeBackground !== true;
         const open = [...workspaces.values()].filter((ws) => ws.archivedAt === null && !(hidden && ws.background));
-        const limit = options?.page?.limit ?? 200;
+        const limit = Math.min(options?.page?.limit ?? 200, 1);
         const offset = Number(options?.page?.cursor ?? 0);
         const hasMore = open.length > offset + limit;
         return {

@@ -2,6 +2,8 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
+import { createServer, type RequestListener } from "node:http";
+import type { AddressInfo } from "node:net";
 import { ProxyCaStore, type FetchedCa } from "../server/proxy-ca";
 import { DataFolder } from "../server/data-dir";
 import { PluginStop } from "../server/stop";
@@ -262,6 +264,23 @@ test("review: a deleted CA file is written again on the next fetch", async () =>
 test("review: a certificate that is not a CA is refused", async () => {
   mock.caPem = LEAF;
   await assert.rejects(fetchProxyCa(mock.url), /not a CA certificate/);
+});
+
+test("a proxy that sends the request for its CA elsewhere hands out none", async (t) => {
+  const asked: string[] = [];
+  const at = async (listener: RequestListener) => {
+    const server = createServer(listener);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  };
+  const other = await at((req, res) => {
+    asked.push(req.url ?? "");
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ certificate: CA_B }));
+  });
+  const proxy = await at((req, res) => res.writeHead(307, { location: `${other}${req.url}` }).end());
+  await assert.rejects(fetchProxyCa(proxy));
+  assert.deepEqual(asked, []);
 });
 
 test("review: a hanging CA fetch does not cost a launch its session", async () => {

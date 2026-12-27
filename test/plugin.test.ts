@@ -1721,6 +1721,32 @@ test("hardening: leftovers are looked for again after Infisical was down at star
   await stopOnManualClock(stop, advance);
 });
 
+test("leftovers are revoked all, also more than Infisical lists at once, one whose revocation failed at first, and one whose list was refused", async () => {
+  const SESSIONS = "/api/v1/agent-vault/sessions";
+  for (const [count, failNext, said] of [
+    [101, null, null],
+    [1, { method: "POST", path: /\/revoke$/, status: 503 }, /could not revoke 1 leftover session/],
+    [1, { method: "GET", path: new RegExp(`^${SESSIONS}$`), status: 403 }, /could not check for leftover/],
+  ] as const) {
+    mock.sessions = [];
+    for (let i = 0; i < count; i++)
+      Object.assign(mock.addForeignSession({ metadata: { app: "paseo", "paseo-host": "testhost-1234" } }), {
+        owner: CLIENT_ID,
+      });
+    mock.failNext = failNext;
+    const { clock, advance } = manualClock({ wall: Date.now() });
+    const { stop, logs } = start({ defaultServices: ["test-b"] }, { time: clock });
+    if (said) {
+      await until(() => logs.some((l) => said.test(l)), `the first check fails: ${said}`);
+      assert.equal(mock.activeSessions().length, 1);
+      // To the retry of the check, 5 min later.
+      advance(5 * 60_000);
+    }
+    await until(() => mock.activeSessions().length === 0, `none of ${count} is left`);
+    await stopOnManualClock(stop, advance);
+  }
+});
+
 test("hardening: a login error that repeats the request does not carry the secret", async () => {
   mock.loginEcho = true;
   const client = new InfisicalClient({

@@ -1267,7 +1267,8 @@ offers, ends without a `PASEO_HOME`.
 - "setup B189: on has what off puts PASEO_HOME back from on the disk before it changes PASEO_HOME", "setup B189: off cut
   off at any step and run again puts PASEO_HOME back whole and names the folder aside, with it on …
   file system", "setup B189: off without the room for the copy beside PASEO_HOME refuses, naming both sizes, and changes
-  nothing", "setup B189: a box made after off was cut off at its end stays, also when off runs again or an on after it
+  nothing", "setup B189: off has its note that the boxes of box mode are gone on the disk before the old daemon runs, so a
+  box made from then on is never taken for one of them", "setup B189: a box made after off was cut off at its end stays, also when off runs again or an on after it
   fails", "setup B189: off run again whose copy beside PASEO_HOME is gone puts the whole one back, and
   a PASEO_HOME made since aside", "setup B189: off run again removes no copy in LIB it did not put back itself, and
   refuses while PASEO_HOME is not the one put back",

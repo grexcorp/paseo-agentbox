@@ -106,6 +106,8 @@ uses another one, judged by the settings at that start, not at the stop.
 **Tests:**
 
 - model
+- "leftovers are revoked all, also more than Infisical lists at once, one whose revocation failed at first, and one whose
+  list was refused" (`test/plugin.test.ts`)
 - "example: a session request without an answer while leftovers are listed is looked for later"
 - "example: a session request without an answer is looked for after a connection change"
 - "example: a session request without an answer before a stop is looked for at the stop"
@@ -339,6 +341,7 @@ reads it is, and applies nothing. The stop ends the retries.
 
 The pair stored in the app is sent only to the Infisical it was entered for (scheme, host and port), by no login and no
 connection test to another, whatever a connected app writes into the settings; the refusal says to enter both again.
+A login follows no redirect, so no pair goes to where the answer points; nor does the request for the proxy's CA.
 A pair of an earlier version is bound once, by the first read of the settings after the update: to their address when they
 use the pair, else, also when that read failed, to none.
 What that read decided holds for the whole run, also while it cannot be written; each later read tries to write it again.
@@ -359,11 +362,14 @@ The user's own files belong to no address known, so a pair in them goes to the o
   refusal does not repeat it", "files of the user's own with a pair as Infisical hands it out work, also with spaces
   around it, in capitals and through a link", "files in the plugin's data folder are no files of the user's own, whatever
   path leads there", "the pair in another copy of a plugin data folder, as box mode's off moves aside, is no file of the
-  user's own", "a folder put aside for a link while a file in it is read leads to nothing of the plugin's", "the stored
+  user's own", "a folder put aside for a link while a file in it is read leads to nothing of the plugin's", "a
+  folder that is a link only while the files in it are opened leads to nothing of the plugin's", "the stored
   pair named by another path to its files works at its own address and at no other, also one of an earlier version", "a
   pair of an earlier version whose address could not be written keeps the one of the first read, and a later settings
   change writes it", "a pair of an earlier version is bound to no address when the first read of the settings fails: a
-  later one may be another's", "a connection test right after the update waits until the pair is bound"
+  later one may be another's", "a connection test right after the update waits until the pair is bound", "the pair goes
+  nowhere else when the Infisical it is for answers the login with a redirect (…)"
+- In `test/proxy-ca.test.ts`: "a proxy that sends the request for its CA elsewhere hands out none"
 - In `test/box-mode-setup-config.test.ts`: "setup config: a credential file named by a link into PASEO_HOME is named by
   its real path, not copied"
 

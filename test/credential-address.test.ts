@@ -1,7 +1,7 @@
 import { after, before, beforeEach, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import fsp from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
@@ -277,6 +277,75 @@ test("the pair in another copy of a plugin data folder, as box mode's off moves 
   assert.deepEqual(sent, []);
 });
 
+for (const status of [307, 308])
+  test(`the pair goes nowhere else when the Infisical it is for answers the login with a redirect (${status})`, async (t) => {
+    let logins = 0;
+    const redirecting = createServer((req, res) => {
+      if (req.url?.includes("/login")) logins++;
+      req.resume();
+      res.writeHead(status, { location: `${otherUrl}${req.url}` }).end();
+    });
+    await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise((resolve) => redirecting.close(resolve)));
+    const infisicalUrl = `http://127.0.0.1:${(redirecting.address() as AddressInfo).port}`;
+    const h = createHarness({ infisicalUrl, proxyUrl: mock.url, caFile: "", defaultServices: ["test-b"] });
+    const folder = join(h.dir, "own");
+    mkdirSync(folder);
+    const [clientIdFile, clientSecretFile] = [join(folder, "client-id"), join(folder, "client-secret")];
+    writeFileSync(clientIdFile, CLIENT_ID);
+    writeFileSync(clientSecretFile, CLIENT_SECRET);
+    h.setSettings({ clientIdFile, clientSecretFile });
+    plugin(t, h);
+    await reads(h, /./);
+    assert.ok(logins > 0, "the login was tried");
+    assert.deepEqual(sent, []);
+  });
+
+test("a folder that is a link only while the files in it are opened leads to nothing of the plugin's", async (t) => {
+  const { h, dir } = await connected(t);
+  const folder = join(h.dir, "project");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "client-id"), CLIENT_ID);
+  writeFileSync(join(folder, "client-secret"), "f".repeat(64));
+  // Each open meets the link, one after the other, and whoever looks at the path afterwards the folder.
+  const original = fsp.open;
+  let turn = Promise.resolve();
+  let swaps = 0;
+  const swapping = (...args: Parameters<typeof original>) => {
+    if (!String(args[0]).startsWith(folder)) return original(...args);
+    const opened = turn.then(async () => {
+      renameSync(folder, `${folder}-aside`);
+      symlinkSync(dir, folder);
+      try {
+        return await original(...args);
+      } finally {
+        rmSync(folder);
+        renameSync(`${folder}-aside`, folder);
+        swaps++;
+      }
+    });
+    turn = opened.then(
+      () => undefined,
+      () => undefined,
+    );
+    return opened;
+  };
+  (fsp as { open: unknown }).open = swapping;
+  syncBuiltinESMExports();
+  t.after(() => {
+    (fsp as { open: unknown }).open = original;
+    syncBuiltinESMExports();
+  });
+  h.setSettings({
+    infisicalUrl: otherUrl,
+    clientIdFile: join(folder, "client-id"),
+    clientSecretFile: join(folder, "client-secret"),
+  });
+  await until(() => swaps >= 2, "both files are opened through the link");
+  await reads(h, /lies in the plugin's data folder/);
+  assert.deepEqual(sent, []);
+});
+
 test("a folder put aside for a link while a file in it is read leads to nothing of the plugin's", async (t) => {
   const { h, dir } = await connected(t);
   const folder = join(h.dir, "project");
@@ -338,8 +407,12 @@ test("a pair of an earlier version whose address could not be written keeps the 
   const { logs } = plugin(t, h);
   await reads(h, null);
   assert.ok(logs.some((line) => /could not note the address of the stored credentials/.test(line)));
-  full = false;
+  // Also while it still can't be written.
   h.setSettings({ infisicalUrl: otherUrl });
+  await reads(h, ENTER_AGAIN);
+  assert.deepEqual(sent, []);
+  full = false;
+  h.setSettings({ infisicalUrl: `${otherUrl}/next` });
   await reads(h, ENTER_AGAIN);
   assert.equal(readFileSync(join(dir, "fingerprint"), "utf8").split("\n")[1], mock.url);
   assert.deepEqual(sent, []);

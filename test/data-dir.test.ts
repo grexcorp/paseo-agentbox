@@ -67,6 +67,25 @@ test("LW3: a file that is to be kept stays when it is as asked for, else it is w
   assert.notEqual(ino(), before, "another user's is not taken for the daemon's own");
 });
 
+test("a written file is on the disk whole before it takes its name", async (t) => {
+  const { data } = folders();
+  const path = join(data.dir, "note");
+  await data.write(path, "before", 0o600);
+  const handle = await open(path);
+  const files = Object.getPrototypeOf(handle) as typeof handle;
+  await handle.close();
+  const synced: string[] = [];
+  const sync = files.sync;
+  t.mock.method(files, "sync", function (this: typeof handle) {
+    const under = readlinkSync(`/proc/self/fd/${this.fd}`);
+    if (dirname(under) === data.dir) synced.push(`${readFileSync(under, "utf8")}, ${readFileSync(path, "utf8")} there`);
+    return sync.call(this);
+  });
+  await data.write(path, "after", 0o600);
+  assert.deepEqual(synced, ["after, before there"]);
+  assert.equal(readFileSync(path, "utf8"), "after");
+});
+
 test("B166: a copied tree keeps modes, times, bytes and names, copies links as links and leaves sockets and pipes out", async () => {
   const { root, from, to, data } = folders();
   const big = Buffer.alloc(2 * 1024 * 1024 + 7, "paseo");

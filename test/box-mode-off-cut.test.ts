@@ -296,6 +296,24 @@ function withBox(): Machine {
   return m;
 }
 
+test("setup B189: off has its note that the boxes of box mode are gone on the disk before the old daemon runs, so a box made from then on is never taken for one of them", () => {
+  const m = withBox();
+  writeFileSync(join(m.dir, "boxes-there"), `${OLD_BOX} paseo-old\n${NEW_BOX} paseo-new\n`);
+  const state = join(libDir(m), "state");
+  // Each sync is a call among podman's and systemctl's, and says whether the note is there by then.
+  executable(
+    join(m.dir, "stand-ins", "sync"),
+    `#!/bin/sh\n[ -e '${state}/boxes-went' ] && as=noted || as=not-yet\necho "sync $* $as" >>'${m.dir}/calls.log'\n`,
+  );
+  const before = m.calls().length;
+  assert.equal(setup(m, ["off"]).status, 0);
+  const calls = m.calls().slice(before);
+  const removed = calls.findIndex((call) => call.startsWith("podman rm ") && call.includes(NEW_BOX));
+  const started = calls.indexOf(`systemctl --user start ${OLD_UNIT}`);
+  assert.ok(removed >= 0 && started > removed, calls.join("\n"));
+  assert.ok(calls.slice(removed, started).includes(`sync -f ${state} noted`), calls.join("\n"));
+});
+
 test("setup B189: a box made after off was cut off at its end stays, also when off runs again or an on after it fails", () => {
   for (const gone of ["boxes-went", "setup.env"]) {
     const m = withBox();
