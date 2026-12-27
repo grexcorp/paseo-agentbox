@@ -1514,6 +1514,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SHARED_HISTORY_NAME",
       "STANDARD_ARG",
       "STOPPED_WITH_PLUGIN",
+      "WORKTREES_IN_PROJECT",
       "boxActionPlan",
     ],
     "shared/box-files.ts": [

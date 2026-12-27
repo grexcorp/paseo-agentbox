@@ -71,7 +71,7 @@ import {
 import { SWAP_FILE } from "../server/box-swap";
 import { OWN_STARTER_SENTENCES, OWN_STARTER_SOURCE, ownStarterWrap } from "../server/own-starter";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
-import { worktreesHash } from "../server/paseo-worktrees";
+import { worktreesHash } from "../shared/worktrees-hash.mjs";
 import {
   boxJobSchema,
   NO_BOX,
@@ -84,6 +84,7 @@ import {
   PREVIEW_PORT_TAKEN,
   PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
+  WORKTREES_IN_PROJECT,
   STOPPED_WITH_PLUGIN,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS } from "../shared/box-image";
@@ -552,7 +553,7 @@ test("B29: a box mounts Paseo's worktrees folder of its project on itself, the o
   }
 });
 
-test("B29: a worktrees folder reached through a link, in the plugin's data folder, or of a config.json that is no object is not mounted: a log line, and the box is made", async () => {
+test("B29: a worktrees folder reached through a link, in the project folder, in the plugin's data folder, or of a config.json that is no object is not mounted: a log line, and the box is made", async () => {
   const cases: Array<[string, (w: ReturnType<typeof world>) => string]> = [
     [
       "it is reached through a link",
@@ -561,6 +562,10 @@ test("B29: a worktrees folder reached through a link, in the plugin's data folde
         symlinkSync(join(w.root, "real"), join(w.root, "linked"));
         return JSON.stringify({ worktrees: { root: join(w.root, "linked") } });
       },
+    ],
+    [
+      "it lies in the project folder",
+      (w) => JSON.stringify({ worktrees: { root: join(w.root, "code", "web", "trees") } }),
     ],
     ["it lies in the plugin's data folder", (w) => JSON.stringify({ worktrees: { root: w.dataDir } })],
     [
@@ -584,6 +589,53 @@ test("B29: a worktrees folder reached through a link, in the plugin's data folde
     // Nothing is made through the link.
     if (existsSync(join(w.root, "real"))) assert.deepEqual(readdirSync(join(w.root, "real")), [], why);
   }
+});
+
+test("B29: a box that mounts a worktrees folder in its project folder, as an earlier version made it, is not started again before Set Up Again, which mounts none", async (t) => {
+  const w = world();
+  t.after(() => writeFileSync(join(w.run, "podman-run-go"), ""));
+  const web = w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const trees = join(web, "trees", worktreesHash(web));
+  writeFileSync(join(w.paseoHome, "config.json"), JSON.stringify({ worktrees: { root: join(web, "trees") } }));
+  const record = JSON.parse(readFileSync(w.record("web"), "utf8"));
+  const earlier = () => writeFileSync(w.record("web"), JSON.stringify({ ...record, worktrees: trees }));
+  earlier();
+  w.podmanRuns();
+  const restart = await w.act({ action: "restart", name: "web" });
+  assert.deepEqual([restart.state, restart.reason], ["failed", WORKTREES_IN_PROJECT]);
+  assert.deepEqual(w.podmanRuns(), [], "it goes on as it runs");
+  // The old box is not started again either where the new one fails; it stays stopped.
+  writeFileSync(join(w.run, "podman-fail"), "run");
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "refused");
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, trees, "the old box's again");
+  assert.ok(!w.podmanRuns().some(([word]) => word === "start"));
+  assert.ok(w.logs.some((line) => /the old container is back, but did not start/.test(line)));
+  rmSync(join(w.run, "podman-fail"));
+  // Nor by a start that came while the new one was made, when the record named no mount (S13: it waits for the swap).
+  writeFileSync(join(w.run, "podman-run-gate"), "");
+  writeFileSync(join(w.run, "podman-run-refuses"), "Error: crun: something else");
+  w.podmanRuns();
+  const seen: string[][] = [];
+  assert.deepEqual(w.actions.start({ action: "renew", name: "web" }), { ok: true });
+  await until(() => seen.push(...w.podmanRuns()) > 0 && seen.some(([word]) => word === "run"), "the new one is made");
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, null, "the new box's record");
+  const starter = starterIn(w, "web");
+  await until(() => starter.stderr() !== "", "the start waits");
+  writeFileSync(join(w.run, "podman-run-go"), "");
+  assert.notEqual(await starter.code, 0);
+  assert.match(starter.stderr(), new RegExp(`${OWN_STARTER_SENTENCES.worktreesInProject}\n$`));
+  await w.actions.settled();
+  assert.ok(![...seen, ...w.podmanRuns()].some(([word]) => word === "start"));
+  for (const file of ["podman-run-gate", "podman-run-refuses", "podman-run-go"]) rmSync(join(w.run, file));
+  const start = await w.act({ action: "start", name: "web" });
+  assert.deepEqual([start.state, start.reason], ["failed", WORKTREES_IN_PROJECT]);
+  assert.deepEqual(w.podmanRuns(), []);
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  const run = w.podmanRuns().find((argv) => argv[0] === "run");
+  assert.deepEqual(volumesOf(run!), [web, w.boxHome("web"), join(w.paseoHome, "uploads"), w.caCopy]);
+  assert.equal(JSON.parse(readFileSync(w.record("web"), "utf8")).worktrees, null);
+  assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
 });
 
 test("B29: without PASEO_HOME, Paseo's default worktrees folder in ~/.paseo is mounted, though a hidden folder of the home", async () => {

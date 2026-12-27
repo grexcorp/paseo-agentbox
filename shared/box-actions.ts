@@ -199,6 +199,11 @@ export const SHARED_HISTORY_NAME = "chat history name of another box's project";
  * link and could not get a copy of its own, or one it could not check (B188); no box was made. The box could else change the file's other links.
  */
 export const LINKED_FILES = "hard links in the project folder could not be checked or replaced";
+/**
+ * Built-in way: the box mounts a worktrees folder in its project folder, which an earlier version did. The box could have
+ * put another folder in its place, so it is not started again before *Set Up Again* (B29).
+ */
+export const WORKTREES_IN_PROJECT = "worktrees folder in the project folder";
 
 /**
  * Built-in way: Podman's pasta refused the box's network as too old (`--map-guest-addr none`, B105): the least release
@@ -270,6 +275,7 @@ export const BOX_JOB_FAILURES = [
   PREVIEW_PORT_TAKEN,
   SHARED_HISTORY_NAME,
   LINKED_FILES,
+  WORKTREES_IN_PROJECT,
   ...Object.values(PODMAN_STEP_REFUSED),
 ] as const;
 

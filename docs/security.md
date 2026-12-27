@@ -161,7 +161,9 @@ folder that is the daemon user's home, Paseo's home or the plugin's data folder,
 or the data folder, or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links
 resolved. So is one that is, holds or lies in a folder another box mounts writable (its project folder or Paseo's
 worktrees folder of it, from that box's record, links resolved), and a worktrees folder that meets another box's is not
-mounted, so a box made or set up again never writes into another box's project, whose `.git/config` and hooks that box
+mounted, nor is one that lies in the box's own project folder, where the box could put a link in its place that Podman
+follows at the next start (a box made with one before 1.0.2 is not started again before *Set Up Again*), so a box made
+or set up again never writes into another box's project, whose `.git/config` and hooks that box
 and its Git run (invariants B29 and B30). Two boxes made nested before this check keep their mounts until one of them is
 deleted or set up again. The home and port a *Delete Box* without data keeps come back only to the project they were
 made for (its folder from the kept record, links resolved; a kept home without a readable record goes to none, in box
@@ -571,20 +573,52 @@ says which of four profile names to use.
 ## Box mode: Paseo's own Git
 
 In box mode (`box-mode/paseo-daemon.sh`) the plugin's git wrapper `box-mode/bin/git` stands first in the daemon's
-`PATH`, so every `git` Paseo starts runs through it. It starts the real git under Landlock (`setpriv --no-new-privs`),
-with what it allows fixed by the starter once at the start, never by a setting:
+`PATH`, so every `git` Paseo starts runs through it. It starts the real git under Landlock and a seccomp filter
+(`setpriv --no-new-privs`), with what they allow fixed by the starter once at the start, never by a setting. Landlock
+holds the files and programs, the filter the rest:
 
 - **Execute** only the real git, git's own copy in `git --exec-path` and the dynamic loader git names. A filter,
   `fsmonitor`, textconv, pager, external diff, merge driver, `gpg.program`, `core.sshCommand` or credential helper
   from the repository's configuration ends with "Permission denied", and so do `ssh`, the shell and git's remote
-  helpers. Hooks are turned off (`core.hooksPath=/dev/null`): a commit from the app works and runs no hook. The
-  loader, run directly, would load any program file it is given (a textconv or external diff set to the loader gets a
-  path from the repository); the starter mounts the data roots `noexec` for the daemon, so the kernel refuses to map
-  a program the box wrote.
-- **Write**, create, remove and rename only below the data roots, but never in the box homes' folder, and write
-  `/dev/null`. A `.git` file
-  `gitdir: <folder outside>`, or a `commondir` that points out of the data roots, makes git fail (the commit, stash or
-  worktree action shows its error in the app) instead of writing there.
+  helpers. Hooks are turned off (`core.hooksPath=/dev/null`): a commit from the app works and runs no hook. It is never
+  signed either (`commit.gpgSign=false`, `gpg.format=openpgp`), also when the Git settings ask for it, and a diff shows a
+  changed submodule by its commits only (`diff.submodule=short`): both would have git start commands with arguments from
+  the repository. The loader, run directly, loads any program file it is given, and git's own programs, which it may
+  run, find ways to start it. The starter mounts the data roots `noexec` for the daemon, so the kernel refuses to map an
+  ordinary program the box wrote; a file made for it can still have the loader run code of its own.
+- **Nothing beyond files**: the filter is there for that code. Git and all it starts make no socket (so reach neither
+  the network, the Podman service nor the daemon), send no signal, touch no other process, make no namespace, mount or
+  shared memory, empty no file outside the repository and make none writable for everyone (also where `core.sharedRepository`
+  asks for it: Git goes on, and the mode stays); what is refused is one table, `scripts/git-seccomp.mjs`. What such code can still do is below.
+- **Read and write** only the repository of the folder git runs in, and write it only when it lies in a data root other
+  than the box homes' folder. Which one that is the wrapper decides from the folder alone: the nearest folder with a
+  `.git`, at or above it. A `.git` file counts only when the git folder it names names that folder back, as a worktree's
+  and a submodule's do; a box can write only one of the two when the other lies in another project. Git gets the answer
+  in `GIT_DIR`, `GIT_COMMON_DIR` and `GIT_WORK_TREE`. A `.git` that names or links to a foreign git folder, a
+  `core.worktree` or `commondir` that leads elsewhere, or anything in `objects/info/alternates`: git is not run, and the
+  commit, stash or worktree action fails with the reason in the app. What a box changes after that look leads git nowhere
+  but in two cases, and there Landlock alone keeps it from other projects' files: a `commondir`, which git follows for the
+  refs whatever it is told, and `core.worktree` of a bare repository. In that moment a box can learn whether a file of a
+  given name is in another project, not what is in it. In a bare repository only commands run that take no file's content
+  from a folder, so none of the folders git may read beside the repository gets into it that way either. That a folder or file replaced by a link after the look leads
+  nowhere either rests on the starter's mounts: the data roots are mounted `nosymfollow` for the daemon, so neither Paseo
+  nor git follows a link there. An `include.path` with a file elsewhere is never read either.
+- Beside it git reads its own libraries, file by file, and the system's settings and data (`/etc`, `/usr/share`,
+  `/usr/local/share` and the like, never one a data root or `PASEO_HOME` lies in), but no folder with the system's programs,
+  for the loader to run. A setting that names a file elsewhere, such as an excludes
+  file in `/opt`, makes the app's Git fail with "Permission denied",
+  and of `PASEO_HOME` only `.gitconfig` and `.config/git`. It writes `/dev/null` and Paseo's copy of an index in the daemon's
+  `TMPDIR`.
+- **Worktrees** are made and removed only in Paseo's own folder for that repository, or removed where one names the
+  repository and is named back. Of an answer of git that names worktrees Paseo gets only those of this repository and
+  those whose folder is gone, and only where the folder is written so that it can be read in one way
+  (`box-mode/git-worktrees.mjs`): Paseo would run its next command there. So a worktree whose folder belongs to another
+  repository by now or to none, or can't be entered by the daemon, is missing in the app. An answer over 1 MiB is
+  refused, as Paseo cuts a long one, which could name another folder then.
+- **Paseo's own code** reads a project's `.git` without git too, for the notes it keeps of a worktree
+  (`paseo/worktree.json` in its git folder), the branches it shows and what it watches. Box mode's patch of Paseo
+  ([Setup](setup.md#box-mode-a-paseo-patched-for-it)) has it take only a git folder in the checkout, or one that names
+  the checkout back.
 - **No transport** (`GIT_ALLOW_PROTOCOL` empty, which the repository's config cannot widen, unlike `protocol.allow`):
   git reaches no remote from here, also not through `git://`, which needs no program. Cloning a repository from the
   app, and installing or updating [a plugin from a Git source](setup.md#box-mode-plugins-from-a-git-source), fail in box
@@ -611,17 +645,26 @@ with what it allows fixed by the starter once at the start, never by a setting:
   the fetch failed (the log says so once), so no text from a box reaches Paseo's plan of refs. The app's ahead and
   behind are therefore up to about 18 minutes old. The starter refuses Git older than 2.41, whose fetch Paseo runs in
   another form.
-- Without Landlock at run time setpriv fails and git does not run; the starter refuses a kernel below Landlock ABI 2
+- Without Landlock or the filter at run time setpriv fails and git does not run; the starter refuses a kernel below
+  Landlock ABI 2 or without seccomp filters
   ([Limits: Box mode: what the kernel must offer](limits.md#box-mode-what-the-kernel-must-offer)), and a wrapper the box's uid could not run (the `PATH`
   lookup would skip it and find the real git).
-- Git's commands that are shell scripts (`submodule`, `filter-branch` and the like) and git-lfs do not run.
+- Git's commands that are shell scripts (`submodule`, `filter-branch` and the like) and git-lfs do not run. In the app
+  a project whose git folder lies outside it without naming it back (`git init --separate-git-dir`), a worktree moved by
+  hand without `git worktree repair` and a clone that takes objects from another (`git clone --shared` or `--reference`)
+  show no Git state, and a worktree outside Paseo's folder is emptied by git but its folder removed by Paseo.
+- A `.gitconfig` in `PASEO_HOME` that names a file elsewhere makes git commands of the app fail, as git may not read that
+  file: every one for an `include.path` whose file is there, and status and commit for a `core.excludesFile`.
 
 What it does not close:
 
-- Reading. Landlock limits only execute and write; git reads what the box's uid may read, for example a repository
-  that `objects/info/alternates` or `include.path` names.
-- Paseo's own code, not git: for its background fetch Paseo makes and removes a temporary folder in the objects
-  folder git names, also when a `gitdir:` file puts that folder outside the data roots.
+- Code a repository gets to run through the loader. It runs as the daemon's user under the same two locks. It reads and
+  writes in that repository, as its box does anyway, also after git has ended; it reads the system's settings and data and
+  the daemon's Git settings, and uses processor time and memory. Of other files of that user whose path it knows it sees
+  that they are there and what `stat` tells (size, times, mode, owner), and can change their times and their mode: so make
+  one unreadable for Paseo, or open to other accounts of the host, but not writable for everyone.
+- A repository at the data root itself: git counts every project below that has no `.git` of its own to it. No box can
+  make one there.
 - A process left running in a box can read the token of each fetch, pull or push the app runs there, also when no
   agent runs any more. It gets no more access than an agent of that project has.
 - A `git` Paseo starts other than through `PATH`. The upstream watch keeps this premise (`host-runs-unhooked`).

@@ -5,6 +5,8 @@
 //   (`prepareLifecycleCommand`, `command.run.before`), a teardown that no hook was asked for included. Paseo itself
 //   sends the port script through that step, with purpose "port" (getpaseo/paseo#14382); the patch only reads that the
 //   allocator does (PORT_SCRIPT), and a Paseo without it is a misfit: box mode takes no older Paseo.
+// Paseo's own reading of a repository, without git, takes no git folder that belongs to another checkout than the one it
+// looks at (`resolveGitDirsFromWorktreeRoot`): a box writes the `.git` of its project.
 // And Paseo's terminal worker runs only from the copy box mode's starter made as the host user (worker-copy.mjs),
 // never from a copy in PASEO_HOME, which the boxes' user can change (`resolveTerminalWorkerEntry`).
 // So a start without the plugin (turned off, reloading, crashed, or no wrap while Podman is missing) fails with a
@@ -529,6 +531,53 @@ const edits = {
       `    const entry = input.entry ?? resolveTerminalWorkerEntry(input);`,
       `    // BOX-MODE PATCH: the worker starts only from box mode's copy (resolveTerminalWorkerEntry), never an entry handed in.
     const entry = resolveTerminalWorkerEntry(input);`,
+    ],
+  ],
+  // Every way of Paseo's to a git folder without git ends here: its notes of a worktree (`paseo/worktree.json`), the
+  // branches it shows and what it watches. As git's wrapper (bin/git) has it: the folder lies in the checkout, or names
+  // it back, as a worktree's and a submodule's do. One that is gone stays named, as Paseo tells a worktree by it whose
+  // repository forgot it, and writes nothing there. Only `resolveWorkspaceGitRefsRoot` (server/workspace-git-service.js)
+  // goes past it, to watch refs where Paseo has no facts of the repository yet.
+  "git-metadata/internal/git-dir-layout.js": [
+    [
+      `    return { gitDir, commonDir };
+}`,
+      `    // BOX-MODE PATCH: a box writes the .git of its project; one that names another project's git folder counts as none.
+    if (!(await belongsTo(normalizedRoot, gitDir, commonDir))) {
+        return null;
+    }
+    return { gitDir, commonDir };
+}
+async function belongsTo(worktreeRoot, gitDir, commonDir) {
+    const real = (path) => realpath(path).catch(() => null);
+    const [root, own, shared] = [await real(worktreeRoot), await real(gitDir), await real(commonDir)];
+    if (own === null) {
+        return true;
+    }
+    if (own === shared && own.startsWith(root + "/")) {
+        return true;
+    }
+    const textOf = async (name) => {
+        const read = await readSafeUtf8File(join(own, name), { maxBytes: MAX_GITFILE_BYTES });
+        return read.kind === "ok" ? read.text : "";
+    };
+    if (own !== shared) {
+        const back = (await textOf("gitdir")).trim();
+        const entries = dirname(own);
+        return (entries === join(dirname(entries), "worktrees") &&
+            dirname(entries) === shared &&
+            back.endsWith("/.git") &&
+            (await real(dirname(resolve(own, back)))) === root);
+    }
+    // core.worktree, which git moves into the second config with a sparse checkout.
+    const configs = (await textOf("config")) + "\\n" + (await textOf("config.worktree"));
+    for (const [, tree] of configs.matchAll(/^[ \\t]*worktree[ \\t]*=[ \\t]*"?((?:[^"\\\\\\r\\n]|\\\\["\\\\])*?)"?[ \\t]*\\r?$/gm)) {
+        if ((await real(resolve(own, tree.replace(/\\\\(["\\\\])/g, "$1")))) === root) {
+            return true;
+        }
+    }
+    return false;
+}`,
     ],
   ],
   // Whole function: a change anywhere in it (an early run before the hook, say) is a misfit.

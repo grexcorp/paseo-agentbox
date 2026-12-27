@@ -122,12 +122,12 @@ function start(
   return { status: r.status, stderr: r.stderr, podmanCalled: existsSync(marker) };
 }
 
-test("starter: setpriv older than 2.40 refuses the start with its sentence, nothing started", () => {
-  const r = start({ ...GOOD, setprivVersion: "2.39.3" });
+test("starter: setpriv older than 2.41 refuses the start with its sentence, nothing started", () => {
+  const r = start({ ...GOOD, setprivVersion: "2.40.4" });
   assert.equal(r.status, REFUSED);
   assert.match(
     r.stderr,
-    /^Box mode needs setpriv from util-linux 2\.40 or later \(found 2\.39\.3\); nothing was started\.$/m,
+    /^Box mode needs setpriv from util-linux 2\.41 or later \(found 2\.40\.4\); nothing was started\.$/m,
   );
   assert.equal(r.podmanCalled, false);
 });

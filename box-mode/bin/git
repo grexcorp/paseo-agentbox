@@ -1,18 +1,33 @@
 #!/bin/sh
 # The git wrapper of box mode: first in the daemon's PATH (paseo-daemon-ns.sh puts it there), so every `git` Paseo
-# starts runs here. It runs the real git under Landlock (setpriv --no-new-privs): execute only git and its loader,
-# write only below the box's data roots and /dev/null; hooks off (`core.hooksPath=/dev/null`); no transport at all
-# (`GIT_ALLOW_PROTOCOL` empty, which no repository config can widen, unlike `protocol.allow`). A fetch, pull or push
-# never runs here: it goes to the plugin (../git-client.mjs), which runs Paseo's own forms in the project's box.
+# starts runs here. It runs the real git under Landlock (setpriv --no-new-privs): execute only git and its loader;
+# read only what git itself needs, no program of the system, and the repository of the folder the call runs in; write only that repository, in a
+# data root, and /dev/null; hooks and signing off; no transport at all (`GIT_ALLOW_PROTOCOL` empty,
+# which no repository config can widen, unlike `protocol.allow`). A fetch, pull or push never runs here: it goes to the
+# plugin (../git-client.mjs), which runs Paseo's own forms in the project's box.
 # docs/security.md, "Box mode: Paseo's own Git", says what this closes and what not.
 #
-# What it allows comes from the starter, once at the start (never from a setting), in these variables:
+# Which repository that is follows from the folder, never from what a box can write alone: the nearest folder with a
+# `.git`, at or above it. A `.git` file counts only when the git folder it names names that folder back, as a worktree's
+# and a submodule's do, since a box that wrote the one can't write the other in a repository not its own. Git gets the
+# answer in GIT_DIR, GIT_COMMON_DIR and GIT_WORK_TREE, so a `.git` or `core.worktree` a box changes by the time git runs
+# leads it nowhere else. Git follows a `commondir` for the refs all the same, and `core.worktree` in a bare repository:
+# what a box writes there after the look here is left to Landlock, which gives git no other project's files, and in a
+# bare repository no command runs that takes files from a folder. A folder a
+# box puts a link in the place of after the look would be one git and its rules follow: the starter mounts the data roots
+# `nosymfollow` for the daemon (paseo-daemon-ns.sh), so neither Paseo nor git follows a link there.
+#
+# What it runs git by comes from the starter, once at the start (never from a setting), in these variables:
 #   BOX_MODE_SETPRIV     setpriv, absolute
 #   BOX_MODE_GIT         the real git, absolute, links resolved
 #   BOX_MODE_GIT_SELF    git's own copy in `git --exec-path` (the git it starts for its own subcommands)
 #   BOX_MODE_GIT_LOADER  the loader git names (empty for a git linked statically)
+#   BOX_MODE_GIT_LIBS    the libraries both load, one per line (empty for a git linked statically)
+#   BOX_MODE_GIT_FILTER  the seccomp filter git runs under (scripts/git-seccomp.mjs)
 #   BOX_MODE_GIT_ROOTS   the data roots, one per line
-# Without them it runs nothing. Without Landlock (ABI 2 or later) setpriv fails, and git does not run either.
+# Without them it runs nothing. The filter holds what Landlock does not: no socket, no signal, no other process, no file
+# emptied, for git and all it starts, so code a repository gets to run here by whatever way does little the box could not
+# do in its project (docs/security.md, "Box mode: Paseo's own Git", names it). Without Landlock (ABI 2 or later) setpriv fails, and git does not run either.
 set -eu
 
 refuse() {
@@ -24,15 +39,17 @@ setpriv=${BOX_MODE_SETPRIV:-}
 git=${BOX_MODE_GIT:-}
 self=${BOX_MODE_GIT_SELF:-}
 loader=${BOX_MODE_GIT_LOADER:-}
+libs=${BOX_MODE_GIT_LIBS:-}
+filter=${BOX_MODE_GIT_FILTER:-}
 roots=${BOX_MODE_GIT_ROOTS:-}
-for value in "$setpriv" "$git" "$self" "$roots"; do
+for value in "$setpriv" "$git" "$self" "$filter" "$roots"; do
   case "$value" in
     /*) ;;
     *) refuse "the starter did not set the sandbox up; nothing was run." ;;
   esac
 done
-case "$loader" in
-  '' | /*) ;;
+case "$loader:$libs" in
+  : | /*:/*) ;;
   *) refuse "the starter did not set the sandbox up; nothing was run." ;;
 esac
 
@@ -78,25 +95,348 @@ case "$(command_of "$@")" in
     ;;
 esac
 
-write=write-file,remove-dir,remove-file,make-char,make-dir,make-reg,make-sock,make-fifo,make-block,make-sym,refer
-set -- "$git" -c core.hooksPath=/dev/null "$@"
-set -- -- "$@"
-while IFS= read -r root; do
-  case "$root" in
-    '') ;;
-    /*) set -- --landlock-rule "path-beneath:$write:$root" "$@" ;;
-    *) refuse "the starter did not set the sandbox up; nothing was run." ;;
-  esac
-done <<ROOTS
+nl='
+'
+# Sets `in_root` to the data root the folder $1 is or lies in, the innermost one; empty for a folder outside them.
+root_of() {
+  in_root=
+  while IFS= read -r root; do
+    case "$root" in
+      '') ;;
+      /*) case "$1/" in "${root%/}"/*) [ "${#root}" -le "${#in_root}" ] || in_root=$root ;; esac ;;
+      *) refuse "the starter did not set the sandbox up; nothing was run." ;;
+    esac
+  done <<ROOTS
 $roots
 ROOTS
-if [ -n "$loader" ]; then
-  set -- --landlock-rule "path-beneath:execute:$loader" "$@"
+}
+# The folder $2, from the folder $1 when it is not absolute, with links resolved; empty when there is none.
+folder_at() {
+  (cd -- "$1" && cd -- "$2" && pwd -P) 2>/dev/null || :
+}
+# Whether the folder $1 has a `.git` git takes, also a broken one: a folder without a HEAD is none.
+is_git() {
+  if [ -d "$1/.git" ]; then
+    [ -e "$1/.git/HEAD" ] || [ -L "$1/.git/HEAD" ]
+  else
+    [ -e "$1/.git" ] || [ -L "$1/.git" ]
+  fi
+}
+# Sets `line` to the first line of the plain file $1; empty for none.
+first_line() {
+  line=
+  [ ! -f "$1" ] || IFS= read -r line <"$1" || :
+}
+# Sets `line` to the one line of the plain file $1; empty for none, and for a file with more in it, which git would read:
+# another line, or a NUL byte, which the shell drops.
+only_line() {
+  line=
+  [ -f "$1" ] || return 0
+  line=$(head -c 4097 -- "$1" | tr '\000\n\r' '\001\001\001')
+  line=${line%"$more_than_a_line"}
+  case "$line" in *"$more_than_a_line"*) line= ;; esac
+}
+more_than_a_line=$(printf '\001')
+read='read-file,read-dir'
+write='write-file,remove-dir,remove-file,make-char,make-dir,make-reg,make-sock,make-fifo,make-block,make-sym,refer'
+# The rules, one per line; first what git gets in every folder.
+rules="path-beneath:execute,read-file:$git
+path-beneath:execute,read-file:$self
+path-beneath:write-file,read-file:/dev/null
+path-beneath:read-file:/dev/urandom
+"
+[ -z "$loader" ] || rules="${rules}path-beneath:execute,read-file:$loader$nl"
+allow() {
+  rules="${rules}path-beneath:$1:$2$nl"
+}
+# A folder of the repository: read, and in a data root written.
+of_repository() {
+  root_of "$1"
+  allow "$read${in_root:+,$write}" "$1"
+}
+# What git itself reads: its libraries file by file, the host's settings, templates and other data; never a folder with
+# the system's programs, which the loader, once a repository has git run it, would start with any arguments. It can also
+# bring in code of the repository's own, also from a `noexec` folder: what that could reach the seccomp filter takes away.
+while IFS= read -r lib; do
+  [ ! -f "$lib" ] || allow read-file "$lib"
+  # What the C library loads by itself lies beside it: for a thread's end, the users' names and other encodings.
+  case "$lib" in
+    */libc.so.*)
+      for more in "${lib%/*}"/libgcc_s.so.1 "${lib%/*}"/libnss_*.so.2; do
+        [ ! -f "$more" ] || allow read-file "$more"
+      done
+      [ ! -d "${lib%/*}/gconv" ] || allow "$read" "${lib%/*}/gconv"
+      ;;
+  esac
+done <<LIBS
+$libs
+LIBS
+# Never one a data root or the daemon's home lies in. The two files may be links to elsewhere.
+for folder in /etc /usr/share /usr/local/share /usr/local/etc /usr/lib/locale "${git%/bin/git}/share" "${git%/bin/git}/etc" /sys/devices/system/cpu; do
+  case "$nl$roots$nl${HOME:-}/" in *"$nl${folder%/}/"*) continue ;; esac
+  [ ! -d "$folder" ] || allow "$read" "$folder"
+done
+for file in /etc/gitconfig /etc/localtime; do
+  [ ! -f "$file" ] || allow read-file "$file"
+done
+# The daemon user's own settings, with the name and e-mail of a commit: these two in PASEO_HOME and nothing else.
+[ ! -f "${HOME:-}/.gitconfig" ] || allow read-file "$HOME/.gitconfig"
+[ ! -d "${HOME:-}/.config/git" ] || allow "$read" "$HOME/.config/git"
+# Runs git with the arguments $3 and on, confined by the rules in $2; $1 is `exec` to go on as git, or empty.
+confined() {
+  how=$1
+  with=$2
+  shift 2
+  set -- -- "$git" "$@"
+  while IFS= read -r rule; do
+    [ -z "$rule" ] || set -- --landlock-rule "$rule" "$@"
+  done <<RULES
+$with
+RULES
+  $how "$setpriv" --no-new-privs --seccomp-filter "$filter" --landlock-access "fs:execute,$read,$write" "$@"
+}
+# Sets `is` when $1, a boolean's text in a git config, is yes, else empties it; $2 is the name to refuse any other by.
+boolean() {
+  case "$1" in
+    [Tt][Rr][Uu][Ee] | [Yy][Ee][Ss] | [Oo][Nn] | 1) is=1 ;;
+    [Ff][Aa][Ll][Ss][Ee] | [Nn][Oo] | [Oo][Ff][Ff] | 0 | '') is= ;;
+    *) refuse "$2 is neither true nor false; nothing was run." ;;
+  esac
+}
+# Reads core.bare and core.worktree from the config file $1 into `bare` and `tree`, and into `more` whether the
+# repository has a second one. Git itself reads it, outside every repository: only it reads a config as git does. A line
+# break in a value comes as a blank.
+core_in() {
+  core=$(
+    unset GIT_DIR GIT_INDEX_FILE
+    cd / && confined '' "${rules}path-beneath:read-file:$1" config --file "$1" --no-includes -z \
+      --get-regexp '^(core\.(bare|worktree)|extensions\.worktreeconfig)$' 2>/dev/null | tr '\n\0' ' \n'
+  )
+  while IFS= read -r line; do
+    case "$line" in
+      core.worktree' '*) tree=${line#* } ;;
+      # A name alone, without a value, is yes.
+      core.bare | extensions.worktreeconfig) line="$line 1" ;;
+    esac
+    case "$line" in
+      core.bare' '*)
+        boolean "${line#* }" "core.bare in $1"
+        bare=$is
+        ;;
+      extensions.worktreeconfig' '*)
+        boolean "${line#* }" "extensions.worktreeConfig in $1"
+        more=$is
+        ;;
+    esac
+  done <<CORE
+$core
+CORE
+}
+# Sets `bare` and `tree` to core.bare and core.worktree of the git folder $1, whose config.worktree, where it has one,
+# stands above its config.
+core_of() {
+  bare=
+  tree=
+  more=
+  ! has_config "$1/config" || core_in "$1/config"
+  [ -z "$more" ] || ! has_config "$1/config.worktree" || core_in "$1/config.worktree"
+}
+# Whether the config file $1 is there. One that is no plain file is refused: git would read a FIFO, which a box can fill
+# with something else for every reader.
+has_config() {
+  [ ! -f "$1" ] || return 0
+  if [ -e "$1" ] || [ -L "$1" ]; then refuse "$1 is no plain file; nothing was run."; fi
+  return 1
+}
+
+# The repository: its folder (`top`, empty for a bare one), its git folder (`dir`) and the git folder that one shares
+# with the repository's worktrees (`common`, else the same). All empty without one.
+unset CDPATH
+top=
+dir=
+common=
+bare=
+cwd=$(pwd -P)
+case "$cwd" in *"$nl"*) refuse "the folder it runs in has a line break in its path; nothing was run." ;; esac
+root_of "$cwd"
+base=$in_root
+case "${GIT_DIR:-}" in
+  '' | .git)
+    top=$cwd
+    until is_git "$top"; do
+      # No box can write above its project, and git finds no repository above the data root.
+      if [ "$top" = "$base" ] || [ "$top" = / ] || [ -n "${GIT_DIR:-}" ]; then
+        top=
+        break
+      fi
+      top=${top%/*}
+      top=${top:-/}
+    done
+    ;;
+  # Paseo names the folder it runs in itself: as `.` in a git folder whose commits it watches, by its path for a bare one.
+  . | "$cwd")
+    dir=$cwd
+    common=$cwd
+    [ "${cwd##*/}" != .git ] || top=${cwd%/.git}
+    ;;
+  *) refuse "GIT_DIR names another folder than the one it runs in; nothing was run." ;;
+esac
+if [ -n "$top" ] && [ -d "$top/.git" ]; then
+  # Links resolved, so one that leads out of the folder is seen below.
+  dir=$(folder_at "$top" .git)
+  [ -n "$dir" ] || refuse "$top/.git can't be entered; nothing was run."
+  common=$dir
+elif [ -n "$top" ]; then
+  first_line "$top/.git"
+  case "$line" in 'gitdir: '*) dir=$(folder_at "$top" "${line#gitdir: }") ;; esac
+  [ -n "$dir" ] || refuse "$top/.git names no git folder; nothing was run."
+  # A worktree's git folder is <git folder>/worktrees/<name> of its repository; the file `gitdir` in it names the worktree.
+  first_line "$dir/gitdir"
+  kept=${dir%/*}
+  if [ "${kept##*/}" = worktrees ] && [ "${line##*/}" = .git ] && [ "$(folder_at "$dir" "${line%/*}")" = "$top" ] &&
+    [ -f "${kept%/*}/HEAD" ] && [ -d "${kept%/*}/objects" ] && [ -d "${kept%/*}/refs" ]; then
+    common=${kept%/*}
+  else
+    common=$dir
+  fi
 fi
+case "$dir" in *"$nl"*) refuse "$top/.git names a folder with a line break in its path; nothing was run." ;; esac
+if [ -n "$dir" ] && [ "$common" = "$dir" ] && [ "${GIT_DIR:-}" != . ]; then
+  # Its own config may name another folder. A submodule's names its folder, which its git folder lies outside of.
+  core_of "$dir"
+  if [ -z "$top" ]; then
+    [ -n "$bare" ] || refuse "$dir is no bare repository; nothing was run."
+    [ -z "$tree" ] || refuse "$dir is bare and sets core.worktree; nothing was run."
+  elif [ -n "$tree" ]; then
+    [ "$(folder_at "$dir" "$tree")" = "$top" ] ||
+      refuse "$dir sets core.worktree to another folder than $top; nothing was run."
+    bare=
+  else
+    case "$dir/" in
+      "${top%/}"/*) ;;
+      *) refuse "$top/.git names $dir, which does not name $top back; nothing was run." ;;
+    esac
+  fi
+fi
+if [ -n "$dir" ]; then
+  # Git takes refs and objects from where `commondir` says, which only a worktree's git folder has.
+  shared=$dir
+  if [ -e "$dir/commondir" ] || [ -L "$dir/commondir" ]; then
+    only_line "$dir/commondir"
+    shared=$(folder_at "$dir" "${line:-none}")
+    [ "$common" != "$dir" ] || shared=
+  fi
+  [ "$shared" = "$common" ] || refuse "$dir names another repository's git folder in commondir; nothing was run."
+  # Other objects than the repository's own lie in a folder git may not read.
+  others=$common/objects/info/alternates
+  [ ! -e "$others" ] || { [ -f "$others" ] && [ ! -s "$others" ]; } ||
+    refuse "$common takes objects from another repository (objects/info/alternates), which box mode does not read; nothing was run."
+fi
+
+if [ -z "$dir" ]; then
+  # Above the data root git looks for none either.
+  [ -z "$base" ] || export GIT_CEILING_DIRECTORIES="$base:${base%/*}"
+elif [ -n "$top" ] && [ -z "$bare" ]; then
+  export GIT_DIR="$dir" GIT_COMMON_DIR="$common" GIT_WORK_TREE="$top"
+else
+  # A bare one, or a git folder Paseo watches. With GIT_COMMON_DIR git would not read that it is bare.
+  [ -z "$bare" ] || export GIT_DIR="$dir"
+  # Its config may name a folder by the time git reads it, and git would then work with the files in it. So here run only
+  # commands that need no folder and take no file's content from one; to every other, and to a question for the folder, the
+  # answer is what git says in a bare repository.
+  runs=
+  case "$(command_of "$@")" in
+    branch | cat-file | check-ref-format | config | for-each-ref | log | ls-remote | ls-tree | merge-base) runs=1 ;;
+    remote | rev-list | rev-parse | show | show-ref | symbolic-ref | update-ref | worktree) runs=1 ;;
+  esac
+  for arg; do
+    [ "$arg" != --show-toplevel ] || runs=
+  done
+  if [ -z "$runs" ]; then
+    echo 'fatal: this operation must be run in a work tree' >&2
+    exit 128
+  fi
+fi
+
+# The copy of an index Paseo compares with, in a folder of its own in the daemon's TMPDIR.
+case "${GIT_INDEX_FILE:-}" in
+  "${TMPDIR:-/tmp}"/paseo-comparison-index-*/index) allow "$read,$write" "${GIT_INDEX_FILE%/*}" ;;
+esac
+if [ -n "$dir" ]; then
+  [ -z "$top" ] || of_repository "$top"
+  of_repository "$common"
+fi
+
+# The folder a worktree is made in or removed from: Paseo's own for this repository, in whichever data root it lies.
+worktrees=$(dirname "$client")/git-worktrees.mjs
+named=
+if [ -n "$dir" ] && [ "$(command_of "$@")" = worktree ]; then
+  target=
+  for arg; do
+    case "$target:$arg" in
+      :add | :remove) target=$arg ;;
+      add:/* | remove:/*)
+        target=$target:$arg
+        break
+        ;;
+    esac
+  done
+  case "$target" in
+    add:* | remove:*)
+      repository=$common
+      [ "${common##*/}" != .git ] || repository=${common%/.git}
+      name=$(node "$worktrees" name "$repository") || name=
+      while IFS= read -r root; do
+        [ -z "$name" ] || [ -z "$root" ] || [ ! -d "$root/$name" ] || allow "$read,$write" "$root/$name"
+      done <<ROOTS
+$roots
+ROOTS
+      ;;
+  esac
+  # A worktree elsewhere: only one that names this repository, which names it back.
+  case "$target" in
+    remove:*)
+      gone=$(folder_at / "${target#remove:}")
+      first_line "$gone/.git"
+      case "$gone:$line" in
+        /*:'gitdir: '*)
+          kept=$(folder_at "$gone" "${line#gitdir: }")
+          first_line "$kept/gitdir"
+          [ "${kept%/*}" != "$common/worktrees" ] || [ "$(folder_at "$kept" "${line%/*}")" != "$gone" ] ||
+            of_repository "$gone"
+          ;;
+      esac
+      ;;
+  esac
+fi
+
+# The arguments after Paseo's `-c` pairs, one per line.
+asked() {
+  while [ $# -ge 2 ] && [ "$1" = -c ]; do shift 2; done
+  printf '%s\n' "$@"
+}
+# An answer that names worktrees goes to Paseo without those of other repositories, so only in the forms Paseo reads: it
+# asks for one ref at a time.
+if [ -n "$dir" ]; then
+  case "$(asked "$@")" in
+    "worktree${nl}list${nl}--porcelain${nl}-z") named=fields ;;
+    "worktree${nl}list${nl}--porcelain") named=lines ;;
+    "for-each-ref${nl}--format=%(refname)%00%(worktreepath)%00${nl}refs/"*"$nl"*) named=no ;;
+    "for-each-ref${nl}--format=%(refname)%00%(worktreepath)%00${nl}refs/"*) named=refs ;;
+    "worktree${nl}list"* | for-each-ref*worktreepath*) named=no ;;
+  esac
+  [ "$named" != no ] || refuse "Paseo asks for worktrees in no such form; nothing was run."
+fi
+
 GIT_ALLOW_PROTOCOL=
 export GIT_ALLOW_PROTOCOL
-exec "$setpriv" --no-new-privs --landlock-access "fs:execute,$write" \
-  --landlock-rule path-beneath:execute:"$git" \
-  --landlock-rule path-beneath:execute:"$self" \
-  --landlock-rule path-beneath:write-file:/dev/null \
-  "$@"
+# No hook, and none of the ways by which git runs the loader with arguments a repository chooses: no signature, as git
+# starts `gpg.ssh.defaultKeyCommand` itself (with `gpg.format` fixed it asks for no key that way, whatever signs), and
+# no diff in a submodule, which git runs without Paseo's `--no-ext-diff` and by the submodule's own config.
+set -- -c core.hooksPath=/dev/null -c commit.gpgSign=false -c gpg.format=openpgp -c diff.submodule=short "$@"
+[ -n "$named" ] || confined exec "$rules" "$@"
+{
+  code=0
+  confined '' "$rules" "$@" || code=$?
+  printf '\0%s' "$code"
+} | node "$worktrees" "$named" "$common"

@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { defaultDataDir } from "../server/data-dir";
-import { paseoHomeOf, worktreesBase, worktreesHash } from "../server/paseo-worktrees";
+import { paseoHomeOf, worktreesBase } from "../server/paseo-worktrees";
+import { worktreesHash } from "../shared/worktrees-hash.mjs";
 import { computeHostId } from "../server/plugin";
 
 /*

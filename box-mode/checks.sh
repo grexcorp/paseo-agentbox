@@ -126,6 +126,11 @@ EOF
   paseo_held_why=
 }
 
+# The git wrapper's seccomp filter for this computer, in the box-mode/ folder $here (scripts/git-seccomp.mjs makes it).
+git_filter() {
+  printf '%s' "$here/git-seccomp.$(uname -m).bpf"
+}
+
 # Refuses unless the kernel and util-linux offer what box mode needs (docs/limits.md, "Box mode: what the kernel must
 # offer"); each sentence ends with $1, what was (not) done. BOX_MODE_SYS_ROOT is set only by the tests
 # (test/box-mode-starter.test.ts, test/box-mode-setup.test.ts): it is put in front of /sys and /proc for these reads.
@@ -139,8 +144,8 @@ kernel_ready() {
     [0-9]*.[0-9]*) ;;
     *) major=0 minor=0 ;;
   esac
-  if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 40 ]; }; then
-    refuse "Box mode needs setpriv from util-linux 2.40 or later (found ${found:-none}); $1."
+  if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 41 ]; }; then
+    refuse "Box mode needs setpriv from util-linux 2.41 or later (found ${found:-none}); $1."
   fi
 
   lsm=$(cat "$sys/sys/kernel/security/lsm" 2>/dev/null) || lsm=
@@ -153,6 +158,10 @@ kernel_ready() {
   # another folder (`branch -m` fails). setpriv fails to set up a ruleset the kernel does not know.
   setpriv --landlock-access fs:refer true >/dev/null 2>&1 ||
     refuse "Box mode needs Landlock ABI 2 or later (Linux 5.19); $1."
+
+  # The seccomp filter the git wrapper runs git under, tried here as it is loaded there.
+  setpriv --no-new-privs --seccomp-filter "$(git_filter)" true >/dev/null 2>&1 ||
+    refuse "Box mode needs a kernel and a setpriv (util-linux 2.41 or later) that load a seccomp filter, on x86_64 or arm64; $1."
 
   userns=$(cat "$sys/proc/sys/user/max_user_namespaces" 2>/dev/null) || userns=0
   case "$userns" in

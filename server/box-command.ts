@@ -79,6 +79,8 @@ export type RunFailure =
   | "sharedHistoryName"
   /** Built-in way, a new box: a hard link in the project folder could not be replaced with a copy (B188). */
   | "linkedFiles"
+  /** Built-in way, a start: the box mounts a worktrees folder in its project folder (`worktreesInProject`). */
+  | "worktreesInProject"
   /** Built-in way, *Set Up Again*: Podman's image build ended with an exit code other than 0. */
   | "imageBuildFailed"
   /** Built-in way: a build is needed and the user never agreed to one on this host (B38). */

@@ -2,7 +2,7 @@
 // closes under a real Landlock, with the real daemon in a real box: test/box-mode/git.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
@@ -24,6 +24,9 @@ interface Run {
   /** GIT_ALLOW_PROTOCOL as setpriv got it ("unset" when it was not set). */
   allowProtocol: string | undefined;
 }
+
+/** The C library of this machine's git, as its loader finds it. */
+const LIBC = /=> (\/\S*\/libc\.so\.6) /.exec(execFileSync("ldd", ["/usr/bin/git"], { encoding: "utf8" }))![1]!;
 
 /**
  * Runs the wrapper with `args`. The stand-in setpriv records its arguments and, like setpriv on a kernel without
@@ -56,11 +59,14 @@ function run(
     BOX_MODE_GIT: git,
     BOX_MODE_GIT_SELF: "/usr/lib/git-core/git",
     BOX_MODE_GIT_LOADER: "/lib64/ld-linux-x86-64.so.2",
+    BOX_MODE_GIT_LIBS: `${LIBC}\n/gone/libz.so.1\n`,
+    BOX_MODE_GIT_FILTER: "/box-mode/git-seccomp.bpf",
     BOX_MODE_GIT_ROOTS: "/data/projects\n/data/worktrees\n",
   };
   const merged = { ...base, ...env };
   for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key];
-  const r = spawnSync(WRAPPER, args, { encoding: "utf8", env: merged as NodeJS.ProcessEnv, cwd });
+  // Its folder lies in no repository; what the wrapper makes of one: test/box-mode-git-own-repository.test.ts.
+  const r = spawnSync(WRAPPER, args, { cwd: cwd ?? dir, encoding: "utf8", env: merged as NodeJS.ProcessEnv });
   return {
     status: r.status,
     stdout: r.stdout,
@@ -71,7 +77,7 @@ function run(
   };
 }
 
-test("git wrapper: git runs only under setpriv, with execute and write fixed by the starter, hooks off and no transport", () => {
+test("git wrapper: git runs only under setpriv, with execute, read and write fixed, hooks and signing off and no transport", () => {
   const r = run(["-c", "core.quotepath=false", "status", "--porcelain"], { env: { GIT_ALLOW_PROTOCOL: "git:https" } });
   // Empty: git allows no transport at all, whatever the repository's config says (protocol.<name>.allow).
   assert.equal(r.allowProtocol, "");
@@ -80,32 +86,46 @@ test("git wrapper: git runs only under setpriv, with execute and write fixed by 
   assert.ok(r.setpriv);
   const write =
     "write-file,remove-dir,remove-file,make-char,make-dir,make-reg,make-sock,make-fifo,make-block,make-sym,refer";
-  const git = r.setpriv[r.setpriv.indexOf("--") + 1];
-  assert.deepEqual(r.setpriv, [
-    "--no-new-privs",
-    "--landlock-access",
-    `fs:execute,${write}`,
-    "--landlock-rule",
-    `path-beneath:execute:${git}`,
-    "--landlock-rule",
-    "path-beneath:execute:/usr/lib/git-core/git",
-    "--landlock-rule",
-    "path-beneath:write-file:/dev/null",
-    "--landlock-rule",
-    "path-beneath:execute:/lib64/ld-linux-x86-64.so.2",
-    "--landlock-rule",
-    `path-beneath:${write}:/data/worktrees`,
-    "--landlock-rule",
-    `path-beneath:${write}:/data/projects`,
-    "--",
-    git,
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "core.quotepath=false",
-    "status",
-    "--porcelain",
+  const end = r.setpriv.indexOf("--");
+  const git = r.setpriv[end + 1]!;
+  assert.deepEqual(r.setpriv.slice(end), [
+    ...["--", git, "-c", "core.hooksPath=/dev/null"],
+    ...["-c", "commit.gpgSign=false", "-c", "gpg.format=openpgp", "-c", "diff.submodule=short"],
+    ...["-c", "core.quotepath=false", "status", "--porcelain"],
   ]);
+  assert.deepEqual(r.setpriv.slice(0, 5), [
+    "--no-new-privs",
+    "--seccomp-filter",
+    "/box-mode/git-seccomp.bpf",
+    "--landlock-access",
+    `fs:execute,read-file,read-dir,${write}`,
+  ]);
+  const options = r.setpriv.slice(5, end);
+  const rules = options.filter((_, i) => i % 2 === 1);
+  assert.deepEqual(
+    options.filter((_, i) => i % 2 === 0),
+    rules.map(() => "--landlock-rule"),
+  );
+  // Beside git's own programs only the system's settings and data, which are read, never a folder with its programs or
+  // all its libraries: the loader could start one. Outside a repository nothing is written.
+  const system =
+    /^path-beneath:read-file(,read-dir:\/(etc|usr\/share|usr\/local\/(share|etc)|usr\/lib\/locale|sys\/devices\/system\/cpu)|:\/etc\/(gitconfig|localtime))$/;
+  // What the C library loads by itself lies beside it.
+  const beside = new RegExp(
+    `^path-beneath:read-file(,read-dir)?:${dirname(LIBC)}/(gconv|libgcc_s\\.so\\.1|libnss_[a-z]+\\.so\\.2)$`,
+  );
+  assert.deepEqual(
+    rules.filter((rule) => !system.test(rule) && !beside.test(rule)).sort(),
+    [
+      "path-beneath:execute,read-file:/lib64/ld-linux-x86-64.so.2",
+      "path-beneath:execute,read-file:/usr/lib/git-core/git",
+      `path-beneath:execute,read-file:${git}`,
+      `path-beneath:read-file:${LIBC}`,
+      "path-beneath:read-file:/dev/urandom",
+      "path-beneath:write-file,read-file:/dev/null",
+    ].sort(),
+  );
+  assert.ok(rules.includes("path-beneath:read-file,read-dir:/usr/share"));
 });
 
 test("git wrapper: without Landlock at run time setpriv fails and git does not run", () => {
@@ -116,7 +136,13 @@ test("git wrapper: without Landlock at run time setpriv fails and git does not r
 });
 
 test("git wrapper: without what the starter sets it runs nothing", () => {
-  for (const key of ["BOX_MODE_SETPRIV", "BOX_MODE_GIT", "BOX_MODE_GIT_SELF", "BOX_MODE_GIT_ROOTS"]) {
+  for (const key of [
+    "BOX_MODE_SETPRIV",
+    "BOX_MODE_GIT",
+    "BOX_MODE_GIT_SELF",
+    "BOX_MODE_GIT_FILTER",
+    "BOX_MODE_GIT_ROOTS",
+  ]) {
     const r = run(["status"], { env: { [key]: undefined } });
     assert.equal(r.status, 126, key);
     assert.match(r.stderr, /^git \(box mode\): the starter did not set the sandbox up; nothing was run\.$/m);
@@ -157,6 +183,7 @@ async function runWithPlugin(
         BOX_MODE_SETPRIV: none,
         BOX_MODE_GIT: none,
         BOX_MODE_GIT_SELF: none,
+        BOX_MODE_GIT_FILTER: none,
         BOX_MODE_GIT_ROOTS: none,
         BOX_MODE_GIT_SOCKET: socket,
       },
@@ -294,6 +321,7 @@ function daemonWithIdentity(): NodeJS.ProcessEnv {
     BOX_MODE_GIT: "/usr/bin/git",
     BOX_MODE_GIT_SELF: "/usr/lib/git-core/git",
     BOX_MODE_GIT_LOADER: "",
+    BOX_MODE_GIT_FILTER: "/box-mode/git-seccomp.bpf",
     BOX_MODE_GIT_ROOTS: "/data/projects\n",
     AGENTBOX_BOX_HOMES: "/data/box-homes",
   };
@@ -330,6 +358,7 @@ test("B164: outside box mode the Git the plugin asks gets none of the wrapper's 
     BOX_MODE_GIT: "/usr/bin/git",
     BOX_MODE_GIT_SELF: "/usr/lib/git-core/git",
     BOX_MODE_GIT_LOADER: "/lib64/ld-linux-x86-64.so.2",
+    BOX_MODE_GIT_FILTER: "/box-mode/git-seccomp.bpf",
   };
   assert.equal(hostProfile(daemonEnv).kind, "host");
   assert.equal(await gitGlobal(daemonEnv, "user.name"), "answer: 0");

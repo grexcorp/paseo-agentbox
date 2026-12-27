@@ -66,6 +66,7 @@ import { BOX_CA_FILE, readCertificates, type CaFileNow } from "./ca-file";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
 import { NotOwnFile, type DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
+import { worktreesInProject } from "./lock-reader.mjs";
 import { logLine, outside, type LogText } from "./log-text";
 import { boxFilesExit, podmanExit, type PodmanExit } from "./podman-exit";
 import { BOX_HOMES_NOT_USABLE, boxHomesOf, dataRootsOf, type HostProfile } from "./host-profile";
@@ -348,6 +349,12 @@ const historyTaken: Failed = {
 };
 /** A container of the box's name is there already, as an action's outcome. */
 const nameTaken: Failed = { kind: "failed", failure: "nameTaken", reason: outside(BOX_NAME_TAKEN) };
+/** A start of a box that mounts a worktrees folder in its project folder (`worktreesInProject`), as an action's outcome. */
+const oldWorktrees: Failed = {
+  kind: "failed",
+  failure: "worktreesInProject",
+  reason: outside("the box mounts a worktrees folder in its project folder"),
+};
 /** An update of a box without a container (B40), as an action's outcome. */
 const noContainer: Failed = {
   kind: "failed",
@@ -569,6 +576,7 @@ export class BuiltInBoxes {
     // through a link.
     if (!(await linkFree(folder))) return { why: "it is reached through a link" };
     if (folder === project || inside(project, folder)) return { why: "it holds the project folder" };
+    if (inside(folder, project)) return { why: "it lies in the project folder" };
     const [home = "", paseoHome = "", dataDir = ""] = await this.ownFolders();
     for (const own of [home, paseoHome, dataDir])
       if (own === folder || inside(own, folder)) return { why: "it holds the daemon's own" };
@@ -1926,7 +1934,7 @@ export class BuiltInBoxes {
     }
     const gone = now.aside === null && (isNew || now.box === null);
     if (!gone && swap.running && (now.aside ?? now.box) !== "running") {
-      const started = await this.step("start", podmanStateArgv("start", name), left);
+      const started = await this.startContainer(name, left);
       networkRenewed(boxStateFolder(data, name));
       if (started !== null) log(logLine`box ${outside(name)}: the old container is back, but did not start`);
     }
@@ -2305,6 +2313,7 @@ export class BuiltInBoxes {
       // The scope the box's network needs, before it is stopped: without it the box is left as it was (B154).
       const refusal = action === "restart" ? await this.options.command.networkRefusal() : null;
       if (refusal !== null) return failedRun(refusal);
+      if (action === "restart" && worktreesInProject(await this.record(name))) return oldWorktrees;
       // How this ends says nothing, also when the box does not answer: what does not end by itself ends with the box.
       if (ask !== null && !left.passed) {
         const limits = { ...STEP_LIMITS, timeoutMs: left.limit(PROGRAMS_END_MS + ASK_SPARE_MS) };
@@ -2314,10 +2323,12 @@ export class BuiltInBoxes {
         const stopped = await this.step("stop", podmanStateArgv("stop", name), left);
         if (stopped !== null) return stopped;
       }
-      const last = action === "restart" ? "start" : action;
-      const ended = await this.step(last, podmanStateArgv(last, name), left);
+      const starts = action !== "stop";
+      const ended = await (starts
+        ? this.startContainer(name, left)
+        : this.step("stop", podmanStateArgv("stop", name), left));
       if (ended !== null) return ended;
-      if (last === "start") await this.keepsPort(name);
+      if (starts) await this.keepsPort(name);
       const again = ask === "force" && action === "stop" ? await this.staysStopped(name, left) : null;
       if (again !== null) return again;
       networkRenewed(boxStateFolder(this.options.data, name));
@@ -2326,6 +2337,12 @@ export class BuiltInBoxes {
       left.release();
       lease.end();
     }
+  }
+
+  /** The one start of a container that is there already: none of a box `worktreesInProject` names. Null once it runs. */
+  private async startContainer(name: string, left: Deadline): Promise<BoxOutcome | null> {
+    if (worktreesInProject(await this.record(name))) return oldWorktrees;
+    return this.step("start", podmanStateArgv("start", name), left);
   }
 
   /**

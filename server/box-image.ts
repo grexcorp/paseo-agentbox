@@ -557,6 +557,7 @@ const FAILURES: Record<RunFailure, ImageJobFailure> = {
   portTaken: "could not start",
   sharedHistoryName: "could not start",
   linkedFiles: "could not start",
+  worktreesInProject: "could not start",
   imageBuildFailed: BUILD_FAILED,
   buildNotAllowed: "could not start",
   ownContainerfile: OWN_CONTAINERFILE_INVALID,

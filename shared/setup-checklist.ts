@@ -95,8 +95,8 @@ export const BOX_MODE_BOX_HOMES_VAR = "AGENTBOX_BOX_MODE_BOX_HOMES";
 export const BOX_MODE_PROVIDERS: readonly string[] = Object.freeze(["claude", "codex"]);
 /** The systemd user unit the setup runs in, apart from the daemon's own, so stopping the daemon does not end it. */
 export const BOX_MODE_SETUP_UNIT = "agentbox-box-mode-setup.service";
-/** The least util-linux whose `setpriv` sets up Landlock (box-mode/checks.sh, `kernel_ready`). */
-export const LEAST_SETPRIV = Object.freeze([2, 40] as const);
+/** The least util-linux whose `setpriv` sets up Landlock and a seccomp filter (box-mode/checks.sh, `kernel_ready`). */
+export const LEAST_SETPRIV = Object.freeze([2, 41] as const);
 /** The least Linux with `nosymfollow` mounts. */
 export const LEAST_NOSYMFOLLOW = Object.freeze([5, 10] as const);
 

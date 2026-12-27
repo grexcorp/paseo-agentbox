@@ -1,8 +1,9 @@
+import { existsSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
 import { NO_BOX } from "../shared/box-actions";
 import { BUILD_IMAGE_FIRST } from "../shared/setup-checklist";
-import { MORE_PREVIEW_PORTS } from "../shared/box-record";
+import { MORE_PREVIEW_PORTS, RECORD_FILE } from "../shared/box-record";
 import { BOX_NAME_PATTERN, boxNameOf, PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME, TOKEN_PLACEHOLDER } from "../shared/claude-settings";
 import {
@@ -344,6 +345,8 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
     "the box could not be created: its network needs pasta (the package passt) of a release after 9 April 2025, so nothing starts.",
   imageFailed:
     "the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.",
+  worktreesInProject:
+    "this project's box still mounts its worktrees folder inside the project folder, which is not safe, so nothing starts. Open its row in the Boxes tab and choose Set Up Again….",
   buildNotAllowed: BUILD_IMAGE_FIRST.replace(/^Agentbox: /, ""),
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
   portTaken:
@@ -387,6 +390,7 @@ const CREATE_IMAGE_FAILED = ${JSON.stringify(CREATE_IMAGE_FAILED)};
 const CREATE_NOT_ALLOWED = ${JSON.stringify(CREATE_NOT_ALLOWED)};
 const CREATE_WAIT_MS = ${JSON.stringify(CREATE_WAIT_MS)};
 const SWAP_WAIT_MS = ${JSON.stringify(SWAP_WAIT_MS)};
+const RECORD_FILE = ${JSON.stringify(RECORD_FILE)};
 const WAIT_POLL_MS = 250;
 const CONTAINER = new RegExp(${JSON.stringify(`^${containerName("")}${BOX_NAME_PATTERN.source.slice(1)}`)});
 const SAY = ${JSON.stringify(OWN_STARTER_SENTENCES)};
@@ -635,6 +639,16 @@ const parentGone = () => {
   for (const signal of SIGNALS) process.off(signal, quit);
   if (told) endsAt = agentEnd();
 }
+
+// 1c. The box's record, read only now: a swap waited for may have brought an older box back, and a chat opened before an
+// update of the plugin comes here without its check (\`prepareStart\`).
+let record = null;
+try {
+  record = JSON.parse(readFileSync(join(state, RECORD_FILE), "utf8"));
+} catch {
+  // Without a record the plugin knows of no mount either.
+}
+if (worktreesInProject(record)) fail("worktreesInProject");
 next("start");
 
 /**
@@ -1024,6 +1038,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   noName: logLine`Agentbox: this project's folder name can't be a box name, so nothing starts.`,
   otherBox: logLine`Agentbox: the box of this name was made for another project folder, so nothing starts.`,
   sharedHistory: logLine`Agentbox: Claude names this worktree's folder like another box's project folder, so their chats would mix and nothing starts.`,
+  worktreesInProject: outside(`Agentbox: ${OWN_STARTER_SENTENCES.worktreesInProject}`),
   busy: logLine`Agentbox: the box is being set up again, restarted, stopped or deleted, so nothing starts. Try again once that is done.`,
   notCreated: logLine`Agentbox: the box could not be created, so nothing starts. The daemon log says why.`,
   imageFailed: logLine`Agentbox: the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.`,
@@ -1122,11 +1137,12 @@ export class OwnStarter {
     const { data } = this.options;
     // Today's starter first, before the neutral box is prepared: a neutral start file left from before (whose wrap
     // names no guard's paths) then runs a starter that checks the guard; one that cannot be written takes that file
-    // with it, so box mode's guard starts nothing (B129).
+    // with it, so box mode's guard starts nothing (B129), and an earlier version's starter (`renewStarter`).
     try {
       await data.write(join(data.dir, OWN_STARTER_FILE), OWN_STARTER_SOURCE, STARTER_MODE);
     } catch (error) {
-      await data.remove(join(data.dir, NEUTRAL_START_FILE)).catch(() => undefined);
+      const files = [NEUTRAL_START_FILE, OWN_STARTER_FILE].map((file) => join(data.dir, file));
+      await data.remove(...files).catch(() => undefined);
       throw error;
     }
     const finish = await this.prepareWith(
@@ -1143,9 +1159,28 @@ export class OwnStarter {
   }
 
   /**
-   * Everything of the wrap but the variables, checked now: the start's project and its box, what the boxes check of a
+   * At the plugin's start: the starter an earlier version left is made today's, as the chats open since then run it
+   * without a start through the hook (S13). Where there is none, none is written. One that cannot be written (a box can
+   * fill the disk) takes the earlier one with it: those chats then start nothing until a start through the hook writes it.
+   * In box mode `writeNeutralStart` does it.
+   */
+  async renewStarter(): Promise<void> {
+    const { data } = this.options;
+    const script = join(data.dir, OWN_STARTER_FILE);
+    if (!existsSync(script)) return;
+    try {
+      await data.keep(script, OWN_STARTER_SOURCE, STARTER_MODE);
+    } catch (error) {
+      await data.remove(script).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  /**
+   * Everything of the wrap but the variables, checked now: the start's project and its box, the starter written,
+   * unless it is there as it is today, and what the boxes check of a
    * start (`Boxes.prepareStart`: its working folder, Podman, the box's project, the creation of a missing box,
-   * Paseo's attachment folders), and the starter written, unless it is there as it is today. A start without a project
+   * Paseo's attachment folders). A start without a project
    * goes into the neutral box
    * (`NO_BOX`), in its home. A missing box gets the creation job of *Create Box*, and the wrap comes once its mark is
    * written: the own starter waits for the job. Throws
@@ -1179,6 +1214,13 @@ export class OwnStarter {
       box = name;
       workdir = resolve(folder, start.cwd);
     }
+    // Also before a start that is refused: a chat open since an earlier version goes on with the wrap it has.
+    const script = join(data.dir, OWN_STARTER_FILE);
+    try {
+      await data.keep(script, OWN_STARTER_SOURCE, STARTER_MODE);
+    } catch (error) {
+      return refuse(BUILT_IN_REFUSED.failed, logLine`the starter could not be written: ${failure(error)}`);
+    }
     const prepared = await boxes.prepareStart(hook, {
       box,
       folder,
@@ -1195,12 +1237,6 @@ export class OwnStarter {
       );
     const { inWorktree } = prepared;
     const state = boxStateFolder(data, box);
-    const script = join(data.dir, OWN_STARTER_FILE);
-    try {
-      await data.keep(script, OWN_STARTER_SOURCE, STARTER_MODE);
-    } catch (error) {
-      return refuse(BUILT_IN_REFUSED.failed, logLine`the starter could not be written: ${failure(error)}`);
-    }
     const fixed = {
       node: this.options.node ?? process.execPath,
       script,

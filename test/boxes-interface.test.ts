@@ -491,7 +491,7 @@ test("B14: each outcome gives its kind; neither answer nor job holds Podman's ou
       `box action: stop refuse: refused (${PODMAN_STEP_REFUSED.stop}, exit 125: ${MARKER})`,
     ],
     ["signal", "failed", "ended by a signal", "box action: stop signal: failed (ended by SIGTERM)"],
-    ["hang", "failed", "timed out", "box action: start hang: failed (timeout after 700 ms)"],
+    ["hang", "failed", "timed out", "box action: start hang: failed (timeout after at most 700 ms)"],
   ];
   // Only the program that never ends gets the short deadline (as a start); the others keep the
   // stop's own, so a slow start on a busy machine cannot run into it.
@@ -506,7 +506,11 @@ test("B14: each outcome gives its kind; neither answer nor job holds Podman's ou
     assert.deepEqual({ state: job.state, reason: job.reason }, { state, reason }, name);
     assert.ok(job.endedAt !== null && Date.parse(job.endedAt) >= Date.parse(job.startedAt));
   }
-  assert.deepEqual([...logs].sort(), cases.map(([, , , line]) => line).sort());
+  // A start reads the box's record first, within the same deadline.
+  const said = logs.map((line) =>
+    line.replace(/after (\d+) ms/, (all, ms) => (ms <= 700 ? "after at most 700 ms" : all)),
+  );
+  assert.deepEqual(said.sort(), cases.map(([, , , line]) => line).sort());
   // Without Podman on the PATH an action could not start.
   const missing = jobsWith({ PATH: nodeFolder(), XDG_RUNTIME_DIR: dir });
   assert.deepEqual(missing.actions.start({ action: "start", name: "web-shop" }), { ok: true });
@@ -651,6 +655,7 @@ test("B20: however many actions come, the finished jobs kept never exceed the ca
       let seq = 0;
       for (const s of steps) {
         if (s.op === "start") {
+          const held = command.held.length;
           const answer = actions.start({ action: "start", name: s.name });
           const expected = running.has(s.name)
             ? { ok: false, reason: "busy" }
@@ -659,6 +664,7 @@ test("B20: however many actions come, the finished jobs kept never exceed the ca
               : { ok: true };
           assert.deepEqual(answer, expected, s.name);
           if (answer.ok) {
+            await until(() => command.held.length > held, `${s.name} is being started`, { everyMs: 0 });
             running.set(s.name, command.held.at(-1)!);
             ended.delete(s.name);
           }
@@ -707,6 +713,7 @@ test("B20: a flood of actions for new names keeps at most 50 finished jobs", asy
   const { command, actions } = heldJobs();
   for (let i = 0; i < 2000; i++) {
     assert.deepEqual(actions.start({ action: "start", name: `b${i}` }), { ok: true });
+    await until(() => command.held.length > i, `b${i} is being started`, { everyMs: 0 });
     command.held.at(-1)!({ ok: true, code: 1, stdout: "", stderr: "" });
     await tick();
   }
@@ -1589,6 +1596,48 @@ test("B46: through the plugin, a box's project folder comes back from a snapshot
   assert.equal(existsSync(volume), false);
   assert.doesNotMatch(logs.join("\n"), /\.txt/);
   await stop();
+});
+
+test("B29: a deleted box whose record is kept with a worktrees folder in the project folder is made anew by the next start, without that mount", async () => {
+  const dir = runDir();
+  const root = join(dir, "web");
+  mkdirSync(root);
+  writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+  writeFileSync(join(dir, "podman-ps.json"), "live");
+  const daemonEnv = { ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") };
+  const data = new DataFolder(tempDir("av-boxes-data-"), { land: (write) => write() });
+  agreeToBuilds(data.dir);
+  const boxes = new Boxes({
+    data,
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    lifetime: new Lifetime(),
+    caFile: async () => null,
+    log: () => undefined,
+  });
+  const projects = async () => [{ id: "prj-web", rootPath: root }];
+  const act = async (request: unknown) => {
+    assert.equal(boxes.act(request, projects).ok, true);
+    await boxes.settled();
+  };
+  await act({ action: "new", name: "web", project: "prj-web" });
+  const file = join(data.dir, "boxes", "web", "box.json");
+  const record = () => JSON.parse(readFileSync(file, "utf8")) as { worktrees: string | null };
+  writeFileSync(file, JSON.stringify({ ...record(), worktrees: join(root, "trees", "abcd1234") }));
+  const start = { box: "web", folder: root, projectId: "prj-web", cwd: root, workdir: root, projects, forFile: false };
+  const refused = await boxes.prepareStart("terminal.create.before", start);
+  assert.equal(refused.ok ? "started" : refused.refusal, "worktreesInProject", "while the box is there");
+  await act({ action: "rm", name: "web", data: false });
+  // A second start comes while the first one's creation builds the image: the record is still the old one.
+  rmSync(join(dir, "podman-images"));
+  writeFileSync(join(dir, "podman-build"), "gate");
+  assert.equal((await boxes.prepareStart("terminal.create.before", start)).ok, true);
+  assert.ok(record().worktrees?.startsWith(`${root}/`));
+  assert.equal((await boxes.prepareStart("terminal.create.before", start)).ok, true);
+  writeFileSync(join(dir, "podman-ready-go"), "");
+  writeFileSync(join(dir, "podman-build-go"), "");
+  await boxes.settled();
+  assert.ok(!record().worktrees?.startsWith(`${root}/`), "the new box mounts none in its project folder");
 });
 
 test("B46: a snapshot by itself is asked for when an agent, a terminal or a command begins in a box, not for the app's own Git", async () => {

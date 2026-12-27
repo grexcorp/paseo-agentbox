@@ -1,4 +1,5 @@
 import {
+  WORKTREES_IN_PROJECT,
   NO_BOX,
   NO_CA,
   NO_CONTAINER,
@@ -412,6 +413,7 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   portTaken: PREVIEW_PORT_TAKEN,
   sharedHistoryName: SHARED_HISTORY_NAME,
   linkedFiles: LINKED_FILES,
+  worktreesInProject: WORKTREES_IN_PROJECT,
   imageBuildFailed: BUILD_FAILED,
   buildNotAllowed: BUILD_NOT_ALLOWED,
   ownContainerfile: OWN_CONTAINERFILE_INVALID,

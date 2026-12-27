@@ -17,6 +17,7 @@ import {
   type Forceable,
   FORCEABLE,
   type HomeChoice,
+  WORKTREES_IN_PROJECT,
 } from "../shared/box-actions";
 import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../shared/box-groups";
 import type { IdleStopped } from "../shared/box-idle";
@@ -380,6 +381,8 @@ function knownFailure(
       return BOX_TEXTS.buildNotAllowed(BOX_TEXTS.verbs[action], called(name));
     case LINKED_FILES:
       return BOX_TEXTS.linkedFiles(BOX_TEXTS.verbs[action], called(name));
+    case WORKTREES_IN_PROJECT:
+      return BOX_TEXTS.worktreesInProject(BOX_TEXTS.verbs[action], called(name));
     default:
       return null;
   }

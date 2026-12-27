@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseConfig, worktreesRoot } from "../shared/paseo-config.mjs";
+import { worktreesHash } from "../shared/worktrees-hash.mjs";
 
 /*
  * Where Paseo puts the worktrees of a project (S5 16): `<base>/<hash>`, as `getPaseoWorktreesRoot` in
@@ -48,14 +48,6 @@ export function worktreesBase(daemonEnv: NodeJS.ProcessEnv, configText: string |
   if (config === null) return null;
   const home = daemonEnv.HOME || homedir();
   return worktreesRoot(config, { paseoHome, home, resolve }) ?? join(paseoHome, "worktrees");
-}
-
-/** Paseo's folder name for the worktrees of the repository root `repoRoot` (`deriveShortAlphanumericHash`). Pure. */
-export function worktreesHash(repoRoot: string): string {
-  const digest = createHash("sha256").update(repoRoot).digest();
-  let value = 0n;
-  for (let i = 0; i < 8; i++) value = (value << 8n) | BigInt(digest[i] ?? 0);
-  return value.toString(36).padStart(13, "0").slice(0, 8);
 }
 
 /**

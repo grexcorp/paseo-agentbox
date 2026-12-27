@@ -121,7 +121,7 @@ esac
     `#!/bin/sh
 case "$1" in
   --version) echo "setpriv from util-linux 2.41.5"; exit 0 ;;
-  --landlock-access) exit 0 ;;
+  --landlock-access | --no-new-privs) exit 0 ;;
 esac
 # The starter's check of Paseo's config, as the boxes' user: for real.
 case "$*" in *paseo-tools.mjs*) shift 5; exec "$@" ;; esac

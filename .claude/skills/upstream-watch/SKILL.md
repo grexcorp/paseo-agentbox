@@ -182,9 +182,21 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   three facts of the same files: Paseo starts `git` by name through the daemon's `PATH` (`spawnProcess("git", …)` in
   `run-git-command.ts`), and its background fetch is the only `fetch --dry-run --porcelain`
   (`git-quarantined-fetch.ts`, Git 2.41 or later). A `git` started by path or with its own `PATH`, or another fetch
-  with those two options, is a finding. For a plugin from a Git source Paseo runs `clone`, `checkout`, `submodule` and `ls-remote`
+  with those two options, is a finding. The wrapper takes a `GIT_DIR` only as `.git`, `.` or the folder git runs in
+  (`git-repository-discovery.ts`, `diff/git.ts`, `diff/revision-probe.ts`), an index only in
+  `paseo-comparison-index-*` in `TMPDIR` (`checkout-git.ts`), worktrees only in the folder named by
+  `deriveWorktreeProjectHash` (`worktree.ts`), and of the commands whose answer names worktrees only
+  `worktree list --porcelain`, with or without `-z`, and `for-each-ref --format=%(refname)%00%(worktreepath)%00`: another
+  form of any of these, another command whose answer names worktrees, or another way to read these answers
+  (`parseWorktreeList`, `parseWorktreeEntriesTokens`, `getWorktreePathForBranch`), is a finding. So is a way to a git
+  folder without git that does not go through `resolveGitDirsFromWorktreeRoot`
+  (`packages/server/src/git-metadata/internal/git-dir-layout.ts`), which box mode's patch changes; known is
+  `resolveWorkspaceGitRefsRoot` (`workspace-git-service.ts`), which only watches refs. That
+  `project-suggestions.ts` takes the folder of a repository from a worktree's `.git` only to suggest it is none.
+  For a plugin from a Git source Paseo runs `clone`, `checkout`, `submodule` and `ls-remote`
   in `PASEO_HOME/plugins` (`plugins/managed-source.ts`), which the wrapper ends with a sentence that names npm: another
-  folder or call for it is a finding, as the store then shows git's own error again. The plugin runs only the forms of `"fetch"`, `"pull"` and `"push"`, and the `-c` pairs
+  folder or call for it is a finding, as the store then shows git's own error again.
+  The plugin runs only the forms of `"fetch"`, `"pull"` and `"push"`, and the `-c` pairs
   before them, that `server/app-git-form.ts` lists (from `checkout-git.ts`, `worktree.ts`, `worktree-base-ref.ts` and
   `git-quarantined-fetch.ts` in `packages/server/src/utils`), and ends them after 110
   seconds, before Paseo kills a pull or push (120 seconds; `fetchRemoteRef` waits only 15 and then takes the ref it has):

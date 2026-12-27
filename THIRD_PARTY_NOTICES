@@ -35,8 +35,8 @@ Neither project has a NOTICE file at the version named (checked on 2026-12-23).
    Files here: box-mode/apply-patch.mjs
    Changes:    the script quotes pieces of Paseo's code to find the places it patches, and holds changed versions of
                some of them, which it writes into an installed Paseo: terminals, worktree commands and the port script
-               start only behind a plugin's launch wrap, and the terminal worker starts only from box mode's copy. The
-               rest of the script is paseo-agentbox's own.
+               start only behind a plugin's launch wrap, the terminal worker starts only from box mode's copy, and Paseo
+               takes no git folder of another project. The rest of the script is paseo-agentbox's own.
 
 
 ------------------------------------------------------------------------------------------------------------------------

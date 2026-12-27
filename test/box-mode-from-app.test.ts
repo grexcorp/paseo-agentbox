@@ -303,7 +303,7 @@ after(async () => {
 });
 
 const KERNEL_READY: KernelFacts = {
-  setpriv: "2.40.2",
+  setpriv: "2.41.1",
   landlock: true,
   landlockRefer: true,
   userNamespaces: true,

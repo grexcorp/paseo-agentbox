@@ -61,7 +61,7 @@ import {
 } from "../server/service-forward.mjs";
 import { SERVICE_FORWARD_SOURCE } from "../server/service-forward-source";
 import { BADGE_VARIABLE } from "../server/switchboard/keys";
-import { MORE_PREVIEW_PORTS, OLDER_PREVIEW_PORTS } from "../shared/box-record";
+import { MORE_PREVIEW_PORTS, OLDER_PREVIEW_PORTS, RECORD_FILE } from "../shared/box-record";
 import { PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV } from "../shared/claude-settings";
 import { defaultDataDir } from "../server/data-dir";
@@ -330,6 +330,37 @@ test("OS2: a start that waits for a swap goes on by the box's mark when the daem
   assert.deepEqual(b.runs(), []);
 });
 
+test("OS2: a box whose record names a worktrees folder in its project folder is not started, also when a swap waited for brings the record back", async () => {
+  const b = box();
+  mkdirSync(b.state, { recursive: true });
+  const record = (worktrees: string | null) =>
+    writeFileSync(join(b.state, RECORD_FILE), JSON.stringify({ port: 47100, project: b.work, worktrees }));
+  // As the wrap of a chat opened before the update runs it: without the plugin's own look.
+  record(join(b.work, "trees", "abcd1234"));
+  const out = run(b, argv(b, ["true"]));
+  assert.deepEqual([out.status, out.stderr], [1, `Agentbox: ${OWN_STARTER_SENTENCES.worktreesInProject}\n`]);
+  // Set Up Again wrote the new box's record, then the new box failed.
+  record(null);
+  writeFileSync(join(b.state, "job"), `${ME} swap`);
+  const s = background(b, argv(b, ["true"]));
+  await until(() => s.stderr() !== "", "it waits");
+  record(join(b.work, "trees", "abcd1234"));
+  rmSync(join(b.state, "job"));
+  assert.equal(await ended(s.child), 1);
+  assert.equal(
+    s.stderr(),
+    ["swapping", "worktreesInProject"].map((key) => `Agentbox: ${OWN_STARTER_SENTENCES[key as "swapping"]}\n`).join(""),
+  );
+  assert.deepEqual([b.runs(), sessions(b)], [[], []]);
+  // Beside the project folder, also in one whose name goes on, and with no mount or no record that can be read.
+  for (const worktrees of [`${b.work}-trees/abcd1234`, null]) {
+    record(worktrees);
+    assert.equal(run(b, argv(b, ["true"])).status, 0, String(worktrees));
+  }
+  writeFileSync(join(b.state, RECORD_FILE), "null");
+  assert.equal(run(b, argv(b, ["true"])).status, 0);
+});
+
 /** What an agent's starter asks: a socket that takes its line and answers with no variables, or not at all. */
 async function plugin(t: TestContext, b: Box, answers = true) {
   const lines: string[] = [];
@@ -510,7 +541,10 @@ test("OS2: the own starter holds server/lock-reader.mjs as it is: LOCK_READER_SO
     "server/lock-reader-source.ts is made again with node scripts/starter-sources.mjs",
   );
   const names = [...LOCK_READER_SOURCE.matchAll(/^export (?:const|function) (\w+)/gm)].map((m) => m[1]!);
-  assert.deepEqual(names, ["START_TIME_FIELD", "HOLDER", "SWAP_WORD", "jobIn", "startTimeIn", "holderOf", "holds"]);
+  assert.deepEqual(names, [
+    ...["START_TIME_FIELD", "HOLDER", "SWAP_WORD", "jobIn", "startTimeIn", "holderOf", "holds"],
+    "worktreesInProject",
+  ]);
   const parts = OWN_STARTER_SOURCE.split(LOCK_READER_SOURCE);
   assert.equal(parts.length, 2, "the starter text holds the source once");
   for (const name of names)

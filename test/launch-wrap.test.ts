@@ -52,6 +52,7 @@ import { agreeToBuilds, nodeFolder, notes, podmanFolder } from "./box-fixtures";
 import {
   BUILT_IN_REFUSED,
   NEUTRAL_START_FILE,
+  OWN_STARTER_FILE,
   neutralStartScript,
   OWN_STARTER_SOURCE,
   wrapEnvNames,
@@ -60,7 +61,7 @@ import { buildEnv } from "../server/env";
 import { holderOf } from "../server/lock-reader.mjs";
 import { SERVICE_PORTS } from "../server/service-forward.mjs";
 import { isServiceStart } from "../server/start-env.mjs";
-import { worktreesHash } from "../server/paseo-worktrees";
+import { worktreesHash } from "../shared/worktrees-hash.mjs";
 import { transcriptsSlug } from "../server/built-in-boxes";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
 import { DATA_ROOTS_VAR, NO_BOX_HOMES } from "../server/host-profile";
@@ -1082,6 +1083,28 @@ test("LW3 B150: in box mode a failed image build is not tried again by the upkee
   assert.equal(existsSync(mark), false);
 });
 
+test("LW3: an earlier version's starter that cannot be renewed as the plugin starts goes, in box mode and outside it", async (t) => {
+  const homes = tempDir("av-lw-full-");
+  // As on a full disk: a write fails, a removal goes.
+  const full = async () => {
+    throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+  };
+  for (const boxMode of [false, true]) {
+    const { launches, data } = launchesIn(t, { box: false, env: boxMode ? { AGENTBOX_BOX_HOMES: homes } : {} });
+    const starter = join(data, OWN_STARTER_FILE);
+    mkdirSync(data, { recursive: true });
+    writeFileSync(starter, "// of an earlier version\n", { mode: 0o700 });
+    const writes = (["keep", "write"] as const).map((name) => t.mock.method(DataFolder.prototype, name, full));
+    await assert.rejects(boxMode ? launches.keepNeutral() : launches.renewStarter(), /ENOSPC/);
+    assert.equal(existsSync(starter), false, `box mode: ${boxMode}`);
+    for (const write of writes) write.mock.restore();
+  }
+  // Where none was, none comes.
+  const { launches, data } = launchesIn(t, { box: false });
+  await launches.renewStarter();
+  assert.equal(existsSync(join(data, OWN_STARTER_FILE)), false);
+});
+
 test("B166: in box mode a copy of the neutral box's old home that failed is not tried again by the upkeep ticks", async (t) => {
   const root = tempDir("av-lw-copy-");
   const [paseo, homes, runtime] = ["paseo", "box-homes", "run"].map((name) => join(root, name)) as [
@@ -1380,6 +1403,28 @@ test("LW3: in built-in mode a start in a worktree runs in the box only in the wo
       JSON.stringify(box),
     );
   }
+});
+
+test("LW3: in built-in mode nothing starts in a box that mounts a worktrees folder in its project folder, before it is set up again", async (t) => {
+  const { run, data } = launchesIn(t);
+  const record = join(data, "boxes", "a", "box.json");
+  const box = { port: 47100, project: PROJECT };
+  writeFileSync(record, JSON.stringify({ ...box, worktrees: `${PROJECT}/trees/abcd1234` }));
+  for (const [hook, request] of [
+    ["terminal.create.before", terminal()],
+    ["command.run.before", command()],
+    ["agent.open.before", openRequest({ cwd: PROJECT })],
+  ] as const)
+    await assert.rejects(
+      run(hook, request),
+      (error: Error) => error.message === BUILT_IN_REFUSED.worktreesInProject,
+      hook,
+    );
+  // Without that mount the worktrees in the project folder are a part of it.
+  writeFileSync(record, JSON.stringify({ ...box, worktrees: null }));
+  const cwd = `${PROJECT}/trees/abcd1234/feature`;
+  const { wrap } = await run("terminal.create.before", terminal({ cwd }));
+  assert.equal(wrap[wrap.indexOf("--workdir") + 1], cwd);
 });
 
 test("LW3: in built-in mode a start in a worktree links the history of its working folder into the box's home and opens that transcripts folder for reading", async (t) => {

@@ -1,4 +1,5 @@
-// How a lock file of a built-in box names a process: its pid and its start time (server/box-lock.ts). The one source
+// How a lock file of a built-in box names a process: its pid and its start time (server/box-lock.ts); and which box is
+// not started again by its record (`worktreesInProject`). The one source
 // for the plugin, which imports this file, and for the own starter, whose text holds it as it is
 // (`LOCK_READER_SOURCE`, server/lock-reader-source.ts, made from this file by scripts/starter-sources.mjs). So it is
 // plain JavaScript: no import but node:fs's readFileSync (the starter imports it from here), and none of its names
@@ -63,4 +64,15 @@ export function holds(text) {
     return error.code !== "ENOENT" && error.code !== "ESRCH";
   }
   return startTimeIn(stat) === match[2];
+}
+
+/**
+ * Whether the box of `record` (its `box.json`) mounts a worktrees folder in its project folder, as versions before 1.0.2
+ * made one. The box can put a link in the place of a folder above that one while it runs, and Podman follows it at the
+ * next start: so such a box is not started again. *Set Up Again* mounts none, as the project folder holds the worktrees
+ * (`worktreesCheck`, server/built-in-boxes.ts). Pure.
+ */
+export function worktreesInProject(record) {
+  if (typeof record?.project !== "string" || typeof record.worktrees !== "string") return false;
+  return record.worktrees.startsWith(record.project + "/");
 }

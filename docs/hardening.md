@@ -88,8 +88,8 @@ A value from outside cannot add a line to the daemon log that looks like the plu
 ### Paseo's own Git
 
 In box mode (the plugin's starter for the daemon) every `git` Paseo starts runs through the plugin's git wrapper,
-under Landlock: nothing a box writes into a repository's configuration runs on the host, and Git writes only below the
-data roots, never in the box homes' folder. Fetch, pull and push from the app run in the project's box instead
+under Landlock: nothing a box writes into a repository's configuration runs on the host, and Git reads and writes only
+the repository of the folder it runs in, never another project, a box home or `PASEO_HOME`. Fetch, pull and push from the app run in the project's box instead
 ([Security](security.md#box-mode-paseos-own-git)). Outside box mode, [Paseo's own Git on the host](#hardened-paseo-git)
 says what a hardened host does.
 

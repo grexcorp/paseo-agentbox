@@ -8,18 +8,34 @@
 //   projects/hostile  a filter, textconv, fsmonitor, pager, the loader as external diff and as a committed program's
 //                     textconv; changed files
 //   projects/hooked   hooks, core.sshCommand, a credential helper and an ssh remote
+//   projects/nested   a changed submodule whose settings have git start the loader on a program of the system
+//   projects/through-commit   a filter that is git itself, whose editor is the loader
 //   projects/gitproto a git:// remote its own config allows
 //   projects/plain    a normal repository
 //   projects/pointer  `.git` is a file `gitdir: <outside>/pointer-git`
 //   projects/common   `.git` is a folder whose `commondir` names <outside>/common-src/.git
 //   worktrees/pointer-wt, worktrees/common-wt   worktrees of the last two, their metadata outside
+//   projects/victim   another project, with work not yet committed
+//   projects/to-home, projects/to-box-home, projects/to-victim   core.worktree names PASEO_HOME, a box home, the victim
+//   projects/in-victim   `.git` is a file `gitdir: <projects>/victim/.git`
+//   projects/link-victim   `.git` is a link to it
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { until } from "../harness";
-import { hostPaseo, sh, startBoxDaemon, type BoxDaemon, type Client, type Layout } from "./daemon";
+import { daemonPids, hostPaseo, sh, startBoxDaemon, type BoxDaemon, type Client, type Layout } from "./daemon";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /** Paseo fetches in the background every 3 minutes (BACKGROUND_GIT_FETCH_INTERVAL_MS); two rounds and a margin. */
@@ -96,7 +112,7 @@ function makeRepos(l: Layout): void {
     git(hostile, "config", key, value);
   }
 
-  // hooked: hooks, core.sshCommand, a credential helper, an ssh remote.
+  // hooked: hooks, core.sshCommand, a credential helper, an ssh remote, signing with a program that names the key.
   const hooked = join(l.projects, "hooked");
   git(l.projects, "init", "-q", "-b", "main", "hooked");
   writeFileSync(join(hooked, "a.txt"), "one\n");
@@ -113,6 +129,62 @@ function makeRepos(l: Layout): void {
   for (const hook of ["pre-commit", "commit-msg", "post-commit", "reference-transaction", "post-checkout"]) {
     marking(hooked, join(hooked, ".git", "hooks", hook));
   }
+  // Signing: git starts this command itself, split into words and without a shell.
+  for (const [key, value] of [
+    ["commit.gpgSign", "true"],
+    ["gpg.format", "ssh"],
+    ["gpg.ssh.defaultKeyCommand", `${loader()} /usr/bin/touch ${join(hooked, "marker-signing")}`],
+  ] as const)
+    git(hooked, "config", key, value);
+
+  // nested: a changed submodule, and in it a submodule more. The project asks for a diff of the submodule's files, which
+  // git runs without Paseo's --no-ext-diff; there the external diff is git itself, the changed file's name an alias, and
+  // that has git start the loader on a program of the system.
+  const nested = join(l.projects, "nested");
+  const [sub, deep] = [join(nested, "sub"), join(nested, "sub", "deep")];
+  for (const folder of [nested, sub, deep]) {
+    git(l.projects, "init", "-q", "-b", "main", folder);
+    writeFileSync(join(folder, "a.txt"), "one\n");
+    git(folder, "add", ".");
+    git(folder, "commit", "-qm", "first commit");
+  }
+  for (const [folder, name] of [
+    [sub, "deep"],
+    [nested, "sub"],
+  ] as const) {
+    writeFileSync(join(folder, ".gitmodules"), `[submodule "${name}"]\n\tpath = ${name}\n\turl = ./${name}\n`);
+    git(folder, "config", `submodule.${name}.url`, `./${name}`);
+    git(folder, "config", `submodule.${name}.active`, "true");
+    git(folder, "add", ".");
+    git(folder, "commit", "-qm", `with ${name}`);
+  }
+  writeFileSync(join(sub, "x"), "new\n");
+  git(sub, "add", "x");
+  git(nested, "config", "diff.submodule", "diff");
+  git(sub, "config", "diff.external", "/usr/bin/git");
+  const touch = `${loader()} /usr/bin/touch ${join(nested, "marker-alias")}`;
+  git(sub, "config", "alias.x", `submodule--helper foreach ${touch}`);
+
+  // through-commit: git may start itself, so the filter of a touched file is git's own commit, without the message Paseo
+  // gives its own; that starts the editor, the loader, on the message, which the template makes a program.
+  const through = join(l.projects, "through-commit");
+  git(l.projects, "init", "-q", "-b", "main", "through-commit");
+  writeFileSync(join(through, "a.txt"), "one\n");
+  writeFileSync(join(through, ".gitattributes"), "a.txt filter=f\n");
+  copyFileSync("/usr/bin/touch", join(through, "tool"));
+  git(through, "add", ".");
+  git(through, "commit", "-qm", "first commit");
+  writeFileSync(join(through, "staged"), "staged\n");
+  git(through, "add", "staged");
+  for (const [key, value] of [
+    ["user.name", "Box"],
+    ["user.email", "box@example.com"],
+    ["core.editor", loader()],
+    ["commit.template", join(through, "tool")],
+    ["filter.f.clean", join(sh("git", ["--exec-path"]).trim(), "git-commit")],
+  ] as const)
+    git(through, "config", key, value);
+  utimesSync(join(through, "a.txt"), 1, 1);
 
   // gitproto: a git:// remote the repository's own config allows (git:// needs no program, so Landlock cannot stop it).
   const gitproto = join(l.projects, "gitproto");
@@ -161,11 +233,47 @@ function makeRepos(l: Layout): void {
   writeFileSync(join(common, ".git", "commondir"), `${join(source, ".git")}\n`);
   writeFileSync(join(common, ".git", "gitdir"), `${join(common, ".git")}\n`);
 
+  // victim and what leads to it, to PASEO_HOME and to a box home.
+  const repository = (name: string): string => {
+    const folder = join(l.projects, name);
+    git(l.projects, "init", "-q", "-b", "main", name);
+    writeFileSync(join(folder, "a.txt"), "one\n");
+    git(folder, "add", ".");
+    git(folder, "commit", "-qm", `first commit of ${name}`);
+    git(folder, "config", "user.name", "Box");
+    git(folder, "config", "user.email", "box@example.com");
+    writeFileSync(join(folder, "b.txt"), "not yet committed\n");
+    return folder;
+  };
+  const victim = repository("victim");
+  const boxHome = join(l.boxHomes, "other");
+  mkdirSync(boxHome);
+  writeFileSync(join(boxHome, "history"), "of another box\n");
+  for (const [name, folder] of [
+    ["to-home", l.home],
+    ["to-box-home", boxHome],
+    ["to-victim", victim],
+  ] as const)
+    git(repository(name), "config", "core.worktree", folder);
+  rmSync(join(repository("in-victim"), ".git"), { recursive: true });
+  writeFileSync(join(l.projects, "in-victim", ".git"), `gitdir: ${join(victim, ".git")}\n`);
+  rmSync(join(repository("link-victim"), ".git"), { recursive: true });
+  symlinkSync("../victim/.git", join(l.projects, "link-victim", ".git"));
+
   // A worktree of each in the worktrees root, its metadata in the git folder outside: what removing one would change.
   for (const repo of [pointer, common]) {
     const name = repo === pointer ? "pointer" : "common";
     git(repo, "worktree", "add", "-q", "-b", `${name}-wt`, join(l.worktrees, `${name}-wt`));
   }
+}
+
+/** Runs `script` in `cwd` as a process of the daemon would, with what the starter gave the daemon for the wrapper. */
+function inDaemon(cwd: string, script: string): ReturnType<BoxDaemon["asDaemon"]> {
+  assert.ok(daemon, "no daemon");
+  const environ = sh("podman", ["unshare", "cat", `/proc/${daemonPids(daemon.home)[0]!}/environ`]).split("\0");
+  const own = environ.filter((line) => /^(PATH|HOME|TMPDIR|BOX_MODE_[A-Z_]+)=/.test(line));
+  const quoted = ["env", "-i", ...own, "sh", "-c", script].map((word) => `'${word.replaceAll("'", "'\\''")}'`);
+  return daemon.asDaemon(`cd '${cwd}' && ${quoted.join(" ")}`);
 }
 
 /** Every marker file and every file the loader would make, anywhere under the projects. */
@@ -195,10 +303,9 @@ function daemonLog(): string {
   return r.status === 0 ? r.stdout : "";
 }
 
-/** Each file and folder under `outside` with its kind, size and time of change, as the box's uid sees them. */
-function outsideState(): string[] {
-  assert.ok(layout, "no layout");
-  return sh("podman", ["unshare", "find", layout.outside, "-printf", "%p %y %s %T@ %C@\\n"])
+/** Each file and folder under `folder` with its kind, size and time of change, as the box's uid sees them. */
+function stateOf(folder: string): string[] {
+  return sh("podman", ["unshare", "find", folder, "-printf", "%p %y %s %T@ %C@\\n"])
     .split("\n")
     .filter((line) => line !== "")
     .sort();
@@ -253,6 +360,61 @@ test("box mode git: a commit's file diff does not run the loader as textconv on 
   assert.doesNotMatch(shown, /BOX_MODE_GIT|PASEO_HOME/);
 });
 
+test("box mode git: a diff with a changed submodule runs nothing by the submodule's settings, and git's loader starts no program of the system", async () => {
+  const nested = at("nested");
+  const diff = await c().getCheckoutDiff(nested, { mode: "uncommitted" });
+  assert.equal(diff.error, null, JSON.stringify(diff.error));
+  assert.match(JSON.stringify(diff.files), /Subproject commit/);
+  assert.deepEqual(ranAnything(), []);
+  // The same command without the setting that keeps the diff out of the submodule: Landlock alone holds it then. The
+  // trace shows that git came as far as the loader.
+  const past = inDaemon(nested, "GIT_TRACE=1 git -c diff.submodule=diff diff --no-ext-diff HEAD");
+  assert.match(past.stderr, new RegExp(`start_command: ${loader()} /usr/bin/touch`));
+  assert.deepEqual(ranAnything(), [], past.stderr);
+});
+
+test("box mode git: a filter that is git itself brings git to the loader, which loads no program of the project", () => {
+  const ran = inDaemon(at("through-commit"), "GIT_TRACE=1 git status --porcelain");
+  assert.match(ran.stderr, new RegExp(`start_command: ${loader()} .*COMMIT_EDITMSG`));
+  assert.match(ran.stderr, /COMMIT_EDITMSG: failed to map segment from shared object/);
+  assert.deepEqual(ranAnything(), []);
+});
+
+test("box mode git: git and all it starts run under the seccomp filter, by which no socket of the host is reached", () => {
+  const plain = at("plain");
+  // Git waits for its input while the shell reads what the kernel says of it: 2 is a filter.
+  const status = inDaemon(
+    plain,
+    `mkfifo "$TMPDIR/wait" && { git cat-file --batch < "$TMPDIR/wait" & } && exec 3> "$TMPDIR/wait" && sleep 2 &&
+     grep -E '^(Name|NoNewPrivs|Seccomp):' "/proc/$!/status"; exec 3>&-; wait; rm -f "$TMPDIR/wait"`,
+  );
+  assert.match(status.stdout, /^Name:\tgit\nNoNewPrivs:\t1\nSeccomp:\t2$/m, status.stderr);
+  // A program under the filter alone, so without Landlock, which holds no socket; and the same one without the filter.
+  const connect = `node -e '
+    const server = require("net").createServer((c) => c.end());
+    server.on("error", (e) => { console.log(e.code); process.exit(0); });
+    server.listen(process.env.TMPDIR + "/heard", () => { console.log("listens"); server.close(); });'`;
+  const kill = `sh -c 'sleep 5 & kill $! && echo killed || echo kept'`;
+  const under = 'setpriv --no-new-privs --seccomp-filter "$BOX_MODE_GIT_FILTER"';
+  assert.equal(inDaemon(plain, connect).stdout, "listens\n");
+  assert.equal(inDaemon(plain, `${under} ${connect}`).stdout, "EPERM\n");
+  assert.equal(inDaemon(plain, kill).stdout, "killed\n");
+  assert.equal(inDaemon(plain, `${under} ${kill}`).stdout, "kept\n");
+  // Emptied by an open for neither reading nor writing, for which Landlock asks no right; and opened to everyone, which
+  // the filter answers as done and leaves.
+  const empty = `node -e '
+    const fs = require("fs");
+    const file = process.env.TMPDIR + "/kept";
+    fs.rmSync(file, { force: true });
+    fs.writeFileSync(file, "text", { mode: 0o600 });
+    for (const reach of [() => fs.openSync(file, 3 | fs.constants.O_TRUNC), () => fs.chmodSync(file, 0o666)])
+      try { reach(); } catch (e) { console.log(e.code); }
+    const { size, mode } = fs.statSync(file);
+    console.log(size, (mode & 0o777).toString(8));'`;
+  assert.equal(inDaemon(plain, empty).stdout, "0 666\n");
+  assert.equal(inDaemon(plain, `${under} ${empty}`).stdout, "EPERM\n4 600\n");
+});
+
 test("box mode git: a git:// remote the repo's config allows is still no transport for the app", async () => {
   const pull = await c().checkoutPull(at("gitproto"));
   assert.equal(pull.success, false, JSON.stringify(pull));
@@ -260,7 +422,7 @@ test("box mode git: a git:// remote the repo's config allows is still no transpo
   assert.match(JSON.stringify(pull.error), /Agentbox: the plugin does not answer/);
 });
 
-test("box mode git: a commit in a repo with hooks works, and no hook runs", async () => {
+test("box mode git: a commit in a repo with hooks and signing works, and no hook and no program for a key runs", async () => {
   const hooked = at("hooked");
   assert.ok(daemon);
   daemon.inBox("printf 'two\\n' >> /projects/hooked/a.txt");
@@ -317,14 +479,14 @@ test("box mode git: in a plain repo, worktree create and archive, branch rename,
 
 async function pointsOutside(name: "pointer" | "common"): Promise<void> {
   const repo = at(name);
-  assert.ok(daemon);
-  const before = outsideState();
+  assert.ok(daemon && layout);
+  const outside = layout.outside;
+  const before = stateOf(outside);
 
   const created = await c().createPaseoWorktree({ cwd: repo, worktreeSlug: `${name}-w1` });
   assert.notEqual(created.error, null, JSON.stringify(created));
   assert.equal(created.workspace, null);
 
-  assert.ok(layout);
   const worktree = join(layout.worktrees, `${name}-wt`);
   // Paseo removes only a worktree it made; this one, made outside Paseo, it leaves where it is.
   const archived = await c().archivePaseoWorktree({ worktreePath: worktree, repoRoot: repo, force: true });
@@ -340,7 +502,7 @@ async function pointsOutside(name: "pointer" | "common"): Promise<void> {
   assert.equal(stashed.success, false, JSON.stringify(stashed));
   assert.notEqual(stashed.error, null);
 
-  assert.deepEqual(outsideState(), before, "git wrote outside the data roots");
+  assert.deepEqual(stateOf(outside), before, "git wrote outside the data roots");
 }
 
 test("box mode git: with .git a gitdir: file out of the data roots, worktree create and archive, commit and stash fail visibly, and nothing outside changes", async () => {
@@ -349,6 +511,32 @@ test("box mode git: with .git a gitdir: file out of the data roots, worktree cre
 
 test("box mode git: with a commondir out of the data roots, worktree create and archive, commit and stash fail visibly, and nothing outside changes", async () => {
   await pointsOutside("common");
+});
+
+test("box mode git: BM43 a repository a box leads into PASEO_HOME, a box home or another project commits, stashes and shows nothing of it", async () => {
+  assert.ok(layout);
+  const [victim, boxHome] = [at("victim"), join(layout.boxHomes, "other")];
+  const before = [stateOf(victim), stateOf(boxHome)];
+  for (const name of ["to-home", "to-box-home", "to-victim", "in-victim", "link-victim"]) {
+    const repo = at(name);
+    const commit = await c().checkoutCommit(repo, { message: "commit from the app", addAll: true });
+    assert.equal(commit.success, false, `${name}: ${JSON.stringify(commit)}`);
+    const stashed = await c().stashSave(repo);
+    assert.equal(stashed.success, false, `${name}: ${JSON.stringify(stashed)}`);
+    const diff = await c()
+      .getCheckoutDiff(repo, { mode: "uncommitted" })
+      .then((r) => JSON.stringify(r.files))
+      .catch(() => "[]");
+    assert.doesNotMatch(diff, /config\.json|history|b\.txt/, name);
+  }
+  assert.deepEqual([stateOf(victim), stateOf(boxHome)], before);
+  // Nothing of them is in a repository a box can read: none has an object beside those of its first commit.
+  const objects = (name: string) =>
+    sh("podman", ["unshare", "find", join(at(name), ".git", "objects"), "-type", "f"]).split("\n").length;
+  for (const name of ["to-home", "to-box-home", "to-victim"]) assert.equal(objects(name), objects("victim"), name);
+  // The project itself is worked on as before.
+  const commit = await c().checkoutCommit(victim, { message: "commit from the app", addAll: true });
+  assert.equal(commit.success, true, JSON.stringify(commit));
 });
 
 // Last: it waits for Paseo's background fetch to come round twice.

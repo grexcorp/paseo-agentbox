@@ -466,7 +466,7 @@ const factsArb = fc.record<SetupFacts>({
     fc.record({
       on: fc.constant(false as const),
       kernel: fc.record({
-        setpriv: fc.option(fc.constantFrom("2.39.3", "2.40", "2.41.1"), { nil: null }),
+        setpriv: fc.option(fc.constantFrom("2.40.4", "2.41", "2.41.1"), { nil: null }),
         landlock: fc.boolean(),
         landlockRefer: fc.boolean(),
         userNamespaces: fc.boolean(),
@@ -672,7 +672,7 @@ test("Paseo's agent tools: a provider still loading that would have them on is r
 
 /** A kernel with everything box mode needs. */
 const KERNEL_READY: KernelFacts = {
-  setpriv: "2.40.2",
+  setpriv: "2.41.1",
   landlock: true,
   landlockRefer: true,
   userNamespaces: true,
@@ -810,7 +810,7 @@ test("box mode: a kernel feature missing is red, names it, and offers no button"
     assert.ok(!(await boxModeOffered(facts)));
     assert.ok(!(await boxModeOffered(off({ kernel: { ...KERNEL_READY, ...kernel }, unit: "failed" }))));
   }
-  assert.equal((await boxModeLine(off({ kernel: { ...KERNEL_READY, setpriv: "2.40" } }))).light, "yellow");
+  assert.equal((await boxModeLine(off({ kernel: { ...KERNEL_READY, setpriv: "2.41" } }))).light, "yellow");
   assert.equal((await boxModeLine(off({ kernel: { ...KERNEL_READY, release: "5.10.0" } }))).light, "yellow");
 });
 
@@ -1354,7 +1354,7 @@ test("B153: whichever of box mode's runs the program check refuses, the line say
               kind: "refused",
               reason: logLine`${outside("/opt/x")} is writable by group or others`,
             });
-          return exit(told === "--version" ? "" : "setpriv from util-linux 2.40.2\n");
+          return exit(told === "--version" ? "" : "setpriv from util-linux 2.41.1\n");
         },
       },
     });

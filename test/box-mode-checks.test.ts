@@ -5,7 +5,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tempDir } from "./temp-dir";
 
 const BOX_MODE = join(import.meta.dirname, "..", "box-mode");
@@ -100,8 +100,8 @@ test("checks.sh: alone_to_change holds for a file or folder only root and the ho
   assert.equal(run('alone_to_change "$1"', [join(dir, "own")], { bin: other }).code, 1, "another user's file");
 });
 
-/** A /sys and /proc for kernel_ready (BOX_MODE_SYS_ROOT) and a setpriv stand-in with `version` and `refer` (0: has). */
-function kernel(options: { version?: string; lsm?: string; userns?: string; refer?: number } = {}) {
+/** A /sys and /proc for kernel_ready (BOX_MODE_SYS_ROOT) and a setpriv stand-in with `version`, `refer` and `filter` (0: has). */
+function kernel(options: { version?: string; lsm?: string; userns?: string; refer?: number; filter?: number } = {}) {
   const root = folder();
   mkdirSync(join(root, "sys", "kernel", "security"), { recursive: true });
   mkdirSync(join(root, "proc", "sys", "user"), { recursive: true });
@@ -112,14 +112,18 @@ function kernel(options: { version?: string; lsm?: string; userns?: string; refe
     bin,
     "setpriv",
     `case "$1" in
-  --version) echo 'setpriv from util-linux ${options.version ?? "2.40.2"}' ;;
+  --version) echo 'setpriv from util-linux ${options.version ?? "2.41.1"}' ;;
   --landlock-access) exit ${options.refer ?? 0} ;;
+  --no-new-privs) [ -f "$3" ] || exit 9; exit ${options.filter ?? 0} ;;
 esac`,
   );
-  return run('kernel_ready "nothing was done"', [], { bin, env: { BOX_MODE_SYS_ROOT: root } });
+  return run(`here='${dirname(CHECKS)}'; kernel_ready "nothing was done"`, [], {
+    bin,
+    env: { BOX_MODE_SYS_ROOT: root },
+  });
 }
 
-test("checks.sh: kernel_ready passes when setpriv, Landlock with refer and user namespaces are there, and names what is missing otherwise", () => {
+test("checks.sh: kernel_ready passes when setpriv, Landlock with refer, the seccomp filter and user namespaces are there, and names what is missing otherwise", () => {
   assert.deepEqual(kernel(), { code: 0, stdout: "", stderr: "" });
   assert.deepEqual(kernel({ version: "2.41" }), { code: 0, stdout: "", stderr: "" });
   assert.deepEqual(kernel({ version: "3.0" }), { code: 0, stdout: "", stderr: "" });
@@ -128,8 +132,12 @@ test("checks.sh: kernel_ready passes when setpriv, Landlock with refer and user 
     return r.stderr;
   };
   assert.equal(
-    refused(kernel({ version: "2.39.3" })),
-    "Box mode needs setpriv from util-linux 2.40 or later (found 2.39.3); nothing was done.\n",
+    refused(kernel({ version: "2.40.4" })),
+    "Box mode needs setpriv from util-linux 2.41 or later (found 2.40.4); nothing was done.\n",
+  );
+  assert.equal(
+    refused(kernel({ filter: 1 })),
+    "Box mode needs a kernel and a setpriv (util-linux 2.41 or later) that load a seccomp filter, on x86_64 or arm64; nothing was done.\n",
   );
   assert.match(refused(kernel({ version: "unknown" })), /\(found none\); nothing was done\.\n$/);
   assert.equal(

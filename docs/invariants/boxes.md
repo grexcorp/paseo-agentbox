@@ -732,10 +732,18 @@ A box with a project also mounts Paseo's worktrees folder of that project on its
 folder above it.
 It is made before the box's port is chosen when it is not there, and the record names it (`worktrees`, null when the
 box mounts none). It is not mounted, with a log line, when it or the nearest folder above it that is there is reached
-through a link (nothing is made then), it is the project folder or above it, it is or lies above the daemon's `HOME`,
+through a link (nothing is made then), it is the project folder, lies in it or above it, it is or lies above the daemon's `HOME`,
 Paseo's home or the data folder, it lies in the data folder or (outside Paseo's home) in a hidden folder directly in
 the daemon's `HOME`, it is, holds or lies in a folder another box mounts writable (as for the project folder), or
 `config.json` is there but no JSON object (a leading byte order mark dropped, as Paseo does).
+One in the project folder is there through the project folder's mount, so starts in its worktrees go on. As a mount of
+its own the box could put another folder in the place of one above it while it runs, and Podman would mount what stands
+there at the next start. So a box whose record names one, as versions before 1.0.2 made it, is never started again
+(`worktreesInProject`: *Start*, *Restart*, the way back of a *Set Up Again* that failed, and every start in it, with a
+sentence that names the way out) before *Set Up Again*, which mounts none. The own starter reads the record too, right
+before `podman start`: a chat opened before an update starts its box without the plugin's look, by the starter the
+plugin renews as it is loaded (one it cannot renew goes), and a start that waits for a *Set Up Again* may find the old
+box again. A deleted box whose record is kept is made anew, without that mount.
 Paseo's home is Paseo's own: `PASEO_HOME` (also when empty), else `~/.paseo`, `~` the daemon's `HOME`, resolved; the
 plugin's default data folder and its host id take the same.
 Each start in a worktree (a working folder outside the project folder, in the worktrees folder the box mounts) links
@@ -840,8 +848,16 @@ there, as above); *Set Up Again* runs it from the own image its build made.
 - "B29: a box mounts Paseo's worktrees folder of its project on itself, the one Paseo makes for it (its config's
   worktrees.root, relative to Paseo's home or absolute), made when missing, never the folder above it"
   (`test/built-in-boxes.test.ts`)
-- "B29: a worktrees folder reached through a link, in the plugin's data folder, or of a config.json that is no object
-  is not mounted: a log line, and the box is made" (`test/built-in-boxes.test.ts`)
+- "B29: a worktrees folder reached through a link, in the project folder, in the plugin's data folder, or of a
+  config.json that is no object is not mounted: a log line, and the box is made", "B29: a box that mounts a worktrees
+  folder in its project folder, as an earlier version made it, is not started again before Set Up Again, which mounts
+  none" (`test/built-in-boxes.test.ts`), "B29: a deleted box whose record is kept with a worktrees folder in the project
+  folder is made anew by the next start, without that mount" (`test/boxes-interface.test.ts`), "OS2: a box whose record
+  names a worktrees folder in its project folder is not started, also when a swap waited for brings the record back"
+  (`test/own-starter.test.ts`), "S13: a chat open since an earlier version runs today's starter from the update on, so a
+  box of that version with a worktrees folder in its project folder is not started" (`test/agent-starts.test.ts`), "LW3: an
+  earlier version's starter that cannot be renewed as the plugin starts goes, in box mode and outside it", "LW3: in built-in mode nothing starts in a box that mounts a worktrees folder
+  in its project folder, before it is set up again" (`test/launch-wrap.test.ts`)
 - "B29: without PASEO_HOME, Paseo's default worktrees folder in ~/.paseo is mounted, though a hidden folder of the home"
   (`test/built-in-boxes.test.ts`)
 - "B29: Paseo's home and its worktrees base as Paseo resolves them: PASEO_HOME with ~ or empty, worktrees.root

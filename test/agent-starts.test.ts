@@ -11,8 +11,9 @@ import { AgentStarts, SLOW_START_MS, STARTS_KEY, STARTS_SOCKET, UNKNOWN_START } 
 import { OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { forgetRefusedLogins } from "../server/infisical";
 import { Lifetime } from "../server/lifetime";
-import { OWN_STARTER_SENTENCES, TICKET_ENV } from "../server/own-starter";
+import { OWN_STARTER_FILE, OWN_STARTER_SENTENCES, OWN_STARTER_SOURCE, TICKET_ENV } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
+import { RECORD_FILE } from "../shared/box-record";
 import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
 import { agreeToBuilds, notes } from "./box-fixtures";
 import { workspace } from "./fake-host";
@@ -257,6 +258,32 @@ test("S13: a chat whose process had ended starts again after a refused first loo
       assert.deepEqual(shop.sessionOf(1)?.services, ["git"]);
     });
   }
+});
+
+test("S13: a chat open since an earlier version runs today's starter from the update on, so a box of that version with a worktrees folder in its project folder is not started", async () => {
+  const { h, project, run, stop } = plugin();
+  const shop = await chat({ h, project } as ReturnType<typeof plugin>);
+  await shop.say("hello");
+  await endProcess(shop);
+  await stop();
+  // As the earlier version left them: its starter, which starts every box, and the box's record.
+  const starter = join(h.dir, "data", OWN_STARTER_FILE);
+  const look = 'if (worktreesInProject(record)) fail("worktreesInProject");';
+  assert.ok(OWN_STARTER_SOURCE.includes(look));
+  writeFileSync(starter, OWN_STARTER_SOURCE.replace(look, ""));
+  const state = join(h.dir, "data", "boxes", "shop");
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, RECORD_FILE), JSON.stringify({ port: 47100, project, worktrees: `${project}/trees/abcd` }));
+  const starts = () =>
+    notes<{ argv: string[] }>(join(shop.env.XDG_RUNTIME_DIR!, "podman-runs")).filter(({ argv }) => argv[0] === "start");
+  const before = starts().length;
+  run();
+  // With no start through the hook yet: Paseo starts the chat's process with the wrap it kept.
+  await until(() => readFileSync(starter, "utf8") === OWN_STARTER_SOURCE, "the starter is today's");
+  await shop.say("again").catch(() => undefined);
+  await until(() => shop.failures.length > 0, "the chat says why");
+  assert.match(shop.failures.join("\n"), /still mounts its worktrees folder inside the project folder/);
+  assert.equal(starts().length, before);
 });
 
 test("S13: a start the plugin refuses, does not know or does not answer starts nothing, with a sentence that says so", async () => {

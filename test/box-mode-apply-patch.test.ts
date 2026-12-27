@@ -17,10 +17,13 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PATCHED_FILES, READ_FILES } from "./box-mode-install";
 import { tempDir } from "./temp-dir";
@@ -582,6 +585,97 @@ test("apply-patch: patched, a terminal no plugin gave a wrap for is refused, and
   const [wrapped] = started;
   assert.equal(wrapped?.command, "/usr/bin/env");
   assert.deepEqual(wrapped?.args, ["sh", "-c", "true"]);
+});
+
+test("apply-patch: patched, Paseo takes only a git folder that belongs to the checkout naming it, and writes nothing of its own into another project's", async () => {
+  const { resolveGitDirsFromWorktreeRoot } = await patchedModule("git-metadata/index.js");
+  const { pinPaseoWorktreeBranchIdentityIfMissing, readPaseoWorktreeMetadata } =
+    await patchedModule("utils/worktree-metadata.js");
+  const base = realpathSync(tempDir("apply-patch-git-dirs-"));
+  dirs.push(base);
+  const git = (cwd: string, ...args: string[]) => {
+    const r = spawnSync("git", ["-c", "user.name=B", "-c", "user.email=b@example.com", ...args], {
+      cwd,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: base, GIT_ALLOW_PROTOCOL: "file" },
+    });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  const repository = (name: string) => {
+    git(base, "init", "-q", "-b", "main", name);
+    git(join(base, name), "commit", "-q", "--allow-empty", "-m", "first");
+    return join(base, name);
+  };
+  const [web, lib, hub] = [repository("web"), repository("lib"), join(base, "hub")];
+  git(web, "worktree", "add", "-q", "../one");
+  git(web, "submodule", "--quiet", "add", lib, "lib");
+  git(web, "worktree", "add", "-q", "../gone");
+  rmSync(join(web, ".git", "worktrees", "gone"), { recursive: true });
+  mkdirSync(hub);
+  git(base, "clone", "-q", "--bare", lib, "hub/.bare");
+  writeFileSync(join(hub, ".git"), "gitdir: ./.bare\n");
+  git(hub, "worktree", "add", "-q", "main2");
+  // Names git writes into its config in quotes, with some of their characters escaped.
+  for (const name of ['l"q', "l\\b", "l#h"]) git(web, "submodule", "--quiet", "add", lib, name);
+  const found = [
+    [web, "web/.git", "web/.git"],
+    [join(base, "one"), "web/.git/worktrees/one", "web/.git"],
+    ...["lib", 'l"q', "l\\b", "l#h"].map(
+      (name) => [join(web, name), `web/.git/modules/${name}`, `web/.git/modules/${name}`] as const,
+    ),
+    [hub, "hub/.bare", "hub/.bare"],
+    [join(hub, "main2"), "hub/.bare/worktrees/main2", "hub/.bare"],
+    // Its repository forgot it: Paseo tells it by the folder that was there.
+    [join(base, "gone"), "web/.git/worktrees/gone", "web/.git/worktrees/gone"],
+  ] as const;
+  const theirs = () =>
+    Promise.all(
+      found.map(async ([folder]) => {
+        const dirs = await resolveGitDirsFromWorktreeRoot(folder);
+        return dirs && [folder, relative(base, dirs.gitDir), relative(base, dirs.commonDir)];
+      }),
+    );
+  assert.deepEqual(await theirs(), found);
+  git(join(web, "lib"), "sparse-checkout", "set", "--no-cone", "/*");
+  assert.deepEqual(await theirs(), found, "a submodule whose folder stands in its second config");
+
+  const note = join(web, ".git", "worktrees", "one", "paseo", "worktree.json");
+  mkdirSync(dirname(note));
+  writeFileSync(note, JSON.stringify({ version: 1, baseRefName: "main" }));
+  assert.equal((await readPaseoWorktreeMetadata(join(base, "one"))).baseRefName, "main");
+  const evil = repository("evil");
+  const dotGit = join(evil, ".git");
+  renameSync(dotGit, join(evil, "own"));
+  const file = (to: string) => () => writeFileSync(dotGit, `gitdir: ${to}\n`);
+  for (const [what, lead] of [
+    ["its worktree", file(join(web, ".git", "worktrees", "one"))],
+    ["the repository", file("../web/.git")],
+    ["its submodule", file(join(web, ".git", "modules", "lib"))],
+    ["a link", () => symlinkSync(join(web, ".git"), dotGit)],
+    [
+      "a repository of its own with another's refs",
+      () => {
+        cpSync(join(evil, "own"), dotGit, { recursive: true });
+        writeFileSync(join(dotGit, "commondir"), `${join(web, ".git")}\n`);
+      },
+    ],
+    [
+      "a worktree's folder of its own with another's refs",
+      () => {
+        const entry = join(evil, "own", "worktrees", "x");
+        mkdirSync(entry, { recursive: true });
+        writeFileSync(join(entry, "gitdir"), `${dotGit}\n`);
+        writeFileSync(join(entry, "commondir"), `${join(web, ".git")}\n`);
+        writeFileSync(dotGit, `gitdir: ${entry}\n`);
+      },
+    ],
+  ] as [string, () => void][]) {
+    lead();
+    assert.equal(await resolveGitDirsFromWorktreeRoot(evil), null, what);
+    await assert.rejects(pinPaseoWorktreeBranchIdentityIfMissing(evil, "chosen"), /Not a git repository/, what);
+    rmSync(dotGit, { recursive: true });
+  }
+  assert.equal(readFileSync(note, "utf8"), JSON.stringify({ version: 1, baseRefName: "main" }));
 });
 
 test("apply-patch: patched, worktree setup and teardown run no paseo.json command without a plugin's wrap, with one they do", async () => {

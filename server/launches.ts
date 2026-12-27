@@ -149,6 +149,11 @@ export class Launches {
     });
   }
 
+  /** The starter an earlier version left, made today's (`OwnStarter.renewStarter`). */
+  renewStarter(): Promise<void> {
+    return this.starter.renewStarter();
+  }
+
   /** Box mode's neutral start file and box (`OwnStarter.keepNeutral`). */
   keepNeutral(): Promise<void> {
     return this.starter.keepNeutral();

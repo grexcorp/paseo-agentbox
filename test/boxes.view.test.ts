@@ -77,6 +77,7 @@ import {
   PREVIEW_PORT_TAKEN,
   PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
+  WORKTREES_IN_PROJECT,
   type BoxJob,
 } from "../shared/box-actions";
 import {
@@ -977,6 +978,13 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
     ],
   ]);
   assert.match(outcome({ action: "renew", state: "failed", reason: LINKED_FILES })[0]![1]!, /^Couldn't set up “/);
+  // B29: a mount of an earlier version that is not safe to start again: only Set Up Again helps.
+  assert.deepEqual(outcome({ action: "start", state: "failed", reason: WORKTREES_IN_PROJECT }), [
+    [
+      "danger",
+      "Couldn't start “research-notes”: its worktrees folder lies inside the project folder and is still mounted on its own, which is not safe. Open its row and choose Set Up Again… to fix this.",
+    ],
+  ]);
   // B168: a home no record gives to a project, a container of the name there, the preview port in use: each says what
   // to do, so there is no reason apart either.
   assert.deepEqual(outcome({ action: "new", state: "failed", reason: KEPT_WITHOUT_RECORD }), [

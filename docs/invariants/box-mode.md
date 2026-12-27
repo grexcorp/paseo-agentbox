@@ -1,6 +1,6 @@
 # Box mode
 
-Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-paths.cjs`, `box-mode/bin/git`, `box-mode/git-client.mjs`, `box-mode/socket-answer.mjs`, `box-mode/elf-interpreter.mjs`,
+Code: `box-mode/paseo-daemon.sh`, `box-mode/paseo-daemon-ns.sh`, `box-mode/node-paths.cjs`, `box-mode/bin/git`, `box-mode/git-worktrees.mjs`, `box-mode/git-client.mjs`, `box-mode/socket-answer.mjs`, `box-mode/elf-interpreter.mjs`,
 `box-mode/paseo-cli.sh`, `box-mode/paseo-cli-ns.sh`, `box-mode/checks.sh`, `box-mode/paseo-packages.mjs`, `box-mode/apply-patch.mjs`, `box-mode/allocator-sha256.txt`,
 `box-mode/paseo-updater.mjs`, `box-mode/bin/npm`, `box-mode/update-client.mjs`,
 `box-mode/paseo-box-updater.socket`, `box-mode/paseo-box-updater.service`, `box-mode/setup.sh`, `box-mode/setup-config.mjs`, `box-mode/providers.mjs`, `shared/paseo-config.mjs`, `shared/exact-version.mjs`,
@@ -61,7 +61,7 @@ exits 78 and starts nothing (podman is not called).
 
 **Test:**
 
-- "starter: setpriv older than 2.40 refuses the start with its sentence, nothing started" in
+- "starter: setpriv older than 2.41 refuses the start with its sentence, nothing started" in
   `test/box-mode-starter.test.ts`
 - "starter: a kernel without Landlock refuses the start with its sentence, nothing started", "starter: an unreadable
   list of security modules refuses the start, nothing started" in `test/box-mode-starter.test.ts`
@@ -118,19 +118,36 @@ links or belongs to the host user itself.
 Nothing a box writes into a repository's configuration runs on the host when Paseo uses Git (its fetch, pull and push
 run in the project's box, BM8, and there hooks and helpers run as for an agent): no filter, `fsmonitor`, textconv,
 pager, external diff, hook, `core.sshCommand` or credential helper, and no program the box wrote, also not through
-the loader named as textconv or external diff. Status, diff, commits and a commit from the app still work.
+the loader named as textconv or external diff, nor one of the system with arguments from the repository: a commit
+from the app is never signed, a diff never looks into a submodule by its own settings, and git may read its libraries and
+the system's data but none of the system's programs. Status, diff, commits and a commit from the app still work.
 Landlock holds it: the git wrapper lets git execute only git and its loader, and without Landlock git does not run;
 `noexec` on the data roots keeps the loader from mapping a program the box wrote.
+*Limits:* a file made for it can have the loader run code of its own. A seccomp
+filter on git and all it starts refuses it every socket, signal, other process, namespace and shared memory, and to empty a
+file outside its repository or make one writable for everyone; without the filter git does not run. What is left to it: [Security](../security.md#box-mode-paseos-own-git).
 
 **Test:**
 
 - "box mode git: status, diff and commits of a repo with a hostile filter, fsmonitor and external diff are right, and
   nothing of it runs", "box mode git: a commit's file diff does not run the loader as textconv on a program the box
-  committed", "box mode git: a commit in a repo with hooks works, and no hook runs", "box mode git: without
-  the plugin, pull and push from the app fail visibly, and no ssh command or credential helper runs" in `test/box-mode/git.test.ts`
-- "git wrapper: git runs only under setpriv, with execute and write fixed by the starter, hooks off and no transport", "git
+  committed", "box mode git: a commit in a repo with hooks and signing
+  works, and no hook and no program for a key runs", "box mode git: without the plugin, pull and push from the app fail visibly, and no ssh command or credential helper runs" in `test/box-mode/git.test.ts`
+- "git wrapper: git runs only under setpriv, with execute, read and write fixed, hooks and signing off and no transport", "git
   wrapper: without Landlock at run time setpriv fails and git does not run", "git wrapper: without what the starter
   sets it runs nothing" in `test/box-mode-git-wrapper.test.ts`
+- "git seccomp: the filter files are what scripts/git-seccomp.mjs writes, one for each kind of computer", "git seccomp: no
+  socket, no signal, no other process, no namespace; what git needs goes on", "git seccomp: a call by another table of
+  numbers, or one newer than the table, gets no further", "git seccomp: a call refused for what it is asked: a namespace, a
+  signal by a file, another process's limits, a file emptied or opened to others" in `test/box-mode-git-seccomp.test.ts`
+- "box mode git: a filter that is git itself brings git to the loader, which loads no program of the project", "box mode
+  git: git and all it starts run under the seccomp filter, by which no socket of the host is reached" in
+  `test/box-mode/git.test.ts`
+- "box mode git: a diff with a changed submodule runs nothing by the submodule's settings, and git's loader starts no
+  program of the system" in `test/box-mode/git.test.ts`
+- "BM6: a commit is not signed, so no program a repository names for the key runs", "BM6: a diff shows a changed submodule
+  by its commits, so git runs no diff in it by the submodule's own settings" in
+  `test/box-mode-git-own-repository.test.ts`
 
 ### BM7
 
@@ -149,6 +166,8 @@ in one sentence that names the way over npm, without the address.
 - "git wrapper: each call Paseo makes over the network for a plugin from a Git source ends with one sentence, and what
   reads an installed one runs", "git wrapper: Paseo's own install of a plugin from a Git source fails with that sentence
   and without the address's credentials" in `test/box-mode-git-wrapper.test.ts`
+
+Which repository in the data roots it may read and write: BM43.
 
 ### BM8
 
@@ -491,8 +510,8 @@ box mode's guard before them (BM22; the plugin's own starter wraps every start) 
 refuses a daemon `PATH` without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must
 read the `podman` the daemon finds there. It runs only while no one but root and the host user can change a file or
 folder of what it copies into LIB (the whole `box-mode/` folder, `server/program-check.ts`, `server/cli-path.mjs`,
-`shared/preview-base.ts`, `shared/paseo-config.mjs`, `shared/exact-version.mjs` and `shared/box-record.ts` with their
-folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
+`shared/preview-base.ts`, `shared/paseo-config.mjs`, `shared/worktrees-hash.mjs`, `shared/exact-version.mjs` and
+`shared/box-record.ts` with their folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
 step copies (no list by hand), and going back runs only the copy in LIB. `off` trusts nothing the daemon could write in
 `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and refuses first when LIB has no
 room for it, `PASEO_HOME` is a mount point, the folder above it is not the host user's to write, or root of the host
@@ -1280,3 +1299,44 @@ offers, ends without a `PASEO_HOME`.
   "setup B189: off run again once the old daemon runs stops none of its boxes" in `test/box-mode-off-cut.test.ts`
 - "setup: after an off that was cut off, on and update name the way out, and off ends it" in
   `test/box-mode-way-back.test.ts`
+
+### BM43
+
+Paseo's Git reads and writes only the repository of the folder it runs in: no other project, no box home, and of
+`PASEO_HOME` only the Git settings. The repository follows from the folder: the nearest `.git` at or above it, and a
+`.git` file only when the git folder it names names the folder back. A `.git`, `core.worktree`, `commondir` or
+`objects/info/alternates` a box sets up to lead elsewhere makes status, commit, stash, diff and the worktree
+actions fail visibly, and the other folder stays as it was. The wrapper has git itself read the two settings of a
+repository that count, `core.bare` and `core.worktree`, as only git reads a config as git does. A worktree, a submodule,
+a bare repository and a folder below the repository work as before.
+A worktree that lies in another repository, or whose folder is written in a way that could be read as another (relative,
+with `..`, through a link, with blanks or a line break at its ends or in it), never reaches Paseo, nor does a folder that
+is there and belongs to no repository, such as `PASEO_HOME`; the others do. An answer over 1 MiB is refused, as Paseo cuts
+a long one, maybe in the middle of a path.
+Paseo's own look at a `.git`, without git, takes only a git folder in the checkout or one that names the checkout back
+(`box-mode/apply-patch.mjs`), so Paseo writes no `paseo/worktree.json` into another project's git folder.
+*Limits:* a repository at the data root itself covers the projects without a `.git` of their own, as Git defines it. A
+`commondir`, or the `core.worktree` of a bare repository, written after the wrapper's look and before git's is followed;
+Landlock keeps git from that project's files then, but not from seeing whether one of a given name is there. What
+Landlock does let git read beside the repository (the system's settings and data, the daemon's Git settings) reaches no bare
+repository that way, as there only commands run that take no file's content from a folder; a config that is no plain file
+is refused. That a
+link put there after the look leads nowhere rests on the starter's `nosymfollow` mounts of the data roots (BM18).
+
+**Test:**
+
+- "BM43: git reads and writes the repository of the folder it runs in and nothing else of the data roots, and of the
+  daemon's home only the Git settings", "BM43: a worktree, a submodule, a bare repository and a repository above the
+  folder work, each with its own folders", "BM43: no git command of the app leaves the project a box set up to lead it
+  elsewhere: commit, stash and status fail, and the other folder stays as it was", "BM43: in a bare repository no command
+  runs that reads or writes a folder's files, so a core.worktree set after the wrapper's look puts no foreign file into
+  it", "BM43: a git folder a box shapes like
+  a worktree's, a submodule's or a repository's opens no folder above it", "BM43: a worktree a box lists in its
+  repository never names another repository's folder to Paseo, and none is removed or made there" in
+  `test/box-mode-git-own-repository.test.ts`: the real git, with a stand-in for `setpriv` whose rules are looked at
+- "apply-patch: patched, Paseo takes only a git folder that belongs to the checkout naming it, and writes nothing of its
+  own into another project's" in `test/box-mode-apply-patch.test.ts`
+- "git wrapper: git runs only under setpriv, with execute, read and write fixed, hooks and signing off and no transport" in
+  `test/box-mode-git-wrapper.test.ts`
+- "box mode git: BM43 a repository a box leads into PASEO_HOME, a box home or another project commits, stashes and shows
+  nothing of it" in `test/box-mode/git.test.ts`: the real daemon under a real Landlock

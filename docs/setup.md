@@ -429,7 +429,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     not mounted, with a line in the daemon log, when it (or the nearest folder above it that is there) is reached
     through a link, holds the project folder or one of your home, Paseo's home or the plugin's data folder, lies in
     the data folder or (outside Paseo's home) in a hidden folder directly in your home, is, holds or lies in another
-    box's folder, or Paseo's `config.json` is not a JSON object. Its owner is not changed: it stays yours, and so do the worktrees Paseo makes in it, which
+    box's folder, or Paseo's `config.json` is not a JSON object. One in the project folder gets no mount of its own, as
+    the box has it with the project folder; a box made with such a mount before 1.0.2 starts nothing until you choose
+    *Set Up Again…* in its row. Its owner is not changed: it stays yours, and so do the worktrees Paseo makes in it, which
     the box's user cannot write. As the project's Git belongs to the box's user, Paseo cannot make a worktree here
     anyway; worktrees in a built-in box work in [box mode](#box-mode-built-in-boxes).
     Agents, terminals and worktree setup and teardown commands start in the box only in the project folder and this
@@ -776,8 +778,9 @@ the patch as `box-mode/apply-patch.mjs`:
 3. Restart the daemon through box mode's starter.
 
 The patch changes Paseo's terminal hook, its one step before a worktree command or a port script
-(`prepareLifecycleCommand`), the allocator by one line, and where Paseo starts its terminal worker from
-(`node apply-patch.mjs --files` names them): only from the copy the starter makes as you in the folder its
+(`prepareLifecycleCommand`), the allocator by one line, which git folder Paseo takes for a project's when it reads one
+without git ([Security](security.md#box-mode-paseos-own-git)), and where Paseo starts its terminal worker from
+(`node apply-patch.mjs --files` names the files): only from the copy the starter makes as you in the folder its
 `--worker-copies` names (setup: `~/.local/lib/paseo-box/terminal-worker`), never from Paseo's own copy in `PASEO_HOME`
 ([Security](security.md#box-mode-the-daemons-module-search)). It writes nothing unless every anchor fits exactly, the
 allocator runs the port script only through that step and behind the wrap (with purpose `port`, as Paseo does since
@@ -1164,7 +1167,8 @@ After an `on` in a terminal, press *Build Image…* in the *Boxes* tab once: no 
 which the boxes' user owns, and `setup.sh` refuses to run while anyone but root or you may change a file or folder
 of what it copies into `~/.local/lib/paseo-box` (the whole `box-mode/` folder, the plugin's `server/program-check.ts`,
 `server/cli-path.mjs`,
-`shared/preview-base.ts`, `shared/paseo-config.mjs`, `shared/exact-version.mjs` and `shared/box-record.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
+`shared/preview-base.ts`, `shared/paseo-config.mjs`, `shared/worktrees-hash.mjs`, `shared/exact-version.mjs` and
+`shared/box-record.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
 LIB), naming the first one, before it reads any of them: it runs and reads its files from there, and the copies are
 trusted later (before `on`, the refusal names the `chmod` that fixes it; one of these files missing is refused as
 missing). `on` also refuses when the plugin's `package.json`, whose version it notes for `update`, is missing, a link,
@@ -1223,7 +1227,8 @@ aside.
 
 1. copies `box-mode/`, the program check (`server/program-check.ts`), the rule for the CLI wrapper's folder in a `PATH`
    (`server/cli-path.mjs`), the preview base's rule
-   (`shared/preview-base.ts`), Paseo's config reader (`shared/paseo-config.mjs`), the order of versions
+   (`shared/preview-base.ts`), Paseo's config reader (`shared/paseo-config.mjs`), the name of a project's worktrees folder
+   (`shared/worktrees-hash.mjs`), the order of versions
    (`shared/exact-version.mjs`) and the form of a box's record
    (`shared/box-record.ts`) into `~/.local/lib/paseo-box`, yours and closed to group and others: the starter runs
    them as you, and the plugin's own copies lie in `PASEO_HOME`;

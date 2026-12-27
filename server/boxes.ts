@@ -33,6 +33,7 @@ import type { CaFileNow } from "./ca-file";
 import type { DataFolder } from "./data-dir";
 import type { HostProfile } from "./host-profile";
 import type { Registrar } from "./lifetime";
+import { worktreesInProject } from "./lock-reader.mjs";
 import { logLine, outside, type LogText } from "./log-text";
 import { NewestTools } from "./newest-tools";
 import { OwnFiles } from "./own-files";
@@ -131,6 +132,7 @@ export type StartRefusal =
   | "systemdRun"
   | "otherBox"
   | "sharedHistory"
+  | "worktreesInProject"
   | "busy"
   | "notCreated"
   | "imageFailed"
@@ -504,7 +506,8 @@ export class Boxes {
 
   /**
    * Everything of a start in a box the boxes check, in this order: the box is this project's (`BuiltInBoxes.ofProject`,
-   * the comparison *Create Box* makes too), a working folder outside the project folder lies in the worktrees folder the
+   * the comparison *Create Box* makes too), it mounts no worktrees folder in its project folder (`worktreesInProject`),
+   * a working folder outside the project folder lies in the worktrees folder the
    * box mounts (its record's; while the box is being created, the one its creation mounts) and has a chat history name
    * no other box's project has (`BuiltInBoxes.historyFreeFor`), Podman passes the program
    * check, a missing box whose missing image the user never agreed to have built refuses (B38), any other missing one gets the creation job of *Create
@@ -520,6 +523,14 @@ export class Boxes {
     const { record } = own;
     const mark = await creationMark(boxStateFolder(data, box));
     const missing = record === null || mark === "missing";
+    // Also for a box that runs now and may stop meanwhile; one that is missing or being made gets no such mount. The
+    // starter looks again right before `podman start`.
+    if (mark === "none" && worktreesInProject(record))
+      return {
+        ok: false,
+        refusal: "worktreesInProject",
+        why: logLine`the box ${outside(box)} mounts a worktrees folder in its project folder`,
+      };
     const inWorktree = folder !== null && workdir !== folder && !inside(workdir, folder);
     if (inWorktree) {
       // A worktree of the project: only in the one folder the box mounts, never another one or above it.

@@ -344,8 +344,11 @@ namespace, with each data root mounted again with `nosymfollow` and `noexec`. It
   `setpriv --landlock-access fs:refer true`: "Box mode needs Landlock ABI 2 or later (Linux 5.19); nothing was
   started." The git wrapper needs `refer`: under ABI 1 Landlock forbids every rename into another folder, and git's
   branch rename fails (measured with Git 2.47; commit, merge, stash, worktree add, move and remove, `gc` went).
-- `setpriv` from util-linux 2.40 or later (its Landlock options). Older: "Box mode needs setpriv from util-linux 2.40
-  or later (found <version>); nothing was started."
+- `setpriv` from util-linux 2.41 or later (its Landlock options and `--seccomp-filter`). Older: "Box mode needs setpriv
+  from util-linux 2.41 or later (found <version>); nothing was started."
+- The seccomp filter Paseo's Git runs under, tried by a run of `setpriv` with it. The plugin has one for x86_64 and one
+  for arm64 (`box-mode/git-seccomp.*.bpf`). Where it does not load, also on another kind of computer: "Box mode needs a
+  kernel and a setpriv (util-linux 2.41 or later) that load a seccomp filter, on x86_64 or arm64; nothing was started."
 
 Each refusal exits with 78. The data roots and `PASEO_HOME` must belong to one box uid on disk (the owner
 `podman unshare` shows for them, never the host user); otherwise the starter refuses as well.

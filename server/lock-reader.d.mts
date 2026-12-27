@@ -8,3 +8,7 @@ export function jobIn(text: string): "swap" | "alone" | null;
 export function startTimeIn(stat: string): string | null;
 export function holderOf(pid: number): string | null;
 export function holds(text: string): boolean;
+/** Whether the box of `record` mounts a worktrees folder in its project folder, so it is not started again. */
+export declare function worktreesInProject(
+  record: { project: string | null; worktrees: string | null } | null,
+): boolean;

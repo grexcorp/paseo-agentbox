@@ -481,6 +481,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
   manager.onEnded = () => reopener.soon();
   if (inBoxMode) keepNeutral();
+  else
+    void launches
+      .renewStarter()
+      .catch((error: unknown) => log(logLine`the starter of an earlier version was not renewed: ${failure(error)}`));
   // In box mode, Paseo's own fetch, pull and push run in the project's box (server/app-git.ts).
   if (profile.kind === "boxMode" && profile.gitSocket !== null) {
     appGit = new AppGit({

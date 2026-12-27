@@ -475,6 +475,9 @@ export const BOX_TEXTS = {
   /** *Create Box*, or *Set Up Again* in box mode, could not replace a hard link with a copy (B188): the log names the file. */
   linkedFiles: (verb: string, name: string) =>
     `Couldn't ${verb} ${quoted(name)}: a file in this project may be shared with another folder through a hard link, and it couldn't be checked or replaced with a copy. The daemon log names it and says why, for example no disk space. Fix that, then try again.`,
+  /** A box an earlier version made with a mount that is not safe to start again (B29). */
+  worktreesInProject: (verb: string, name: string) =>
+    `Couldn't ${verb} ${quoted(name)}: its worktrees folder lies inside the project folder and is still mounted on its own, which is not safe. Open its row and choose Set Up Again… to fix this.`,
   /** A box needs the image, and the user has not agreed to its build (B38); the tab's own button asks first. */
   buildNotAllowed: (verb: string, name: string) =>
     `Couldn't ${verb} ${quoted(name)}: building the box image needs your OK first. Press Build Image… in the setup of this tab, then try again.`,

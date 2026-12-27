@@ -63,6 +63,8 @@ const BOX_MODE_GIT_ENV = Object.freeze([
   "BOX_MODE_GIT",
   "BOX_MODE_GIT_SELF",
   "BOX_MODE_GIT_LOADER",
+  "BOX_MODE_GIT_LIBS",
+  "BOX_MODE_GIT_FILTER",
   DATA_ROOTS_VAR,
 ] as const);
 

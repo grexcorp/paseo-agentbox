@@ -217,7 +217,8 @@ case "$tools_status" in
 esac
 
 # The git wrapper (bin/git) goes first in the daemon's PATH. What it lets Landlock execute is fixed here, once: the
-# real git as /usr/local/bin, /usr/bin or /bin has it, git's own copy in its exec path, and the loader git names.
+# real git as /usr/local/bin, /usr/bin or /bin has it, git's own copy in its exec path, and the loader git names; and
+# the libraries it may read.
 setpriv=$(command -v setpriv) || refuse "Box mode needs setpriv in PATH; nothing was started."
 setpriv=$(readlink -f -- "$setpriv")
 git=$(PATH=/usr/local/bin:/usr/bin:/bin command -v git) || refuse "Box mode needs git in /usr/local/bin, /usr/bin or /bin; nothing was started."
@@ -241,6 +242,23 @@ loader=$(loader_of "$git") || exit 78
 self_loader=$(loader_of "$self") || exit 78
 [ "$self_loader" = "$loader" ] ||
   refuse "Box mode: git and its copy in $exec_path need different loaders; nothing was started."
+# The libraries both load, one per line, as the loader itself finds them; not with their links resolved, so an update of
+# one goes on. The wrapper lets git read these and no program of the system.
+libs=
+if [ -n "$loader" ]; then
+  for program in "$git" "$self"; do
+    listed=$(/usr/bin/env -i "$loader" --list "$program") ||
+      refuse "Box mode could not read which libraries $program needs; nothing was started."
+    libs="$libs
+$listed"
+  done
+  libs=$(printf '%s\n' "$libs" | sed -n 's/^[[:space:]]*\(.* => \)\{0,1\}\(\/.*\) (0x[0-9a-f]*)$/\2/p' | sort -u)
+  [ -n "$libs" ] || refuse "Box mode could not read which libraries $git needs; nothing was started."
+fi
+# The seccomp filter the wrapper runs git under, which paseo-daemon.sh tried (kernel_ready in checks.sh).
+filter=$(git_filter)
+setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1"' sh "$filter" ||
+  refuse "Box mode: the box's user cannot read the git wrapper's filter $filter; nothing was started."
 # A wrapper the box's uid cannot run would be skipped in the PATH lookup, and the git after it run without a sandbox.
 setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1" && test -x "$1"' sh "$here/bin/git" ||
   refuse "Box mode: the box's user cannot run the git wrapper $here/bin/git; nothing was started."
@@ -265,8 +283,8 @@ worker=$(IFS='
 setpriv --reuid "$uid" --regid "$gid" --clear-groups /bin/sh -c 'test -r "$1"' sh "$worker" ||
   refuse "Box mode: the box's user cannot read Paseo's terminal worker $worker; nothing was started."
 
-# The git wrapper may write below the data roots but the box homes' folder: a repository a box set up must not lead
-# Paseo's git into another box's home. The plugin reads the same list as the data roots a project folder may lie in.
+# The git wrapper lets git write only a repository in one of these: the data roots but the box homes' folder. The
+# plugin reads the same list as the data roots a project folder may lie in.
 git_roots=$(printf '%s' "$roots" | grep -Fxv -- "$box_homes" || true)
 [ -z "$git_roots" ] || git_roots="$git_roots
 "
@@ -307,6 +325,7 @@ set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" TMPDIR="$tmp" SHELL=/
   NODE_OPTIONS="--require \"$preload\"" BOX_MODE_UPDATE_SOCKET="$update_socket" \
   BOX_MODE_TERMINAL_WORKER_COPIES="$worker_copies" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
+  BOX_MODE_GIT_LIBS="$libs" BOX_MODE_GIT_FILTER="$filter" \
   BOX_MODE_GIT_ROOTS="$git_roots" BOX_MODE_GIT_SOCKET="$tmp/agentbox-git.sock"
 # The box homes' folder, a data root paseo-daemon.sh checked: the plugin finds box mode by it and makes the built-in
 # boxes' homes there (docs/setup.md, "Box mode: built-in boxes").
