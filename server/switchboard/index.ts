@@ -21,7 +21,7 @@ import {
   jobStatusRpc,
   threadsRpc,
   tokenStatusRpc,
-  type JobState,
+  type JobStatus,
 } from "../../shared/switchboard/rpc";
 import { jobAssigned, settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
 import type { DataFolder } from "../data-dir";
@@ -73,7 +73,7 @@ export interface SwitchboardDeps {
   limits?: Partial<Limits>;
   /**
    * For tests: gets the registration the part runs under (its `own` with the stop) and answers what sets the next try
-   * of a taken port (`later`), so a test tells those tries apart from any other timer; the registration's own `later`
+   * of a failed bind (`later`), so a test tells those tries apart from any other timer; the registration's own `later`
    * by default.
    */
   portRetry?: (registration: Registration) => Pick<Registration, "later">;
@@ -148,10 +148,11 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   const doesTheJob = (settings: Settings): boolean => assigned(settings) && stage2.portFor(settings) === "ours";
 
   /** Where the job is under `settings`, for the Messages tab; the status says `unread` where they could not be read. */
-  const stateOf = (settings: Settings): Exclude<JobState, "unread"> => {
-    if (!assigned(settings)) return "inactive";
+  const statusOf = (settings: Settings): JobStatus => {
+    if (!assigned(settings)) return { state: "inactive" };
     const port = stage2.portFor(settings);
-    return port === "ours" ? "active" : port === "refused" ? "keys-refused" : "starting";
+    if (port === "ours") return { state: "active", ...(stage2.retrying() ? { retrying: true } : {}) };
+    return { state: port === "refused" ? "keys-refused" : "starting" };
   };
 
   // Stage 1 reads Paseo's schedule list under the time limit for one Paseo call, as its other reads.
@@ -441,7 +442,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
 
   // Like a change RPC it first waits for the applies under way, so a port still to be bound is not answered as held by
   // another program.
-  rpc(jobStatusRpc, "notAnswered", async (_input, { reads, applied }) => {
+  rpc(jobStatusRpc, "notAnswered", async (_input, { reads, applied }): Promise<JobStatus> => {
     await applied();
     const settings = await reads.settings();
     unreadOnce("settings", settings.state === "unread", () =>
@@ -449,8 +450,8 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     );
     // An invalid document is the owner's to fix and is logged where stage 2 applies it; it gives the part no job.
     const values = settings.state === "ready" ? settings.values : null;
-    const state: JobState = settings.state === "unread" ? "unread" : values === null ? "inactive" : stateOf(values);
-    return { state };
+    if (settings.state === "unread") return { state: "unread" };
+    return values === null ? { state: "inactive" } : statusOf(values);
   });
 
   async function close(): Promise<void> {

@@ -1566,6 +1566,21 @@ test("MT2: a listener listening on another address or port than the saved docume
   assert.equal(listenerPollMs(ON, read(STATUS), before, 2), 2000);
 });
 
+test("MT2: an address the host does not have yet asks for it or another one, and says that the part goes on by itself; a job done meanwhile is read again, as it may change", () => {
+  const missing = { ...OFF_LISTENER, reason: "bind-failed" as const, code: "EADDRNOTAVAIL" };
+  const [row, ...others] = rowsOf(ON, { listener: read(missing) });
+  assert.deepEqual(shown(row!), [
+    "Connect the listen address or set another",
+    "Starts within 2 seconds once this computer has it, such as by a tunnel",
+    "Set…",
+  ]);
+  assert.deepEqual([row!.tone, row!.line?.state?.dot, others], ["warning", "busy", []]);
+  const status = jobKnown({ state: "active", retrying: true }, false);
+  assert.equal(phaseView(ON, status).key, "done");
+  assert.equal(statusPollMs(read(ON), status, 2000), 2000);
+  assert.equal(statusPollMs(read(ON), jobKnown({ state: "active" }, false), 2000), false);
+});
+
 test("MT2: a lasting difference (a bind the part does not try again, a refused address) ends the reading again once a second answer says the same, with what to do in its row", () => {
   for (const code of ["EACCES", "EAFNOSUPPORT"]) {
     const failed = {

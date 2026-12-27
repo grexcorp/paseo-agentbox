@@ -91,9 +91,10 @@ test("settings that cannot be applied: the log line gives the error's code, not 
 const on = (port: number) => ({ stage2Enabled: true, listenAddress: "127.0.0.1", listenPort: port });
 
 for (const [what, code, logged] of [
-  ["a plain code", "EACCES", "error (EACCES)"],
-  ["a code that is not a plain word", `E ${CANARY}`, "error (Error)"],
-  ["no code", undefined, "error (Error)"],
+  ["a plain code", "EACCES", ", the listener stays off: error (EACCES)"],
+  ["a code the part tries again", "EADDRNOTAVAIL", " yet, tried again until it can: error (EADDRNOTAVAIL)"],
+  ["a code that is not a plain word", `E ${CANARY}`, " yet, tried again until it can: error (Error)"],
+  ["no code", undefined, " yet, tried again until it can: error (Error)"],
 ] as const) {
   test(`a bind that fails with ${what}: the log line ends in "${logged}"`, async (t) => {
     // Every bind fails below, so the port is never bound.
@@ -106,10 +107,7 @@ for (const [what, code, logged] of [
     });
     await host.setSettings(on(port));
     listen.mock.restore();
-    assert.equal(
-      lineWith(host, "cannot listen"),
-      `switchboard: cannot listen on 127.0.0.1:${port}, the listener stays off: ${logged}`,
-    );
+    assert.equal(lineWith(host, "cannot listen"), `switchboard: cannot listen on 127.0.0.1:${port}${logged}`);
     assert.deepEqual(carrying(host, CANARY), [], "log lines with the canary");
   });
 }

@@ -82,7 +82,7 @@ export interface Stage2Deps {
    * next read of settings that could not be read, and its stop: once that has begun, the listener closes and no move opens it.
    */
   stop: Pick<Registration, "begun" | "signal" | "time" | "deadline" | "later">;
-  /** Sets the next try of a taken port: the part's registration (`SwitchboardDeps.portRetry`). */
+  /** Sets the next try of a failed bind (`bindRetried`): the part's registration (`SwitchboardDeps.portRetry`). */
   retry: Pick<Registration, "later">;
   limits: Stage2Limits;
   /** The part's log; the lines are built in `texts.ts`. */
@@ -122,9 +122,12 @@ export function createStage2(deps: Stage2Deps) {
    * with a listen target set the part does no job at all (`portFor`).
    */
   let storeRefused = false;
-  /** The listen target the last apply bound or tried, and whether it found the port not the part's. */
-  let port: { target: ListenTarget; taken: boolean } | null = null;
-  /** The next try, of a taken port or of settings that could not be read. */
+  /**
+   * The listen target the last apply bound or tried, whether it found the port not the part's, and whether the part
+   * tries it again (`bindRetried`).
+   */
+  let port: { target: ListenTarget; taken: boolean; again: boolean } | null = null;
+  /** The next try, of a failed bind or of settings that could not be read. */
   const retries = new ApplyRetries((of) => void applySaved(of));
 
   const handle = createRequestHandler({
@@ -238,11 +241,12 @@ export function createStage2(deps: Stage2Deps) {
         applied = next.values;
         const moved = await listener.moveTo(next.target);
         status = next.target === null ? next.status : moved;
-        port = next.target === null ? null : { target: next.target, taken: leftTaken(moved) };
+        const taken = leftTaken(moved);
+        // Tried again until the server that holds the port has stopped, or the host has the address.
+        const again = taken || (moved.state === "not-listening" && bindRetried(moved.code));
+        port = next.target === null ? null : { target: next.target, taken, again };
         if (stopped() || closing !== null) return;
-        // Try again until the server that holds the port has stopped, or the host has the address.
-        const again = moved.state === "not-listening" && bindRetried(moved.code);
-        if (port !== null && (port.taken || again)) retries.later(deps.retry, deps.limits.portRetryMs, apply);
+        if (port?.again) retries.later(deps.retry, deps.limits.portRetryMs, apply);
         // The settings could not be read: again, until they can be; nothing listens meanwhile.
         else if (retries.lastReadFailed) retries.later(deps.stop, deps.limits.settingsRetryMs, apply);
       })
@@ -366,6 +370,8 @@ export function createStage2(deps: Stage2Deps) {
     /** The listener status as last applied, from memory only. */
     listenerStatus: (): ListenerStatus => status,
     portFor,
+    /** Whether the part tries the last failed bind again by itself, so that `portFor`'s answer may change. */
+    retrying: (): boolean => port?.again === true,
     /**
      * Resolves once the settings applies begun by now have ended, the bind they try included; never rejects. Until
      * then `portFor` may answer `waiting` only because the bind has not come yet (the first one after a start).

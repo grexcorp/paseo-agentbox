@@ -302,8 +302,8 @@ export const JOB_STATES = ["unread", "inactive", "starting", "keys-refused", "ac
 export type JobState = (typeof JOB_STATES)[number];
 
 /**
- * How often the part tries the listen port again while another server holds it (`starting`), and how often
- * the Messages tab reads the job's state again meanwhile; the tab's waiting texts name it.
+ * How often the part tries a failed bind again (`bindRetried`), as while another server holds the listen port
+ * (`starting`), and how often the app reads the job's state again meanwhile; the tab's waiting texts name it.
  */
 export const PORT_RETRY_MS = 2_000;
 
@@ -313,6 +313,11 @@ export const jobStatusRpc = defineRpc({
   input: z.object({}),
   output: z.object({
     state: z.enum(JOB_STATES),
+    /**
+     * Done here though the listen address cannot be bound yet (`bindRetried`): once it can, another program may hold the
+     * port there, and the job waits for it (`starting`) without a change of the settings.
+     */
+    retrying: z.literal(true).optional(),
   }),
 });
 export type JobStatus = z.output<typeof jobStatusRpc.output>;

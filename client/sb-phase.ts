@@ -52,13 +52,14 @@ export function notHereRefusal(values: Pick<Settings, "activeIn">): NotHere | nu
 
 /**
  * How often the job's status is read again: every `ms` while the job is here and the part does not do it yet
- * (starting, or the keys refused), since the part tries every 2 s, and while the part could not read the document
- * (`failed`); else not, nor while the document or the status is still read.
+ * (starting, or the keys refused) or tries its listen address again (`retrying`), since the part tries every 2 s, and
+ * while the part could not read the document (`failed`); else not, nor while the document or the status is still read.
  */
 export function statusPollMs(document: Known<Settings>, status: Known<JobRead>, ms: number): number | false {
   if (document.state !== "read" || status.state === "reading") return false;
   if (status.state === "failed") return ms;
-  return phaseOf(document.value, status.value) !== "done" && jobHere(document.value) ? ms : false;
+  const settled = phaseOf(document.value, status.value) === "done" && status.value.retrying !== true;
+  return !settled && jobHere(document.value) ? ms : false;
 }
 
 /** The row of the table for a status read. */

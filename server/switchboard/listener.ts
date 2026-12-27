@@ -55,8 +55,7 @@ export function createListener(deps: ListenerDeps) {
   const { limits, handler, stopped, log } = deps;
   let current: { target: ListenTarget; server: Server } | null = null;
   /**
-   * The last failed bind, logged; the same failure again (a retry while another program holds the port) is not logged
-   * again. Cleared by a bind that succeeds and by a move to nowhere.
+   * The last failed bind, logged; the same failure again (at a retry, `bindRetried`) is not logged again. Cleared by a bind that succeeds and by a move to nowhere.
    */
   let lastFailure: string | null = null;
 

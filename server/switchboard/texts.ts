@@ -13,6 +13,7 @@ import {
   type AgentScheduleRow,
   type NotListeningReason,
   type PairNoteKind,
+  bindRetried,
 } from "../../shared/switchboard/rpc";
 import {
   approvedComplete,
@@ -428,7 +429,9 @@ export const listenerText = {
   closed: (target: { address: string; port: number }) =>
     logLine`${PREFIX} stopped listening on ${outside(where(target))}`,
   notListening: (target: { address: string; port: number }, error: unknown) =>
-    logLine`${PREFIX} cannot listen on ${outside(where(target))}, the listener stays off: ${failureOf(error)}`,
+    bindRetried(errorCode(error))
+      ? logLine`${PREFIX} cannot listen on ${outside(where(target))} yet, tried again until it can: ${failureOf(error)}`
+      : logLine`${PREFIX} cannot listen on ${outside(where(target))}, the listener stays off: ${failureOf(error)}`,
   serverFailed: (target: { address: string; port: number }, error: unknown) =>
     logLine`${PREFIX} listener on ${outside(where(target))}: ${failureOf(error)}`,
   invalidTarget: (problem: "missing" | "address" | "port") =>

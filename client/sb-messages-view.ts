@@ -132,6 +132,10 @@ export const MESSAGES_TEXTS = {
       unread: { title: "Messages can't be checked", line: "Whether they are received can't be read right now" },
       missing: { title: "Set the listen address and port", line: "Agent Vault sends messages there" },
       refused: { title: OTHER_LISTENER, line: "The listen address or port isn't accepted" },
+      "no-address": {
+        title: "Connect the listen address or set another",
+        line: `Starts ${WITHIN_RETRY} once this computer has it, such as by a tunnel`,
+      },
       "bind-failed": {
         title: OTHER_LISTENER,
         line: "They can't be used now, for example because the port is taken",
@@ -494,6 +498,7 @@ function listenerItem(values: Settings, phase: PhaseKey, listener: Known<Listene
   if (fit === "moving") return CHECKING;
   const trouble = listenerTrouble(listener.value) ?? "other";
   if (trouble === "missing") return point("todo", { ...L.missing, inForm: true, button: set("listen") });
+  if (trouble === "no-address") return point("todo", { ...L[trouble], busy: true, button: set("listen") }, "warning");
   return point("todo", { ...L[trouble], button: trouble === "other" ? AGAIN : set("listen") }, "danger");
 }
 
@@ -880,7 +885,7 @@ export const LISTENER_POLL_MS = 2000;
 /**
  * Every how many ms the listener's state is read again, by its comparison with the saved document (`listenerFit`):
  * while it differs and may still change by itself (the part applies a saved change a moment later, so a read made
- * right after it can still answer the old state, and it tries a port in use again until it binds); for a listener
+ * right after it can still answer the old state, and it tries a failed bind again until it binds, `bindRetried`); for a listener
  * not listening, as the document asks or for a lasting reason, once more, so that an answer from before the change
  * does not end it, and no longer once `answers` (the answers read for the document's listener settings) are two or
  * more (counted for the settings as now read, `listenerQuery`); never while listening as the document asks or before

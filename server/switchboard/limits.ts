@@ -45,8 +45,9 @@ export interface Limits {
    */
   instructionsMs: number;
   /**
-   * How often the part tries the listen port again while another program holds it: the port is the lock against any
-   * other program, so the part does nothing until it has it.
+   * How often the part tries a failed bind again (`bindRetried`): while another program holds the listen port, the lock
+   * against any other program, so that the part does nothing until it has it; and while the host does not have the
+   * listen address.
    */
   portRetryMs: number;
   /**

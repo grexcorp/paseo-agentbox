@@ -17,6 +17,8 @@ import { statusPollMs } from "./sb-phase";
 /** Where the job is, as read: the part's status, but never `unread`, which is no read (`jobKnown`). */
 export interface JobRead {
   state: Exclude<JobState, "unread">;
+  /** The part tries its listen address again, so the state may change by itself (`jobStatusRpc`). */
+  retrying?: true | undefined;
 }
 
 /**
@@ -25,7 +27,8 @@ export interface JobRead {
  */
 export function jobKnown(data: JobStatus | undefined, isError: boolean): Known<JobRead> {
   if (data === undefined) return isError ? { state: "failed" } : { state: "reading" };
-  return data.state === "unread" ? { state: "failed" } : { state: "read", value: { state: data.state } };
+  if (data.state === "unread") return { state: "failed" };
+  return { state: "read", value: { state: data.state, ...(data.retrying ? { retrying: true } : {}) } };
 }
 
 /**

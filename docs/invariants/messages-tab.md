@@ -131,7 +131,8 @@ listening on another address or port, or though the document asks for no listene
 one; missing an address and port it has) is from before the part applied the saved change: the listener item and the
 routes say Checking, and the state is read again every 2 s. What the part tries again by itself is read again as well: a
 failed bind (the port in use, an address the host does not have yet or a failure without a code, `bindRetried` in
-`shared/switchboard/rpc.ts`, the one rule of the part's retry too) and a failed read of the settings. A lasting
+`shared/switchboard/rpc.ts`, the one rule of the part's retry too) and a failed read of the settings. The row for an
+address the host does not have yet says that the start goes on by itself, as the one for a port in use does. A lasting
 difference (a bind that failed with another code, such as EACCES, a refused address or port, keys or a store the part cannot use) and a listener not
 listening as the document asks end the reading again once a second answer for the same settings says so (counted for the
 settings as now read: the listener's query keeps no answers once nothing reads them), so an answer from before a change
@@ -169,6 +170,8 @@ daemon's copy of the last minute, and only the latest such read is shown.
   applies it a moment later"
 - "MT2: a listener listening on another address or port than the saved document asks for is not done: the checklist and
   the route say Checking, and it is read again"
+- "MT2: an address the host does not have yet asks for it or another one, and says that the part goes on by itself; a
+  job done meanwhile is read again, as it may change"
 - "MT2: a lasting difference (a bind the part does not try again, a refused address) ends the
   reading again once a second answer says the same, with what to do in its row"
 - "MT2: after a failed read of the settings, which the part repeats by itself, the listener is read again until it

@@ -278,7 +278,8 @@ test("TK4: an address the host does not have yet, such as a tunnel's before the 
   });
   const timer = retryClock();
   const host = createHost();
-  const port = await letGo(t);
+  // Held until the address is there, so no other test's program takes it from the part.
+  const { port, release } = await handedOverPort(t);
   await started(
     t,
     host,
@@ -291,16 +292,21 @@ test("TK4: an address the host does not have yet, such as a tunnel's before the 
     await until(() => timer.due > 0, "the next retry is due");
     const now = await status();
     assert.deepEqual([now.state, "code" in now ? now.code : null], ["not-listening", "EADDRNOTAVAIL"]);
-    // Nobody else can hold a port there, so nothing waits for it.
-    assert.equal(jobStatusRpc.output.parse(await host.rpc(jobStatusRpc.name, {})).state, "active");
+    // The job is done here, and may change by itself once the address is there: so an open screen reads it again.
+    assert.deepEqual(jobStatusRpc.output.parse(await host.rpc(jobStatusRpc.name, {})), {
+      state: "active",
+      retrying: true,
+    });
     timer.runDue();
   }
   assert.equal(host.logs.filter((line) => line.includes("EADDRNOTAVAIL")).length, 1, host.logs.join("\n"));
   up = true;
+  release();
   await until(async () => {
     timer.runDue();
     return (await status()).state === "listening";
   }, "the part listens once the address is there");
+  assert.deepEqual(jobStatusRpc.output.parse(await host.rpc(jobStatusRpc.name, {})), { state: "active" });
 });
 
 // Keys this start refused leave the port no lock: the part never binds it, so it cannot learn whether another program

@@ -50,16 +50,18 @@ export function listenerFit(
 
 /**
  * Why a listener read does not receive, as the checklist and the Messages tile tell it: its port or address missing,
- * refused (the address or the port), a failed bind, or another reason; null unless it is not listening.
+ * refused (the address or the port), an address the host does not have yet (which the part tries again, `bindRetried`),
+ * another failed bind, or another reason; null unless it is not listening.
  */
-export type ListenerTrouble = "missing" | "refused" | "bind-failed" | "other";
+export type ListenerTrouble = "missing" | "refused" | "no-address" | "bind-failed" | "other";
 
 export function listenerTrouble(listener: ListenerStatus): ListenerTrouble | null {
   if (listener.state !== "not-listening") return null;
   switch (listener.reason) {
     case "missing":
+      return "missing";
     case "bind-failed":
-      return listener.reason;
+      return listener.code === "EADDRNOTAVAIL" ? "no-address" : "bind-failed";
     case "address":
     case "port":
       return "refused";

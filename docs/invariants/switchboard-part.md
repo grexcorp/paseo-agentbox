@@ -133,7 +133,9 @@ listener status says only that the part does none of the job; what to do is the 
 (docs/reference.md).
 Without a listen target it does the job at once; a bind that fails for another reason than EADDRINUSE leaves no one
 listening there and does not hold it back. An address the host does not have (EADDRNOTAVAIL), as a tunnel's when the
-daemon starts before the tunnel, is tried again in the same way until the host has it, logged once.
+daemon starts before the tunnel, is tried again in the same way until the host has it, logged once. The job's status is
+`active` with `retrying` then: another program may hold the port once the address is there, so an open screen reads the
+status again.
 
 **Test:**
 
