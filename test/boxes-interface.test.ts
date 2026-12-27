@@ -1214,7 +1214,7 @@ test("B49: through the plugin, what listens in a box is read in it with the same
       "-e",
       "local_address",
       "-e",
-      " 0A ",
+      "[[:space:]]0A[[:space:]]",
       ...lists,
     ],
   ]);

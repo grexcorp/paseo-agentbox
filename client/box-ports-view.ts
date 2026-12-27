@@ -7,8 +7,8 @@ import { count, listOf } from "./count";
 import type { Known } from "./known";
 
 /*
- * What an opened row of the Boxes tab says of its box's preview addresses (invariant B49): each address, what listens at
- * it in the box, and on a host reached over Tailscale the command that makes the addresses answer there, only to copy.
+ * What an opened row of the Boxes tab says of its box's preview addresses (invariant B49): each address and what listens
+ * at it in the box; and on a host reached over Tailscale the command that makes them answer there, which is only copied.
  */
 
 const T = BOX_TEXTS.servers;
@@ -19,8 +19,6 @@ export interface RowFact {
   value: string;
   /** Only of a running box's preview address: the port in the box it leads to (`withServers`). */
   port?: number;
-  /** The value can be copied: a command to run on the host. */
-  copies?: true;
 }
 
 /** How many other ports a line names. */
@@ -36,21 +34,19 @@ function portOf(address: string, base: PreviewBase): number | null {
 const overTailscale = (base: PreviewBase) => base.startsWith("https://") && base.endsWith(".ts.net");
 
 /**
- * The lines of a box's preview `addresses`, each one `safePreview` kept at `base`: the addresses, with their port where
- * the box can be `asked` what listens there, and the command for Tailscale. Pure.
+ * The lines of a box's preview `addresses`, each one `safePreview` kept at `base`, with its port where the box can be
+ * `asked` what listens there. Pure.
  */
-export function previewFacts(addresses: readonly string[], base: PreviewBase, asked: boolean): RowFact[] {
-  const ports = addresses.map((address) => portOf(address, base));
-  const forwards = overTailscale(base) ? ports.filter((port) => port !== null) : [];
-  return [
-    ...addresses.map((value, index): RowFact => {
-      const port = asked ? ports[index] : null;
-      return { label: BOX_TEXTS.previewLine(index + 1), value, ...(port == null ? {} : { port }) };
-    }),
-    ...(forwards.length === 0
-      ? []
-      : [{ label: T.tailscale, value: forwards.map(T.tailscaleServe).join(" && "), copies: true } as const]),
-  ];
+export const previewFacts = (addresses: readonly string[], base: PreviewBase, asked: boolean): RowFact[] =>
+  addresses.map((value, index) => {
+    const port = asked ? portOf(value, base) : null;
+    return { label: BOX_TEXTS.previewLine(index + 1), value, ...(port === null ? {} : { port }) };
+  });
+
+/** What makes a box's preview `addresses` answer in the tailnet, one command for each; null on any other host. Pure. */
+export function tailscaleCommand(addresses: readonly string[], base: PreviewBase): string | null {
+  const ports = overTailscale(base) ? addresses.flatMap((address) => portOf(address, base) ?? []) : [];
+  return ports.length === 0 ? null : ports.map(T.tailscaleServe).join(" && ");
 }
 
 /** Whether `facts` hold a line whose port is worth a look into the box. */

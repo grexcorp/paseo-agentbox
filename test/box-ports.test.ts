@@ -78,17 +78,21 @@ test("B49: only the kernel's list says that nothing listens: anything else a box
 
 test("B49: the kernel's own list is read as it writes it", async () => {
   const [open, inside] = [createServer(), createServer()];
-  const listening = (server: typeof open, host: string) =>
+  // The first free one of the ports from `from` on, below those Linux gives, as only such a one inside the box is named.
+  const listening = (server: typeof open, host: string, from: number) =>
     new Promise<number>((resolve, reject) => {
-      server.once("error", reject);
-      // A port below those Linux gives, as only such a one inside the box is named.
-      const from = 20_000 + (process.pid % 5_000);
-      const next = (port: number) => server.listen(port, host).once("listening", () => resolve(port));
-      server.on("error", () => undefined);
-      next(from + (host === "127.0.0.1" ? 5_000 : 0));
+      let port = from;
+      const next = () => void server.listen(port, host);
+      server.on("listening", () => resolve(port));
+      server.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EADDRINUSE" || ++port === from + 100) reject(error);
+        else next();
+      });
+      next();
     });
   try {
-    const [out, only] = [await listening(open, "0.0.0.0"), await listening(inside, "127.0.0.1")];
+    const from = 20_000 + (process.pid % 5_000);
+    const [out, only] = [await listening(open, "0.0.0.0", from), await listening(inside, "127.0.0.1", from + 5_000)];
     const [program, ...args] = podmanPortsArgv("web").slice(4) as [string, ...string[]];
     const read = spawnSync(program, args, { encoding: "utf8" });
     const ports = portsFrom(read.stdout);
@@ -104,11 +108,12 @@ test("B49: the kernel's own list is read as it writes it", async () => {
   }
 });
 
-test("B49: all windows share one look into a box, a box that can't be asked answers null, and the log says why once", async () => {
+test("B49: all windows share one look into a box, a box that can't be asked answers null, and the log says why once for each box", async () => {
   const asked: PodmanArgv[] = [];
   const logs: string[] = [];
   let answer: RunResult = { ok: true, code: 0, stdout: list(socket(ANY, 3000)), stderr: "" };
-  const command: Pick<BoxCommand, "podman"> = {
+  const command: { -readonly [K in "podman" | "stopping"]: BoxCommand[K] } = {
+    stopping: false,
     podman: async (argv) => {
       asked.push(argv);
       return answer;
@@ -122,14 +127,24 @@ test("B49: all windows share one look into a box, a box that can't be asked answ
   assert.equal(asked.length, 3, "nothing is kept: the next look asks again");
 
   answer = { ok: true, code: 255, stdout: "", stderr: "Error: can only create exec sessions on running containers" };
-  for (let i = 0; i < 3; i++) assert.deepEqual(await ports.answer("web"), { ports: null });
-  assert.deepEqual(logs, ["box web: what listens in it could not be read (exit 255)"]);
+  // Two rows open at a time: each box is named once, whichever is asked in between.
+  for (let i = 0; i < 3; i++)
+    for (const name of ["web", "api"]) assert.deepEqual(await ports.answer(name), { ports: null });
+  assert.deepEqual(
+    logs,
+    ["web", "api"].map((name) => `box ${name}: what listens in it could not be read (exit 255)`),
+  );
   answer = { ok: false, kind: "timeout", reason: logLine`timeout` };
   assert.deepEqual(await ports.answer("web"), { ports: null });
   answer = { ok: true, code: 1, stdout: list(), stderr: "" };
   assert.deepEqual(await ports.answer("web"), { ports: [] });
   answer = { ok: false, kind: "timeout", reason: logLine`timeout` };
   await ports.answer("web");
-  assert.deepEqual(logs.slice(1), Array(2).fill("box web: what listens in it could not be read (timeout)"));
+  assert.deepEqual(logs.slice(2), Array(2).fill("box web: what listens in it could not be read (timeout)"));
+
+  // The plugin's own stop ends a look under way: that is no news of the box.
+  command.stopping = true;
+  assert.deepEqual(await ports.answer("api"), { ports: null });
+  assert.equal(logs.length, 4);
   await ports.settled();
 });

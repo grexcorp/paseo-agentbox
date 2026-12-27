@@ -655,7 +655,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     zod: ["z"],
     "client/box-state.ts": ["Pending"],
     "client/boxes-texts.ts": ["BOX_TEXTS"],
-    "client/boxes-view.ts": ["NO_TAB_STATE", "POLL_FAST_MS", "POLL_MS", "TabProject", "TabState", "pollMs"],
+    "client/box-ports-view.ts": ["asksPorts", "withServers"],
+    "client/boxes-view.ts": ["BoxRow", "NO_TAB_STATE", "POLL_FAST_MS", "POLL_MS", "TabProject", "TabState", "pollMs"],
     "client/clock.ts": ["clock", "date"],
     "client/collapsed.ts": ["collapsedSchema"],
     "client/count.ts": ["count", "listOf"],
@@ -706,7 +707,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "shared/assignment.ts": ["bundleGroups", "isBundleEntry"],
     "shared/box-actions.ts": ["BoxAction", "BoxJob", "BoxJobAction", "Forceable"],
     "shared/box-groups.ts": ["GROUP_ID_PATTERN", "OTHER_SECTION"],
-    "shared/box-ports.ts": ["BoxPort"],
     "shared/boxes.ts": ["Box", "boxNameOf", "boxesForProjects"],
     "shared/capped.ts": ["cappedArray", "cappedRecord"],
     "shared/claude-model.ts": [
@@ -908,8 +908,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "withOwnMemory",
     ],
     "client/box-memory.tsx": ["MemoryModal"],
-    "client/box-ports-read.ts": ["useBoxPorts"],
-    "client/box-ports-view.ts": ["RowFact", "asksPorts", "previewFacts", "withServers"],
+    "client/box-ports-read.ts": ["useServers"],
+    "client/box-ports-view.ts": ["RowFact", "previewFacts", "tailscaleCommand"],
     "client/box-settings.tsx": ["BoxSettingsSection", "useBoxSettings"],
     "client/box-list.ts": ["boxSent", "useBoxList"],
     "client/box-state.ts": [

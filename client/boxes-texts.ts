@@ -209,11 +209,11 @@ export const BOX_TEXTS = {
       `None on port ${port}, but on ${others}. Start yours on port ${port}, listening on 0.0.0.0.`,
     reading: "Checking…",
     unread: "Couldn't be checked",
-    /** On a host whose preview base is its name in a tailnet: what makes the addresses answer there. */
-    tailscale: "Tailscale command",
+    /** On a host whose preview base is its name in a tailnet: copies what makes the addresses answer there. */
+    tailscale: "Copy Tailscale Command",
     tailscaleServe: (port: number) => `tailscale serve --bg --https=${port} http://127.0.0.1:${port}`,
     copied: "Command copied. Run it in a terminal on the computer Paseo runs on.",
-    notCopied: "The command couldn't be copied. Select it instead.",
+    notCopied: "The command couldn't be copied.",
   },
   /** The opened row's button for the box's preview `nth`, from the second on. */
   previewNth: (nth: number) => titleCase(`Preview ${nth}`),

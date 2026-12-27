@@ -31,7 +31,7 @@ import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult, HomeWithoutRecord, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
 import { BOX_TEXTS, type CallRefusalReason, type UpdateRefusalReason } from "./boxes-texts";
-import { previewFacts, type RowFact } from "./box-ports-view";
+import { previewFacts, tailscaleCommand, type RowFact } from "./box-ports-view";
 import { idleLine, idleStoppedText } from "./box-idle-view";
 import { memoryLine, ranOutLately, ranOutLine } from "./box-memory-view";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
@@ -184,6 +184,8 @@ export interface RowNotice {
 export type RowAct =
   | { kind: "send"; request: TabRequest }
   | { kind: "preview"; name: string; link: PreviewLink }
+  /** Puts a command to run on the host into the clipboard (B49). */
+  | { kind: "copy"; text: string }
   | { kind: "setUp" | "delete" | "update"; name: string }
   /** Stop or restart a box in which something runs (B47). */
   | { kind: "force"; action: Forceable; name: string }
@@ -596,6 +598,7 @@ function boxRow(
     label: BOX_TEXTS.previewNth(index + 2),
     act: { kind: "preview", name, link },
   }));
+  const command = tailscaleCommand(addresses, previewBase);
   const waits = update.kind === "waiting";
   const updateLook =
     update.kind === "failed" ? BOX_TEXTS.updateFailed : update.kind === "available" ? BOX_TEXTS.updateAvailable : null;
@@ -687,6 +690,9 @@ function boxRow(
     buttons: [
       ...(button !== next && next !== null ? [next] : []),
       ...further,
+      ...(command === null
+        ? []
+        : [{ label: BOX_TEXTS.servers.tailscale, act: { kind: "copy", text: command } } as const]),
       // Its files are the box's to give, so only while it runs.
       ...(running && acts ? [files] : []),
       // The shared box has no project folder to take one of.

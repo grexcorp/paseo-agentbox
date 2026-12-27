@@ -488,7 +488,7 @@ test("B49: under each preview address of a running box stands what listens at it
   }
 });
 
-test("B49: only where the preview base is a name in a tailnet does the opened row hold the command for Tailscale, with the box's ports", () => {
+test("B49: only where the preview base is a name in a tailnet does an opened row have a button that copies the command for Tailscale, with the box's ports", () => {
   const shop = (host: string, patch: Partial<Box> = {}) => {
     const base = previewBase(host);
     assert.ok(base);
@@ -497,13 +497,12 @@ test("B49: only where the preview base is a name in a tailnet does the opened ro
   };
   const tailnet = "https://server-a.example.ts.net";
   const serve = (port: number) => `tailscale serve --bg --https=${port} http://127.0.0.1:${port}`;
-  const command = (r: BoxRow) => r.facts.filter(({ label }) => label === "Tailscale command");
-  assert.deepEqual(command(shop(tailnet)), [{ label: "Tailscale command", value: serve(27500), copies: true }]);
+  const command = (r: BoxRow) =>
+    r.buttons.filter(({ label }) => label === "Copy Tailscale Command").map(({ act }) => act);
+  assert.deepEqual(command(shop(tailnet)), [{ kind: "copy", text: serve(27500) }]);
   assert.deepEqual(
-    command(shop(tailnet, { state: "exited", morePreviews: [`${tailnet}:27100/`, `${tailnet}:27101/`] })).map(
-      ({ value }) => value,
-    ),
-    [`${serve(27500)} && ${serve(27100)} && ${serve(27101)}`],
+    command(shop(tailnet, { state: "exited", morePreviews: [`${tailnet}:27100/`, `${tailnet}:27101/`] })),
+    [{ kind: "copy", text: `${serve(27500)} && ${serve(27100)} && ${serve(27101)}` }],
   );
   assert.ok(asksPorts(shop(tailnet).facts), "what listens is asked there too");
   // Any other base has its own way to the port; http in a tailnet is not Tailscale's proxy.

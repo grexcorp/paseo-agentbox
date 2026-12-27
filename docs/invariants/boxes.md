@@ -2064,9 +2064,9 @@ The opened row of a running box says for each preview address what listens at it
   The look is no use of the box: it doesn't keep it from being swapped (B32) or stopped when idle (B48).
 - **What.** The answer holds port numbers, each with whether only the box itself surely reaches it (it listens on `127.0.0.1` or `::1` and nowhere else), and no word on the program.
   The ports a preview can have come first, of all together at most 100 (`PORTS_MAX`). A port from 32768 on that only the box itself reaches is left out: Linux hands those out by itself.
-  Whatever a box prints there, only the kernel's form counts, and what is no such list says nothing: *Couldn't be checked*. The log says why once, until a box's list could be read again.
+  Whatever a box prints there, only the kernel's form counts, and what is no such list says nothing: *Couldn't be checked*. The log says why once for each box, until its list could be read again.
 - **Said.** *Listens on port …*, *Listens on localhost only …*, or *None on port … yet*. Where nothing listens at the first address, up to three other ports are named, those reached from outside first, as a server on another port is the usual reason.
-- **Tailscale.** Only where the preview base (B34) is `https://` and a name that ends in `.ts.net`, the row holds the `tailscale serve` command for the box's own ports, to copy. The plugin never runs it.
+- **Tailscale.** Only where the preview base (B34) is `https://` and a name that ends in `.ts.net`, the row has *Copy Tailscale Command*: `tailscale serve` for the box's own ports. The plugin never runs it.
 
 **Test:**
 
@@ -2074,10 +2074,10 @@ The opened row of a running box says for each preview address what listens at it
   "B49: the ports previews can have come first, what a program opened for itself on a port Linux gave it is left out, and
   the answer holds PORTS_MAX", "B49: only the kernel's list says that nothing listens: anything else a box prints says
   nothing", "B49: the kernel's own list is read as it writes it", "B49: all windows share one look into a box, a box that
-  can't be asked answers null, and the log says why once" (`test/box-ports.test.ts`)
+  can't be asked answers null, and the log says why once for each box" (`test/box-ports.test.ts`)
 - "B49: through the plugin, what listens in a box is read in it with the same words but for its name, and only when an app
   asks" (`test/boxes-interface.test.ts`)
 - "B49: under each preview address of a running box stands what listens at its port, and where nothing does at the first,
-  on which ports something does", "B49: only where the preview base is a name in a tailnet does the opened row hold the
-  command for Tailscale, with the box's ports" (`test/boxes.view.test.ts`)
+  on which ports something does", "B49: only where the preview base is a name in a tailnet does an opened row have a
+  button that copies the command for Tailscale, with the box's ports" (`test/boxes.view.test.ts`)
 - "B32: only a box's first process and its sleep are nothing that runs in it" (`test/built-in-boxes.test.ts`)

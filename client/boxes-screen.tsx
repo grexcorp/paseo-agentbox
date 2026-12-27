@@ -39,8 +39,7 @@ import {
 import { boxSent, useBoxList } from "./box-list";
 import { withKeepRunning } from "./box-idle-view";
 import { MemoryModal } from "./box-memory";
-import { useBoxPorts } from "./box-ports-read";
-import { asksPorts, withServers } from "./box-ports-view";
+import { useServers } from "./box-ports-read";
 import { BoxSettingsSection, useBoxSettings } from "./box-settings";
 import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import {
@@ -205,6 +204,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
   const folded = useDeviceSetting("collapsedGroups");
   const toast = useToast();
+  const copy = useCopy();
   const nav = useNav();
   const claudeStatus = useClaudeStatus();
   const { projects, refs } = useTabProjects(host.id);
@@ -379,6 +379,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     if (does.kind === "ask") return void ask(does.input);
     if (does.kind === "readGroups") return void readGroups();
     if (does.kind === "preview") return void showPreview(does.name, does.link);
+    if (does.kind === "copy") return copy(does.text, BOX_TEXTS.servers.copied, BOX_TEXTS.servers.notCopied);
     if (does.kind === "files") return nav.openFiles(does.name);
     if (does.kind === "snapshots") return nav.openSnapshots(does.name);
     if (does.kind === "keepRunning") return void changeSettings(withKeepRunning(does.name, does.keep));
@@ -590,29 +591,14 @@ interface Shared {
  * An opened row: its facts, with what listens at a running box's previews, for a project with its services and its
  * Claude account, then what can be done with the box.
  */
-function Opened({ row, actions, ...shared }: Shared & { row: BoxRow; actions: readonly RowAction[] }) {
-  const copy = useCopy();
-  const words = BOX_TEXTS.servers;
-  const ports = useBoxPorts(row.name, asksPorts(row.facts));
-  const facts = withServers(row.facts, ports).map(({ label, value, copies }): Fact => ({
-    label,
-    value,
-    action: copies ? (
-      <Button
-        size="small"
-        label="Copy"
-        icon="Copy"
-        onPress={() => copy(value, words.copied, words.notCopied)}
-        theme={shared.theme}
-      />
-    ) : undefined,
-  }));
+function Opened({ row: closed, actions, ...shared }: Shared & { row: BoxRow; actions: readonly RowAction[] }) {
+  const row = useServers(closed);
   return (
     <RowMore actions={actions} theme={shared.theme}>
       {row.projectId !== null ? (
-        <ProjectFacts projectId={row.projectId} facts={facts} {...shared} />
-      ) : facts.length > 0 ? (
-        <Facts facts={facts} theme={shared.theme} />
+        <ProjectFacts projectId={row.projectId} facts={row.facts} {...shared} />
+      ) : row.facts.length > 0 ? (
+        <Facts facts={row.facts} theme={shared.theme} />
       ) : null}
     </RowMore>
   );
@@ -626,7 +612,7 @@ function ProjectFacts({
   settings,
   usage,
   now,
-}: Shared & { projectId: string; facts: readonly Fact[] }) {
+}: Shared & { projectId: string; facts: BoxRow["facts"] }) {
   const getStatus = useRpc(statusRpc);
   const status = useQuery({
     queryKey: statusKey(projectId),

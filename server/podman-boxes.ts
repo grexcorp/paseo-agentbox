@@ -193,8 +193,20 @@ export function podmanProcessesArgv(name: string): PodmanArgv {
   return podman(["top", containerName(name), "pid", "args"]);
 }
 
-/** The program that reads what listens in a box, with its words. */
-const PORTS_LOOK = ["grep", "-hs", "-e", "local_address", "-e", " 0A ", "/proc/net/tcp", "/proc/net/tcp6"];
+/**
+ * The program that reads what listens in a box, with its words. None holds a space: Podman's list of a box's programs
+ * joins the words with spaces, in box mode with one where there were several (`onlyIdles`).
+ */
+const PORTS_LOOK = [
+  "grep",
+  "-hs",
+  "-e",
+  "local_address",
+  "-e",
+  "[[:space:]]0A[[:space:]]",
+  "/proc/net/tcp",
+  "/proc/net/tcp6",
+];
 
 /**
  * Reads what listens in the box from the kernel's lists of its sockets, as the box's user (`portsFrom` in

@@ -1,5 +1,6 @@
 import { isPreviewPort } from "../shared/box-record";
 import { type BoxPort, type BoxPorts, PORTS_MAX } from "../shared/box-ports";
+import { MAX_BOXES } from "../shared/boxes";
 import type { BoxCommand, RunLimits } from "./box-command";
 import { logLine, outside, type LogText } from "./log-text";
 import { podmanPortsArgv } from "./podman-boxes";
@@ -7,7 +8,7 @@ import { SharedRead } from "./shared-read";
 
 /*
  * What listens in a box (invariant B49): read from the kernel's list in the box when an app asks, which it does only
- * while a row with a preview address is open, and never by itself. Nothing is kept but the log's last line.
+ * while a row with a preview address is open, and never by itself. Nothing is kept but what the log said.
  */
 
 /** How long the look may take; the app asks again soon anyway. */
@@ -53,10 +54,12 @@ export function portsFrom(stdout: string): BoxPort[] | null {
 export class ListeningPorts {
   /** The looks under way, by box: all windows share one. */
   private readonly reads = new Map<string, SharedRead<BoxPorts>>();
-  /** The log's last line, said again only after a box's list could be read in between. */
-  private failed: LogText | null = null;
+  /** What the log said last of a box, said again only after that box's list could be read in between. */
+  private readonly said = new Map<string, LogText>();
 
-  constructor(private readonly options: { command: Pick<BoxCommand, "podman">; log: (line: LogText) => void }) {}
+  constructor(
+    private readonly options: { command: Pick<BoxCommand, "podman" | "stopping">; log: (line: LogText) => void },
+  ) {}
 
   /** What listens in the box `name` now. Never throws. */
   async answer(name: string): Promise<BoxPorts> {
@@ -73,15 +76,19 @@ export class ListeningPorts {
   }
 
   private async look(name: string): Promise<BoxPorts> {
-    const run = await this.options.command.podman(podmanPortsArgv(name), LOOK);
+    const { command, log } = this.options;
+    const run = await command.podman(podmanPortsArgv(name), LOOK);
     // Whatever the program's exit code: it is not 0 without IPv6, too.
     const ports = run.ok ? portsFrom(run.stdout) : null;
-    if (ports !== null) this.failed = null;
-    else {
+    if (ports !== null) this.said.delete(name);
+    // A look the plugin's own stop ended says nothing of the box.
+    else if (!command.stopping) {
       const why = run.ok ? logLine`exit ${outside(run.code)}` : run.reason;
       const line = logLine`box ${outside(name)}: what listens in it could not be read (${why})`;
-      if (line !== this.failed) this.options.log(line);
-      this.failed = line;
+      if (line !== this.said.get(name)) log(line);
+      // An app may ask for any name, also of a box long gone.
+      if (this.said.size >= MAX_BOXES) this.said.clear();
+      this.said.set(name, line);
     }
     return { ports };
   }
