@@ -21,7 +21,6 @@ import {
   MINUTE,
   MODEL_ID,
   modelOfAgent,
-  overrideHolds,
   PROBE_MODEL,
   recommend,
   resumeAccount,
@@ -32,6 +31,7 @@ import {
   type CheckAnswer,
   type ModelChecks,
   type Reading,
+  type Standing,
 } from "../shared/claude-model";
 import { linearOnLongText } from "./linear-cost";
 import {
@@ -59,6 +59,15 @@ import { tempDir } from "./temp-dir";
 const params = propertyOptions({ seed: 20261211, numRuns: 400 });
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
+
+/** What an agent has when its project starts with `first`, no order is set and nothing was moved but what `over` says. */
+const standing = (first: string | null, over: Partial<Standing> = {}): Standing => ({
+  order: { first, names: null, own: false },
+  place: null,
+  override: null,
+  left: {},
+  ...over,
+});
 const sec = (ms: number) => String(Math.round(ms / 1000));
 
 function rateHeaders(fiveHour: number, week: number, extra: Record<string, string> = {}): Record<string, string> {
@@ -394,15 +403,16 @@ test("a switch passes over no account with room for one running low", () => {
     autoSwitch: true,
     accounts,
     histories,
-    lastSwitchAt: null,
+    standing: standing("active"),
     now: NOW,
   });
-  assert.deepEqual(decision, { kind: "switch", to: "b", limitedUntil: NOW + 2 * HOUR });
+  assert.ok(decision.kind === "switch");
+  assert.deepEqual([decision.move.account, decision.move.until], ["b", NOW + 2 * HOUR]);
 });
 
 test("an open passes over no account with room for one running low", () => {
   const { accounts, histories } = lowAndRoom;
-  const opened = accountAtOpen({ chosen: "active", override: null, autoSwitch: true, accounts, histories, now: NOW });
+  const opened = accountAtOpen({ standing: standing("active"), autoSwitch: true, accounts, histories, now: NOW });
   assert.equal(opened.account, "b");
 });
 
@@ -450,39 +460,43 @@ test("C4: the recommendation never picks an account that is flagged, full, faili
   );
 });
 
-test("C5: a switch only with automatic switching on, only off a full account, at most once per cooldown, never to the same account", () => {
+test("C5: a switch only with automatic switching on, only off a full account, never to an account it left within the cooldown, never to the same account", () => {
   fc.assert(
     fc.property(
       fc.boolean(),
       fc.constantFrom(0.5, 1),
-      fc.option(fc.integer({ min: 0, max: 2 * SWITCH_COOLDOWN_MS }), { nil: null }),
-      fc.array(fc.constantFrom(0.2, 1), { minLength: 0, maxLength: 3 }),
-      (autoSwitch, fromUsed, sinceSwitch, others) => {
+      fc.array(
+        fc.record({
+          used: fc.constantFrom(0.2, 1),
+          left: fc.option(fc.integer({ min: 0, max: 2 * SWITCH_COOLDOWN_MS }), { nil: null }),
+        }),
+        { minLength: 0, maxLength: 3 },
+      ),
+      (autoSwitch, fromUsed, others) => {
         const accounts = [account("from"), ...others.map((_, i) => account(`o${i}`))];
         const histories = {
           from: [ok(NOW, fromUsed)],
-          ...Object.fromEntries(others.map((u, i) => [`o${i}`, [ok(NOW, u)]])),
+          ...Object.fromEntries(others.map(({ used }, i) => [`o${i}`, [ok(NOW, used)]])),
         };
         const decision = decideSwitch({
           from: "from",
           autoSwitch,
           accounts,
           histories,
-          lastSwitchAt: sinceSwitch === null ? null : NOW - sinceSwitch,
+          standing: standing("from", {
+            left: Object.fromEntries(others.flatMap(({ left }, i) => (left === null ? [] : [[`o${i}`, NOW - left]]))),
+          }),
           now: NOW,
         });
         if (!autoSwitch) return assert.equal(decision.kind, "off");
         if (fromUsed < 1) return assert.equal(decision.kind, "not-limited");
-        const free = others.map((u, i) => (u < 1 ? `o${i}` : null)).filter(Boolean);
-        // Also within the cooldown: waiting is no move.
+        const free = others.flatMap(({ used, left }, i) =>
+          used < 1 && (left === null || left >= SWITCH_COOLDOWN_MS) ? [`o${i}`] : [],
+        );
         if (free.length === 0) return assert.equal(decision.kind, "all-full");
-        if (sinceSwitch !== null && sinceSwitch < SWITCH_COOLDOWN_MS) return assert.equal(decision.kind, "cooldown");
-        assert.equal(decision.kind, "switch");
-        if (decision.kind === "switch") {
-          assert.ok(free.includes(decision.to));
-          assert.notEqual(decision.to, "from");
-          assert.equal(decision.limitedUntil, NOW + 2 * HOUR);
-        }
+        assert.ok(decision.kind === "switch");
+        assert.ok(free.includes(decision.move.account));
+        assert.equal(decision.move.until, NOW + 2 * HOUR);
       },
     ),
     params,
@@ -502,7 +516,7 @@ test("all full: the account free first may be the agent's own", () => {
     autoSwitch: true,
     accounts: [account("a"), account("b")],
     histories: { a: [ok(NOW, 1)], b: [later(NOW)] },
-    lastSwitchAt: null,
+    standing: standing("a"),
     now: NOW,
   });
   assert.deepEqual(decision, {
@@ -512,39 +526,59 @@ test("all full: the account free first may be the agent's own", () => {
   });
 });
 
-test("opening: the agent's switched account while the one it left is full; with switching on, a full chosen account is passed over", () => {
+test("opening: its project's account, also moved; with switching on, one at its limit is passed over and the project moves", () => {
   const accounts = [account("a"), account("b")];
   const histories = { a: [ok(NOW, 1)], b: [ok(NOW, 0.2)] };
-  const base = { chosen: "a", override: null, accounts, histories, now: NOW };
-  assert.deepEqual(accountAtOpen({ ...base, autoSwitch: false }), { account: "a", newOverride: null });
+  const base = { standing: standing("a"), accounts, histories, now: NOW };
+  assert.deepEqual(accountAtOpen({ ...base, autoSwitch: false }), { account: "a", move: null });
+  const place = { account: "b", from: "a", at: NOW, order: ["a"], own: false };
   assert.deepEqual(accountAtOpen({ ...base, autoSwitch: true }), {
     account: "b",
-    newOverride: { account: "b", from: "a", until: NOW + 2 * HOUR, at: NOW },
+    move: { account: "b", from: "a", until: NOW + 2 * HOUR, at: NOW, goes: { with: "project", place } },
   });
-  const override = { account: "b", from: "a", until: NOW + HOUR, at: NOW - HOUR };
-  assert.deepEqual(accountAtOpen({ ...base, autoSwitch: false, override }), { account: "b", newOverride: null });
+  const moved = standing("a", { place });
+  assert.deepEqual(accountAtOpen({ ...base, autoSwitch: false, standing: moved }), { account: "b", move: null });
+  const freed = { a: [ok(NOW, 0.1)], b: [ok(NOW, 0.9)] };
   assert.deepEqual(
-    accountAtOpen({ ...base, autoSwitch: false, override: { ...override, until: NOW - 1 } }),
-    { account: "a", newOverride: null },
+    accountAtOpen({ ...base, autoSwitch: true, histories: freed, standing: moved }),
+    { account: "b", move: null },
+    "the project stays there when the account it left is free again",
+  );
+  assert.deepEqual(accountAtOpen({ ...base, standing: standing(null), autoSwitch: true }), {
+    account: null,
+    move: null,
+  });
+});
+
+test("opening: a move from before there were orders holds until the reset it named", () => {
+  const accounts = [account("a"), account("b")];
+  const histories = { a: [ok(NOW, 1)], b: [ok(NOW, 0.2)] };
+  const override = { account: "b", from: "a", until: NOW + HOUR, at: NOW - HOUR };
+  const base = { autoSwitch: false, accounts, histories, now: NOW };
+  assert.deepEqual(accountAtOpen({ ...base, standing: standing("a", { override }) }), { account: "b", move: null });
+  assert.deepEqual(
+    accountAtOpen({ ...base, standing: standing("a", { override: { ...override, until: NOW - 1 } }) }),
+    { account: "a", move: null, endOverride: true },
     "after the reset the usual account again",
   );
-  assert.deepEqual(accountAtOpen({ ...base, chosen: null, autoSwitch: true }), { account: null, newOverride: null });
 });
 
 test("opening: a switched account that is full itself is passed over too, with switching on", () => {
   const accounts = [account("a"), account("b"), account("c")];
   const histories = { a: [ok(NOW, 1)], b: [ok(NOW, 1, 0.9)], c: [ok(NOW, 0.1)] };
-  const override = { account: "b", from: "a", until: NOW + 2 * HOUR, at: NOW - HOUR };
-  const base = { chosen: "a", override, accounts, histories, now: NOW };
+  const place = { account: "b", from: "a", at: NOW - HOUR, order: ["a"], own: false };
+  const base = { standing: standing("a", { place }), accounts, histories, now: NOW };
   assert.deepEqual(accountAtOpen({ ...base, autoSwitch: true }), {
     account: "c",
-    newOverride: { account: "c", from: "b", until: NOW + 2 * HOUR, at: NOW },
+    move: {
+      account: "c",
+      from: "b",
+      until: NOW + 2 * HOUR,
+      at: NOW,
+      goes: { with: "project", place: { ...place, account: "c", from: "b", at: NOW } },
+    },
   });
-  assert.deepEqual(
-    accountAtOpen({ ...base, autoSwitch: false }),
-    { account: "b", newOverride: null },
-    "off: no choice made",
-  );
+  assert.deepEqual(accountAtOpen({ ...base, autoSwitch: false }), { account: "b", move: null }, "off: no choice made");
 });
 
 test("a stale check says nothing, except a limit that has not ended", () => {
@@ -617,7 +651,7 @@ test("C10: an account full for one model is full for that model only", () => {
   const pick = recommend(accounts, histories2, NOW, [], fable);
   assert.equal(pick.kind === "pick" && pick.name, "b");
   // Opening on a with that model: moved to b; with another model: stays.
-  const base = { chosen: "a", override: null, autoSwitch: true, accounts, histories: histories2, now: NOW };
+  const base = { standing: standing("a"), autoSwitch: true, accounts, histories: histories2, now: NOW };
   assert.equal(accountAtOpen({ ...base, model: FABLE, modelChecks: models }).account, "b");
   assert.equal(accountAtOpen({ ...base, model: "claude-opus-5-5", modelChecks: models }).account, "a");
   // A turn failed on a: for that model it is full, and the agent moves to b.
@@ -626,13 +660,13 @@ test("C10: an account full for one model is full for that model only", () => {
     autoSwitch: true,
     accounts,
     histories: histories2,
-    lastSwitchAt: null,
+    standing: standing("a"),
     now: NOW,
     model: FABLE,
     modelChecks: models,
   });
   assert.equal(decision.kind, "switch");
-  assert.equal(decision.kind === "switch" && decision.to, "b");
+  assert.equal(decision.kind === "switch" && decision.move.account, "b");
 });
 
 test("C10: the model an agent is checked with: its model as Paseo reports it, only a Claude model id", () => {
@@ -687,14 +721,14 @@ test("C10: a model name from Paseo is read at a cost linear in it: up to 1e6 bra
   );
 });
 
-test("C11: a move ends once the account it left has room again by a check, not only at the reset it named", () => {
+test("C11: a move from before there were orders ends once the account it left has room again by a check, not only at the reset it named", () => {
   const accounts = [account("a"), account("b")];
   const override = { account: "b", from: "a", until: NOW + 2 * HOUR, at: NOW - HOUR };
-  const base = { chosen: "a", override, autoSwitch: true, accounts, now: NOW };
+  const base = { standing: standing("a", { override }), autoSwitch: true, accounts, now: NOW };
   // a is still full: the agent stays on b.
   assert.deepEqual(accountAtOpen({ ...base, histories: { a: [ok(NOW - MINUTE, 1)], b: [ok(NOW, 0.2)] } }), {
     account: "b",
-    newOverride: null,
+    move: null,
   });
   // a was reset early and a check found room: back to a, and the move is over.
   const freed = {
@@ -703,7 +737,7 @@ test("C11: a move ends once the account it left has room again by a check, not o
   };
   assert.deepEqual(accountAtOpen({ ...base, histories: freed }), {
     account: "a",
-    newOverride: null,
+    move: null,
     endOverride: true,
   });
   // A move for a model's limit ends when a check with that model finds room.
@@ -711,20 +745,35 @@ test("C11: a move ends once the account it left has room again by a check, not o
   const fableFull: ModelChecks = { a: { [FABLE]: [classify({ status: 429, headers: modelRefused() }, NOW - MINUTE)] } };
   const general = { a: [ok(NOW - MINUTE, 0.15, 0.54)], b: [ok(NOW, 0.2)] };
   assert.equal(
-    accountAtOpen({ ...base, override: fableOverride, histories: general, model: FABLE, modelChecks: fableFull })
-      .account,
+    accountAtOpen({
+      ...base,
+      standing: standing("a", { override: fableOverride }),
+      histories: general,
+      model: FABLE,
+      modelChecks: fableFull,
+    }).account,
     "b",
   );
   assert.equal(
-    accountAtOpen({ ...base, override: fableOverride, histories: general, model: null, modelChecks: fableFull })
-      .account,
+    accountAtOpen({
+      ...base,
+      standing: standing("a", { override: fableOverride }),
+      histories: general,
+      model: null,
+      modelChecks: fableFull,
+    }).account,
     "b",
     "the model of the move counts when the agent's is not known now",
   );
   const fableFree: ModelChecks = { a: { [FABLE]: [ok(NOW - MINUTE, 0.15, 0.54)] } };
   assert.equal(
-    accountAtOpen({ ...base, override: fableOverride, histories: general, model: FABLE, modelChecks: fableFree })
-      .account,
+    accountAtOpen({
+      ...base,
+      standing: standing("a", { override: fableOverride }),
+      histories: general,
+      model: FABLE,
+      modelChecks: fableFree,
+    }).account,
     "a",
   );
 });
@@ -740,8 +789,7 @@ test("C8: a model's limit that ended since its check is no longer known: no room
   );
   const ended: ModelChecks = { a: { [FABLE]: [refused] } };
   const fable = { model: FABLE, checks: ended };
-  const waiting = { projectId: null, projectName: null, from: "a", since: NOW - HOUR };
-  const base = { waiting, chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW };
+  const base = { standing: standing("a"), autoSwitch: true, accounts, histories, now: NOW };
   assert.notEqual(stateFor(histories, "a", NOW, fable).kind, "ok", "a reset that passed is no check");
   assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: ended })?.account ?? null, null);
   assert.equal(recommend(accounts, histories, NOW, [], fable).kind, "none");
@@ -770,8 +818,7 @@ test("C10: a check with an agent's model that failed tells nothing of its limit:
   const failed: ModelChecks = { a: { [FABLE]: [refused, overloaded] }, b: { [FABLE]: [refused, slow] } };
   const fable = { model: FABLE, checks: failed };
   assert.equal(stateFor(histories, "a", NOW, fable).kind, "limited");
-  const waiting = { projectId: null, projectName: null, from: "a", since: NOW - 10 * MINUTE };
-  const base = { waiting, chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW };
+  const base = { standing: standing("a"), autoSwitch: true, accounts, histories, now: NOW };
   assert.equal(
     resumeAccount({ ...base, model: FABLE, modelChecks: failed })?.account ?? null,
     null,
@@ -780,7 +827,7 @@ test("C10: a check with an agent's model that failed tells nothing of its limit:
   assert.equal(recommend(accounts, histories, NOW, [], fable).kind, "none", "no account is picked for the model");
   const move = { account: "b", from: "a", until: NOW + 4 * DAY, at: NOW - 10 * MINUTE, model: FABLE };
   assert.equal(
-    accountAtOpen({ ...base, override: move, model: FABLE, modelChecks: failed }).account,
+    accountAtOpen({ ...base, standing: standing("a", { override: move }), model: FABLE, modelChecks: failed }).account,
     "b",
     "a move made at the model's limit holds",
   );
@@ -847,7 +894,7 @@ test("C10: a limit found with an agent's model holds until its reset, also while
     const state = stateFor(histories, "a", NOW, fable);
     assert.equal(state.kind, "limited");
     assert.equal(state.kind === "limited" && state.until, NOW - MINUTE + 4 * DAY);
-    const base = { chosen: "a", override: null, autoSwitch: true, accounts, histories, now: NOW };
+    const base = { standing: standing("a"), autoSwitch: true, accounts, histories, now: NOW };
     assert.equal(
       accountAtOpen({ ...base, model: FABLE, modelChecks: models }).account,
       "b",
@@ -1004,8 +1051,7 @@ test("C8: a weekly limit found before a failed general check counts for an agent
   );
   assert.equal(accountState(histories.a, NOW).kind, "limited", "in general too");
   const opened = accountAtOpen({
-    chosen: "a",
-    override: null,
+    standing: standing("a"),
     autoSwitch: true,
     accounts,
     histories,
@@ -1014,14 +1060,22 @@ test("C8: a weekly limit found before a failed general check counts for an agent
     modelChecks,
   });
   assert.deepEqual(
-    opened.newOverride,
-    { account: "b", from: "a", until: NOW + 3 * DAY, at: NOW },
-    "the move holds until the weekly reset",
+    opened.move && [opened.move.account, opened.move.until, opened.move.goes.with],
+    ["b", NOW + 3 * DAY, "project"],
+    "the account itself is full until the weekly reset, so the project moves",
   );
-  const decision = decideSwitch({ from: "a", autoSwitch: true, accounts, histories, lastSwitchAt: null, now: NOW });
+  const decision = decideSwitch({
+    from: "a",
+    autoSwitch: true,
+    accounts,
+    histories,
+    standing: standing("a"),
+    now: NOW,
+  });
+  assert.ok(decision.kind === "switch");
   assert.deepEqual(
-    decision,
-    { kind: "switch", to: "b", limitedUntil: NOW + 3 * DAY },
+    [decision.move.account, decision.move.until],
+    ["b", NOW + 3 * DAY],
     "other models: the weekly limit too",
   );
 });
@@ -1064,7 +1118,7 @@ test("C10: an account at both a general limit and its model's own is free for th
     autoSwitch: true,
     accounts,
     histories,
-    lastSwitchAt: null,
+    standing: standing("a"),
     now: NOW,
     model: FABLE,
     modelChecks,
@@ -1074,44 +1128,38 @@ test("C10: an account at both a general limit and its model's own is free for th
     limitedUntil: NOW + 4 * DAY,
     firstFree: { name: "b", at: NOW + DAY },
   });
-  // With room on b for FABLE, the move holds until FABLE's reset on a, and notes the model.
+  // With room on b for FABLE it goes there, and as a itself is full its project goes with it.
   const room: ModelChecks = { ...modelChecks, b: { [FABLE]: [fableLimit(null)] } };
-  const opened = accountAtOpen({
-    chosen: "a",
-    override: null,
-    autoSwitch: true,
-    accounts,
-    histories,
-    now: NOW,
+  const base = { autoSwitch: true, accounts, now: NOW, model: FABLE, modelChecks: room };
+  const { move } = accountAtOpen({ ...base, standing: standing("a"), histories });
+  assert.deepEqual([move?.account, move?.until, move?.goes.with], ["b", NOW + 4 * DAY, "project"]);
+  // Once the 5-hour window is free, only FABLE is full on a: the agent goes alone, its move notes the model and holds
+  // for the checks after it too.
+  const freed = { ...histories, a: [generalLimit(null)] };
+  const alone = accountAtOpen({ ...base, standing: standing("a"), histories: freed }).move;
+  const override = {
+    account: "b",
+    from: "a",
+    until: NOW + 4 * DAY,
+    at: NOW,
     model: FABLE,
-    modelChecks: room,
-  });
-  assert.deepEqual(opened.newOverride, { account: "b", from: "a", until: NOW + 4 * DAY, at: NOW, model: FABLE });
-  // After the 5-hour reset the general check finds room on a; the move still holds for FABLE.
-  const later = NOW + 2 * HOUR + MINUTE;
-  const freed = {
-    ...histories,
-    a: [
-      generalLimit(NOW + 2 * HOUR),
-      { ...ok(later - MINUTE, 0.02, 0.5), fiveHour: { used: 0.02, resetsAt: later + 5 * HOUR } },
-    ],
+    order: ["a"],
+    own: false,
   };
+  assert.deepEqual(alone?.goes, { with: "agent", override });
   assert.deepEqual(
     accountAtOpen({
-      chosen: "a",
-      override: opened.newOverride,
-      autoSwitch: true,
-      accounts,
+      ...base,
+      standing: standing("a", { override }),
       histories: freed,
-      now: later,
-      model: FABLE,
-      modelChecks: room,
+      modelChecks: { ...room, a: { [FABLE]: [fableLimit(null)] } },
     }),
-    { account: "b", newOverride: null },
+    { account: "b", move: null },
+    "also when a has room for FABLE again",
   );
 });
 
-test("C10: for an agent's model, an account at a general limit and the model's own counts as full until the later one, when moving, waiting and ending a move", () => {
+test("C10: for an agent's model, an account at a general limit and the model's own counts as full until the later one, when moving and waiting, and only the agent moves while the account serves other models", () => {
   const minutes = fc.option(fc.integer({ min: 2, max: (7 * DAY) / MINUTE }), { nil: null });
   const limits = fc.record({ general: minutes, model: minutes });
   fc.assert(
@@ -1145,7 +1193,7 @@ test("C10: for an agent's model, an account at a general limit and the model's o
         autoSwitch: true,
         accounts,
         histories,
-        lastSwitchAt: null,
+        standing: standing("a"),
         now: NOW,
         model: FABLE,
         modelChecks,
@@ -1155,10 +1203,10 @@ test("C10: for an agent's model, an account at a general limit and the model's o
         const firstFree = endB < endA ? { name: "b", at: endB } : { name: "a", at: endA };
         return assert.deepEqual(decision, { kind: "all-full", limitedUntil: endA, firstFree });
       }
-      assert.deepEqual(decision, { kind: "switch", to: "b", limitedUntil: endA });
-      const { newOverride } = accountAtOpen({
-        chosen: "a",
-        override: null,
+      assert.ok(decision.kind === "switch");
+      assert.deepEqual([decision.move.account, decision.move.until], ["b", endA]);
+      const { move } = accountAtOpen({
+        standing: standing("a"),
         autoSwitch: true,
         accounts,
         histories,
@@ -1166,19 +1214,10 @@ test("C10: for an agent's model, an account at a general limit and the model's o
         model: FABLE,
         modelChecks,
       });
-      // The model is noted when its limit is what ends last, so the end of the move is judged with it.
-      const byModel = a.model !== null && (a.general === null || a.model > a.general);
-      assert.deepEqual(newOverride, {
-        account: "b",
-        from: "a",
-        until: endA,
-        at: NOW,
-        ...(byModel ? { model: FABLE } : {}),
-      });
-      assert.ok(
-        overrideHolds(newOverride!, { accounts, histories, now: endA - 1, model: null, modelChecks }),
-        "the move holds until then",
-      );
+      assert.deepEqual(move, decision.move, "an open decides the same");
+      // Only the agent moves while a serves other models.
+      assert.equal(move!.goes.with, a.general === null ? "agent" : "project");
+      if (move!.goes.with === "agent") assert.equal(move!.goes.override.model, FABLE, "the model it was moved for");
     }),
     params,
   );
@@ -1241,50 +1280,49 @@ test("C7: a waiting agent goes on only while automatic switching is on, and with
   const accounts = [account("a"), account("b")];
   // a is full; b has room.
   const histories = { a: [ok(NOW - MINUTE, 1, 0.5, true)], b: [ok(NOW - MINUTE, 0.2, 0.3)] };
-  const waiting = { projectId: null, projectName: null, from: "a", since: NOW - HOUR };
-  const base = { waiting, override: null, accounts, histories, model: null, modelChecks: {}, now: NOW };
-  const moved = resumeAccount({ ...base, chosen: "a", autoSwitch: true });
+  const base = { accounts, histories, model: null, modelChecks: {}, now: NOW };
+  const moved = resumeAccount({ ...base, standing: standing("a"), autoSwitch: true });
   assert.equal(moved?.account, "b", "it goes on with b");
   assert.deepEqual(
-    moved?.newOverride && { account: moved.newOverride.account, from: moved.newOverride.from },
-    { account: "b", from: "a" },
+    moved,
+    { account: "b", move: accountAtOpen({ ...base, standing: standing("a"), autoSwitch: true }).move },
     "as its move off a",
   );
   assert.deepEqual(
-    resumeAccount({ ...base, chosen: "b", autoSwitch: true }),
-    { account: "b", newOverride: null },
+    resumeAccount({ ...base, standing: standing("b"), autoSwitch: true }),
+    { account: "b", move: null },
     "b is its own account: no move",
   );
   for (const chosen of ["a", "b"]) {
     assert.equal(
-      resumeAccount({ ...base, chosen, autoSwitch: false }),
+      resumeAccount({ ...base, standing: standing(chosen), autoSwitch: false }),
       null,
       `switching off: it waits, also when ${chosen}, its own account, has room`,
     );
   }
 });
 
-test("C5: a waiting agent moved in the last 30 minutes goes on with its own account, and with another only after them", () => {
+test("C5: a waiting agent goes on with its own account or the next one, and with one it left only after 30 minutes", () => {
   const accounts = [account("a"), account("b"), account("c")];
-  const waiting = { projectId: null, projectName: null, from: "b", since: NOW - MINUTE };
   const full = ok(NOW - MINUTE, 1, 0.5, true);
   const room = ok(NOW - MINUTE, 0.2, 0.3);
-  const at = (moved: number, histories: Record<string, Reading[]>) =>
+  const at = (leftA: number, histories: Record<string, Reading[]>) =>
     resumeAccount({
-      waiting,
-      chosen: "a",
-      override: { account: "b", from: "a", until: NOW + 2 * HOUR, at: moved },
+      standing: standing("a", {
+        place: { account: "b", from: "a", at: leftA, order: ["a"], own: false },
+        left: { a: leftA },
+      }),
       autoSwitch: true,
       accounts,
       histories,
       now: NOW,
     })?.account;
   const recent = NOW - SWITCH_COOLDOWN_MS + 1;
-  assert.equal(at(recent, { a: [full], b: [full], c: [room] }), undefined, "c has room: a second move");
+  assert.equal(at(recent, { a: [full], b: [full], c: [room] }), "c", "on to the next one at once");
   assert.equal(at(recent, { a: [full], b: [room], c: [full] }), "b", "its own has room again");
-  assert.equal(at(recent, { a: [room], b: [full], c: [full] }), "a", "the one it was moved off: its move ends");
-  assert.equal(at(NOW - SWITCH_COOLDOWN_MS, { a: [full], b: [full], c: [room] }), "c", "after the 30 minutes");
-  assert.equal(at(NOW + 3 * HOUR, { a: [full], b: [full], c: [room] }), "c", "the clock was set back since");
+  assert.equal(at(recent, { a: [room], b: [full], c: [full] }), undefined, "the one it was moved off: it waits");
+  assert.equal(at(NOW - SWITCH_COOLDOWN_MS, { a: [room], b: [full], c: [full] }), "a", "after the 30 minutes");
+  assert.equal(at(NOW + 3 * HOUR, { a: [room], b: [full], c: [full] }), "a", "the clock was set back since");
 });
 
 test("a refusal whose reset is past by this host's clock holds for ten minutes, whatever other windows' resets are ahead: the account has no room", () => {

@@ -695,11 +695,13 @@ test("C7: an agent whose accounts are all full within 30 minutes of its move wai
   await run.stop();
 });
 
-test("C5: a waiting agent moved in the last 30 minutes is not moved to another account with room; it is once they are over, also with the timed checks off", async () => {
+test("C5: an agent goes on down the accounts, a full, then b ten minutes later, then c, and never back to one it left in the last 30 minutes, also with the timed checks off", async () => {
   const run = start({ autoSwitch: true, accounts: THREE });
   const { h } = run;
   const wall = () => run.clock.clock.wall().getTime();
-  gateway.answers.c = usage(1, 0.3, 429, wall());
+  const moves = async () =>
+    (await h.rpc("agentbox.claude.status", {})).switches.map((s: any) => [s.from, s.to]).reverse();
+  gateway.answers.c = usage(0.6, 0.6, 200, wall());
   await h.rpc("agentbox.claude.check", {});
   await h.runHook("agent.open.before", { request: claudeOpen() });
   gateway.answers.a = usage(1, 0.7, 429, wall());
@@ -709,18 +711,24 @@ test("C5: a waiting agent moved in the last 30 minutes is not moved to another a
   await pass(run, 10);
   gateway.answers.b = usage(1, 0.9, 429, wall());
   await h.runHook("agent.turn.after", failedTurn());
-  // c was reset early.
-  gateway.answers.c = usage(0.1, 0.3, 200, wall());
+  await moveRecorded(h, 2);
+  assert.deepEqual(await moves(), [
+    ["a", "b"],
+    ["b", "c"],
+  ]);
+  await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  // a was reset early, as c is full too.
+  gateway.answers.a = usage(0.1, 0.3, 200, wall());
+  gateway.answers.c = usage(1, 0.6, 429, wall());
   const started = Date.now();
-  await h.rpc("agentbox.claude.check", { account: "c" });
+  await h.rpc("agentbox.claude.check", { account: "a" });
+  await h.runHook("agent.turn.after", failedTurn());
   await waitAsLongAgain(Date.now() - started, { atLeastMs: 150 });
   assert.equal((await h.rpc("agentbox.claude.status", {})).waiting.length, 1, "it waits");
-  assert.equal(h.reloaded.length, 1, "no second move within the 30 minutes");
+  assert.equal(h.reloaded.length, 2, "not back to a within the 30 minutes");
   await pass(run, 30);
-  await moveRecorded(h, 2);
-  assert.equal(h.sent.length, 2, "it goes on with c once they are over");
-  const { switches } = await h.rpc("agentbox.claude.status", {});
-  assert.deepEqual([switches[0].from, switches[0].to], ["b", "c"]);
+  await moveRecorded(h, 3);
+  assert.deepEqual((await moves()).at(-1), ["c", "a"], "back on a once they are over");
   await run.stop();
 });
 
@@ -882,16 +890,16 @@ test("C7: a waiting agent goes on only with an account a check of the last minut
     gateway.answers.b = usage(1, 0.9, 429, wall());
     await h.runHook("agent.turn.after", failedTurn());
     if (probe) await pass(run, 18);
-    // Within the 30 minutes after its move c is found to have room, and then it is full again.
-    gateway.answers.c = usage(0.1, 0.3, 200, wall());
+    // Within the 30 minutes after its move the account it left is found to have room, and then it is full again.
+    gateway.answers.a = usage(0.1, 0.3, 200, wall());
     if (probe) await pass(run, 1);
-    else await h.rpc("agentbox.claude.check", { account: "c" });
-    gateway.answers.c = usage(1, 0.3, 429, wall());
+    else await h.rpc("agentbox.claude.check", { account: "a" });
+    gateway.answers.a = usage(1, 0.3, 429, wall());
     gateway.seen = [];
     await pass(run, 30);
-    await until(() => askedOf("c") > 0, "c is asked again before the agent goes on with it");
+    await until(() => askedOf("a") > 0, "a is asked again before the agent goes on with it");
     // The check answers once the waiting agents have been judged, so nothing is left to wait for.
-    await h.rpc("agentbox.claude.check", { account: "c" });
+    await h.rpc("agentbox.claude.check", { account: "a" });
     const { switches, waiting } = await h.rpc("agentbox.claude.status", {});
     assert.deepEqual(
       [switches.length, h.sent.length, waiting.length],
@@ -944,7 +952,7 @@ test("an agent Paseo can't read is said once to go on waiting, not at every chec
   await run.stop();
 });
 
-test("a moved agent's hint is its own: another agent told of the same account's limit before does not take it", async () => {
+test("a moved project's hint is its own: it is told to go back to its first account, and another project's agents to choose it", async () => {
   const run = start({ autoSwitch: true, accounts: THREE, projectAccounts: { "prj-b": "b" } });
   const { h } = run;
   gateway.answers.c = usage(0.6, 0.6);
@@ -957,16 +965,48 @@ test("a moved agent's hint is its own: another agent told of the same account's 
   await moveRecorded(h);
   await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
   await changeSettings(run, { autoSwitch: false });
+  gateway.answers.a = usage(0.01, 0.01);
+  await h.rpc("agentbox.claude.check", { account: "a" });
   gateway.answers.b = usage(1, 0.4, 429);
   const before = h.notifications.length;
   for (const agentId of ["agent-2", "agent-3", "agent-1"]) await h.runHook("agent.turn.after", failedTurn(agentId));
   const hints = h.notifications
     .slice(before)
-    .map((n) => [(n.open as { agentId?: string }).agentId, /then close/.test(n.body)]);
+    .map((n) => [(n.open as { agentId?: string }).agentId, /Personal has room: (.*)\.$/.exec(n.body)?.[1]]);
   assert.deepEqual(hints, [
-    ["agent-2", false],
-    ["agent-1", true],
+    ["agent-2", "choose it under Settings, Claude accounts"],
+    ["agent-1", "go back to it under Settings, Claude accounts"],
   ]);
+  await h.rpc("agentbox.claude.back", { projectId: "prj-a" });
+  assert.equal(
+    accountOf(await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) })),
+    "a",
+    "as the text says",
+  );
+  await run.stop();
+});
+
+test("an agent moved alone is told to close and open again, with switching off, once its project's account has room for it", async () => {
+  const run = start({ autoSwitch: true });
+  const { h } = run;
+  h.agent("agent-1").model = FABLE;
+  await h.rpc("agentbox.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  await h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(h);
+  await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  delete gateway.modelAnswers[`a ${FABLE}`];
+  // The open of another agent with the model checks a with it.
+  h.agent("agent-2").model = FABLE;
+  run.clock.advance(11 * MINUTE);
+  await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "agent-2" }) });
+  await changeSettings(run, { autoSwitch: false });
+  gateway.answers.b = usage(1, 0.4, 429);
+  await h.runHook("agent.turn.after", failedTurn());
+  assert.match(h.notifications.at(-1)!.body, /Personal has room: close this agent and open it again\.$/);
+  await h.runHook("agent.close.after", { agent: hookAgent("agent-1") });
+  assert.equal(accountOf(await h.runHook("agent.open.before", { request: claudeOpen() })), "a", "as the text says");
   await run.stop();
 });
 
@@ -1009,12 +1049,15 @@ test("a moved agent that opens while its new account is full: the notification, 
   const { switches } = await h.rpc("agentbox.claude.status", {});
   assert.deepEqual([switches[0].from, switches[0].to, switches[0].reason], ["b", "c", "open"]);
   const told = h.notifications.at(-1);
-  assert.match(told!.body, /^Second is at its limit, free again in [^.]+\. The agent goes on with Third\.$/);
+  assert.match(
+    told!.body,
+    /^Second is at its limit, free again in [^.]+\. The agent goes on with Third, and its project stays on it\.$/,
+  );
   assert.ok(run.logs.some((line) => /agent agent-1 opens with Claude account c: b is at its limit/.test(line)));
   await run.stop();
 });
 
-test("a moved agent at the limit with switching off is told a way that reaches it: its move outlives another account chosen under Settings", async () => {
+test("a moved agent at the limit with switching off is told a way that reaches it: another account chosen under Settings ends the move of its project", async () => {
   const run = start({ autoSwitch: true, accounts: THREE });
   const { h } = run;
   gateway.answers.c = usage(0.6, 0.6);
@@ -1029,13 +1072,9 @@ test("a moved agent at the limit with switching off is told a way that reaches i
   await h.runHook("agent.turn.after", failedTurn());
   const hint = h.notifications.at(-1)!;
   assert.match(hint.title, /Second is at its limit/);
-  assert.match(
-    hint.body,
-    /Third has room: choose it under Settings, Claude accounts, then close this agent and open it again\.$/,
-  );
+  assert.match(hint.body, /Third has room: choose it under Settings, Claude accounts\.$/);
   await changeSettings(run, { activeAccount: "c" });
-  await h.runHook("agent.close.after", { agent: hookAgent("agent-1") });
-  const out = await h.runHook("agent.open.before", { request: claudeOpen() });
+  const out = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
   assert.equal(out.env.CLAUDE_GATEWAY_ACCOUNT, "c", "as the text says");
   await run.stop();
 });
@@ -1722,8 +1761,8 @@ test("C10: checks with a model only for models agents use now; the general check
   await stop();
 });
 
-test("C11: a full account is checked in every round, and a move ends once the account left has room again", async () => {
-  const { h, stop, clock } = start({ autoSwitch: true, probe: true });
+test("C11: a full account is checked in every round, and its project stays on the account it was moved to when the one left has room again, also after a restart", async () => {
+  const { h, stop, clock, dataDir } = start({ autoSwitch: true, probe: true });
   const statusNow = () => h.rpc("agentbox.claude.status", {});
   await until(async () => {
     const s = await statusNow();
@@ -1741,13 +1780,39 @@ test("C11: a full account is checked in every round, and a move ends once the ac
   await until(async () => !(await statusNow()).checking, "the round has ended");
   assert.ok(modelsAsked().includes("a claude-haiku-5-5"), "the full account is checked in the round");
   const reopened = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
-  assert.equal(reopened.env.CLAUDE_GATEWAY_ACCOUNT, "a", "back on its usual account");
+  assert.equal(reopened.env.CLAUDE_GATEWAY_ACCOUNT, "b", "it stays on b");
+  const other = await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "agent-2" }) });
+  assert.equal(other.env.CLAUDE_GATEWAY_ACCOUNT, "b", "a new agent of its project gets b too");
+  const elsewhere = await h.runHook("agent.open.before", {
+    request: claudeOpen({ agentId: "agent-3", workspaceId: "ws-b" }),
+  });
+  assert.equal(elsewhere.env.CLAUDE_GATEWAY_ACCOUNT, "a", "one of another project the active one");
   const status = await h.rpc("agentbox.claude.status", {});
   assert.deepEqual(
     status.agents.map((a: any) => [a.id, a.account, a.expected]),
-    [["agent-1", "a", "a"]],
+    [
+      ["agent-1", "b", "b"],
+      ["agent-2", "b", "b"],
+      ["agent-3", "a", "a"],
+    ],
   );
   await stop();
+
+  const second = start({ autoSwitch: true }, { dataDir });
+  await second.h.rpc("agentbox.claude.check", {});
+  for (const agentId of ["agent-1", "agent-4"])
+    assert.equal(
+      accountOf(await second.h.runHook("agent.open.before", { request: claudeOpen({ agentId }) })),
+      "b",
+      `${agentId} after the restart`,
+    );
+  await second.h.rpc("agentbox.claude.back", { projectId: "prj-a" });
+  assert.equal(
+    accountOf(await second.h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) })),
+    "a",
+    "put back",
+  );
+  await second.stop();
 });
 
 test("a failed check with an agent's model names the account and the model, each whole, in its log line", async () => {
@@ -1841,7 +1906,7 @@ test("C7: an agent waiting at its model's own limit stays waiting after a restar
   await second.stop();
 });
 
-test("C11: after a restart, a move made at a model's own limit ends once a round's check with that model finds room on the account left", async () => {
+test("C11: after a restart, a move made at a model's own limit stays when a round's check with that model finds room on the account left, for its agent alone, until that closes", async () => {
   const first = start({ autoSwitch: true });
   first.h.agent("agent-1").model = FABLE;
   await first.h.rpc("agentbox.claude.check", {});
@@ -1854,6 +1919,56 @@ test("C11: after a restart, a move made at a model's own limit ends once a round
     [["a", "b"]],
   );
   await first.stop();
+
+  const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir });
+  second.h.agent("agent-1").model = FABLE;
+  await until(async () => !(await second.h.rpc("agentbox.claude.status", {})).checking, "the round at start has ended");
+  // The model's window on a is reset early; the agent has not opened since the restart.
+  gateway.modelAnswers[`a ${FABLE}`] = usage(0.15, 0.54);
+  gateway.seen = [];
+  // The next timed round, ten minutes on.
+  second.clock.advance(11 * MINUTE);
+  await until(async () => !(await second.h.rpc("agentbox.claude.status", {})).checking, "the round has ended");
+  assert.ok(modelsAsked().includes(`a ${FABLE}`), "the round checks the account left with the model of the move");
+  gateway.seen = [];
+  const reopened = await second.h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  assert.equal(accountOf(reopened), "b", "it stays on b");
+  assert.equal(
+    accountOf(await second.h.runHook("agent.open.before", { request: claudeOpen({ agentId: "agent-2" }) })),
+    "a",
+    "its project is not moved",
+  );
+  await second.h.runHook("agent.close.after", { agent: hookAgent("agent-1") });
+  assert.equal(accountOf(await second.h.runHook("agent.open.before", { request: claudeOpen() })), "a", "closed");
+  await second.stop();
+});
+
+/** Rewrites the moves of a data folder as 1.0.0 kept them: of each agent alone, and without the order they were made under. */
+function withoutOrder(dataDir: string): void {
+  const file = join(dataDir, "claude-accounts.json");
+  const record = JSON.parse(readFileSync(file, "utf8"));
+  for (const override of Object.values(record.overrides) as Array<Record<string, unknown>>) {
+    delete override.order;
+    delete override.own;
+  }
+  writeFileSync(file, JSON.stringify(record));
+  rmSync(join(dataDir, "claude-places.json"), { force: true });
+}
+
+test("C11: after the update, a move from before there were orders ends once a round's check with that model finds room on the account left", async () => {
+  const first = start({ autoSwitch: true });
+  first.h.agent("agent-1").model = FABLE;
+  await first.h.rpc("agentbox.claude.check", {});
+  await first.h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+  await first.h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(first.h);
+  assert.deepEqual(
+    (await first.h.rpc("agentbox.claude.status", {})).switches.map((s: any) => [s.from, s.to]),
+    [["a", "b"]],
+  );
+  await first.stop();
+  withoutOrder(first.dataDir);
 
   const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir });
   second.h.agent("agent-1").model = FABLE;
@@ -3028,9 +3143,10 @@ test("C12: a moved agent that couldn't be opened again, or told to go on, is tol
 
 test("C11: after a restart, a close that comes while the plugin still reads its files ends the move the files hold", async () => {
   const first = start({ autoSwitch: true });
+  first.h.agent("agent-1").model = FABLE;
   await first.h.rpc("agentbox.claude.check", {});
   await first.h.runHook("agent.open.before", { request: claudeOpen() });
-  gateway.answers.a = usage(1, 0.7, 429);
+  gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
   await first.h.runHook("agent.turn.after", failedTurn());
   await moveRecorded(first.h);
   await first.stop();

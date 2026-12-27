@@ -47,7 +47,7 @@ import {
   probeUrl,
   type ClaudeSettings,
 } from "../shared/claude-settings";
-import { CONTINUE_PROMPT, NO_GATEWAY, notifications } from "../shared/claude-texts";
+import { CONTINUE_PROMPT, type HintWay, NO_GATEWAY, notifications } from "../shared/claude-texts";
 import { paseoTime } from "../shared/paseo-values";
 import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
@@ -1099,8 +1099,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
 
   /**
    * After a turn that failed: checks the agent's account now. At its limit, with automatic
-   * switching on, the agent gets the account that lasts longest, is opened again with it and told
-   * to go on; never back to one it was moved off in the last 30 minutes. With none to go on with it waits for one with room.
+   * switching on, the agent gets the next account (`decideSwitch`), is opened again with it and told to go on. With none to
+   * go on with it waits for one with room.
    * Otherwise a notification says when an account is free. Reads nothing of the turn but whether
    * it failed. The accounts it may move to are checked first, unless their last check is recent, and
    * for an agent whose model has limits of its own also with that model, as at an open: Paseo may name
@@ -1172,16 +1172,36 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         const view = model ? { model, checks: forModel.modelChecks } : null;
         const state = stateFor(store.histories(), from, at, view);
         if (state.kind !== "limited") return;
-        const other = recommend(decidedOn.accounts, store.histories(), at, [from], view, standing.order.names);
-        // One for all agents on the account with the same model, which decides what other account has room, but one of its
-        // own for a moved one: it has another way on.
-        const moved =
+        const { accounts } = decidedOn;
+        const { order } = standing;
+        const project = homeAccount(standing, accounts);
+        const alone =
           override?.account === from &&
-          accountNow({ ...forModel, standing, accounts: decidedOn.accounts, histories: store.histories(), now: at }) ===
-            from;
+          accountNow({ ...forModel, standing, accounts, histories: store.histories(), now: at }) === from;
+        // An agent moved alone has its project's account to go back to, when that has room.
+        const reopen =
+          alone && project !== null && project !== from && stateFor(store.histories(), project, at, view).kind === "ok";
+        const pick = reopen ? null : recommend(accounts, store.histories(), at, [from], view, order.names);
+        const other = reopen ? project : pick?.kind === "pick" ? pick.name : null;
+        // The first account is chosen already: a project moved off it is put back.
+        const back = other !== null && other === order.first && project !== order.first;
+        const way: HintWay = reopen
+          ? "reopen"
+          : back
+            ? "back"
+            : alone && override.order === undefined
+              ? "choose and reopen"
+              : "choose";
+        // One for all agents on the account with the same model, which decides what other account has room, but one of its
+        // own for an agent moved alone, and for a project moved or with an order of its own: they have another way on.
+        const whose = alone
+          ? `agent:${agentId}`
+          : order.own || project !== order.first
+            ? `project:${record.projectId ?? ""}`
+            : from;
         notify(
-          `hint:${moved ? agentId : from}:${model ?? ""}:${state.until}`,
-          notifications.hint(label(from), state.until, other.kind === "pick" ? label(other.name) : null, at, moved),
+          `hint:${whose}:${model ?? ""}:${state.until}`,
+          notifications.hint(label(from), state.until, other === null ? null : { name: label(other), way }, at),
           agentId,
         );
         return;

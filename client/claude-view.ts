@@ -365,29 +365,41 @@ export function gatewayEdit(
  * another account of their own keep it, also when the active one goes, which stands under the two sentences (L27).
  */
 export function removeAccountDialog(settings: ClaudeSettings, name: string): RemoveDialog {
-  const projects = Object.values(settings.projectAccounts).filter((own) => own === name).length;
-  const which = count(projects, "project");
   const after = removeAccount(settings, name);
+  const theirIds = Object.keys(settings.projectAccounts).filter((id) => settings.projectAccounts[id] === name);
+  /** Those with an order of their own, which its next account then leads. */
+  const led = theirIds.filter((id) => Object.hasOwn(after.projectAccounts, id)).length;
+  const projects = theirIds.length - led;
+  const which = count(projects, "project");
   const next = chosenAccount(after, null);
-  const keep = Object.keys(after.projectAccounts).filter((id) => chosenAccount(after, id) !== null).length;
+  const keep = Object.entries(after.projectAccounts).filter(
+    ([id, own]) => own === settings.projectAccounts[id] && chosenAccount(after, id) !== null,
+  ).length;
   const kept =
     keep === 1
       ? "The project with another account of its own keeps that one."
       : `The ${count(keep, "project")} with another account of their own keep that one.`;
   const theirs = projects === 1 ? "the project that uses" : `the ${which} that use`;
+  const also = projects > 0 ? `, also in ${theirs} this one` : "";
   const then =
     settings.activeAccount === name
-      ? `New agents get no account from the plugin until you choose another one${projects > 0 ? `, also in ${theirs} this one` : ""}.`
+      ? next === null
+        ? `New agents get no account from the plugin until you choose another one${also}.`
+        : `New agents then get ${accountLabel(settings, next)}, the next in the order${also}.`
       : projects === 0
         ? null
         : next === null
           ? `${which} then ${projects === 1 ? "gets" : "get"} no account from the plugin, as none is active.`
           : `${which} ${projects === 1 ? "goes" : "go"} back to the active account, ${accountLabel(settings, next)}.`;
+  const ownNext =
+    led === 0
+      ? null
+      : `${count(led, "project")} with this account first in ${led === 1 ? "its" : "their"} own order ${led === 1 ? "goes" : "go"} on with the next one there.`;
   return {
     open: "Remove Account…",
     title: `Remove ${quoted(accountLabel(settings, name))}?`,
     text: [...(then === null ? [] : [then]), "Running agents keep it until they are opened again."],
-    items: settings.activeAccount === name && keep > 0 ? [kept] : [],
+    items: [...(ownNext === null ? [] : [ownNext]), ...(settings.activeAccount === name && keep > 0 ? [kept] : [])],
     confirm: "Remove Account",
     working: "Removing…",
   };

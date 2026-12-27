@@ -120,6 +120,7 @@ export const INPUTS: Inputs = {
   boxesSent: new Map(),
   vault: read(VAULT),
   claude: read(CLAUDE),
+  claudeStatus: null,
   messages: read(MESSAGES),
   notes: read([]),
   listener: read(LISTENING),
@@ -318,6 +319,32 @@ const anyClaude = (s: Secrets) =>
       })
       .map((c) => read(claudeSettingsSchema.parse({ ...c, gatewayUrl: s.gateway }))),
   );
+/** Its status with the projects moved at a limit: each names accounts of the document, or ones taken off it since. */
+const anyClaudeStatus = fc.option(
+  fc
+    .uniqueArray(
+      fc.record({
+        projectId: fc.constantFrom("p1", "p2", "p3", "gone", null),
+        account: fc.constantFrom("work", "personal", "studio", "gone"),
+        from: fc.constantFrom("work", "personal", "studio", "gone"),
+        at: fc.constant(NOW - 60_000),
+        order: fc.constantFrom([], ["work"], ["personal"], ["studio"]),
+        own: fc.boolean(),
+      }),
+      { maxLength: 4, selector: (place) => place.projectId },
+    )
+    .map((places) => ({
+      histories: {},
+      models: {},
+      agents: [],
+      switches: [],
+      waiting: [],
+      places,
+      checking: false,
+      now: NOW,
+    })),
+  { nil: null },
+);
 /** Those, and two of projects Paseo no longer lists. */
 const ROUTE_ENDS = [...LISTED, "gone", "gone-2"];
 const anyRule = (from: fc.Arbitrary<string>, to: fc.Arbitrary<string>) =>
@@ -410,8 +437,17 @@ const anySent = (projects: ReadonlyArray<{ rootPath: string }>): fc.Arbitrary<Pe
 /** Any host, with the secrets put into it. */
 export const anyHost = secrets.chain((s) =>
   fc
-    .tuple(anyProjects(s), anyBoxes(s), anyVault(s), anyClaude(s), anyMessages(s), anyListener(s), anyJobStatus)
-    .chain(([projects, boxes, vault, claude, messages, listener, jobStatus]) =>
+    .tuple(
+      anyProjects(s),
+      anyBoxes(s),
+      anyVault(s),
+      anyClaude(s),
+      anyMessages(s),
+      anyListener(s),
+      anyJobStatus,
+      anyClaudeStatus,
+    )
+    .chain(([projects, boxes, vault, claude, messages, listener, jobStatus, claudeStatus]) =>
       fc
         .tuple(anyNotes(s, messages), projects.length > 0 ? anySent(projects) : fc.constant(new Map()))
         .map(([notes, boxesSent]) => ({
@@ -422,6 +458,7 @@ export const anyHost = secrets.chain((s) =>
             boxesSent,
             vault,
             claude,
+            claudeStatus,
             messages,
             notes,
             listener,

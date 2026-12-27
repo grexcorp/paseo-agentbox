@@ -25,7 +25,7 @@ function settings(patch: Partial<ClaudeSettings> = {}): ClaudeSettings {
 }
 
 function status(histories: ClaudeStatus["histories"], models: ClaudeStatus["models"] = {}): ClaudeStatus {
-  return { histories, models, agents: [], switches: [], waiting: [], checking: false, now: NOW };
+  return { histories, models, agents: [], switches: [], waiting: [], places: [], checking: false, now: NOW };
 }
 
 const ok = (fiveHour: number, week: number, at = NOW - MINUTE): Reading => ({

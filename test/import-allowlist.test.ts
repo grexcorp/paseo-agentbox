@@ -1600,7 +1600,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "CHECK_EVERY",
       "FOR_AN_AGENT",
       "GOES_ON_BY_ITSELF",
-      "MOVED_AT_MOST",
+      "NOT_MOVED_BACK",
       "checkErrorShort",
       "tokenText",
       "windowLabel",

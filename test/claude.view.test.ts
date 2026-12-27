@@ -46,7 +46,7 @@ import { describeLeftOut } from "../shared/assignment";
 import { describeConflict } from "../shared/hosts";
 import type { ProjectStatus } from "../shared/rpc";
 import { connectionProblems, DEFAULT_SETTINGS, MAX_PROJECTS } from "../shared/settings";
-import { MOVED_AT_MOST, NO_GATEWAY, notChecked } from "../shared/claude-texts";
+import { NO_GATEWAY, NOT_MOVED_BACK, notChecked } from "../shared/claude-texts";
 import { usageReport } from "../server/claude-usage";
 import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
@@ -78,7 +78,17 @@ const ok = (fiveHour: number, week: number, at = NOW - MINUTE): Reading => ({
 });
 
 function status(histories: ClaudeStatus["histories"], patch: Partial<ClaudeStatus> = {}): ClaudeStatus {
-  return { histories, models: {}, agents: [], switches: [], waiting: [], checking: false, now: NOW, ...patch };
+  return {
+    histories,
+    models: {},
+    agents: [],
+    switches: [],
+    waiting: [],
+    places: [],
+    checking: false,
+    now: NOW,
+    ...patch,
+  };
 }
 
 test("an account with room: its two limits as meters, the display name with the name under it, Active", () => {
@@ -505,8 +515,8 @@ test("the gateway stands first while its address is missing or not usable, else 
 test("16 projects, one with an account of its own, are two rows, and opened every one can be set", () => {
   const projects = Array.from({ length: 16 }, (_, i) => ({ id: `p${i}`, title: `Project ${i}` }));
   const values = two({ projectAccounts: { p3: "studio" } });
-  const { own, rest } = projectRows(values, projects);
-  assert.deepEqual(own, [{ project: projects[3], line: { text: "Always Studio" } }]);
+  const { own, rest } = projectRows(values, null, projects, NOW);
+  assert.deepEqual(own, [{ project: projects[3], line: { text: "Always Studio" }, back: null }]);
   assert.deepEqual([rest!.title, rest!.line], ["15 other projects", "Follow the active account"]);
   const shown = [...own.map((row) => row.project), ...rest!.projects].map((p) => p.id);
   assert.deepEqual(shown.sort(), projects.map((p) => p.id).sort(), "each of them once");
@@ -516,14 +526,14 @@ test("16 projects, one with an account of its own, are two rows, and opened ever
   assert.equal(jsxIn(functionIn("client/claude-screen.tsx", "ProjectAccount"), "SettingsSelect").length, 1);
 
   const rows = (count: number, projectAccounts: Record<string, string>) =>
-    projectRows(two({ projectAccounts }), projects.slice(0, count));
+    projectRows(two({ projectAccounts }), null, projects.slice(0, count), NOW);
   assert.deepEqual([rows(3, {}).own, rows(3, {}).rest!.title], [[], "3 projects"], "no other ones beside them");
   assert.deepEqual(
     [rows(2, { p0: "work" }).rest!.title, rows(2, { p0: "work" }).rest!.line],
     ["1 other project", "Follows the active account"],
   );
   assert.equal(rows(1, { p0: "work" }).rest, null);
-  assert.deepEqual(rows(0, {}), { own: [], rest: null });
+  assert.deepEqual(rows(0, {}), { own: [], none: null, rest: null });
   // Another app can have removed the account just before this one chose it: Boxes says none of its agents gets one.
   assert.deepEqual(rows(1, { p0: "gone" }).own[0]!.line, {
     look: "Its account isn't in the list, so new agents get none",
@@ -600,14 +610,14 @@ test("L27: a row of the Claude accounts tab and of the workspace panel is short:
           lines.push(checkedLine(values, now, false, NOW)!, checkedLine(values, null, true, NOW)!);
         }
         const projects = Array.from({ length: 16 }, (_, i) => ({ id: `p${i}`, title: "" }));
-        const { own, rest } = projectRows(values, projects.slice(0, of === 1 ? 2 : 16));
+        const { own, rest } = projectRows(values, null, projects.slice(0, of === 1 ? 2 : 16), NOW);
         lines.push(...own.map((row) => drawn(row.line)), ...(rest === null ? [] : [rest.line]));
         if (rest !== null) titles.push(rest.title);
       }
   for (const patch of [{}, { probe: false }, { accounts: [], activeAccount: "" }])
     lines.push(gatewayView(settings(patch)).line);
   notes.push(gatewayView(settings({ gatewayUrl: "" })).notice!);
-  lines.push(drawn(projectRows(settings({ projectAccounts: { p0: "gone" } }), [{ id: "p0" }]).own[0]!.line));
+  lines.push(drawn(projectRows(settings({ projectAccounts: { p0: "gone" } }), null, [{ id: "p0" }], NOW).own[0]!.line));
 
   const at = "2026-12-11T09:00:00.000Z";
   const project: ProjectStatus = {
@@ -978,8 +988,11 @@ test("every text about the next check goes by the timer: in 10 minutes while it 
 });
 
 test("the tab says how often an agent is moved at most by the pause the move decision keeps", () => {
-  assert.equal(MOVED_AT_MOST, `Each agent is moved at most once in ${SWITCH_COOLDOWN_MS / MINUTE} minutes.`);
-  assert.ok(AT_THE_LIMIT_INFO.some((text) => text.includes(MOVED_AT_MOST)));
+  assert.equal(
+    NOT_MOVED_BACK,
+    `An agent moved off an account isn't moved back to it for ${SWITCH_COOLDOWN_MS / MINUTE} minutes.`,
+  );
+  assert.ok(AT_THE_LIMIT_INFO.some((text) => text.includes(NOT_MOVED_BACK)));
 });
 
 /**
@@ -1061,6 +1074,14 @@ function longStatus(accounts: readonly string[], n: number): ClaudeStatus {
       from: name(i),
       since: NOW - i,
     })),
+    places: Array.from({ length: n }, (_, i) => ({
+      projectId: `project-${i}`,
+      account: name(i + 1),
+      from: name(i),
+      at: NOW - i,
+      order: [],
+      own: false,
+    })),
   });
 }
 
@@ -1078,7 +1099,7 @@ test("C13: the Claude tab's rows, recommendation, account choices and overview t
       checkedLine(values, s, false, NOW);
       recommendationView(values, s, NOW);
       accountOptions(values.accounts);
-      projectRows(values, projects);
+      projectRows(values, s, projects, NOW);
       tileOf(values, s, NOW);
     },
   );

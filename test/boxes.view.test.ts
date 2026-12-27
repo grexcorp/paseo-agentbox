@@ -2132,6 +2132,7 @@ const usage = (histories: ClaudeStatus["histories"]): ClaudeStatus => ({
   agents: [],
   switches: [],
   waiting: [],
+  places: [],
   checking: false,
   now: NOW,
 });
