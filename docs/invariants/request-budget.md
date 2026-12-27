@@ -51,7 +51,7 @@ one that does not fit beside the plugin's other handlers of its hook fails the p
 20 s and the Claude accounts' 5 s (`TURN_AFTER_SHARE_MS` in `server/claude-accounts.ts`), registered before it, are
 exactly the budget, so raising either fails the part's registration at start.
 An agent's open decides its Claude account within `OPEN_ACCOUNT_MS` (12 s) from its start, the read of the settings
-included: once it has passed, the account is decided with what is known (no account while the settings are not read or
+and what the open waited for before it asked for the account included: once it has passed, the account is decided with what is known (no account while the settings are not read or
 the workspace not told), and nothing of that open runs later, so what its lookups answer afterwards changes no record.
 So all of the plugin's handlers of one hook answer within the budget, and a slow one (the Claude accounts' on a failed
 turn, which answers within 3 s of its 5 s share of `agent.turn.after`, its checks and a switch running on after it)

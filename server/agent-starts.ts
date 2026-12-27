@@ -88,7 +88,9 @@ export class AgentStarts {
   private readonly tickets = new Map<string, Held>();
   private readonly clients = new Set<Socket>();
   private server: Server | null = null;
-  private listening: Promise<{ socket: string; key: string } | null> | null = null;
+  private listening: Promise<void> | null = null;
+  /** The socket and the key of the tickets, once it is served. */
+  private at: { socket: string; key: string } | null = null;
 
   constructor(private readonly options: AgentStartsOptions) {
     this.lifetime = options.lifetime.own("begin", () => {
@@ -98,11 +100,20 @@ export class AgentStarts {
   }
 
   /**
-   * Takes on an agent that opens, in place of its last open, and answers what its starter asks with; null when the
-   * socket cannot be served: its processes then keep the variables of the open, and only a reload changes them.
+   * Begins to serve the socket, unless it is served or about to be, and resolves once it is or could not be. An open
+   * begins with it, so the socket is there by the open's end, however long the open takes.
    */
-  async hold(start: AgentStart): Promise<AskAt | null> {
-    const at = await (this.listening ??= this.listen());
+  serve(): Promise<void> {
+    return (this.listening ??= this.listen());
+  }
+
+  /**
+   * Takes on an agent that opens, in place of its last open, and answers what its starter asks with; null while the
+   * socket is not served: its processes then keep the variables of the open, and only a reload changes them. It waits
+   * for nothing, so no time limit of an open can come between the agent taken on and the ticket its starter needs.
+   */
+  hold(start: AgentStart): AskAt | null {
+    const { at } = this;
     if (at === null) return null;
     let held = this.agents.get(start.agentId);
     if (held) held.start = start;
@@ -148,7 +159,7 @@ export class AgentStarts {
     );
   }
 
-  private async listen(): Promise<{ socket: string; key: string } | null> {
+  private async listen(): Promise<void> {
     const { data, log } = this.options;
     const socket = join(data.dir, STARTS_SOCKET);
     const server = createServer((client) => this.accept(client));
@@ -157,12 +168,11 @@ export class AgentStarts {
       const key = await this.key();
       await serveAt(server, socket);
       server.on("error", (error) => log(logLine`the socket of the agents' starts failed: ${failure(error)}`));
-      return { socket, key };
+      this.at = { socket, key };
     } catch (error) {
       log(logLine`agents keep the session they are opened with, as their starts cannot ask: ${failure(error)}`);
       // The next open tries again.
       this.listening = null;
-      return null;
     }
   }
 

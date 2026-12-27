@@ -94,7 +94,7 @@ export interface LaunchesOptions {
   projects: (paseo: PaseoCalls) => Promise<ProjectFolder[]>;
   claude: Pick<ClaudeAccounts, "accountForOpen" | "seen">;
   /** The later starts of an open agent's process, which Paseo makes without a hook. */
-  agentStarts: Pick<AgentStarts, "hold">;
+  agentStarts: Pick<AgentStarts, "serve" | "hold">;
 }
 
 interface Granted {
@@ -297,12 +297,13 @@ export class Launches {
       const { wrap, given } = await wrapped(deadline, limit);
       return { ...request, env: given, wrap: wrap(given) };
     }
+    const served = agentStarts.serve();
     /** What every start of the agent's process shares, from the first that is not refused: the open, or a later one. */
     let base: AgentBase | null = null;
     const baseOf = async (by: Deadline, within: Deadline): Promise<AgentBase> =>
       (base ??= {
         ...(await wrapped(by, within)),
-        account: claude.accountForOpen(paseo, request).catch((error: unknown) => {
+        account: claude.accountForOpen(paseo, request, by).catch((error: unknown) => {
           log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
           return null;
         }),
@@ -342,18 +343,15 @@ export class Launches {
     // Paseo starts the process again without this hook: its starter then asks for the variables of that moment. Also
     // after a refused open: once the plugin was loaded again Paseo runs this hook a single time, and a chat whose process
     // has ended it never reloads, so each of its starts would be refused from then on.
-    const ask = await lifetime.wait(
-      agentStarts.hold({
-        agentId: request.agentId,
-        startsAgain: (await kind) === "claude",
-        variables: async (within, by) => {
-          const start = await baseOf(within, within);
-          return variables(start, await session(start, "its process", within, by));
-        },
-      }),
-      deadline,
-      { resolve: null },
-    );
+    await lifetime.wait(served, deadline, { resolve: undefined });
+    const ask = agentStarts.hold({
+      agentId: request.agentId,
+      startsAgain: (await kind) === "claude",
+      variables: async (within, by) => {
+        const start = await baseOf(within, within);
+        return variables(start, await session(start, "its process", within, by));
+      },
+    });
     if (opening.status === "rejected") throw opening.reason;
     const { start, granted, env } = opening.value;
     // The agent gets the instructions for its box, when its provider applies appended texts.
