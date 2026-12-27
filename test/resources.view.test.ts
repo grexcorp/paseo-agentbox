@@ -173,7 +173,11 @@ test("B45: the answers held are those of the bars, each once; those of another s
   assert.equal(withAnswer(held, held.at(-1)!), held, "windows that ask at once get the same answer");
   // The plugin began anew; its clock may stand anywhere, so its number says it.
   for (const at of [10, 600_500]) assert.deepEqual(withAnswer(held, answer(at, {}, {}, 2)), [answer(at, {}, {}, 2)]);
-  assert.deepEqual([resourcesPace(0), resourcesPace(1), resourcesPace(2)], [1_000, 2_000 / 2, 2_000]);
+  const read = (answers: number, none: "missing" | "version" | null = null) => ({
+    answers: Array.from({ length: answers }, () => answer(0, {}, {})),
+    none,
+  });
+  assert.deepEqual([read(1), read(2), read(0, "version"), undefined].map(resourcesPace), [1_000, 2_000, 2_000, 2_000]);
 });
 
 test("B45: a bar stands for its time whatever comes after it: as time goes on the bars only move to the left", () => {
@@ -372,17 +376,21 @@ test("B50: with one host in the app there is nothing to choose; with more all ar
     { serverId: "srv-2", label: "server-b", status: "online" },
     { serverId: "srv-5", label: "desktop", status: "connecting" },
   ] as const;
-  for (const alone of [[], [known[2]]]) {
+  for (const [alone, link] of [
+    [[], "on"],
+    [[known[2]], "coming"],
+    [[{ ...known[2], status: "offline" }], "off"],
+  ] as const) {
     const one = hostsView(alone, own, ALL_HOSTS);
     assert.deepEqual(one.options, []);
-    // The screen stands on what its own host answers, whatever the app says of the connection meanwhile.
-    assert.deepEqual(one.shown, [{ id: "srv-1", title: "server-a", own: true, link: "on" }]);
+    assert.deepEqual(one.shown, [{ id: "srv-1", title: "server-a", own: true, link }]);
   }
   const all = hostsView(known, own, ALL_HOSTS);
   assert.deepEqual(
     all.shown.map(({ id, link }) => [id, link]),
     [
-      ["srv-1", "on"],
+      // This one too says how the app is connected with it.
+      ["srv-1", "coming"],
       ["srv-2", "on"],
       ["srv-3", "on"],
       ["srv-5", "coming"],
@@ -410,7 +418,12 @@ test("B50: a host without a picture says why: not connected, no plugin that can 
     // What was measured before stays, as when this host does not answer once.
     ["on", { answers: measured, failed: true }, null, false],
     ["on", { failed: true }, { look: "Can't be read right now; this page goes on asking" }, false],
-    ["on", { none: "missing" }, { text: "Agentbox isn't on there, or is an older version" }, false],
+    [
+      "on",
+      { none: "missing" },
+      { text: "Agentbox can't be asked there: it may be off, older or not allowed in this app" },
+      false,
+    ],
     ["on", { none: "version" }, { look: "Another version of Agentbox runs there; update the older one" }, false],
     // Numbers of before are none of now once the host is gone.
     ["off", { answers: measured }, { state: { word: "Not connected", dot: "off" } }, false],

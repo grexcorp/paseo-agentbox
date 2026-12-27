@@ -25,7 +25,8 @@ const APART_MS = 15_000;
 const FULL = 0.9;
 
 /** How often the screen asks: soon for the second answer, which the processor needs, then every two seconds. */
-export const resourcesPace = (answers: number): number => (answers < 2 ? 1_000 : 2_000);
+export const resourcesPace = (held: Pick<HostRead, "answers" | "none"> | undefined): number =>
+  held?.answers.length === 1 ? 1_000 : 2_000;
 
 /** The answers held with `next` after them: those the bars need; only `next` once the plugin began anew, and its clock with it. */
 export function withAnswer(held: readonly Resources[], next: Resources): readonly Resources[] {
@@ -198,9 +199,10 @@ export function hostsView(
   own: { id: string; label: string },
   chosen: string,
 ): { options: readonly { id: string; title: string }[]; chosen: string; shown: readonly ShownHost[] } {
-  // Its own screen is drawn from what this host answers, whatever the app says of the connection meanwhile.
+  const linkOf = (id: string) => known.find(({ serverId }) => serverId === id)?.status;
   const all: ShownHost[] = [
-    { id: own.id, title: own.label, own: true, link: "on" },
+    // The app draws this screen from this host: one it does not list is connected.
+    { id: own.id, title: own.label, own: true, link: LINKS[linkOf(own.id) ?? "online"] },
     ...known
       .filter(({ serverId }) => serverId !== own.id)
       .map(({ serverId, label, status }) => ({ id: serverId, title: label, own: false, link: LINKS[status] }))

@@ -5,8 +5,8 @@ import { resourcesRpc } from "../shared/rpc";
 /*
  * How a screen that shows several hosts asks this plugin on each of them (invariant B50). Paseo's app runs the plugin once
  * for each connected host, all in one JavaScript realm, and gives each the calls of its own host alone. So each says in one
- * place of that realm how its host is asked, and the app asks every host itself: no host learns of another. Two hosts may
- * have two versions of the plugin, so what is said here only grows, and who asks checks the answer.
+ * place of that realm how its host is asked, and the app asks every host itself: the plugin tells no host of another. Two
+ * hosts may have two versions of the plugin, so what is said here only grows, and who asks checks the answer.
  */
 
 /** What the plugin of one host has to say for it. */
@@ -18,6 +18,9 @@ interface Voice {
   /** Opens that host's Boxes tab. */
   openBoxes(): void;
 }
+
+/** How long another host may take to answer; the screen says then that it can't be read, and asks again. */
+const ANSWER_MS = 10_000;
 
 const PLACE = Symbol.for("paseo-agentbox.hosts");
 const voices = (): Set<Voice> => ((globalThis as { [PLACE]?: Set<Voice> })[PLACE] ??= new Set());
@@ -46,26 +49,44 @@ export function speakForHost(client: Pick<PluginClientContext, "rpc" | "paseo">,
   return () => void voices().delete(voice);
 }
 
-/** Who speaks for the host `id`, the last one that began to; null when nobody does. */
+/**
+ * Who speaks for the host `id`, the last one that began to; null when nobody does. Throws when one could not say who it
+ * is, as it may be the one.
+ */
 async function voiceOf(id: string): Promise<Voice | null> {
+  const failures: unknown[] = [];
   const asked = [...voices()].reverse().map(async (voice) => {
-    if ((await voice.id()) !== id) throw new Error("another host's");
+    const its = await voice.id().catch((error: unknown) => {
+      failures.push(error);
+      throw error;
+    });
+    if (its !== id) throw new Error("another host's");
     return voice;
   });
-  // A host that does not answer keeps nobody waiting for another.
-  return Promise.any(asked).catch(() => null);
+  // One that says nothing keeps nobody waiting for another that is there.
+  return Promise.any(asked).catch(() => {
+    if (failures.length > 0) throw failures[0];
+    return null;
+  });
 }
 
 /**
  * What the host `id` and its boxes use, asked of the plugin there; `missing` when none that can be asked runs there,
- * `version` when its answer is another version's. Throws what asking threw.
+ * `version` when its answer is another version's. Throws what asking threw, or when the answer takes too long.
  */
 export async function resourcesOf(id: string): Promise<Resources | "missing" | "version"> {
-  const voice = await voiceOf(id);
-  if (voice === null) return "missing";
-  const answer = resourcesRpc.output.safeParse(await voice.resources());
-  return answer.success ? answer.data : "version";
+  let end: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, fail) => {
+    end = setTimeout(() => fail(new Error("no answer in time")), ANSWER_MS);
+  });
+  const asked = async () => {
+    const voice = await voiceOf(id);
+    if (voice === null) return "missing";
+    const answer = resourcesRpc.output.safeParse(await voice.resources());
+    return answer.success ? answer.data : "version";
+  };
+  return Promise.race([asked(), late]).finally(() => clearTimeout(end));
 }
 
 /** Opens the Boxes tab of the host `id`; does nothing when the plugin is gone there. */
-export const openBoxesOf = async (id: string): Promise<void> => (await voiceOf(id))?.openBoxes();
+export const openBoxesOf = async (id: string): Promise<void> => (await voiceOf(id).catch(() => null))?.openBoxes();

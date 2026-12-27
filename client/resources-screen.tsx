@@ -76,7 +76,9 @@ function ResourcesPage({ theme, host, layout }: PluginScreenProps) {
               horizontal
               showsHorizontalScrollIndicator={false}
               accessibilityLabel={T.hosts.label}
-              style={{ flexGrow: 0, marginBottom: SPACE.xl }}
+              // It cuts off what stands over its edge: room for what a finger hits above and below the pills.
+              contentContainerStyle={{ paddingVertical: SPACE.m }}
+              style={{ flexGrow: 0, marginTop: -SPACE.m, marginBottom: SPACE.xl - SPACE.m }}
             >
               <Segments
                 options={options.map(({ id }) => id)}
@@ -89,7 +91,7 @@ function ResourcesPage({ theme, host, layout }: PluginScreenProps) {
           )}
           <Section
             title={T.now}
-            action={shown.some(({ link }) => link === "on") ? readAgainHead(again) : null}
+            action={readAgainHead(again)}
             info={{
               label: T.about.label,
               open: explained,
@@ -131,7 +133,7 @@ function ResourcesPage({ theme, host, layout }: PluginScreenProps) {
                     view={view}
                     title={title}
                     place={place}
-                    refs={refs}
+                    refs={own ? refs : null}
                     theme={theme}
                     onBox={() => (own ? nav.openTab("boxes") : void openBoxesOf(id))}
                   />

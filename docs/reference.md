@@ -560,11 +560,12 @@ the *Boxes* tab.
   else; one drawn as an outline is of a time in which that part is not known, as while a box starts or stops.
 - **Processor** is how many cores are busy, as a mean over the last 2 seconds. The bars of all boxes share one scale, so a higher bar is a busier box.
 - **When it measures.** Every 2 seconds, and only while someone looks at the screen: nothing is measured
-  otherwise, so the bars begin anew each time it is opened.
+  otherwise, so the bars begin anew each time it is opened, and those of a host that was not among the shown ones too.
 - **More than one host.** Where the app knows several, the screen shows each with its boxes, this one first, and at the
   top you choose one of them instead of *All hosts*. A press on a box opens the *Boxes* tab of its host. A host that is not
-  connected says so, and so does one without this plugin or with an older version, whose numbers can't be shown here. The app
-  asks each host itself; no host learns of another. Another host's boxes have a plain mark instead of their project's icon.
+  connected says so, and so does one whose plugin can't be asked: it is not installed or turned off there, an older version, or not
+  allowed in this app. The app asks each host itself, and the plugin tells none of another. Another host's boxes have a plain
+  mark instead of their project's icon.
 
 A box or a host from nine tenths of its memory on says *Memory nearly full*, and a box that ran out of memory says that
 for as long as [its row](#the-boxes-tab) does. While Podman fails, the boxes it named last stay for about a minute. What the numbers come from and who can read them:

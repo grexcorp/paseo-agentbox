@@ -2088,12 +2088,12 @@ The opened row of a running box says for each preview address what listens at it
 
 ### B50
 
-With several hosts in the app the *Resources* screen shows every one of them, or one that is chosen, and the app asks each host itself: no host speaks with another or learns of it.
+With several hosts in the app the *Resources* screen shows every one of them, or one that is chosen, and the app asks each host itself: the plugin tells no host of another.
 
 - **Which.** At the top stands the choice of *All hosts*, as it is at first, or one of them; with one host in the app there is no choice. This one comes first, then those the app is connected with, then the others, each by name. When a chosen host is taken out of the app, all are shown again.
 - **How it is asked.** Paseo gives the plugin of a host only that host's calls. The app runs the plugin once for each connected host, in one JavaScript realm, and each says there how its host is asked (`client/hosts.ts`). It is asked nothing until a screen shows it, and as in B45 only while the screen is seen.
-- **Without a picture.** A host the app is not connected with says so, also when it was measured before. One where no plugin answers says that it isn't on there or is an older version, and one whose answer has another form that another version runs there. An answer that has more than this version knows is read.
-  One that can't be read, or doesn't say who it is, keeps no other waiting.
+- **Without a picture.** A host the app is not connected with says so and is asked nothing, this one too, also when it was measured before. One for which the app runs no plugin that can be asked says that it may be off there, older or not allowed in this app, and one whose answer has another form that another version runs there. An answer that has more than this version knows is read.
+  One that can't be read, or doesn't say who it is, keeps no other waiting. Either is given up after 10 seconds and asked again; while one has not said who it is, no other is said to have no plugin.
 - **Names.** Another host's boxes have its projects' titles, as Paseo lists them there, and the plain mark of a box. A press on one opens the *Boxes* tab of its host.
 
 **Test:**
@@ -2101,7 +2101,8 @@ With several hosts in the app the *Resources* screen shows every one of them, or
 - "B50: a host is asked through the plugin the app runs for it, and no other host hears of it", "B50: a host whose plugin is
   not there, was taken away or answers in another version's form says which; an error is one", "B50: a host that does not
   say who it is keeps no other waiting, and is asked again after an error", "B50: after the plugin was loaded anew for a
-  host the one of before is asked no more, also when its end comes later" (`test/hosts.test.ts`)
+  host the one of before is asked no more, also when its end comes later", "B50: a host that says nothing, neither who it is
+  nor its numbers, can't be read after 10 seconds, also where the plugin asked for isn't there" (`test/hosts.test.ts`)
 - "B50: with one host in the app there is nothing to choose; with more all are shown, this one first, then the connected
   ones, each by name", "B50: a host without a picture says why: not connected, no plugin that can be asked, another
   version, or numbers that can't be read" (`test/resources.view.test.ts`)

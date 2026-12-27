@@ -24,7 +24,8 @@ interface PictureProps {
   /** The host's name. */
   title: string;
   place: ResourcesPlace;
-  refs: ProjectRefs;
+  /** Paseo's marks of the projects, null for another host's: Paseo gives a plugin those of its own host only. */
+  refs: ProjectRefs | null;
   theme: PluginTheme;
   /** A press on a box, or on why there is none. */
   onBox(): void;
@@ -36,8 +37,7 @@ export function ResourcesPicture({ view, title, place, refs, theme, onBox }: Pic
   const lines = place.sides !== 0;
   const boxRow = (box: BoxView): ListRow => ({
     key: box.name,
-    // Another host's project has a mark only where this one has the same.
-    lead: box.project === null || !refs.has(box.project) ? { icon: "Box" } : { project: box.project, refs },
+    lead: box.project === null || !refs?.has(box.project) ? { icon: "Box" } : { project: box.project, refs },
     title: box.title,
     line: box.line,
     below: box.figures === null ? null : <Figures figures={box.figures} full={box.full} beside theme={theme} />,

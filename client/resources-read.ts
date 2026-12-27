@@ -12,7 +12,7 @@ type Held = Omit<HostRead, "failed">;
 /**
  * What each of `hosts` and its running boxes use, asked for as long as the screen shows it and is `seen`, with the answers
  * of the last minutes, which nobody else keeps (invariant B45): this host's by the plugin's own call, another's in the app
- * (B50). A window in the background asks for nothing.
+ * (B50). A window in the background asks for nothing, and nobody asks a host the app is not connected with.
  */
 export function useResources(hosts: readonly ShownHost[], seen: boolean): readonly HostRead[] {
   const getResources = useRpc(resourcesRpc);
@@ -23,13 +23,16 @@ export function useResources(hosts: readonly ShownHost[], seen: boolean): readon
       return {
         queryKey,
         queryFn: async (): Promise<Held> => {
+          const answers = queryClient.getQueryData<Held>(queryKey)?.answers ?? [];
+          // Nobody is asked where the app has no connection; that is what the screen then says, as of now.
+          if (link !== "on") return { answers, none: null };
           const next: Resources | "missing" | "version" = own ? await getResources({}) : await resourcesOf(id);
-          if (typeof next === "string") return { answers: [], none: next };
-          return { answers: withAnswer(queryClient.getQueryData<Held>(queryKey)?.answers ?? [], next), none: null };
+          return typeof next === "string"
+            ? { answers: [], none: next }
+            : { answers: withAnswer(answers, next), none: null };
         },
-        enabled: seen && link === "on",
-        refetchInterval: ({ state }: { state: { data: Held | undefined } }) =>
-          resourcesPace(state.data?.answers.length ?? 0),
+        enabled: seen,
+        refetchInterval: ({ state }: { state: { data: Held | undefined } }) => resourcesPace(state.data),
         refetchIntervalInBackground: false,
         // Gone with the screen, or with the choice of another host.
         gcTime: 0,
