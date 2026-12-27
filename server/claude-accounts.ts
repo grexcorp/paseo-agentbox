@@ -254,6 +254,10 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   const changes = new Map<string, AgentChanges>();
   /** The agents `goOn` tells to go on right now: the turn its message starts is the agent's own, not someone writing. */
   const telling = new Set<string>();
+  /** When the agent of a wait was last told to go on, by that wait: Paseo notes the time of a message it refused too. */
+  const tried = new WeakMap<Waiting, number>();
+  /** The waits of which the log says already that Paseo did not say how their agent is. */
+  const saidUnread = new WeakSet<Waiting>();
   /**
    * The agents `goOn` opens again right now, each reopening with the closes Paseo sent meanwhile, held apart
    * until it ends (`reopen`).
@@ -635,7 +639,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   /**
    * What ended the wait `waiting` of an agent without a hook telling this plugin, as it was off then: Paseo's snapshot of
    * the agent says it was archived, or that someone wrote to it since; or Paseo has no such agent. Null when nothing did,
-   * `unread` when Paseo does not say in time.
+   * `unread` when Paseo does not say in time. A message of the plugin's own that Paseo refused (`tried`) is nobody's
+   * writing, though Paseo notes its time too.
    */
   async function endedUnseen(paseo: PaseoCalls, agentId: string, waiting: Waiting): Promise<LogText | "unread" | null> {
     try {
@@ -644,7 +649,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       if (!read) return logLine`Paseo no longer has it`;
       if (read.agent.archivedAt) return logLine`it was archived`;
       const written = paseoTime(read.agent.lastUserMessageAt);
-      return written !== null && written > waiting.since ? logLine`someone wrote to it` : null;
+      const since = Math.max(waiting.since, tried.get(waiting) ?? 0);
+      return written !== null && written > since ? logLine`someone wrote to it` : null;
     } catch {
       return "unread";
     }
@@ -709,6 +715,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         );
       } finally {
         telling.delete(agentId);
+        if (decision.waiting) tried.set(decision.waiting, now());
       }
       if (decision.waiting) await step("go on: off the waiting list", leave(decision));
       return { kind: "done" };
@@ -754,27 +761,35 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             return pick && { ...pick, decision, waiting };
           };
           let pick = judge();
-          if (pick && model && !modelRoom(pick.account, model)) {
-            // Only a check with its model shows whether the account has room for it, as at an open.
-            const name = pick.account;
-            await step(
-              "resume: check with the model",
-              check(name, CHECK_EVERY_MS - MINUTE, model).catch((error: unknown) =>
-                log(
-                  logLine`could not check Claude account ${outside(name)} with ${outside(model)} before agent ${outside(agentId)} goes on: ${failure(error)}`,
+          if (!pick) continue;
+          // Only a recent check shows that the account has room still, and only one with its model that it has room for it,
+          // as at an open.
+          const name = pick.account;
+          await step(
+            "resume: check the account",
+            Promise.all(
+              (model ? [null, model] : [null]).map((of) =>
+                check(name, CHECK_EVERY_MS - MINUTE, of).catch((error: unknown) =>
+                  log(
+                    of
+                      ? logLine`could not check Claude account ${outside(name)} with ${outside(of)} before agent ${outside(agentId)} goes on: ${failure(error)}`
+                      : logLine`could not check Claude account ${outside(name)} before agent ${outside(agentId)} goes on: ${failure(error)}`,
+                  ),
                 ),
               ),
-            );
-            if (lifetime.begun) continue;
-            pick = judge();
-            if (pick && !modelRoom(pick.account, model)) pick = null;
-          }
-          if (!pick) continue;
+            ),
+          );
+          if (lifetime.begun) continue;
+          pick = judge();
+          // Another account now: the check that found this one full has the agents that wait looked at once more.
+          if (!pick || pick.account !== name || (model && !modelRoom(name, model))) continue;
           const before = pick;
           const ended = await step("resume: look at the agent", endedUnseen(paseo, agentId, before.waiting));
           if (lifetime.begun) continue;
           if (ended === "unread") {
-            log(logLine`agent ${outside(agentId)} keeps waiting for a Claude account: Paseo did not say how it is`);
+            if (!saidUnread.has(before.waiting))
+              log(logLine`agent ${outside(agentId)} keeps waiting for a Claude account: Paseo did not say how it is`);
+            saidUnread.add(before.waiting);
             continue;
           }
           if (ended !== null) {
@@ -784,7 +799,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           }
           // Decided again on what holds after the look.
           pick = judge();
-          if (!pick || (model && !modelRoom(pick.account, model))) continue;
+          if (!pick || pick.account !== name || (model && !modelRoom(name, model))) continue;
           const { account, newOverride, decision, waiting } = pick;
           // Its move is kept, with its model, so its open after the reload gets the account named here.
           if (newOverride && !(await step("resume: move", move(decision, newOverride)))) continue;
@@ -929,39 +944,56 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         .filter((name) => limitEnded(store.history(name), now()))
         .map((name) => [name, 0, null]);
       const far = settings.autoSwitch ? settings.accounts.filter((a) => a.autoSelect).map((a) => a.name) : [];
-      // At a limit, it may get each of those: one whose last check is old, as with the timed checks off, counts as not
-      // checked, and would be passed over.
-      const view = model ? { model, checks: store.modelChecks() } : null;
-      if (near.some((name) => stateFor(store.histories(), name, now(), view).kind === "limited"))
-        for (const name of far) if (!near.includes(name)) fresh.push([name, CHECK_EVERY_MS - MINUTE, null]);
       for (const m of new Set([model, override?.model].filter((x): x is string => !!x))) {
         for (const name of new Set([...near, ...far]))
           fresh.push([name, roundAge(name, m, CHECK_EVERY_MS - MINUTE), m]);
       }
-      if (fresh.length > 0) {
-        await step(
-          "open: checks",
-          lifetime.wait(
-            () =>
-              lifetime.within(
-                OPEN_CHECK_WAIT_MS,
-                Promise.all(
-                  fresh.map(([name, maxAge, m]) =>
-                    check(name, maxAge, m).catch((error: unknown) =>
-                      log(
-                        m
-                          ? logLine`could not check Claude account ${outside(name)} with ${outside(m)} before agent ${outside(request.agentId)} opens: ${failure(error)}`
-                          : logLine`could not check Claude account ${outside(name)} before agent ${outside(request.agentId)} opens: ${failure(error)}`,
-                      ),
-                    ),
+      // The checks of both steps together take no longer than `OPEN_CHECK_WAIT_MS`.
+      const checksBy = lifetime.deadline(Math.min(OPEN_CHECK_WAIT_MS, bound.left()));
+      const checked = (which: typeof fresh) =>
+        lifetime.wait(
+          () =>
+            Promise.all(
+              which.map(([name, maxAge, m]) =>
+                check(name, maxAge, m).catch((error: unknown) =>
+                  log(
+                    m
+                      ? logLine`could not check Claude account ${outside(name)} with ${outside(m)} before agent ${outside(request.agentId)} opens: ${failure(error)}`
+                      : logLine`could not check Claude account ${outside(name)} before agent ${outside(request.agentId)} opens: ${failure(error)}`,
                   ),
                 ),
-                { resolve: [] },
               ),
-            bound,
-            OPEN_LATE,
-          ),
+            ),
+          checksBy,
+          OPEN_LATE,
         );
+      /** What the open gets by the checks there are at `at`, with the settings `s`. */
+      const opensWith = (s: ClaudeSettings, at: number) =>
+        accountAtOpen({
+          chosen: chosenAccount(s, facts?.projectId ?? null),
+          override: store.override(request.agentId),
+          autoSwitch: s.autoSwitch,
+          accounts: s.accounts,
+          histories: store.histories(),
+          model,
+          modelChecks: store.modelChecks(),
+          now: at,
+        });
+      try {
+        if (fresh.length > 0) await step("open: checks", checked(fresh));
+        // At its account's limit, also one just found, it may get each of the others: one whose last check is old, as with
+        // the timed checks off, counts as not checked and would be passed over, or be taken though it is full by now.
+        const { account: own, newOverride: move } = opensWith(settings, now());
+        const view = model ? { model, checks: store.modelChecks() } : null;
+        const full = move?.from ?? own;
+        if (full !== null && stateFor(store.histories(), full, now(), view).kind === "limited") {
+          const others: typeof fresh = far
+            .filter((name) => name !== full)
+            .map((name) => [name, roundAge(name, null, CHECK_EVERY_MS - MINUTE), null]);
+          if (others.length > 0) await step("open: check the others", checked(others));
+        }
+      } finally {
+        checksBy.release();
       }
       // Decided from here on, without an await, on one read of the settings: they may have changed
       // during the lookups and checks.
@@ -971,18 +1003,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         agents.delete(request.agentId);
         return null;
       }
-      const chosen = chosenAccount(decidedOn, facts?.projectId ?? null);
       const at = now();
-      const { account, newOverride, endOverride } = accountAtOpen({
-        chosen,
-        override: store.override(request.agentId),
-        autoSwitch: decidedOn.autoSwitch,
-        accounts: decidedOn.accounts,
-        histories: store.histories(),
-        model,
-        modelChecks: store.modelChecks(),
-        now: at,
-      });
+      const { account, newOverride, endOverride } = opensWith(decidedOn, at);
       if (endOverride && !newOverride) {
         void store.setOverride(request.agentId, null);
         log(
@@ -1109,15 +1131,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         const state = stateFor(store.histories(), from, at, view);
         if (state.kind !== "limited") return;
         const other = recommend(decidedOn.accounts, store.histories(), at, [from], view);
+        // One for all agents on the account, but one of its own for a moved one: it has another way on.
+        const moved = override?.account === from && moveHolds(override);
         notify(
-          `hint:${from}:${state.until}`,
-          notifications.hint(
-            label(from),
-            state.until,
-            other.kind === "pick" ? label(other.name) : null,
-            at,
-            override?.account === from && moveHolds(override),
-          ),
+          `hint:${moved ? agentId : from}:${state.until}`,
+          notifications.hint(label(from), state.until, other.kind === "pick" ? label(other.name) : null, at, moved),
           agentId,
         );
         if (decision.kind === "cooldown")

@@ -149,8 +149,8 @@ one whose token ends within 7 days.
 - **No switching per request.** The plugin only chooses the account when an agent opens.
 - **An agent that opens** while its account is at its limit (for its model, see [the check](#the-check)) gets the
   account that lasts longest instead, among those not at their limit for its model, in the order of the *Recommendation*
-  [above](#what-it-does); the accounts it may get are checked first unless they were in the last 10 minutes, also with its
-  model, 5 seconds at most. The open decides
+  [above](#what-it-does); the other accounts it may get are checked first unless they were in the last nine
+  minutes, also with its model, 5 seconds at most. The open decides
   its account within 12 seconds, its lookups included, with what is known by then; what answers later changes nothing.
 - **An agent that stops at the limit:** when a turn fails, the plugin checks the agent's account at once, and
   with the agent's model. Only if that account is at its limit for that model does it move the agent, to an
@@ -164,8 +164,8 @@ one whose token ends within 7 days.
 - **All accounts full:** nothing moves. A notification says which account is free first, and how long until then. The
   agent **waits**, also when it was moved within the last 30 minutes (it then goes on with another account only after
   them): as soon as a check shows that the account it would get at its next open is below its limit (mostly
-  the check just after a reset; for an agent whose model has limits of its own, a check with that model made in the last
-  half hour, which the plugin makes first when there is none), the plugin opens it again and sends `Continue.`, and a
+  the check just after a reset; one older than nine minutes is made anew first, for an agent whose model has limits of
+  its own also with that model), the plugin opens it again and sends `Continue.`, and a
   notification says so; if it has to move to another account for this, it opens on the account the notification names.
   When the agent cannot be opened again, a notification says to open it and send a message. Waiting agents are kept in a
   file, so a restart of the plugin or the daemon does not lose them; after a restart they go on once Paseo has called

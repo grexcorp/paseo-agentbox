@@ -177,8 +177,8 @@ function windowsOf(reading: Reading & { kind: "ok" }): WindowReading[] {
  * full 5-hour or weekly window ends at its reset (the latest, if both are full). A refusal ends
  * with the windows that refused (any window, such as a model's own), or ten minutes after the check
  * when their reset was past by then: this host's clock is ahead, and the refusal still stands. Without
- * such a window it ends at the earliest reset that was still ahead then, or ten minutes after the
- * check when the answer named none. A further window that is full without refusing counts for other models: it limits
+ * such a window it ends at the earliest reset, or ten minutes after the check when that was past by
+ * then too or the answer named none. A further window that is full without refusing counts for other models: it limits
  * nothing here.
  */
 function limitEnd(reading: Reading): number | null {
@@ -194,8 +194,8 @@ function limitEnd(reading: Reading): number | null {
     return reading.rejected && last <= reading.at ? reading.at + CHECK_EVERY_MS : last;
   }
   if (!reading.rejected) return null;
-  const ahead = windows.map((w) => w.resetsAt).filter((t) => t > reading.at);
-  return ahead.length > 0 ? Math.min(...ahead) : reading.at + CHECK_EVERY_MS;
+  const first = Math.min(...windows.map((w) => w.resetsAt));
+  return first > reading.at && first < Infinity ? first : reading.at + CHECK_EVERY_MS;
 }
 
 /** Until when an account is at its limit, by its newest check, or null when it is not. */
@@ -542,9 +542,9 @@ export type SwitchDecision =
   | { kind: "switch"; to: string; limitedUntil: number }
   | { kind: "all-full"; limitedUntil: number; firstFree: { name: string; at: number } | null };
 
-/** Whether an agent moved at `lastSwitchAt` is not moved again yet. */
+/** Whether an agent moved at `lastSwitchAt` is not moved again yet; a time ahead is from before the clock was set back. */
 const cools = (lastSwitchAt: number | null, now: number): boolean =>
-  lastSwitchAt !== null && now - lastSwitchAt < SWITCH_COOLDOWN_MS;
+  lastSwitchAt !== null && lastSwitchAt <= now && now - lastSwitchAt < SWITCH_COOLDOWN_MS;
 
 /**
  * Whether an agent on `from` that stopped is moved to another account: only with automatic

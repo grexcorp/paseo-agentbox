@@ -751,6 +751,183 @@ test("with the timed checks off, an account checked long ago is checked again be
   }
 });
 
+/** How often the gateway was asked for `name` since `gateway.seen` was emptied. */
+const askedOf = (name: string) => gateway.seen.filter((s) => s.path.includes(`/account/${name}/`)).length;
+
+/** An answer at the 5-hour limit whose reset comes `minutes` after `at`. */
+function fullFor(minutes: number, at: number) {
+  const answer = usage(1, 0.3, 429, at);
+  answer.headers!["anthropic-ratelimit-unified-5h-reset"] = String(Math.round((at + minutes * MINUTE) / 1000));
+  return answer;
+}
+
+test("C5: an open that finds its account full gets one with room, checked first when its last check is old, whether the limit was known before or its own check found it, also the account it was moved off before", async () => {
+  for (const how of [
+    "moved off it before",
+    "b's limit just ended",
+    "found with the model",
+    "found after its reset",
+  ] as const) {
+    gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
+    gateway.modelAnswers = {};
+    const run = start({ autoSwitch: true });
+    const { h } = run;
+    const wall = () => run.clock.clock.wall().getTime();
+    if (how === "found with the model") h.agent("agent-1").model = FABLE;
+    if (how === "found after its reset") gateway.answers.a = fullFor(3, wall());
+    await h.rpc("agentbox.claude.check", {});
+    if (how === "moved off it before") {
+      // Moved to b while b had room, and back once the move's time was over; then a is full again.
+      await h.runHook("agent.open.before", { request: claudeOpen() });
+      gateway.answers.a = usage(1, 0.7, 429, wall());
+      await h.runHook("agent.turn.after", failedTurn());
+      await moveRecorded(h);
+      await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+      await pass(run, 180);
+      gateway.answers = { a: usage(1, 0.7, 429, wall()), b: usage(0.2, 0.3, 200, wall()) };
+      await h.rpc("agentbox.claude.check", { account: "a" });
+    } else if (how === "b's limit just ended") {
+      gateway.answers = { a: usage(1, 0.7, 429, wall()), b: fullFor(3, wall()) };
+      await h.rpc("agentbox.claude.check", {});
+      run.clock.advance(5 * MINUTE);
+      gateway.answers.b = usage(0.1, 0.3, 200, wall());
+    } else {
+      await pass(run, 60);
+      gateway.answers = { a: usage(0.2, 0.3, 200, wall()), b: usage(0.2, 0.3, 200, wall()) };
+      if (how === "found with the model") gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+      else gateway.answers.a = usage(1, 1, 429, wall());
+    }
+    const opened = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "resume" }) });
+    assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "b", `${how}: ${run.logs.join("\n")}`);
+    await run.stop();
+  }
+});
+
+test("C5: a moved agent that opens on its new account with room has no other account checked for it", async () => {
+  const run = start({ autoSwitch: true, accounts: THREE });
+  const { h } = run;
+  const wall = () => run.clock.clock.wall().getTime();
+  gateway.answers.c = usage(0.6, 0.6, 200, wall());
+  await h.rpc("agentbox.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.answers.a = usage(1, 1, 429, wall());
+  await h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(h);
+  await pass(run, 20);
+  await h.rpc("agentbox.claude.check", { account: "b" });
+  gateway.seen = [];
+  const opened = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  assert.equal(opened.env.CLAUDE_GATEWAY_ACCOUNT, "b");
+  assert.deepEqual(gateway.seen, []);
+  await run.stop();
+});
+
+test("C7: a waiting agent goes on only with an account a check of the last minutes found room at, never by an old one", async () => {
+  for (const probe of [false, true]) {
+    gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
+    const run = start({ autoSwitch: true, probe, accounts: THREE });
+    const { h } = run;
+    const wall = () => run.clock.clock.wall().getTime();
+    gateway.answers.c = usage(1, 0.3, 429, wall());
+    await h.rpc("agentbox.claude.check", {});
+    await h.runHook("agent.open.before", { request: claudeOpen() });
+    run.clock.advance(MINUTE);
+    gateway.answers.a = usage(1, 0.7, 429, wall());
+    await h.runHook("agent.turn.after", failedTurn());
+    await moveRecorded(h);
+    await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+    await pass(run, 10);
+    gateway.answers.b = usage(1, 0.9, 429, wall());
+    await h.runHook("agent.turn.after", failedTurn());
+    if (probe) await pass(run, 18);
+    // Within the 30 minutes after its move c is found to have room, and then it is full again.
+    gateway.answers.c = usage(0.1, 0.3, 200, wall());
+    if (probe) await pass(run, 1);
+    else await h.rpc("agentbox.claude.check", { account: "c" });
+    gateway.answers.c = usage(1, 0.3, 429, wall());
+    gateway.seen = [];
+    await pass(run, 30);
+    await until(() => askedOf("c") > 0, "c is asked again before the agent goes on with it");
+    // The check answers once the waiting agents have been judged, so nothing is left to wait for.
+    await h.rpc("agentbox.claude.check", { account: "c" });
+    const { switches, waiting } = await h.rpc("agentbox.claude.status", {});
+    assert.deepEqual(
+      [switches.length, h.sent.length, waiting.length],
+      [1, 1, 1],
+      `timed checks ${probe}: only the first move`,
+    );
+    await run.stop();
+  }
+});
+
+test("C7: a waiting agent whose message to go on Paseo refused after a settings change goes on later: that message is nobody's writing", async () => {
+  let tries = 0;
+  const run = await resumeWithSend(
+    async (r) => {
+      if (tries++ > 0) return;
+      await changeSettings(r, { autoSwitch: false });
+      // Paseo notes the time of a refused message too.
+      r.h.agent("agent-1").lastUserMessageAt = r.clock.clock.wall().toISOString();
+      throw new Error("Failed to start turn");
+    },
+    "send",
+    async (r) => {
+      assert.ok(recordOf(r.dataDir, "agent-1").waiting, "it waits on");
+      await changeSettings(r, { autoSwitch: true });
+      await until(async () => (await r.h.rpc("agentbox.claude.status", {})).waiting.length === 0, "off the list");
+    },
+  );
+  assert.equal(run.h.sent.length, 1, run.logs.join("\n"));
+});
+
+test("an agent Paseo can't read is said once to go on waiting, not at every check", async () => {
+  const run = start({ autoSwitch: true, probe: true });
+  const { h } = run;
+  await leaveWaiting(h);
+  h.fail["agent.refresh"] = true;
+  gateway.answers.b = usage(0.1, 0.9);
+  let looks = 0;
+  const { agents } = h.paseo;
+  const { ref } = agents;
+  agents.ref = (id: string) => ({
+    ...ref(id),
+    refresh: () => {
+      looks += 1;
+      return ref(id).refresh();
+    },
+  });
+  await pass(run, 60);
+  await until(() => looks >= 3, "it is looked at again and again");
+  assert.equal(run.logs.filter((line) => /agent agent-1 keeps waiting/.test(line)).length, 1);
+  await run.stop();
+});
+
+test("a moved agent's hint is its own: another agent told of the same account's limit before does not take it", async () => {
+  const run = start({ autoSwitch: true, accounts: THREE, projectAccounts: { "prj-b": "b" } });
+  const { h } = run;
+  gateway.answers.c = usage(0.6, 0.6);
+  await h.rpc("agentbox.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  for (const agentId of ["agent-2", "agent-3"])
+    await h.runHook("agent.open.before", { request: claudeOpen({ agentId, workspaceId: "ws-b" }) });
+  gateway.answers.a = usage(1, 1, 429);
+  await h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(h);
+  await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  await changeSettings(run, { autoSwitch: false });
+  gateway.answers.b = usage(1, 0.4, 429);
+  const before = h.notifications.length;
+  for (const agentId of ["agent-2", "agent-3", "agent-1"]) await h.runHook("agent.turn.after", failedTurn(agentId));
+  const hints = h.notifications
+    .slice(before)
+    .map((n) => [(n.open as { agentId?: string }).agentId, /then close/.test(n.body)]);
+  assert.deepEqual(hints, [
+    ["agent-2", false],
+    ["agent-1", true],
+  ]);
+  await run.stop();
+});
+
 test("a moved agent that opens while its new account is full: the notification, the list and the log name the account it leaves", async () => {
   const run = start({ autoSwitch: true, accounts: THREE });
   const { h } = run;
@@ -1898,7 +2075,7 @@ test("C7: automatic switching turned off while a waiting agent's account is chec
     {
       // Another app turns automatic switching off while the resume's check with the agent's model runs.
       awaited: async (step) => {
-        if (step !== "resume: check with the model" || !switchOff) return;
+        if (step !== "resume: check the account" || !switchOff) return;
         switchOff = false;
         await changeSettings(run, { autoSwitch: false });
       },
@@ -2127,6 +2304,8 @@ interface Flow {
   agentId: string;
   own: (step: string) => boolean;
   agentChangeStops: boolean;
+  /** The agent's wait is over by what Paseo says of it, so it may leave the list whatever changed. */
+  waitOver?: true;
   setup: (run: ReturnType<typeof start>) => Promise<void>;
   /** `pass` moves the plugin's clock on. */
   act: (run: ReturnType<typeof start>, pass: (ms: number) => void) => Promise<string | null>;
@@ -2175,37 +2354,43 @@ const FLOWS: Flow[] = [
     },
     done: () => true,
   },
-  ...[false, true].map((fails): Flow => ({
-    // agent-1 waits on a, which refuses its model; b's limit ends, and a check with the model finds room there.
-    name: fails ? "a resume whose reopening fails" : "a resume",
-    agentId: "agent-1",
-    own: (step) => /^(resume|go on): /.test(step),
-    agentChangeStops: true,
-    setup: async ({ h }) => {
-      h.agent("agent-1").model = FABLE;
-      gateway.answers.a = usage(0.15, 0.54);
-      gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
-      gateway.answers.b = usage(1, 0.9, 429);
-      gateway.modelAnswers[`b ${FABLE}`] = { status: 529 };
-      await h.rpc("agentbox.claude.check", {});
-      await h.runHook("agent.open.before", { request: claudeOpen() });
-      await h.runHook("agent.turn.before", { agent: hookAgent(), turnId: "turn-1" });
-      await h.runHook("agent.turn.after", failedTurn());
-      assert.ok(recordOf(join(h.dir, "data"), "agent-1").waiting, "agent-1 waits");
-      gateway.answers.b = usage(0.01, 0.3);
-      gateway.modelAnswers[`b ${FABLE}`] = usage(0.01, 0.3);
-      if (fails) h.fail["agent.reload"] = h.fail["agent.send"] = true;
-    },
-    act: async ({ h }, pass) => {
-      // A quarter of an hour on, Paseo's usage card checks b again: b's limit has ended, and the resume checks it
-      // with the agent's model. A check from the page answers once the resumes they set off have ended.
-      pass(15 * MINUTE);
-      await h.usageSource().fetch({ account: "b" });
-      await h.rpc("agentbox.claude.check", { account: "a" });
-      return null;
-    },
-    done: () => true,
-  })),
+  ...(["a resume", "a resume whose reopening fails", "a resume of an agent written to unseen"] as const).map(
+    (name): Flow => ({
+      // agent-1 waits on a, which refuses its model; b's limit ends, and a check with the model finds room there.
+      name,
+      agentId: "agent-1",
+      own: (step) => /^(resume|go on): /.test(step),
+      agentChangeStops: true,
+      ...(name === "a resume of an agent written to unseen" ? { waitOver: true } : {}),
+      setup: async ({ h, clock }) => {
+        h.agent("agent-1").model = FABLE;
+        gateway.answers.a = usage(0.15, 0.54);
+        gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
+        gateway.answers.b = usage(1, 0.9, 429);
+        gateway.modelAnswers[`b ${FABLE}`] = { status: 529 };
+        await h.rpc("agentbox.claude.check", {});
+        await h.runHook("agent.open.before", { request: claudeOpen() });
+        await h.runHook("agent.turn.before", { agent: hookAgent(), turnId: "turn-1" });
+        await h.runHook("agent.turn.after", failedTurn());
+        assert.ok(recordOf(join(h.dir, "data"), "agent-1").waiting, "agent-1 waits");
+        gateway.answers.b = usage(0.01, 0.3);
+        gateway.modelAnswers[`b ${FABLE}`] = usage(0.01, 0.3);
+        if (name === "a resume whose reopening fails") h.fail["agent.reload"] = h.fail["agent.send"] = true;
+        // No hook told the plugin of it, as while it is off.
+        if (name === "a resume of an agent written to unseen")
+          h.agent("agent-1").lastUserMessageAt = new Date(clock.clock.wall().getTime() + 1).toISOString();
+      },
+      act: async ({ h }, pass) => {
+        // A quarter of an hour on, Paseo's usage card checks b again: b's limit has ended, and the resume checks it
+        // with the agent's model. A check from the page answers once the resumes they set off have ended.
+        pass(15 * MINUTE);
+        await h.usageSource().fetch({ account: "b" });
+        await h.rpc("agentbox.claude.check", { account: "a" });
+        return null;
+      },
+      done: () => true,
+    }),
+  ),
   {
     // a full: agent-2 opens on b instead.
     name: "an open",
@@ -2365,7 +2550,8 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
           expect(changed.goesOnAfter.length === 0, `${where}: told it goes on (${changed.goesOnAfter.join("; ")})`);
         if (!atChange.record.waiting) expect(!end.record.waiting, `${where}: left waiting after the change`);
         if (what === "settings") {
-          if (atChange.record.waiting && !toldBefore) expect(end.record.waiting, `${where}: no longer waiting`);
+          if (atChange.record.waiting && !toldBefore && !flow.waitOver)
+            expect(end.record.waiting, `${where}: no longer waiting`);
           if (plain.account !== null)
             expect(account === "b", `${where}: the open got ${account}, not the active account b`);
         }

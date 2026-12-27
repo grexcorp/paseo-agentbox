@@ -1284,6 +1284,7 @@ test("C5: a waiting agent moved in the last 30 minutes goes on with its own acco
   assert.equal(at(recent, { a: [full], b: [room], c: [full] }), "b", "its own has room again");
   assert.equal(at(recent, { a: [room], b: [full], c: [full] }), "a", "the one it was moved off: its move ends");
   assert.equal(at(NOW - SWITCH_COOLDOWN_MS, { a: [full], b: [full], c: [room] }), "c", "after the 30 minutes");
+  assert.equal(at(NOW + 3 * HOUR, { a: [full], b: [full], c: [room] }), "c", "the clock was set back since");
 });
 
 test("a refusal whose reset is past by this host's clock holds for ten minutes, whatever other windows' resets are ahead: the account has no room", () => {
@@ -1304,6 +1305,9 @@ test("a refusal whose reset is past by this host's clock holds for ten minutes, 
     kind: "none",
     firstFree: { name: "a", at: NOW + 10 * MINUTE },
   });
+  // The answer does not say which window refused, and one's reset is past: that may be the one.
+  const unnamed: Reading = { ...refused, fiveHour: { used: 0.9, resetsAt: NOW - 30_000 } };
+  assert.equal(limitedUntil(unnamed, NOW), NOW + 10 * MINUTE);
   // A window that refused and is still to end counts as before.
   const week: Reading = { ...refused, week: { used: 1, resetsAt: NOW + 3 * DAY, rejected: true } };
   assert.equal(limitedUntil(week, NOW), NOW + 3 * DAY);
