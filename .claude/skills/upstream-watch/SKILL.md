@@ -64,7 +64,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   on that read answering within it,
   and one that does not counts as unreadable (sessions it could not look for may stay until they expire). The settings documents' RPCs are
   Paseo's: no plugin code runs for them; `paseo.workspaces.ref(…).refresh/setMetadata/archive`;
-  `paseo.agents.ref(…).refresh/reload/send/setMetadata/archive` and `.timeline.refetch`; `paseo.agents.list/create`
+  `paseo.agents.ref(…).refresh/reload/send/setMetadata/archive`, `.timeline.refetch` and `.backgroundWork.list`; `paseo.agents.list/create`
   (of a create only the agent's ID is used); `paseo.projects.list`; `paseo.workspaces.list`; `paseo.providers.snapshot` (the calls in
   `PASEO_CALLS`, `server/stop.ts`; the Switchboard part's reads and their results in `server/switchboard/reads.ts`:
   the agent list's paging, sorting and filters, a timeline page's `hasOlder`, `turnId` and `error`, a placement's
@@ -366,6 +366,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   message to the agent. A reload that closes the agent on success, a close.after sent after the
   reload's error, an agent's lifecycle steps no longer run one after another, or `send` answering before the turn's
   `agent.turn.before` is a finding.
+- **Paseo, a chat's process after a plugin was loaded again** (`server/agent-reopen.ts`, invariant S11, as of 0.22.4):
+  before a chat's next message Paseo runs the open hook again with the reason `refresh`, and reopens the chat when the
+  answer differs, but not while its process has background work or a subagent (`reloadStalePluginSession`,
+  `isPluginSessionIdle`); what the daemon does for the chat does not count (`isDaemonBackgroundWorkItem`: IDs that begin
+  with `heartbeat:` or `daemon:`), and closing a process clears the work it had (premise `reopen-waits-for-background-work`:
+  `packages/server/src/server/agent/agent-manager.ts`, `packages/server/src/server/agent/background-work/index.ts`). A
+  reopening that no longer waits, or other IDs for the daemon's work, is a finding.
 - **Paseo, scheduled runs** (the Switchboard part's stage 1: `server/switchboard/run-decision.ts`, `stage1.ts`,
   `writes.ts`; its reads in `reads.ts`): `agent.turn.after` with the agent's `background`, `parentAgentId` and
   `metadata`, the `turnId` and `outcome.kind` (anything but `completed` keeps a run); the labels Paseo gives a
@@ -483,7 +490,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `PluginHookPayload`, `PluginHookResult`, `PluginHookEvents`, `PluginHookContext`, `PluginHandlerContext`,
   `PluginServerContext`, `PluginNotificationSend`, `hook.cancel` (the request's cancel), `saveError`, `reset(` and
   `scope: "device"`. For the agent and workspace calls and the Switchboard part's reads: `reload(`, `archive(`,
-  `pageInfo`, `nextCursor`, `includeBackground`, `wholeTurns` and `projectId`. For the data folder and the stop:
+  `pageInfo`, `nextCursor`, `includeBackground`, `wholeTurns` and `projectId`; for a chat's process after a plugin was
+  loaded again also `backgroundWork`. For the data folder and the stop:
   `plugin-data`, `dataDir`, `SIGTERM` and `shutdown`. For the usage source: `UsageReport`, `UsageWindow`,
   `UsageDetail`, `UsageAccount` and `UsageScope`. For the client hooks and UI components the tabs use: `useRpc`,
   `useWorkspace`, `useToast`, `SettingsAction`, `SettingsCard`, `SettingsSection`, `WorkspaceRowBadge`,

@@ -408,11 +408,14 @@ reloads: it does not start their process again. Claude's chats are not reloaded,
 reload reads the whole conversation anew ([Limits](../limits.md#paseos-reload)). The one exception is a process from
 before the plugin was loaded, which nothing else reaches:
 Once the plugin was loaded again, Paseo asks for a chat's variables before its next message, but keeps the process while
-something runs in the background. Its session ended with the plugin's stop. The plugin knows of no such process: it looks at the
-chat every `OLDER_LOOK_MS` (20 s) from Paseo's question on until a process has asked for its variables (S13), and
-background work without such a question tells of an older process. That chat then counts as one that needs a restart. Nothing
-ends it by itself, as Paseo reopens it with the first message after the background work; *Reopen Agents* reloads it.
-A subagent that runs on alone is not in Paseo's list of background work, so such a chat does not count.
+something runs in the background. Its session ended with the plugin's stop. The plugin has no connection to such a process.
+Background work of a chat no process of which has asked for its variables since (S13) tells of it, as a new process has none
+before it asks. So `OLDER_LOOK_MS` (20 s) after Paseo's question, also after one the plugin refused, it reads Paseo's list of
+the chat's background work, and again every 20 s for as long as something is there. What Paseo's daemon does for the chat (a
+heartbeat, a watch on a pull request) outlives the process and does not count. Until then the chat counts as one that needs a
+restart, while its project has services assigned. Nothing ends the process by itself, as Paseo reopens the chat with the first
+message after the background work, as Paseo 0.22.4 does (premise `reopen-waits-for-background-work`); *Reopen Agents* reloads
+it. A subagent that runs on alone is not in that list, so such a chat does not count.
 Without a session to be had the agent stays as it is, and it is tried again after 5 minutes; so is a reload that failed.
 That also holds when a service is assigned or taken away while the session is fetched, as the agent's next start then
 waits for another one.
@@ -435,8 +438,13 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
   with no reload and no failure in the chat, and the next message starts one that works", "S11: a chat at work keeps its
   process; Reopen Agents ends it at once, and it is no reload either"
 - In `test/rejected-sessions.test.ts`, with a stand-in for the process: "S11: a chat that goes on with its process from
-  before the plugin was loaded again counts as one that needs a restart, until it has another", "S11: no chat counts as
-  one with an older process whose process asked, or that nothing shows to have one"
+  before the plugin was loaded again counts as one that needs a restart, until it has another", "S11: a chat no longer
+  counts as one with an older process once nothing runs in its background: its next message opens it anew", "S11: no chat
+  counts as one with an older process that nothing shows to have one, and it is looked at no more", "S11: a chat with an
+  older process counts as one that needs a restart also when Paseo's question found no session (${onFailure})", "S11: a
+  change of the services right after Paseo's question does not hide a chat with an older process, and without services none
+  counts", "S11: Reopen Agents reloads a chat with an older process also before it is known as one", "S11: a look for an
+  older process that was under way while the chat was opened again says nothing of it"
 
 ### S12
 

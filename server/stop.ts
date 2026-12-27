@@ -125,13 +125,14 @@ type PaseoApi = PluginHookContext["paseo"];
 /**
  * The calls of Paseo's API the plugin makes, each named a read (changes nothing, never refused) or a
  * change (refused once the stop has begun), by the handle they are made on: `agents`, `workspaces`, `projects`,
- * `providers` and `config` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` of an agent's
- * `timeline`. A call not listed here cannot be made from plugin code.
+ * `providers` and `config` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` and `agentBackgroundWork`
+ * of an agent's `timeline` and `backgroundWork`. A call not listed here cannot be made from plugin code.
  */
 export const PASEO_CALLS = {
   agents: { list: "read", create: "change" },
   agent: { refresh: "read", reload: "change", send: "change", setMetadata: "change", archive: "change" },
   agentTimeline: { refetch: "read" },
+  agentBackgroundWork: { list: "read" },
   workspace: { refresh: "read", setMetadata: "change", archive: "change" },
   workspaces: { list: "read" },
   projects: { list: "read" },
@@ -142,7 +143,11 @@ export const PASEO_CALLS = {
 type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
 type WorkspaceCalls = Pick<ReturnType<PaseoApi["workspaces"]["ref"]>, keyof typeof PASEO_CALLS.workspace>;
 type AgentTimelineCalls = Pick<AgentHandle["timeline"], keyof typeof PASEO_CALLS.agentTimeline>;
-type AgentCalls = Pick<AgentHandle, keyof typeof PASEO_CALLS.agent> & { readonly timeline: AgentTimelineCalls };
+type AgentBackgroundWorkCalls = Pick<AgentHandle["backgroundWork"], keyof typeof PASEO_CALLS.agentBackgroundWork>;
+type AgentCalls = Pick<AgentHandle, keyof typeof PASEO_CALLS.agent> & {
+  readonly timeline: AgentTimelineCalls;
+  readonly backgroundWork: AgentBackgroundWorkCalls;
+};
 type WorkspaceListOptions = Omit<NonNullable<Parameters<PaseoApi["workspaces"]["list"]>[0]>, "subscribe">;
 type AgentListOptions = Omit<NonNullable<Parameters<PaseoApi["agents"]["list"]>[0]>, "subscribe">;
 
@@ -650,6 +655,10 @@ export class PluginStop implements Landing {
           return {
             ...(wrap(handle, PASEO_CALLS.agent) as unknown as Pick<AgentHandle, keyof typeof PASEO_CALLS.agent>),
             timeline: wrap(handle.timeline, PASEO_CALLS.agentTimeline) as unknown as AgentTimelineCalls,
+            backgroundWork: wrap(
+              handle.backgroundWork,
+              PASEO_CALLS.agentBackgroundWork,
+            ) as unknown as AgentBackgroundWorkCalls,
           };
         },
         list: (options) => agents.list(options),

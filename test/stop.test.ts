@@ -1211,6 +1211,7 @@ async function assertChangesRefuse({ h, host, paseo }: Awaited<ReturnType<typeof
     agents: paseo.agents,
     agent,
     agentTimeline: agent.timeline,
+    agentBackgroundWork: agent.backgroundWork,
     workspace: paseo.workspaces.ref("ws-a"),
     workspaces: paseo.workspaces,
     projects: paseo.projects,

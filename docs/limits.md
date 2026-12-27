@@ -26,8 +26,8 @@
 - A plugin reload (also an update) or daemon restart ends all sessions. Paseo then reopens a chat before its next
   message with a new session; a running step is not interrupted. While something the chat started still runs in the
   background, such as a server or a subagent, Paseo doesn't reopen it, as that would end it too: the chat goes on
-  without access, and gets it back with the first message after that has ended. From its next message on, *Agentbox* in the workspace
-  shows *Restart needed* for it, but not while only a subagent runs. *Reopen Agents* there doesn't wait: Paseo then
+  without access, and gets it back with the first message after that has ended. Within half a minute of its next message *Agentbox* in the
+  workspace shows *Restart needed* for it, but not while only a subagent runs. *Reopen Agents* there doesn't wait: Paseo then
   reloads the chat (above), which ends what runs in the background.
 - The plugin sets `http.<address>.sslCAInfo` for Git, not `http.proxySSLCAInfo`. An `https://` proxy therefore
   needs a certificate the agent's system already trusts.

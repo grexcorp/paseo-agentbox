@@ -464,7 +464,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     paseo: () => stop.paseoSeen,
     waiting: () => manager.agentsToReopen(),
     forget: (agentId) => manager.untrackAgent(agentId),
-    hasOlder: (agentId) => manager.agentHasOlder(agentId),
+    forgetOpen: (agentId) => manager.untrackAgent(agentId, null),
+    noteOlder: (agentId, projectId) => manager.noteOlder(agentId, projectId),
+    projectOf: async (paseo, workspaceId) => {
+      const { projectId, untrusted } = await resolveWorkspace(paseo, workspaceId);
+      return untrusted ? null : projectId;
+    },
     starts: agentStarts,
     ready: (projectId) => underStartLimit((lease) => manager.ready(projectId, lease)),
     now,
@@ -860,9 +865,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.addHook(
     "agent.open.before",
     async ({ request }, { paseo, deadline }) => {
-      const opened = await launches.prepare("agent.open.before", request, paseo, deadline);
-      if (request.reason === "refresh" && request.purpose !== "history") reopener.watch(request.agentId);
-      return opened;
+      try {
+        return await launches.prepare("agent.open.before", request, paseo, deadline);
+      } finally {
+        // Also when it is refused: the chat then goes on with the process it has.
+        if (request.reason === "refresh" && request.purpose !== "history" && request.workspaceId)
+          reopener.watch(request.agentId, request.workspaceId);
+      }
     },
     { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS), closedWhenStopped },
   );

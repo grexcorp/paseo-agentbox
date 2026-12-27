@@ -93,8 +93,11 @@ export interface FakeAgent {
   lifecycle?: "initializing" | "error" | "closed";
   /** When Paseo created the agent; a fixed time a day before the tests' `NOW` unless set. */
   createdAt?: string;
-  /** What the snapshot says of its background work (its heartbeats counted in); none unless set. */
-  backgroundWork?: { count: number; heartbeatCount?: number };
+  /**
+   * What the snapshot says of its background work, its heartbeats and what else Paseo's daemon does for it counted in;
+   * none unless set. `daemonCount` is how many of the rest are the daemon's, which only their list tells.
+   */
+  backgroundWork?: { count: number; heartbeatCount?: number; daemonCount?: number };
   /** Another turn follows the last by itself. */
   nextTurnPending?: boolean;
   /** Messages Paseo queued behind the running turn or an open permission, not yet delivered. */
@@ -392,7 +395,7 @@ export function createHost() {
       currentModeId: null,
       availableModes: [],
       pendingPermissions: a.pendingPermissions,
-      ...(a.backgroundWork ? { backgroundWork: { ...a.backgroundWork } } : {}),
+      ...(a.backgroundWork ? { backgroundWork: { ...a.backgroundWork, daemonCount: undefined } } : {}),
       ...(a.nextTurnPending ? { nextTurnPending: true } : {}),
       persistence: null,
       title: a.title,
@@ -541,6 +544,24 @@ export function createHost() {
         if (queued && busy) (a.queued ??= []).push(text);
         else if (a.timeline !== "unreadable") a.timeline.push(prompt(text));
         completed.add(call);
+      },
+      backgroundWork: {
+        /** As Paseo 0.22.4 (agent/background-work/index.js): the daemon's items have IDs of their own namespaces. */
+        async list() {
+          await take({ op: "agentBackgroundWork.list", id });
+          const { count = 0, heartbeatCount = 0, daemonCount = 0 } = known(id).backgroundWork ?? {};
+          return Array.from({ length: count }, (_, i) => ({
+            id:
+              i < heartbeatCount
+                ? `heartbeat:${i}`
+                : i < heartbeatCount + daemonCount
+                  ? `daemon:change-request-watch:${i}`
+                  : `task-${i}`,
+            kind: "shell",
+            description: "background work",
+            startedAt: "2026-12-04T08:00:00.000Z",
+          }));
+        },
       },
       timeline: {
         async refetch(options: { direction?: string; limit?: number; wholeTurns?: boolean } = {}) {

@@ -20,7 +20,7 @@ const CHANGE_MS = 60_000;
 export const REOPEN_AGAIN_MS = 5 * 60_000;
 /** From a session's end, or a turn's, to the look at its agents: Paseo settles the turn, and changes come together. */
 export const REOPEN_SOON_MS = 1_000;
-/** From Paseo's question for a chat it has open to the look whether its process stayed, and from each to the next. */
+/** From Paseo's question for a chat it has open to the look whether its process stayed, and then between two looks. */
 export const OLDER_LOOK_MS = 20_000;
 
 type AgentSnapshot = NonNullable<Awaited<ReturnType<ReturnType<PaseoCalls["agents"]["ref"]>["refresh"]>>>["agent"];
@@ -32,20 +32,23 @@ type AgentSnapshot = NonNullable<Awaited<ReturnType<ReturnType<PaseoCalls["agent
  * nothing would tell of them. Paseo's own look after idle agents, which knows them, ends its process after an hour.
  */
 export function busy(agent: AgentSnapshot): boolean {
+  const work = agent.backgroundWork;
   return (
     agent.background === true ||
     (agent.status !== "idle" && agent.status !== "error") ||
     Boolean(agent.activeTurn) ||
     agent.nextTurnPending === true ||
     agent.pendingPermissions.length > 0 ||
-    worksInBackground(agent)
+    (work !== undefined && work.count > (work.heartbeatCount ?? 0))
   );
 }
 
-/** Whether something the agent's process started runs in the background. */
-function worksInBackground({ backgroundWork: work }: AgentSnapshot): boolean {
-  return work !== undefined && work.count > (work.heartbeatCount ?? 0);
-}
+/**
+ * Whether an item of an agent's background work is Paseo's daemon's (a heartbeat, a watch on a pull request), not the
+ * process's: as `isDaemonBackgroundWorkItem` of Paseo 0.22.4 tells them. These outlive the process, and don't keep Paseo
+ * from opening the chat anew.
+ */
+const isDaemons = ({ id }: { id: string }): boolean => id.startsWith("heartbeat:") || id.startsWith("daemon:");
 
 /**
  * The states of a workspace in which something may run in it that no agent's snapshot names: a chat's subagent makes it
@@ -59,11 +62,15 @@ export interface AgentReopenerOptions {
   paseo: () => PaseoCalls | null;
   /** The agents to open again, as of now (`SessionManager.agentsToReopen`). */
   waiting: () => AgentToReopen[];
-  /** Forgets the session of an agent that has no process, or that Paseo no longer has open. */
+  /** Forgets the sessions of an agent that has no process, or that Paseo no longer has open. */
   forget: (agentId: string) => void;
-  /** Notes that the agent's process has a session from before the plugin was loaded; false when it needs none now. */
-  hasOlder: (agentId: string) => boolean;
-  starts: Pick<AgentStarts, "way" | "end" | "silent" | "keepsOlder">;
+  /** Forgets only the session of the agent's open. */
+  forgetOpen: (agentId: string) => void;
+  /** Notes that the agent, of the project, goes on with a process from before the plugin was loaded; null, that it doesn't. */
+  noteOlder: (agentId: string, projectId: string | null) => void;
+  /** The project whose sessions the agents of a workspace get; null when they get none. */
+  projectOf: (paseo: PaseoCalls, workspaceId: string) => Promise<string | null>;
+  starts: Pick<AgentStarts, "way" | "end" | "silent">;
   /** Makes sure the project has a session to give its agents, or none assigned any more. */
   ready: (projectId: string) => Promise<void>;
   now: () => number;
@@ -77,7 +84,7 @@ export class AgentReopener {
   private planned = false;
   /** Until when a project or an agent is left alone after a failure. */
   private readonly notBefore = new Map<string, number>();
-  /** The agents whose process may have stayed (`watch`), each with what cancels its next look. */
+  /** The agents with a look ahead whether their process stayed (`watch`), each with what cancels it. */
   private readonly watched = new Map<string, () => void>();
 
   constructor(private readonly options: AgentReopenerOptions) {}
@@ -96,31 +103,51 @@ export class AgentReopener {
   /**
    * Paseo asked for the variables of a chat it has open. After the plugin was loaded again it does so before the chat's
    * next message, and starts another process with them, but not while something runs in the background: then the chat
-   * goes on with its old one, whose session ended with the plugin's stop, and which the plugin knows nothing of. The
-   * proof is background work of an agent no process of which has asked: a new process has none before its question.
+   * goes on with its old one, whose session ended with the plugin's stop, and which the plugin knows nothing of
+   * (`worksUnknown`). It is looked at for as long as that holds. When the work ends, Paseo opens the chat anew with its
+   * next message.
    */
-  watch(agentId: string): void {
+  watch(agentId: string, workspaceId: string): void {
     const { lifetime } = this.options;
     this.watched.get(agentId)?.();
     const cancel = lifetime.later(OLDER_LOOK_MS, () => {
       this.watched.delete(agentId);
-      lifetime.background(() => this.look(agentId));
+      lifetime.background(() => this.look(agentId, workspaceId));
     });
     this.watched.set(agentId, cancel);
   }
 
-  private async look(agentId: string): Promise<void> {
-    const { hasOlder, lifetime, starts } = this.options;
+  private async look(agentId: string, workspaceId: string): Promise<void> {
+    const { lifetime, noteOlder, projectOf } = this.options;
     const paseo = this.options.paseo();
-    if (!paseo || !starts.silent(agentId)) return;
-    const read = await lifetime
-      .within(LOOK_MS, paseo.agents.ref(agentId).refresh(), { resolve: "late" as const })
-      .catch(() => "failed" as const);
-    if (!read || !starts.silent(agentId)) return;
-    if (typeof read === "string" || !worksInBackground(read.agent)) {
-      // Asked about again meanwhile, it has its next look.
-      if (!this.watched.has(agentId)) this.watch(agentId);
-    } else if (hasOlder(agentId)) starts.keepsOlder(agentId);
+    if (!paseo) return;
+    const late = { reject: () => new Error("not answered in time") };
+    let older = true;
+    try {
+      older = await this.worksUnknown(paseo, agentId);
+      const projectId = older ? await lifetime.within(LOOK_MS, projectOf(paseo, workspaceId), late) : null;
+      // Asked about again meanwhile, it has its next look, which tells.
+      if (this.watched.has(agentId)) return;
+      // It may have asked while its project was read.
+      older &&= this.options.starts.silent(agentId);
+      noteOlder(agentId, older ? projectId : null);
+    } catch {
+      // Not read: what is noted stays, and the next look tells.
+    }
+    if (older && !this.watched.has(agentId)) this.watch(agentId, workspaceId);
+  }
+
+  /**
+   * Whether the agent has a process the plugin knows nothing of: something runs in its background though no process has
+   * asked since its last open, and a new one has nothing there before it asked. Throws when it cannot be read.
+   */
+  private async worksUnknown(paseo: PaseoCalls, agentId: string): Promise<boolean> {
+    const { lifetime, starts } = this.options;
+    if (!starts.silent(agentId)) return false;
+    const items = await lifetime.within(LOOK_MS, paseo.agents.ref(agentId).backgroundWork.list(), {
+      reject: () => new Error("not answered in time"),
+    });
+    return starts.silent(agentId) && items.some((item) => !isDaemons(item));
   }
 
   /**
@@ -128,11 +155,14 @@ export class AgentReopener {
    * nothing, as its next start asks.
    */
   async changeOver(paseo: PaseoCalls, agentId: string): Promise<void> {
-    const { forget, starts } = this.options;
+    const { forget, noteOlder, starts } = this.options;
     const way = starts.way(agentId);
-    if (way === "asks") forget(agentId);
-    else if (way === "end") await starts.end(agentId);
-    else await paseo.agents.ref(agentId).reload();
+    if (way === "end") await starts.end(agentId);
+    else if (way === "asks" && !(await this.worksUnknown(paseo, agentId))) forget(agentId);
+    else {
+      await paseo.agents.ref(agentId).reload();
+      noteOlder(agentId, null);
+    }
   }
 
   /** A round now, in the background: every waiting agent that rests gets another session, one after another. */
@@ -165,7 +195,8 @@ export class AgentReopener {
     for (const { projectId, agentId, why } of waiting()) {
       if (lifetime.begun) return;
       if (this.options.starts.way(agentId) === "asks") {
-        this.options.forget(agentId);
+        // Its next process asks. Whether it has one that never will is for `look`.
+        this.options.forgetOpen(agentId);
         continue;
       }
       if (this.notBefore.has(projectId) || this.notBefore.has(agentId)) continue;
