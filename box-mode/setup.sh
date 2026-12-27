@@ -919,18 +919,18 @@ $2
     beside_free=${free##*[!0-9]}
     free=${free%%[!0-9]*}
     # What `on` writes after the copy, and the way back, need some room too.
-    spare=$((64 * 1024 * 1024))
+    spare=$((32 * 1024 * 1024))
     [ $((size + spare)) -lt "$free" ] ||
-      no "there is no room for a copy of PASEO_HOME $home ($size bytes, and 64 MiB to spare) in $lib ($free bytes free)"
+      no "there is no room for a copy of PASEO_HOME $home ($size bytes, and 32 MiB to spare) in $lib ($free bytes free)"
     # `off` puts that copy back by a rename only within one mount. Else it copies it beside PASEO_HOME first, and refuses
     # without the room: said now, while there is no box mode to go back from.
     if ! linked_folders "$path" "$above"; then
       if [ "$beside_free" = "$free" ] || [ "$(stat -f -c %i -- "$path")" = "$(stat -f -c %i -- "$above")" ]; then
         [ $((size * 2 + spare)) -lt "$free" ] ||
-          no "there is no room for two copies of PASEO_HOME $home ($size bytes each, and 64 MiB to spare; $free bytes free), one in $lib and the one off puts back beside it"
+          no "there is no room for two copies of PASEO_HOME $home ($size bytes each, and 32 MiB to spare; $free bytes free), one in $lib and the one off puts back beside it"
       else
         [ $((size + spare)) -lt "$beside_free" ] ||
-          no "there is no room beside PASEO_HOME $home for a copy of it ($size bytes, and 64 MiB to spare; $beside_free bytes free), which off needs to put it back, as it lies on another file system than $lib"
+          no "there is no room beside PASEO_HOME $home for a copy of it ($size bytes, and 32 MiB to spare; $beside_free bytes free), which off needs to put it back, as it lies on another file system than $lib"
       fi
     fi
     # Nor a data root in PASEO_HOME: `off` hands PASEO_HOME back to you, all of it, and would take that root from the boxes.

@@ -267,7 +267,8 @@ test("setup B189: off without the room for the copy beside PASEO_HOME refuses, n
       .calls()
       .slice(calls)
       .filter((call) => call.startsWith("systemctl")),
-    [],
+    // Read alone: whether this shell reaches the user's systemd.
+    ["systemctl --user show-environment"],
   );
 });
 

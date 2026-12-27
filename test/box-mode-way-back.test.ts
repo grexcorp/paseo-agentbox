@@ -173,7 +173,7 @@ function dfSays(m: Machine, disks: [path: string, name: string, free: number][])
   );
 }
 /** What `on` leaves free beside a copy of PASEO_HOME. */
-const SPARE = 64 * 1024 * 1024;
+const SPARE = 32 * 1024 * 1024;
 
 test("setup: on refuses without some room left once PASEO_HOME is copied, which its last steps and the way back need", () => {
   const m = machine();
@@ -199,7 +199,7 @@ test("setup: on refuses without the room beside a PASEO_HOME on another disk tha
   assert.equal(on.status, REFUSED);
   assert.match(
     on.stderr,
-    /^Box mode setup: there is no room beside PASEO_HOME \S+ for a copy of it \(\d+ bytes, and 64 MiB to spare; 10 bytes free\), which off needs to put it back, as it lies on another file system than \S+; nothing was changed\.$/m,
+    /^Box mode setup: there is no room beside PASEO_HOME \S+ for a copy of it \(\d+ bytes, and 32 MiB to spare; 10 bytes free\), which off needs to put it back, as it lies on another file system than \S+; nothing was changed\.$/m,
   );
   assert.equal(existsSync(libDir(m)), false);
 });
@@ -233,7 +233,7 @@ exec /bin/ln "$@"
   assert.equal(on.status, REFUSED);
   assert.match(
     on.stderr,
-    /^Box mode setup: there is no room for two copies of PASEO_HOME \S+ \(\d+ bytes each, and 64 MiB to spare; \d+ bytes free\), one in \S+ and the one off puts back beside it; nothing was changed\.$/m,
+    /^Box mode setup: there is no room for two copies of PASEO_HOME \S+ \(\d+ bytes each, and 32 MiB to spare; \d+ bytes free\), one in \S+ and the one off puts back beside it; nothing was changed\.$/m,
   );
 });
 

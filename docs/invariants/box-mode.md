@@ -508,7 +508,7 @@ before it moves `PASEO_HOME`; one that does not stop is named as left to do by `
 back also where its file is a link, which its `disable` takes away: `on` notes where it led to. `on`, `off` and `update`
 refuse in a shell that does not reach the user's systemd, and `off` while the old unit is gone, each before it changes
 anything. An old unit that systemd does not enable again is started all the same, and `off` says so. A part of the copy left by an `on` that ran out of room goes first on the way back, as every later step may
-need that room. `on` refuses without 64 MiB to spare beside that copy, and when `PASEO_HOME` lies in another mount than
+need that room. `on` refuses without 32 MiB to spare beside that copy, and when `PASEO_HOME` lies in another mount than
 LIB, a bind mount too, and there is no room for the copy beside it either, which `off` needs. While the network guard is on, which only root ends, `off` leaves its script in LIB and
 names the command. `on` refuses an old
 unit that runs more than the daemon: each process in its cgroup must be the supervisor `PASEO_HOME/paseo.pid` names, run

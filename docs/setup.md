@@ -1182,7 +1182,7 @@ through a second path such as a bind mount (it compares device and inode), or a 
 user namespace (`podman unshare`) cannot read a file or folder in `PASEO_HOME` (or pass a folder), or the namespace
 does not know its owner or group, naming it (`on` copies it whole, with every owner, only after the old unit stopped;
 the home of a built-in box, which is the box's user's, is no obstacle); when the file
-system of `~/.local/lib/paseo-box` has no room for a copy of `PASEO_HOME` and 64 MiB to spare, or the one `PASEO_HOME`
+system of `~/.local/lib/paseo-box` has no room for a copy of `PASEO_HOME` and 32 MiB to spare, or the one `PASEO_HOME`
 lies on has none for a second copy, where that is another file system or mount (a bind mount too): `off` needs it
 there; when the folder of `node` or of `paseo`, or one above it, is not root's or yours alone to write (they go on the
 daemon's `PATH`, and the plugin's program check would refuse every start: GitHub's runners keep `node` below `/opt`,
