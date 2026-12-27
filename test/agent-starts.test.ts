@@ -7,9 +7,10 @@ import { createServer } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { ClaudeAgentClient } from "../node_modules/@getpaseo/server/dist/server/server/agent/providers/claude/agent.js";
-import { SLOW_START_MS, STARTS_KEY, STARTS_SOCKET, UNKNOWN_START } from "../server/agent-starts";
+import { AgentStarts, SLOW_START_MS, STARTS_KEY, STARTS_SOCKET, UNKNOWN_START } from "../server/agent-starts";
 import { OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { forgetRefusedLogins } from "../server/infisical";
+import { Lifetime } from "../server/lifetime";
 import { OWN_STARTER_SENTENCES, TICKET_ENV } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
 import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
@@ -386,6 +387,21 @@ test("S13: a chat whose open took all the time it has asks at its later starts a
   assert.equal(clock.now() - from, OPEN_ACCOUNT_MS);
   assert.ok((await opening).wrap.includes("--ask"));
   assert.ok((await opening).env[TICKET_ENV]);
+});
+
+test("S13: a plugin that stops while it begins to serve the socket leaves the place to the next one", async () => {
+  const dir = tempDir("av-starts-");
+  const lifetime = new Lifetime();
+  const writes: Array<() => void> = [];
+  const write = () => new Promise<void>((resolve) => void writes.push(resolve));
+  const starts = new AgentStarts({ lifetime, data: { dir, write }, ended: () => undefined, log: () => undefined });
+  const serving = starts.serve();
+  await until(() => writes.length === 1, "the key is being kept");
+  lifetime.begin();
+  nth(writes, 0)();
+  await serving;
+  assert.ok(!existsSync(join(dir, STARTS_SOCKET)));
+  assert.equal(starts.hold({ agentId: "a1", startsAgain: true, variables: async () => ({}) }), null);
 });
 
 test("S13: where the socket cannot be served, chats start with the session of their open, and a new one takes Paseo's reload", async () => {

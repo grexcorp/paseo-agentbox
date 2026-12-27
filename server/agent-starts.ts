@@ -166,7 +166,10 @@ export class AgentStarts {
     this.server = server;
     try {
       const key = await this.key();
+      // The stop closed the server before it listened: the place is the next plugin's.
+      if (this.lifetime.begun) return;
       await serveAt(server, socket);
+      if (this.lifetime.begun) return void server.close();
       server.on("error", (error) => log(logLine`the socket of the agents' starts failed: ${failure(error)}`));
       this.at = { socket, key };
     } catch (error) {
