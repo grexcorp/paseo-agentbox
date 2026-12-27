@@ -221,17 +221,17 @@ A request needs the service token (`Authorization: Bearer …`, added by Agent V
 - `POST /reply` `{ "text": "…", "done": true }`, from that started agent only: the reply goes into the agent that sent
   the message once its running turn has ended, framed the same way. Up to 5 replies within 7 days, while the route is
   still allowed and that agent is still in the sending project. `done` (optional, `true` or `false`) marks its work
-  done for archive when done, once the reply went out. Answer: `202`, also when the sending agent was archived meanwhile
-  (the reply is then dropped and logged); `504` when Paseo does not confirm it within 30 seconds: it may still arrive,
-  so the agent is told not to send it again.
+  done for archive when done, unless the reply was refused. Answer: `202`, also when the sending agent was archived meanwhile
+  (the reply is then dropped and logged); `504` when Paseo does not confirm it within 30 seconds, or the connection to
+  Paseo is lost meanwhile: it may still arrive, so the agent is told not to send it again.
 
 ### Archive when done
 
 With *Archive when done* on for a route (off by default), the message tells the started agent to add `"done": true`
 to its last reply; once it has, its next completed turn archives it, so its process ends and it no longer keeps the
 target project's container busy. An agent that never says it is done stays open, and so does one whose turn failed
-or was canceled, or whose last reply did not go out (any answer but `202`). This is decided when the turn ends, on the
-agent and the settings as they are then. An archived
+or was canceled, or whose reply with `"done": true` was refused (one answered `504` counts, as it is not sent again).
+This is decided when the turn ends, on the agent and the settings as they are then. An archived
 agent stays readable; opened again, it may still reply within the thread's limits.
 
 ### Threads
@@ -261,7 +261,7 @@ get a `404` from a check made before it is read.
 | `413` | `{"error":"too large"}` | `body-too-large`, a body over 16 KB; `text-too-large`, a message's or a reply's text over 4096 bytes |
 | `429` | `{"error":"too many requests"}` | `rate-limited`, over the project's requests per hour; `over-cap`, a schedule at the project's cap |
 | `503` | `{"error":"unavailable"}` | `no-paseo-api`: any request, whatever its path, until a hook or a call from Paseo has handed the plugin its handle on Paseo after a start |
-| `504` | `{"error":"may have gone through"}` | no refusal, but no confirmation either: `send-unclear`, a reply Paseo gave no answer to in time; `cli-unclear`, a schedule whose `paseo schedule create` ended without a usable answer |
+| `504` | `{"error":"may have gone through"}` | no refusal, but no confirmation either: `send-unclear`, a reply Paseo gave no answer to in time, or whose connection to Paseo was lost; `cli-unclear`, a schedule whose `paseo schedule create` ended without a usable answer |
 
 ## Schedules set by agents
 

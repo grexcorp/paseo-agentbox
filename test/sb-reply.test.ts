@@ -411,6 +411,27 @@ test("a reply Paseo does not confirm in time may have arrived: the answer is no 
   assert.match(instructionsText("http://127.0.0.1:1", ["Beta"], true, null), / 504 may have worked, do not repeat[,.]/);
 });
 
+test("a reply whose connection to Paseo is lost while it is under way may have arrived: no refusal either; an error Paseo answers is one", async (t) => {
+  for (const [code, expected] of [
+    ["DAEMON_CONNECTION_LOST", [504, "send-unclear"]],
+    ["AGENT_NOT_FOUND", [404, "send-failed"]],
+  ] as const) {
+    const { host, thread, reply } = await ready(t);
+    const holder = await thread();
+    const ref = host.paseo.agents.ref;
+    host.paseo.agents.ref = (id: string) => ({
+      ...ref(id),
+      send: () => Promise.reject(Object.assign(new Error("Connection lost"), { code })),
+    });
+    const [status, reason] = expected;
+    assert.equal((await reply(holder)).status, status, code);
+    assert.ok(
+      host.logs.some((line) => line.includes(`: ${status} (${reason}); error (${code})`)),
+      host.logs.join("\n"),
+    );
+  }
+});
+
 test("when the origin agent cannot be looked up, the answer is the same 404, nothing is used up, and the next reply is served", async (t) => {
   const { host, thread, reply, refusal } = await ready(t);
   const expected = await refusal();

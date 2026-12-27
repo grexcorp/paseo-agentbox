@@ -111,24 +111,27 @@ test("done stays set and is kept in the sealed thread record from the next reply
   assert.deepEqual(archived(host), [holder]);
 });
 
-test("a last answer Paseo refused or did not confirm in time does not mark the work done: the agent stays open and can say it again", async (t) => {
-  for (const [how, status] of [
-    ["fail", 404],
-    ["hang", 504],
-  ] as const) {
-    const { host, port, headers, thread, reply, turnEnds } = await ready(t, undefined, {}, { paseoCreateMs: 100 });
-    const holder = await thread();
-    host[how]["agent.send"] = true;
+test("a last answer Paseo refused does not mark the work done: the agent stays open and can say it again; one not confirmed in time does, as it is not to be sent again", async (t) => {
+  const { host, port, headers, thread, reply, turnEnds } = await ready(t, undefined, {}, { paseoCreateMs: 100 });
+  const last = async (holder: string) => {
     const body = JSON.stringify({ text: "The invoice is fine.", done: true });
-    const answer = await send(port, { path: "/reply", headers: headers(holder), body });
-    assert.equal(answer.status, status, how);
-    host[how]["agent.send"] = false;
-    await turnEnds(holder);
-    assert.deepEqual(archived(host), [], how);
-    await reply(holder, { done: true });
-    await turnEnds(holder);
-    assert.deepEqual(archived(host), [holder], `${how}: sent again`);
-  }
+    return (await send(port, { path: "/reply", headers: headers(holder), body })).status;
+  };
+  const refused = await thread();
+  host.fail["agent.send"] = true;
+  assert.equal(await last(refused), 404);
+  host.fail["agent.send"] = false;
+  await turnEnds(refused);
+  assert.deepEqual(archived(host), []);
+  await reply(refused, { done: true });
+  await turnEnds(refused);
+  assert.deepEqual(archived(host), [refused], "sent again");
+  const unclear = await thread();
+  host.hang["agent.send"] = true;
+  assert.equal(await last(unclear), 504);
+  host.hang["agent.send"] = false;
+  await turnEnds(unclear);
+  assert.deepEqual(archived(host), [refused, unclear]);
 });
 
 test("a last answer to an agent that is archived by then marks the work done all the same", async (t) => {

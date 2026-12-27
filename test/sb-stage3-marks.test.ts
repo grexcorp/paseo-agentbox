@@ -165,7 +165,7 @@ test("a create with an unclear outcome counts toward the cap: in memory before P
   );
   // The CLI gives up; Paseo makes the schedule only after the next `ls` has printed. Its name and
   // prompt are padded: Paseo's CLI trims both (#82, round trip), and the mark still verifies.
-  assert.equal((await create({ ...VALID, name: ` ${VALID.name}\n`, prompt: `${VALID.prompt}\n` })).status, 404);
+  assert.equal((await create({ ...VALID, name: ` ${VALID.name}\n`, prompt: `${VALID.prompt}\n` })).status, 504);
   assert.equal(
     (await create({ ...VALID, cron: "0 18 * * *" })).status,
     429,
@@ -196,7 +196,7 @@ test("a create that fails without Paseo making anything frees its place after tw
     code: 1,
     stderr: JSON.stringify({ error: { code: "SCHEDULE_CREATE_FAILED", message: "x" } }),
   });
-  assert.equal((await create()).status, 404);
+  assert.equal((await create()).status, 504);
   cli.answer("create", { kind: "paseo" });
   assert.equal((await create()).status, 429, "within the window");
   time.advance(2 * CLI_LIMITS.cliMs);
@@ -248,7 +248,7 @@ test("a create Paseo carries out at any later time counts toward the cap once Pa
     { host, runner: paseo.runner },
   );
 
-  assert.equal((await create()).status, 404, "the create the CLI gave up on");
+  assert.equal((await create()).status, 504, "the create the CLI gave up on");
   time.advance(2 * CLI_MS + 1000);
   assert.equal((await create({ ...VALID, cron: "0 18 * * *" })).status, 202, "the place looked free");
   // Now Paseo carries out the first create.
@@ -279,7 +279,7 @@ test("a schedule the owner makes after a failed create, with the same fields, is
     code: 1,
     stderr: JSON.stringify({ error: { code: "SCHEDULE_CREATE_FAILED", message: "daemon unavailable" } }),
   });
-  assert.equal((await create()).status, 404);
+  assert.equal((await create()).status, 504);
   assert.deepEqual(cli.schedules(), [], "Paseo made nothing");
 
   // Two minutes later the owner sets the schedule up in the app, with the request's fields.

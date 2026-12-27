@@ -97,7 +97,7 @@ import {
 } from "./run-decision";
 import {
   detailText,
-  isTimeLimit,
+  mayHaveWorked,
   messageText,
   nonceFor,
   paseoError,
@@ -648,8 +648,8 @@ export async function sendReply(
     );
     return { ok: true, dropped: null };
   } catch (error) {
-    // The reply stays counted: it may have reached Paseo's queue before the error.
-    return failed(began && isTimeLimit(error) ? "send-unclear" : "send-failed", detailText.error(error));
+    // The reply stays counted either way.
+    return failed(began && mayHaveWorked(error) ? "send-unclear" : "send-failed", detailText.error(error));
   }
 }
 

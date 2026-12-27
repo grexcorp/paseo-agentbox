@@ -786,7 +786,7 @@ test("a CLI failure, timeout, flood or unusable output gives 504, a missing exec
       if (answer !== "no-paseo") cli.answer("create", answer);
       const started = Date.now();
       const reply = await create();
-      // Only a CLI that never started leaves Paseo without the create: any other may have made the schedule.
+      // Only of a CLI that never started it is known that Paseo has no such schedule.
       const [status, reason] = answer === "no-paseo" ? [404, "cli-failed"] : [504, "cli-unclear"];
       assert.equal(reply.status, status, what);
       if (status === 404) assert.equal(reply.body, (await identityRefusal(port)).body);

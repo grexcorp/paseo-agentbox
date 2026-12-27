@@ -191,7 +191,9 @@ test("an open thread whose sealed record already counts 3 replies the part never
   assert.equal((await reply("sb-thread-1")).status, 404, "the sixth");
   assert.equal(repliesSent(host), 2);
   const last = recordOf(host, "sb-thread-1");
-  assert.deepEqual({ replies: last.replies, done: last.done }, { replies: 5, done: true });
+  assert.equal(last.replies, 5);
+  const [row] = (await host.rpc(threadsRpc.name, {})).threads as Array<Record<string, any>>;
+  assert.equal(row!.done, true, "by the part's own count: no reply follows that could take it into the record");
   assert.equal(
     last.mac,
     switchboardMac(secret, "sb-thread-1", last),

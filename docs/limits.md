@@ -75,6 +75,8 @@
   this plugin read it.
 - A reply waiting behind a running turn of the agent that sent the message reopens that agent if it was archived
   meanwhile.
+- An agent a message started stays open when its turn ends before its last reply was answered, as when it sends that in the
+  background: archive it by hand.
 - A create of an agent schedule whose outcome is unclear (no usable answer in time) counts toward the project's cap for
   two of the CLI's time limits, then only once Paseo's list shows it. A project can therefore go over its cap until the
   list shows the schedule: when Paseo carries out a create after that time, and when one is under way while the

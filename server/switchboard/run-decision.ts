@@ -224,9 +224,11 @@ function decideOn(
   }
   if (snapshot.pendingPermissions.length > 0) return skip("pending-permission");
   if (typeof stage === "string" && now.state === "archived") return skip("archived");
-  // As in `decideDone`: Paseo sets an agent idle before it reports the turn's end, so anything else means a next turn (a
-  // message queued behind this one, which the timeline shows only once the provider took it) or an error.
-  if (typeof stage === "string" && snapshot.status !== "idle") return skip("busy");
+  // Paseo sets an agent idle before it reports the turn's end, so one at work is in its next turn: for a message queued
+  // behind this one, which the timeline shows only once the provider took it. Not `error`: Paseo ends a completed turn so
+  // when it could not save the chat's history, and its answer stands.
+  if (typeof stage === "string" && (snapshot.status === "running" || snapshot.status === "initializing"))
+    return skip("busy");
   // For `archived`, the timeline is not read again, which holds only while the run is still archived: one opened
   // again is left to the owner, its workspace too.
   if (typeof stage !== "string" && now.state === "open") return skip("opened-again");

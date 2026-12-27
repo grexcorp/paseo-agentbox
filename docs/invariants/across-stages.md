@@ -53,8 +53,8 @@ A thread takes at most 5 replies from the part (SN4), only from its holder, into
 **Test:**
 
 - the request model's I2
-- at the thread record's one owner (SN4): "a counted reply is written into the record and the count; an older record
-  put back is read only as fresh as the count" (`test/sb-thread-state.test.ts`)
+- at the thread record's one owner (SN4): "a counted reply is written into the record and the count, done into the count;
+  an older record put back is read only as fresh as the count" (`test/sb-thread-state.test.ts`)
 
 ### SX3
 
@@ -67,7 +67,8 @@ At every schedule create, the project's agent schedules in Paseo are fewer than 
 ### SX4
 
 Every 404 has the identity refusal's body; 400 only for a malformed body, 413 only for a body or text over its size, 429
-only for a schedule at the cap or a project over the rate limit.
+only for a schedule at the cap or a project over the rate limit, 504 only for a reply or a schedule Paseo was asked for
+without a usable answer.
 
 **Test:**
 

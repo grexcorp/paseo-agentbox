@@ -270,8 +270,13 @@ export const requestError = {
   timeLimit: (ms: number) => new PluginError("TIME_LIMIT", `no answer from Paseo within ${ms} ms`),
 };
 
-/** Whether `error` is a Paseo call's time limit (`requestError.timeLimit`): the call may still have done its work. */
-export const isTimeLimit = (error: unknown): boolean => error instanceof PluginError && error.code === "TIME_LIMIT";
+/**
+ * Whether a Paseo call that failed with `error` may have done its work all the same: it ran over its time limit
+ * (`requestError.timeLimit`) or over Paseo's client's own, or the connection to Paseo was lost while it was under way
+ * (that client then fails every open call with this one code). Any other error is Paseo's answer.
+ */
+export const mayHaveWorked = (error: unknown): boolean =>
+  ["TIME_LIMIT", "DAEMON_REQUEST_TIMEOUT", "DAEMON_CONNECTION_LOST"].includes(errorCode(error) ?? "");
 
 /**
  * Errors from a Paseo answer that reports a failure without rejecting. The answer's own error text

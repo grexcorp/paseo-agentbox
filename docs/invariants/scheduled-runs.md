@@ -21,7 +21,7 @@ itself counts once opened again after its archive): a run whose first answer's f
 case, ASCII whitespace, one trailing full stop) and nothing else.
 Background agents, subagents, runs of schedules not enabled, runs already marked, runs that failed, were canceled, wait
 on a permission, are archived, have more than one turn or work on their next one already (Paseo's timeline shows a
-message queued behind the first turn only later) are never archived; settings or Paseo that cannot be read allow
+message queued behind the first turn only later; such a run gets no push either) are never archived; settings or Paseo that cannot be read allow
 nothing.
 Your files on disk are never touched.
 

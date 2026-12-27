@@ -171,8 +171,8 @@ async function message(
  * message started can reply on its thread. The reply is counted before anything is sent, then goes into the thread's
  * origin agent. Runs inside the sending project's queue: the record is read there, and only a holder placed in the
  * record's target project gets past its decision, so every reply on one thread runs in that one project's queue, one
- * after another. `done` marks the holder's work done once the reply was sent, or dropped: an answer Paseo refused reached
- * nobody, and its agent has to stay open to give it again.
+ * after another. `done` marks the holder's work done once the reply was sent, dropped, or not confirmed (the agent is told
+ * not to send it again): an answer Paseo refused reached nobody, and its agent has to stay open to give it again.
  */
 async function reply(ctx: RequestContext, subject: RequestSubject, text: string, done: boolean): Promise<Answered> {
   const counted = await countReply(ctx);
@@ -180,17 +180,17 @@ async function reply(ctx: RequestContext, subject: RequestSubject, text: string,
   if (!counted.ok) return counted;
   const record = counted.counted;
   // The origin agent was archived or is gone: the reply is counted and dropped.
-  let dropped = counted.origin.state === "open" ? null : counted.origin.state;
-  if (dropped === null) {
-    // Refused here, the reply stays counted, as after a failed send.
-    const sent = await sendReply(ctx, record, text);
-    if (!sent.ok) return sent;
-    dropped = sent.dropped;
-  }
-  const discarded = dropped === null ? null : detailText.discarded(record.fromAgent, dropped);
+  const sent =
+    counted.origin.state === "open"
+      ? await sendReply(ctx, record, text)
+      : { ok: true as const, dropped: counted.origin.state };
+  // Refused here, the reply stays counted, as after a failed send.
+  if (!sent.ok && sent.reason !== "send-unclear") return sent;
   const unmarked = done
     ? await ctx.threads.markDone(counted.thread, record, () => ctx.clock()).then(() => null, detailText.notMarkedDone)
     : null;
+  if (!sent.ok) return { ...sent, detail: detailText.joined([sent.detail, unmarked]) };
+  const discarded = sent.dropped === null ? null : detailText.discarded(record.fromAgent, sent.dropped);
   return answered(RESPONSES.replied, detailText.joined([discarded, unmarked]));
 }
 

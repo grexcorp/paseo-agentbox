@@ -252,6 +252,16 @@ test("row 4 (blocker): a run whose next turn runs already, for a message queued 
   assertSkipped(host);
 });
 
+test("a run whose answer stands though Paseo could not save its chat's history (status error) is tidied up as any other", async (t) => {
+  const host = await start(t);
+  const run = addRun(host, { lifecycle: "error" });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assert.deepEqual(
+    host.ops("agent.archive").map((c) => c.id),
+    [run.id],
+  );
+});
+
 test("row 4: an archived run is only marked", async (t) => {
   const host = await start(t);
   const run = addRun(host, { archivedAt: "2026-12-04T08:20:00.000Z" });
