@@ -110,7 +110,8 @@ case "$2" in
   enable)
     # A daemon that does not run (daemon-down) does once box mode's units are started.
     case "$*" in *paseo-box-daemon.service*) rm -f -- '${join(dir, "daemon-down")}' ;; esac
-    case "$*" in *'${OLD_UNIT}'*) [ ! -e '${join(dir, "old-fails")}' ] ;; esac ;;
+    case "$*" in *'${OLD_UNIT}'*) [ ! -e '${join(dir, "enable-fails")}' ] ;; esac ;;
+  start) case "$*" in *'${OLD_UNIT}'*) [ ! -e '${join(dir, "old-fails")}' ] ;; esac ;;
   *) exit 0 ;;
 esac
 `,

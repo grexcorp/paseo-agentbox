@@ -204,6 +204,8 @@ test("setup: on twice changes nothing the second time; off puts everything back,
   assert.equal(config(m), afterOn.config);
   assert.equal(m.calls().length, afterOn.calls);
 
+  // The network guard was ended first: its script else stays (test/box-mode-way-back.test.ts).
+  writeFileSync(join(m.dir, "net-guard-off"), "");
   const off = setup(m, ["off"]);
   assert.equal(off.status, 0, off.stderr);
   assert.match(off.stdout, new RegExp(`^Box mode is off; the daemon runs as ${OLD_UNIT} again\\.$`, "m"));
@@ -842,7 +844,8 @@ test("setup: off refuses, changing nothing, when Paseo was updated since the pat
     /^Box mode setup: Paseo was updated since box mode patched it, and its files from before the patch do not fit it; install Paseo anew \(npm install -g @getpaseo\/cli\), then run off again; nothing was changed\.$/m,
   );
   assert.match(readFileSync(other, "utf8"), /a newer Paseo/);
-  assert.deepEqual(m.calls().slice(calls), []);
+  // Only the two looks at your systemd.
+  assert.deepEqual(m.calls().slice(calls), ["systemctl --user show-environment", `systemctl --user cat ${OLD_UNIT}`]);
   assert.equal(existsSync(join(m.user, ".local", "lib", "paseo-box", "state", "setup.env")), true);
 });
 
@@ -976,7 +979,7 @@ refuses(
 );
 refuses(
   "a PASEO_HOME with no room for its copy in LIB",
-  /^Box mode setup: there is no room for a copy of PASEO_HOME \S+ \(\d+ bytes\) in \S+ \(10 bytes free\); nothing was changed\.$/m,
+  /^Box mode setup: there is no room for a copy of PASEO_HOME \S+ \(\d+ bytes, and 64 MiB to spare\) in \S+ \(10 bytes free\); nothing was changed\.$/m,
   (m) =>
     executable(
       join(m.dir, "stand-ins", "df"),

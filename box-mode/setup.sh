@@ -136,10 +136,11 @@ STAT
     esac
   }
 
-  # Whether the port allocator of the server $1 is one box mode's patch makes.
+  # Whether the port allocator of the server $1 is one box mode's patch makes; of the version in the folder $2, else of
+  # this one.
   allocator_allowed() {
     sum=$(sha256sum <"$1/dist/server/server/workspace-service-port-allocator.js" | cut -d' ' -f1)
-    grep -qx -- "$sum" "$here/allocator-sha256.txt"
+    grep -qx -- "$sum" "${2:-$here}/allocator-sha256.txt"
   }
 
   # shellcheck disable=SC1091
@@ -297,6 +298,17 @@ STAT
     printf '%s\n' "$probe" >"$state/probe"
     ln -- "$state/setup.env" "$probe" 2>/dev/null || return 1
     rm -f -- "$probe"
+  }
+
+  # Whether the folders $1 and $2 are one mount, as `one_mount` tells it, before there is a $state.
+  linked_folders() {
+    from=$(mktemp -- "$1/box-mode-probe-XXXXXX" 2>/dev/null) || return 1
+    # Another name, as $1 and $2 may be the same folder.
+    probe=$2/${from##*/}-link
+    linked=0
+    ln -- "$from" "$probe" 2>/dev/null || linked=1
+    rm -f -- "$from" "$probe"
+    return "$linked"
   }
 
   # Which folder $1 is, by its number and its birth: both stay when it is renamed.
@@ -483,7 +495,8 @@ ASIDE
     remove_wrapper_link "$HOME/.local/bin"
     # The old unit as it was: enabled again only if it was, started in any case.
     [ ! -f "$old_link" ] || [ -e "$units/$old_unit" ] || ln -s -- "$(cat -- "$old_link")" "$units/$old_unit"
-    [ "${old_enabled:-0}" != 1 ] || systemctl --user enable "$old_unit"
+    [ "${old_enabled:-0}" != 1 ] || systemctl --user enable "$old_unit" ||
+      tell "systemctl could not enable $old_unit again, so it does not start by itself after a reboot; enable it by hand."
     systemctl --user start "$old_unit"
     while IFS= read -r aside; do
       [ -n "$aside" ] || continue
@@ -516,11 +529,11 @@ ASIDE
       printf '%s\n' "Box mode is not set up by this setup ($state); nothing was changed."
       exit 0
     fi
+    systemd_answers
     after_cut_off
     # shellcheck disable=SC1091
     . "$state/setup.env"
     can_go_back
-    systemd_answers
     old_unit_there ||
       no "the user unit $old_unit, which ran the daemon before, is not there any more; put its file back, then run off again"
     do_off
@@ -528,6 +541,7 @@ ASIDE
     exit 0
   fi
   if [ "$how" = update ]; then
+    [ ! -d "$state" ] || systemd_answers
     after_cut_off "$@"
     update_from "$@"
   fi
@@ -604,7 +618,7 @@ $2
     # shellcheck disable=SC1091
     . "$state/setup.env"
     server_of "$paseo"
-    [ -z "$server" ] || allocator_allowed "$server" ||
+    [ -z "$server" ] || allocator_allowed "$server" "$lib/box-mode" ||
       printf '%s\n' "Paseo was installed anew since and is not patched for box mode; run $lib/box-mode/setup.sh update."
     exit 0
   fi
@@ -899,20 +913,24 @@ $2
     [ -n "$size" ] || no "cannot measure PASEO_HOME $home to copy it"
     path=$lib
     while [ ! -e "$path" ]; do path=$(dirname -- "$path"); done
-    disk=$(df -P -B1 -- "$path" | awk 'NR == 2 { print $1, $2, $4 }')
-    free=${disk##* }
-    [ "$size" -lt "$free" ] ||
-      no "there is no room for a copy of PASEO_HOME $home ($size bytes) in $lib ($free bytes free)"
+    above=$(dirname -- "$home")
+    # Both asked for at once, as the daemon goes on writing: where as much is free, it is the same disk.
+    free=$(df -P -B1 -- "$path" "$above" | awk 'NR > 1 { print $4 }')
+    beside_free=${free##*[!0-9]}
+    free=${free%%[!0-9]*}
+    # What `on` writes after the copy, and the way back, need some room too.
+    spare=$((64 * 1024 * 1024))
+    [ $((size + spare)) -lt "$free" ] ||
+      no "there is no room for a copy of PASEO_HOME $home ($size bytes, and 64 MiB to spare) in $lib ($free bytes free)"
     # `off` puts that copy back by a rename only within one mount. Else it copies it beside PASEO_HOME first, and refuses
     # without the room: said now, while there is no box mode to go back from.
-    if [ "$(stat -c %m -- "$path")" != "$(stat -c %m -- "$(dirname -- "$home")")" ]; then
-      home_disk=$(df -P -B1 -- "$(dirname -- "$home")" | awk 'NR == 2 { print $1, $2, $4 }')
-      if [ "$home_disk" = "$disk" ]; then
-        [ $((size * 2)) -lt "$free" ] ||
-          no "there is no room for two copies of PASEO_HOME $home ($size bytes each; $free bytes free), one in $lib and the one off puts back beside it"
+    if ! linked_folders "$path" "$above"; then
+      if [ "$beside_free" = "$free" ] || [ "$(stat -f -c %i -- "$path")" = "$(stat -f -c %i -- "$above")" ]; then
+        [ $((size * 2 + spare)) -lt "$free" ] ||
+          no "there is no room for two copies of PASEO_HOME $home ($size bytes each, and 64 MiB to spare; $free bytes free), one in $lib and the one off puts back beside it"
       else
-        [ "$size" -lt "${home_disk##* }" ] ||
-          no "there is no room beside PASEO_HOME $home for a copy of it ($size bytes; ${home_disk##* } bytes free), which off needs to put it back, as it lies on another file system than $lib"
+        [ $((size + spare)) -lt "$beside_free" ] ||
+          no "there is no room beside PASEO_HOME $home for a copy of it ($size bytes, and 64 MiB to spare; $beside_free bytes free), which off needs to put it back, as it lies on another file system than $lib"
       fi
     fi
     # Nor a data root in PASEO_HOME: `off` hands PASEO_HOME back to you, all of it, and would take that root from the boxes.

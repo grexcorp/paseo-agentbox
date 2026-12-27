@@ -507,9 +507,9 @@ it, so a step that fails before leaves them too. `on` stops the running built-in
 before it moves `PASEO_HOME`; one that does not stop is named as left to do by `off` and ends `on`. The old unit comes
 back also where its file is a link, which its `disable` takes away: `on` notes where it led to. `on`, `off` and `update`
 refuse in a shell that does not reach the user's systemd, and `off` while the old unit is gone, each before it changes
-anything. A part of the copy left by an `on` that ran out of room goes first on the way back, as every later step may
-need that room. `on` refuses when `PASEO_HOME` lies in another mount than LIB and there is no room for the copy beside
-it either, which `off` needs. While the network guard is on, which only root ends, `off` leaves its script in LIB and
+anything. An old unit that systemd does not enable again is started all the same, and `off` says so. A part of the copy left by an `on` that ran out of room goes first on the way back, as every later step may
+need that room. `on` refuses without 64 MiB to spare beside that copy, and when `PASEO_HOME` lies in another mount than
+LIB, a bind mount too, and there is no room for the copy beside it either, which `off` needs. While the network guard is on, which only root ends, `off` leaves its script in LIB and
 names the command. `on` refuses an old
 unit that runs more than the daemon: each process in its cgroup must be the supervisor `PASEO_HOME/paseo.pid` names, run
 a file of Paseo's CLI or server, or be a terminal worker whose record `PASEO_HOME/terminal-worker/<pid>.json` names it,
@@ -586,9 +586,11 @@ too).
 - "setup: off puts back an old unit whose file is …, which its disable took away, and starts it", "setup: an on that fails
   puts back an old unit whose file is a link too", "setup: off refuses, changing nothing, while the old unit is gone, also
   the file its link led to", "setup: on, off and update refuse in a shell without your systemd, naming it, and change
-  nothing", "setup: an on that ran out of room while it copied PASEO_HOME removes that copy first, so everything goes
-  back", "setup: on refuses without the room beside a PASEO_HOME on another disk that off needs to put it back", "setup: on
-  refuses without the room for two copies where PASEO_HOME and LIB are two mounts of one disk", "setup: off keeps the
+  nothing", "setup: off starts an old unit that systemd does not enable again, and says so", "setup: an on that ran out of
+  room while it copied PASEO_HOME removes that copy first, so everything goes back", "setup: on refuses without some room
+  left once PASEO_HOME is copied, which its last steps and the way back need", "setup: on refuses without the room beside
+  a PASEO_HOME on another disk that off needs to put it back", "setup: on refuses without the room for two copies where
+  PASEO_HOME and LIB are two mounts of one disk, also a bind mount", "setup: off keeps the
   network guard's script while the guard is on, and names the command that ends it" in `test/box-mode-way-back.test.ts`
 - "apply-patch: --backup keeps each file as it was, so copying them back undoes the patch" in
   `test/box-mode-apply-patch.test.ts`
@@ -1197,8 +1199,10 @@ one in use; nothing the boxes' user can write is run, read as a path or taken as
 plugin directory offers, which must be an exact one. From the first change to the last a journal lies in
 `LIB/update/changing`: a step that fails and a signal put everything back at once, a hard end the next `update` or
 `off`. `LIB/box-mode` is there at every moment (folders are swapped by `mv --exchange`). A Paseo installed anew by hand, which
-has lost box mode's patch, is patched again also where no newer version is there, and with the daemon down, which does not
-start with it; the plugin then stays as it is. After an `off` or `on` cut off it refuses. One of `on`, `off` and
+has lost box mode's patch, is patched again also where no newer version is there or the plugin is one `update` refuses,
+and with the daemon down, which does not start with it; the plugin then stays as it is. Where the patch does not fit that
+Paseo, `update` names `--version`, which a daemon that is down does not refuse. After an `off` or `on` cut off it
+refuses. One of `on`, `off` and
 `update` runs at a time (`box-mode/setup-update.sh`).
 
 **Test:**

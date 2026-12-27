@@ -83,7 +83,6 @@ update_from() {
     [ -f "$state/$file" ] ||
       no "box mode was set up by a version that did not note what update needs ($state/$file); this once $OLD_WAY"
   done
-  systemd_answers
   # shellcheck disable=SC1091
   . "$state/setup.env"
   have=$(cat -- "$state/version")
@@ -104,24 +103,23 @@ update_from() {
   systemctl --user is-active --quiet "$DAEMON_UNIT" || runs=0
   if [ "$runs" = 0 ]; then
     [ "$unpatched" = 1 ] || no "$DAEMON_UNIT does not run, and update asks the daemon for its plugin; start it first"
-    # There is no daemon to ask which plugin it has and what is offered for it: a version is for the update after this one.
-    [ "${want:-$have}" = "$have" ] ||
-      no "Paseo is not patched for box mode (it was installed anew), so $DAEMON_UNIT does not run, and update asks the daemon for its plugin; run update without --version first, which patches Paseo again"
+    [ -z "$want" ] || [ "$(versions compare "$want" "$have")" != older ] || no_older "$want"
   fi
 
   trap clear_update EXIT
   clear_update
   mkdir -p -- "$work/fresh" && chmod 700 -- "$work" || no "cannot make the folder $work"
 
-  [ "$runs" = 1 ] || fetch_version "$have"
+  # There is no daemon to ask which plugin it has; Paseo is patched first, with the version named or the one there is.
+  [ "$runs" = 1 ] || fetch_version "${want:-$have}"
 
   # The version: from npm, or for a plugin from Paseo's plugin directory the one the directory offers, as Paseo takes
   # no other there. The daemon's word for that must be an exact version, no older one, and only names what npm gives.
-  plugin_now || no "$why"
+  plugin_now || cannot "$why"
   case $plugin_kind in
     npm)
       to=$(cd -- "$work" && "$npm" view "paseo-agentbox@${want:-latest}" version --json 2>"$work/errors" 9<&- | versions exact) ||
-        no "npm names no version ${want:-latest} of paseo-agentbox ($(versions line <"$work/errors"))"
+        cannot "npm names no version ${want:-latest} of paseo-agentbox ($(versions line <"$work/errors"))"
       set -- --version "$to"
       from=npm
       ;;
@@ -132,18 +130,18 @@ update_from() {
       set --
       from="Paseo's plugin directory"
       ;;
-    *) no "the plugin was not installed from npm or Paseo's plugin directory (a Git source or a folder), so Paseo cannot bring it to a version of npm's; $OLD_WAY" ;;
+    *) cannot "the plugin was not installed from npm or Paseo's plugin directory (a Git source or a folder), so Paseo cannot bring it to a version of npm's; $OLD_WAY" ;;
   esac
   # Paseo's own preview of the step that comes last.
   paseo_cli 120 plugin update agentbox --check --json "$@" || :
   offer=$(versions offer <"$work/answer") || offer="error -"
   [ "${offer%% *}" != error ] && [ "${to:=${offer#* }}" = "${offer#* }" ] ||
-    no "Paseo cannot update the plugin ${to:+to $to }($(cat -- "$work/errors" "$work/answer" | versions error))"
+    cannot "Paseo cannot update the plugin ${to:+to $to }($(cat -- "$work/errors" "$work/answer" | versions error))"
   [ -n "$want" ] || [ "$plugin_version" = - ] || [ "$(versions compare "$plugin_version" "$to")" != newer ] ||
-    no "the plugin has version $plugin_version, newer than the $to $from offers"
+    cannot "the plugin has version $plugin_version, newer than the $to $from offers"
 
   case $(versions compare "$to" "$have") in
-    older) no "version $to is older than the $have of the host's files, and update never goes back" ;;
+    older) no_older "$to" ;;
     same)
       [ "$unpatched" = 0 ] || fetch_version "$to"
       if [ "$plugin_version" = "$to" ]; then
@@ -159,6 +157,18 @@ update_from() {
     *) no "cannot compare version $to with $have" ;;
   esac
   fetch_version "$to"
+}
+
+# Refuses the older version $1.
+no_older() {
+  cannot "version $1 is older than the $have of the host's files, and update never goes back"
+}
+
+# Ends update_from without a newer version, as $1 says: a Paseo without box mode's patch gets that of the version there
+# is all the same, whatever the plugin is, unless a version was asked for.
+cannot() {
+  [ "$unpatched" = 0 ] || [ -n "$want" ] || fetch_version "$have"
+  no "$1"
 }
 
 # Fetches version $1 from npm and hands over to its setup.sh.
@@ -205,7 +215,11 @@ stage_paseo() {
       no "cannot read the version of Paseo"
     # Its refusal is a whole sentence already.
     "$node" "$here/paseo-updater.mjs" --stage "$stage" --version "$installed" --backup "$work/patch/patch-backup" \
-      --npm "$(dirname -- "$node")/npm" 9<&- || exit 78
+      --npm "$(dirname -- "$node")/npm" 9<&- || {
+      [ "$version" != "$have" ] ||
+        printf '%s\n' "Box mode setup: a newer version of paseo-agentbox may fit this Paseo: run $lib/box-mode/setup.sh update --version <x.y.z> with that version." >&2
+      exit 78
+    }
     paseo_live=$cli paseo_staged=$stage/lib/node_modules/@getpaseo/cli
     staged_server=$paseo_staged/node_modules/@getpaseo/server
     note_patched "$staged_server" "$work/patch" || no "cannot note the files the patch changed"

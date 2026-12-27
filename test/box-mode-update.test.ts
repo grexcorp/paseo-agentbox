@@ -287,6 +287,12 @@ function reinstalled(m: Machine): string {
   cpSync(join(m.dir, "fresh-paseo", "lib", "node_modules", "@getpaseo", "cli"), cli, { recursive: true });
   return join(cli, "node_modules", "@getpaseo", "server");
 }
+/** `plugin`'s patch fits no Paseo there is, as one of before a change in Paseo. */
+const misfit = (plugin: string) =>
+  writeFileSync(
+    join(plugin, "box-mode", "apply-patch.mjs"),
+    `console.log("MISFIT server/workspace-service-port-allocator.js: anchor not found");process.exit(1);\n`,
+  );
 const patchedIn = (server: string) =>
   PATCHED_FILES.map((file) => readFileSync(join(server, "dist", "server", file), "utf8"));
 
@@ -339,6 +345,7 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
         .some((call) => call.startsWith("npm pack")),
       false,
     );
+    note(m, "net-guard-off", "");
     const off = await run(m, libSetup(m), ["off"]);
     assert.equal(off.status, 0, off.stderr);
     assert.equal(existsSync(join(libDir(m), "box-mode")), false);
@@ -621,15 +628,6 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
         /^Box mode is set up already \(.*\); nothing was changed\.\nPaseo was installed anew since and is not patched for box mode; run \S+\/box-mode\/setup\.sh update\.$/m,
       );
       const calls = m.calls().length;
-      if (down) {
-        const newer = await update(m, ["--version", NEW]);
-        assert.equal(newer.status, REFUSED);
-        assert.match(
-          newer.stderr,
-          /run update without --version first, which patches Paseo again; nothing was changed\.$/m,
-        );
-        assert.deepEqual(changes(m, calls), []);
-      }
       const r = await update(m);
       assert.equal(r.status, 0, r.stderr);
       assert.match(r.stdout, /^Paseo is patched for box mode again: the daemon runs, /m);
@@ -647,6 +645,76 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
       assert.equal(off.status, 0, off.stderr);
       assert.deepEqual(patchedIn(server), original);
     }
+  });
+
+  it("a newer Paseo installed by hand that this version's patch does not fit, and the daemon down: update names --version, and with a version that fits it goes on", async () => {
+    const m = await checks.fresh();
+    publish(m, OLD, misfit);
+    const server = reinstalled(m);
+    note(m, "daemon-down", "");
+    note(m, "daemon-silent", "");
+    const calls = m.calls().length;
+    const old = await update(m, ["--version", "1.6.0"]);
+    assert.equal(old.status, REFUSED);
+    assert.match(
+      old.stderr,
+      /version 1\.6\.0 is older than the 1\.7\.0-rc\.1 of the host's files, and update never goes back/,
+    );
+    const r = await update(m);
+    assert.equal(r.status, REFUSED);
+    assert.match(
+      r.stderr,
+      /^Box mode setup: a newer version of paseo-agentbox may fit this Paseo: run \S+\/box-mode\/setup\.sh update --version <x\.y\.z> with that version\.$/m,
+    );
+    assert.deepEqual(changes(m, calls), []);
+    // Paseo's CLI has an answer again once the daemon runs.
+    const cli = join(m.dir, "plugin-cli");
+    writeFileSync(cli, readFileSync(cli, "utf8").replaceAll("daemon-silent", "daemon-down"));
+    const newer = await update(m, ["--version", NEW]);
+    assert.equal(newer.status, 0, newer.stderr);
+    assert.match(readFileSync(allocatorOf(server), "utf8"), /BOX-MODE PATCH/);
+    assert.deepEqual([hostVersion(m), read(m, "plugin-version")], [[NEW, NEW], NEW]);
+  });
+
+  it("Paseo installed anew by hand is patched again whatever the plugin is: one from Git, or newer than npm's latest", async () => {
+    for (const [name, text] of [
+      ["plugin-kind", "git"],
+      ["plugin-version", "1.7.0"],
+    ] as const) {
+      const m = await checks.fresh();
+      publish(m, OLD);
+      const server = reinstalled(m);
+      note(m, name, text);
+      const r = await update(m);
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(readFileSync(allocatorOf(server), "utf8"), /BOX-MODE PATCH/, name);
+      assert.deepEqual([hostVersion(m), read(m, name)], [[OLD, OLD], text]);
+    }
+  });
+
+  it("the plugin was updated in the app to one with a new patch: on says nothing of a Paseo installed anew", async () => {
+    const m = await checks.fresh();
+    rmSync(join(m.dir, "plugin"), { recursive: true });
+    pluginAt(join(m.dir, "plugin"), NEW, (plugin) => newPatch(plugin, unpatched));
+    const on = await run(m, join(m.dir, "plugin", "box-mode", "setup.sh"), onArgs(m));
+    assert.match(on.stdout, /^Box mode is set up already \(.*\); nothing was changed\.\n$/);
+  });
+
+  it("an update that was cut off is not put back in a shell without your systemd, which off and update name", async () => {
+    const m = await checks.fresh();
+    note(m, "fault", "5 KILL");
+    assert.notEqual((await update(m)).status, 0);
+    const files = hostFiles(m);
+    note(m, "no-bus", "");
+    for (const how of ["off", "update"]) {
+      const r = await run(m, libSetup(m), [how]);
+      assert.equal(r.status, REFUSED);
+      assert.match(r.stderr, /this shell does not reach your user's systemd .*; nothing was changed\.$/m);
+      assert.deepEqual(hostFiles(m), files);
+    }
+    rmSync(join(m.dir, "no-bus"));
+    const off = await run(m, libSetup(m), ["off"]);
+    assert.equal(off.status, 0, off.stderr);
   });
 
   it("Paseo installed anew by hand, with a newer version in npm: one update brings that and the patch", async () => {
@@ -734,6 +802,7 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
       if (how === "SIGKILL") {
         // Paseo's update runs on without setup: its end, before this machine's folder goes to the next case.
         await until(() => read(m, "plugin-version") === NEW, "the update of the plugin ended");
+        note(m, "net-guard-off", "");
         const off = await run(m, libSetup(m), ["off"]);
         assert.equal(off.status, 0, off.stderr);
         assert.equal(existsSync(join(libDir(m), "box-mode")), false);
@@ -782,6 +851,7 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
         if (how === "KILL") {
           assert.ok(existsSync(join(libDir(m), "update", "changing")));
           const next = at % 2 === 0 ? "off" : "update";
+          if (next === "off") note(m, "net-guard-off", "");
           const after = await run(m, libSetup(m), [next]);
           assert.equal(after.status, 0, `${read(m, "fault-hit")}: ${after.stderr}`);
           assert.match(after.stdout, /^An update was cut off; putting everything back/m);

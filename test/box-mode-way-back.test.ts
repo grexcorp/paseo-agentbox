@@ -70,6 +70,19 @@ test("setup: an on that fails puts back an old unit whose file is a link too", (
   assert.ok(existsSync(link));
 });
 
+test("setup: off starts an old unit that systemd does not enable again, and says so", () => {
+  const m = machine();
+  assert.equal(setup(m, onArgs(m)).status, 0);
+  mark(m, "enable-fails");
+  const off = setup(m, ["off"]);
+  assert.equal(off.status, 0, off.stderr);
+  assert.match(
+    off.stdout,
+    /^systemctl could not enable paseo-old\.service again, so it does not start by itself after a reboot; .*$/m,
+  );
+  assert.equal(m.calls().at(-1), `systemctl --user start ${OLD_UNIT}`);
+});
+
 test("setup: off refuses, changing nothing, while the old unit is gone, also the file its link led to", () => {
   const m = machine();
   linkedOldUnit(m);
@@ -156,9 +169,24 @@ function dfSays(m: Machine, disks: [path: string, name: string, free: number][])
   const cases = disks.map(([path, name, free]) => `'${path}'*) echo '${name} 9000000000 0 ${free} 1% /' ;;`).join("\n");
   executable(
     join(m.dir, "stand-ins", "df"),
-    `#!/bin/sh\nfor of; do :; done\necho 'Filesystem 1-blocks Used Available Capacity Mounted on'\ncase "$of" in\n${cases}\n*) exit 1 ;; esac\n`,
+    `#!/bin/sh\necho 'Filesystem 1-blocks Used Available Capacity Mounted on'\nfor of; do case "$of" in\n-*) ;;\n${cases}\n*) exit 1 ;; esac; done\n`,
   );
 }
+/** What `on` leaves free beside a copy of PASEO_HOME. */
+const SPARE = 64 * 1024 * 1024;
+
+test("setup: on refuses without some room left once PASEO_HOME is copied, which its last steps and the way back need", () => {
+  const m = machine();
+  const says = (free: number) => dfSays(m, [[m.dir, "/dev/one", free]]);
+  const size = Number(/\((\d+) bytes/.exec((says(1), setup(m, onArgs(m)).stderr))![1]);
+  says(size + SPARE);
+  const on = setup(m, onArgs(m));
+  assert.equal(on.status, REFUSED);
+  assert.match(on.stderr, /^Box mode setup: there is no room for a copy of PASEO_HOME /m);
+  says(size + SPARE + 1);
+  const again = setup(m, onArgs(m));
+  assert.equal(again.status, 0, again.stderr);
+});
 
 test("setup: on refuses without the room beside a PASEO_HOME on another disk that off needs to put it back", () => {
   const m = machine();
@@ -171,30 +199,41 @@ test("setup: on refuses without the room beside a PASEO_HOME on another disk tha
   assert.equal(on.status, REFUSED);
   assert.match(
     on.stderr,
-    /^Box mode setup: there is no room beside PASEO_HOME \S+ for a copy of it \(\d+ bytes; 10 bytes free\), which off needs to put it back, as it lies on another file system than \S+; nothing was changed\.$/m,
+    /^Box mode setup: there is no room beside PASEO_HOME \S+ for a copy of it \(\d+ bytes, and 64 MiB to spare; 10 bytes free\), which off needs to put it back, as it lies on another file system than \S+; nothing was changed\.$/m,
   );
   assert.equal(existsSync(libDir(m)), false);
 });
 
-test("setup: on refuses without the room for two copies where PASEO_HOME and LIB are two mounts of one disk", () => {
+test("setup: on refuses without the room for two copies where PASEO_HOME and LIB are two mounts of one disk, also a bind mount", () => {
   const m = machine();
-  const disk = onOtherDisk(m);
-  const says = (free: number) =>
-    dfSays(m, [
-      [m.user, "/dev/one", free],
-      [disk, "/dev/one", free],
-    ]);
-  says(1_000_000_000);
+  const disk = join(m.dir, "bound");
+  mkdirSync(disk);
+  cpSync(m.paseoHome, join(disk, "paseo"), { recursive: true });
+  m.paseoHome = join(disk, "paseo");
+  // What the kernel answers across two mounts, also of one disk.
+  executable(
+    join(m.dir, "stand-ins", "ln"),
+    `#!/bin/sh
+for to; do :; done
+case "$1 $to" in
+  -s*) ;;
+  *' ${disk}/'*) echo "ln: failed to create hard link '$to': Invalid cross-device link" >&2; exit 1 ;;
+esac
+exec /bin/ln "$@"
+`,
+  );
+  const says = (free: number) => dfSays(m, [[m.dir, "/dev/one", free]]);
+  const size = Number(/\((\d+) bytes/.exec((says(1), setup(m, onArgs(m)).stderr))![1]);
+  says(2 * size + SPARE + 1);
   const checked = setup(m, onArgs(m));
   assert.equal(checked.status, 0, checked.stderr);
   assert.equal(setup(m, ["off"]).status, 0);
-  const size = Number(/\((\d+) bytes/.exec((says(1), setup(m, onArgs(m)).stderr))![1]);
-  says(size + 1);
+  says(size + SPARE + 1);
   const on = setup(m, onArgs(m));
   assert.equal(on.status, REFUSED);
   assert.match(
     on.stderr,
-    /^Box mode setup: there is no room for two copies of PASEO_HOME \S+ \(\d+ bytes each; \d+ bytes free\), one in \S+ and the one off puts back beside it; nothing was changed\.$/m,
+    /^Box mode setup: there is no room for two copies of PASEO_HOME \S+ \(\d+ bytes each, and 64 MiB to spare; \d+ bytes free\), one in \S+ and the one off puts back beside it; nothing was changed\.$/m,
   );
 });
 
