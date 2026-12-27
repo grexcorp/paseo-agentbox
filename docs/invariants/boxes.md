@@ -1689,7 +1689,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   else runs nothing, whether Paseo checked the input or not.
 - **No link is followed:** the folder a request names is its own real path, and a file is opened with `O_NOFOLLOW`
   and read only when it is a plain file. Rename, move and delete work on the link itself, a deleted folder's links go
-  without what they point to, also one that takes a folder's place while it is deleted (each is held open and reached through that), and an archive holds a link as a link.
+  without what they point to, also one that takes a folder's place while it, or what is in it, is deleted (each is held open and reached through that; one moved elsewhere meanwhile is emptied there, and the answer says that not all went), and an archive holds a link as a link.
 - **Nothing takes another's place unasked.** A rename, a move, an archive and a new folder never replace anything: a file takes its
   name by a hard link, which fails where something is, and only where the kernel or the file system allows none it looks and then
   renames. What can't leave its folder is not left in both. A folder never goes into itself, and nothing leaves its place. An archive goes the way of an upload, which goes, part
@@ -1723,6 +1723,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: an entry that can't leave its folder is not left in both, and a folder that can't go whole is told apart from one that stayed"
   - "B43: a deletion whose time is over goes on with no more than the few calls under way, which the program's end waits for"
   - "B43: a deletion never goes through a link that takes the place of a folder it is in"
+  - "B43: a deletion never goes through a link that takes the place of the folder its entries lie in"
+  - "B43: a folder that is moved elsewhere while it is deleted is not said to be gone"
   - "B43: a request that reaches the box when its time is over does nothing, and one that is late has only what is left"
   - "B43: a request for many entries that takes too long at one of them says how far it came, so the next begins with that one"
   - "B43: a request for many entries begins with none of them once its time is over, and says how far it came"

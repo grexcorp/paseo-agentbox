@@ -241,15 +241,23 @@ async function each(entries, { now, far }, one) {
 const NOT_EMPTY = new Set(["ENOTEMPTY", "EEXIST"]);
 
 /**
- * The folder at `path`, held open, and its entries with their names as they are, also those that are no text. Never one
- * behind a link: its entries are reached through what is open (`in`), so it does not matter what stands at `path` later.
+ * The folder at `path`, held open, never one behind a link. What is in it is reached through `itself`, so it does not
+ * matter what stands at `path` later. `there` answers whether it still has a place, there or elsewhere.
  */
-async function openFolder(path) {
+async function holdFolder(path) {
   const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  const itself = `/proc/self/fd/${handle.fd}`;
+  return {
+    itself: `/proc/self/fd/${handle.fd}`,
+    there: async () => (await handle.stat()).nlink > 0,
+    close: () => handle.close(),
+  };
+}
+
+/** `holdFolder` with the folder's entries, their names as they are, also those that are no text. */
+async function openFolder(path) {
+  const handle = await holdFolder(path);
   try {
-    const entries = await readdir(itself, { withFileTypes: true, encoding: "buffer" });
-    return { entries, in: (name) => Buffer.concat([Buffer.from(`${itself}/`), name]), close: () => handle.close() };
+    return { ...handle, entries: await readdir(handle.itself, { withFileTypes: true, encoding: "buffer" }) };
   } catch (error) {
     await handle.close();
     // One of its entries went while it was read, not the folder.
@@ -291,12 +299,20 @@ async function removeFolder(folder) {
     if (opened === null) return;
     await Promise.all(
       opened.entries.map((entry) => {
-        const inIt = opened.in(entry.name);
+        const inIt = Buffer.concat([Buffer.from(`${opened.itself}/`), entry.name]);
         return entry.isDirectory() ? gone(inIt) : inTurn(() => unlink(inIt));
       }),
     );
-    await inTurn(opened.close);
-    await inTurn(() => rmdir(path));
+    await inTurn(async () => {
+      try {
+        await rmdir(path);
+      } catch (error) {
+        // Moved elsewhere meanwhile it is empty, but not gone.
+        if (error?.code !== "ENOENT" || (await opened.there())) whole = false;
+      } finally {
+        await opened.close();
+      }
+    });
   };
   await gone(folder);
   return whole;
@@ -306,17 +322,22 @@ async function removeFolder(folder) {
  * Removes what the app showed, a folder with all in it, a link itself; not another kind of thing in its place. What is
  * gone already is as good as removed.
  */
-function remove({ folder, entries, ...world }) {
-  return each(entries, world, async ({ name, kind }) => {
-    const file = `${folder}/${name}`;
-    const stat = await lstat(file).catch((error) => (error?.code === "ENOENT" ? null : Promise.reject(error)));
-    if (stat === null) return;
-    if (kindOf(stat) !== kind) throw new Refusal("changed");
-    if (kind !== "folder") return rm(file, { force: true });
-    // Where nothing may leave, what it holds stays too.
-    await access(folder, constants.W_OK | constants.X_OK);
-    if (!(await removeFolder(file))) throw new Refusal("partly");
-  });
+async function remove({ folder, entries, ...world }) {
+  const { itself, close } = await holdFolder(folder);
+  try {
+    return await each(entries, world, async ({ name, kind }) => {
+      const file = `${itself}/${name}`;
+      const stat = await lstat(file).catch((error) => (error?.code === "ENOENT" ? null : Promise.reject(error)));
+      if (stat === null) return;
+      if (kindOf(stat) !== kind) throw new Refusal("changed");
+      if (kind !== "folder") return rm(file, { force: true });
+      // Where nothing may leave, what it holds stays too.
+      await access(itself, constants.W_OK | constants.X_OK);
+      if (!(await removeFolder(file))) throw new Refusal("partly");
+    });
+  } finally {
+    await close();
+  }
 }
 
 /** Moves entries into another folder of the same place, each under its own name. */

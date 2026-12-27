@@ -422,6 +422,35 @@ test("B43: a deletion never goes through a link that takes the place of a folder
   assert.equal(readdirSync(shared).length, 2_000);
 });
 
+test("B43: a deletion never goes through a link that takes the place of the folder its entries lie in", async () => {
+  const root = tempDir("av-files-");
+  const [place, shared] = [join(root, "p"), join(root, "shared")];
+  const big = join(place, "a");
+  for (const dir of [big, join(place, "b"), join(shared, "b")]) {
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 2_000; i++) writeFileSync(join(dir, `${i}`), "");
+  }
+  const answered = programIn(root).entries("remove", ["p"], { a: "folder", b: "folder" });
+  await until(() => readdirSync(big).length < 2_000, "the deletion is at the first", { everyMs: 1 });
+  renameSync(place, join(root, "away"));
+  symlinkSync(shared, place);
+  assert.deepEqual(await answered, { ok: true, did: 2, stayed: [] });
+  assert.equal(readdirSync(join(shared, "b")).length, 2_000);
+  assert.deepEqual(readdirSync(join(root, "away")), []);
+});
+
+test("B43: a folder that is moved elsewhere while it is deleted is not said to be gone", async () => {
+  const root = tempDir("av-files-");
+  const big = join(root, "p", "big");
+  mkdirSync(big, { recursive: true });
+  for (let i = 0; i < 2_000; i++) writeFileSync(join(big, `${i}`), "");
+  const answered = programIn(root).entries("remove", [], { p: "folder" });
+  await until(() => readdirSync(big).length < 2_000, "the deletion is in the folder", { everyMs: 1 });
+  renameSync(big, join(root, "away"));
+  assert.deepEqual(await answered, { ok: true, did: 1, stayed: [{ name: "p", why: "partly" }] });
+  assert.ok(existsSync(join(root, "away")));
+});
+
 test("B43: a request that reaches the box when its time is over does nothing, and one that is late has only what is left", async () => {
   const root = tempDir("av-files-");
   writeFileSync(join(root, "a"), "");
