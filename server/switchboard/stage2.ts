@@ -218,7 +218,8 @@ export function createStage2(deps: Stage2Deps) {
    * other than EADDRINUSE (no one can listen there then).
    */
   const leftTaken = (moved: ListenerStatus): boolean =>
-    moved.state !== "listening" && !(moved.state === "not-listening" && !bindRetried(moved.code));
+    moved.state !== "listening" &&
+    !(moved.state === "not-listening" && moved.code !== null && moved.code !== "EADDRINUSE");
 
   /**
    * Applies the settings as saved, one change after another, and replaces the status. Never rejects. A retry gives the
@@ -239,8 +240,9 @@ export function createStage2(deps: Stage2Deps) {
         status = next.target === null ? next.status : moved;
         port = next.target === null ? null : { target: next.target, taken: leftTaken(moved) };
         if (stopped() || closing !== null) return;
-        // The port is taken: try again, until the server holding it has stopped.
-        if (port?.taken === true) retries.later(deps.retry, deps.limits.portRetryMs, apply);
+        // Try again until the server that holds the port has stopped, or the host has the address.
+        const again = moved.state === "not-listening" && bindRetried(moved.code);
+        if (port !== null && (port.taken || again)) retries.later(deps.retry, deps.limits.portRetryMs, apply);
         // The settings could not be read: again, until they can be; nothing listens meanwhile.
         else if (retries.lastReadFailed) retries.later(deps.stop, deps.limits.settingsRetryMs, apply);
       })

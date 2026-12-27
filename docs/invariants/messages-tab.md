@@ -130,9 +130,9 @@ tabs and the reading again go by. An answer that is not yet what the document as
 listening on another address or port, or though the document asks for no listener; off or not here though it asks for
 one; missing an address and port it has) is from before the part applied the saved change: the listener item and the
 routes say Checking, and the state is read again every 2 s. What the part tries again by itself is read again as well: a
-failed bind (the port in use or a failure without a code, `bindRetried` in `shared/switchboard/rpc.ts`, the one rule of
-the part's retry too) and a failed read of the settings. A lasting difference (a bind that failed with another code,
-such as EADDRNOTAVAIL or EACCES, a refused address or port, keys or a store the part cannot use) and a listener not
+failed bind (the port in use, an address the host does not have yet or a failure without a code, `bindRetried` in
+`shared/switchboard/rpc.ts`, the one rule of the part's retry too) and a failed read of the settings. A lasting
+difference (a bind that failed with another code, such as EACCES, a refused address or port, keys or a store the part cannot use) and a listener not
 listening as the document asks end the reading again once a second answer for the same settings says so (counted for the
 settings as now read: the listener's query keeps no answers once nothing reads them), so an answer from before a change
 does not end it; the reading again takes where the job is from the one table (`settingsWritable`), as the query key
@@ -169,7 +169,7 @@ daemon's copy of the last minute, and only the latest such read is shown.
   applies it a moment later"
 - "MT2: a listener listening on another address or port than the saved document asks for is not done: the checklist and
   the route say Checking, and it is read again"
-- "MT2: a lasting difference (a bind that failed for another reason than the port in use, a refused address) ends the
+- "MT2: a lasting difference (a bind the part does not try again, a refused address) ends the
   reading again once a second answer says the same, with what to do in its row"
 - "MT2: after a failed read of the settings, which the part repeats by itself, the listener is read again until it
   receives, so an open tab does not stay at Not working"

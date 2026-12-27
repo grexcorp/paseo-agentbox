@@ -127,7 +127,7 @@ therefore stay
 
 - on the same host: the proxy runs on the daemon's host and the listen address is `127.0.0.1`; or
 - inside an encrypted tunnel (for example WireGuard or Tailscale): the listen address is the host's address in that
-  tunnel.
+  tunnel. The daemon may start before the tunnel: the plugin tries the address again every 2 seconds until the host has it.
 
 Never set the listen address to an address on a shared network such as a LAN or a public interface. The plugin takes
 only the address of one interface ([Security](security.md#messages-listener)), but it cannot tell what kind of network

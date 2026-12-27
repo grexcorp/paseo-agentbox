@@ -3,7 +3,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type AddressInfo, type Server } from "node:net";
+import { createServer, Server, type AddressInfo, type ListenOptions } from "node:net";
 import { join } from "node:path";
 import fc from "fast-check";
 import { rpcError } from "../server/switchboard/texts";
@@ -266,6 +266,41 @@ test("TK4: the waiting part logs the taken port once, not at every retry", async
     await until(() => timer.due > 0, "the next retry is due");
   }
   assert.equal(host.logs.filter((line) => line.includes("EADDRINUSE")).length, 1, host.logs.join("\n"));
+});
+
+test("TK4: an address the host does not have yet, such as a tunnel's before the tunnel is up, is tried again until it has it; meanwhile the part does its job, and the log says it once", async (t) => {
+  const tunnel = "192.0.2.7";
+  let up = false;
+  const listen = Server.prototype.listen as (this: Server, options: ListenOptions, ...rest: unknown[]) => Server;
+  // The kernel itself refuses the address; once it is "there", this machine's own stands for it.
+  t.mock.method(Server.prototype, "listen", function (this: Server, options: ListenOptions, ...rest: unknown[]) {
+    return listen.call(this, options.host === tunnel && up ? { ...options, host: "127.0.0.1" } : options, ...rest);
+  });
+  const timer = retryClock();
+  const host = createHost();
+  const port = await letGo(t);
+  await started(
+    t,
+    host,
+    { activeIn: "agentbox", stage2Enabled: true, listenAddress: tunnel, listenPort: port },
+    timer.deps,
+    { time: timer.clock },
+  );
+  const status = async () => listenerStatusRpc.output.parse(await host.rpc(listenerStatusRpc.name, {}));
+  for (let i = 0; i < 3; i++) {
+    await until(() => timer.due > 0, "the next retry is due");
+    const now = await status();
+    assert.deepEqual([now.state, "code" in now ? now.code : null], ["not-listening", "EADDRNOTAVAIL"]);
+    // Nobody else can hold a port there, so nothing waits for it.
+    assert.equal(jobStatusRpc.output.parse(await host.rpc(jobStatusRpc.name, {})).state, "active");
+    timer.runDue();
+  }
+  assert.equal(host.logs.filter((line) => line.includes("EADDRNOTAVAIL")).length, 1, host.logs.join("\n"));
+  up = true;
+  await until(async () => {
+    timer.runDue();
+    return (await status()).state === "listening";
+  }, "the part listens once the address is there");
 });
 
 // Keys this start refused leave the port no lock: the part never binds it, so it cannot learn whether another program

@@ -37,11 +37,13 @@ export const NOT_LISTENING_REASONS = [
 export type NotListeningReason = (typeof NOT_LISTENING_REASONS)[number];
 
 /**
- * Whether the part tries a failed bind again by itself (the port in use, `EADDRINUSE`, which another program may
- * still hold, or a failure without a code): until the bind works, without a change of the settings. The one rule the part's
- * retry (`leftTaken` in `server/switchboard/stage2.ts`) and the client's comparison (`listenerFit`) go by.
+ * Whether the part tries a failed bind again by itself, until it works, without a change of the settings: the port is in
+ * use (`EADDRINUSE`), the host does not have the address (`EADDRNOTAVAIL`), as before a tunnel is up, or the failure has
+ * no code. The one rule the part's retry (`applySaved` in `server/switchboard/stage2.ts`) and the client's comparison
+ * (`listenerFit`) go by.
  */
-export const bindRetried = (code: string | null): boolean => code === null || code === "EADDRINUSE";
+export const bindRetried = (code: string | null): boolean =>
+  code === null || code === "EADDRINUSE" || code === "EADDRNOTAVAIL";
 
 /**
  * The stage-2 listener as the plugin last applied the settings: not applied yet (`pending`), not here (the job is not

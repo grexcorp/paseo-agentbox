@@ -1566,8 +1566,8 @@ test("MT2: a listener listening on another address or port than the saved docume
   assert.equal(listenerPollMs(ON, read(STATUS), before, 2), 2000);
 });
 
-test("MT2: a lasting difference (a bind that failed for another reason than the port in use, a refused address) ends the reading again once a second answer says the same, with what to do in its row", () => {
-  for (const code of ["EADDRNOTAVAIL", "EACCES"]) {
+test("MT2: a lasting difference (a bind the part does not try again, a refused address) ends the reading again once a second answer says the same, with what to do in its row", () => {
+  for (const code of ["EACCES", "EAFNOSUPPORT"]) {
     const failed = {
       state: "not-listening" as const,
       reason: "bind-failed" as const,
@@ -1725,8 +1725,9 @@ test("the listener's state is read again every 2 s while it differs from what th
       2000,
       String(activeIn),
     );
-  // The port in use, or a bind that failed without a code: the part tries it again until it binds (`bindRetried`).
-  for (const code of ["EADDRINUSE", null])
+  // The port in use, an address the host does not have yet, or a bind that failed without a code: the part tries it
+  // again until it binds (`bindRetried`).
+  for (const code of ["EADDRINUSE", "EADDRNOTAVAIL", null])
     assert.equal(
       listenerPollMs(ON, read(STATUS), { state: "not-listening", reason: "bind-failed", code, text: "" }, 2),
       2000,

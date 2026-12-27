@@ -132,7 +132,8 @@ no probe bind (which could take the port from that program for a moment); the st
 listener status says only that the part does none of the job; what to do is the Messages tab's phase (MT1): new keys
 (docs/reference.md).
 Without a listen target it does the job at once; a bind that fails for another reason than EADDRINUSE leaves no one
-listening there and does not hold it back.
+listening there and does not hold it back. An address the host does not have (EADDRNOTAVAIL), as a tunnel's when the
+daemon starts before the tunnel, is tried again in the same way until the host has it, logged once.
 
 **Test:**
 
@@ -141,6 +142,8 @@ listening there and does not hold it back.
 - "TK4: the part sets its retries of a taken port under the registration `portRetry` is handed; the stop cancels the
   one due"
 - "TK4: the waiting part logs the taken port once, not at every retry"
+- "TK4: an address the host does not have yet, such as a tunnel's before the tunnel is up, is tried again until it has it;
+  meanwhile the part does its job, and the log says it once"
 - "TK4: with keys this start refused and a listen target set, the part does no job and opens no port (port held by
   another program)" and the same with the port free, "TK4: with the count of thread replies refused and
   a listen target set, the part does no job and opens no port; without one stage 1 runs"
