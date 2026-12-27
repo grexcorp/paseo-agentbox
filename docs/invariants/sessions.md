@@ -523,13 +523,14 @@ Where the socket cannot be served, a chat keeps the variables of its open, the l
 ### S14
 
 A setting that names an address or a file of the host leads to nothing a connected app could not get without it, as every
-connected app can change it: neither the stored client ID and secret nor the content of a host's file goes to a place a
-setting names. What does go there is told once, in a table of its own
-([Security](../security.md#settings-that-name-an-address-or-a-file)); the files the user manages are the exception told there.
+connected app can change it. The plugin sends the stored client ID and secret to no address but the one they were entered
+for, and of a file a setting names only content of one form or certificates. What goes to each place is told once, in a
+table of its own ([Security](../security.md#settings-that-name-an-address-or-a-file)), with what Paseo itself gives an app.
 
 **Test:**
 
 - "S14: every setting of the host is told in docs/security.md with what goes to the address or file it names, or names
-  neither" (`test/settings-places.test.ts`)
-- What each of them may send: S9 (Infisical and the files with the client ID and secret), B29 (the CA file), OS8 (the
-  gateway's route), SL1 to SL9 (the listener).
+  neither" (`test/settings-places.tree.test.ts`)
+- What goes to a place: S9 (Infisical and the files with the client ID and secret), B29 (the CA file), OS8 (the
+  gateway's route), SL1 to SL9 (the listener). `proxyUrl` and `gitUrls` have no test of their own: the proxy is meant to get
+  the session token and every request an agent sends through it, whichever address it has.

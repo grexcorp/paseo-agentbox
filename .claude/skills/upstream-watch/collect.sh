@@ -183,6 +183,8 @@ paseo_side() {
     packages/server/src/server/agent/provider-launch-config.ts plugins/antigravity-provider plugins/fx-provider \
     plugins/goose-provider plugins/hermes-provider plugins/hoplite-provider plugins/muse-provider plugins/mistral-vibe-provider \
     plugins/opencode-go-usage-source plugins/omp-usage-source || return 1
+  diff_to paseo "$from" "$newest" paseo-app-rights.diff packages/server/src/server/session-admission-auth.ts \
+    packages/server/src/server/daemon-state-guard.ts || return 1
   diff_to paseo "$from" "$newest" paseo-start-env.diff packages/server/src/server/agent/providers/claude/agent.ts \
     packages/server/src/server/agent/providers/claude/query.ts \
     packages/server/src/server/agent/provider-launch-config.ts packages/server/src/server/agent/agent-manager.ts \

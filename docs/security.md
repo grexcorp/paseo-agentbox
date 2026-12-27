@@ -29,7 +29,8 @@ error's message) cannot add a line that looks like the plugin's.
 *Connect* and *Store* send what is typed to the daemon in plugin calls of their own, never in the settings document, which
 every connected app can read. The first call only tests: it writes no file and no setting, and neither its answer nor the
 daemon log repeats a value typed. Only when every step works does the second one put both into files only the daemon user
-can read ([Files the plugin keeps](reference.md#files-the-plugin-keeps)); the daemon never sends them back. Until then the
+can read ([Files the plugin keeps](reference.md#files-the-plugin-keeps)); the plugin never sends them back ([Paseo's own
+file requests](#settings-that-name-an-address-or-a-file) can read them). Until then the
 app holds them in the fields and outside its own state, and empties both once the files hold them. In place of
 credential files you manage it empties them once the settings name the new ones; until then yours stay in use.
 
@@ -56,25 +57,29 @@ Every connected app can change the Infisical URL and the paths of credential fil
 ## Settings that name an address or a file
 
 Every connected app can change every setting. So one that names an address or a file of the host leads to nothing the app
-could not get without it (invariant S14). What no app can read, no such setting sends anywhere: the client ID and secret
-stored in the app, and the content of the host's files. What does go to an address is what every connected app reaches
-anyway: it can open a terminal in a project, which gets a session, read the project's chats and write to its agents.
-So a changed address counts at once and needs no confirmation on the host. The one exception is a client ID and secret in
-[files you manage yourself](#client-id-and-secret).
+could not get without it (invariant S14). The plugin sends the client ID and secret stored in the app to no address but
+the one they were entered for, and of a file a setting names nothing but what the table says. What else goes to an address
+is what every connected app reaches anyway: it can open a terminal in a project, which gets a session, read the project's
+chats and write to its agents. So a changed address counts at once and needs no confirmation on the host.
+
+Paseo itself gives a connected app more than any setting here. To Paseo every app that got in is the daemon's owner (as of
+0.22.4): its file requests read each file the daemon's user can read but a few of Paseo's own, so also the files that hold
+the stored client ID and secret. The plugin can't close that. Give the daemon's password only to devices you would give
+the daemon's user, and set the identity's [trusted IPs](hardening.md#simple-host-identity).
 
 A changed address stays after the app that changed it is gone. When an app should no longer have had access, look at the
-addresses in the *Agent Vault*, *Claude* and *Messages* tabs too, and revoke the sessions.
+addresses in the *Agent Vault*, *Claude accounts* and *Messages* tabs too, and revoke the sessions.
 
 | Setting | What goes there |
 | --- | --- |
-| `infisicalUrl` | The client ID and secret entered for this address, never those entered for another ([Client ID and secret](#client-id-and-secret)). |
+| `infisicalUrl` | The client ID and secret entered for this address, never those entered for another, or those in files you manage ([Client ID and secret](#client-id-and-secret)). With each request for a session the host's ID, the Paseo project's ID and, unless turned off, its name, and the services asked for. |
 | `clientIdFile`, `clientSecretFile` | Nothing. What is in the file goes to the Infisical URL, and only when it has the form of a client ID or secret ([Client ID and secret](#client-id-and-secret)). |
 | `proxyUrl` | The session tokens, and the requests of what starts after the change. Its CA certificate is taken from there too, unless `caFile` names one. |
 | `caFile` | Nothing. A built-in box gets the certificates in the file and nothing else of it (invariant B29). |
-| `gitUrls` | Nothing new. Git requests to these addresses go through the proxy. |
+| `gitUrls` | Nothing new. Git requests to those of these addresses that a service of the session covers go through the proxy. |
 | `gatewayUrl` | The Claude requests of agents that have an account in a built-in box, and the usage checks, without a Claude token ([Claude accounts](#claude-accounts)). |
-| `listenAddress`, `listenPort` | Nothing. The plugin waits there for the agents' messages, and refuses what comes without the service token and an agent's badge ([Messages listener](#messages-listener)). |
 | `agentAddress` | The messages of agents and their badges, through the proxy, which reaches only the services assigned to the project. |
+| `listenAddress`, `listenPort` | Without an `agentAddress`, what its row says. The plugin waits there for the agents' messages and refuses what comes without the service token and an agent's badge ([Messages listener](#messages-listener)). |
 
 ## Sessions of an agent's later starts
 
