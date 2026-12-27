@@ -1207,6 +1207,7 @@ async function assertChangesRefuse({ h, host, paseo }: Awaited<ReturnType<typeof
     notifications: h.notifications.length,
   };
   const agent = paseo.agents.ref("agent-1");
+  h.agent("agent-1").backgroundWork = { count: 0 };
   const handles: Record<keyof typeof PASEO_CALLS, object> = {
     agents: paseo.agents,
     agent,

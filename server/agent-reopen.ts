@@ -86,6 +86,8 @@ export class AgentReopener {
   private readonly notBefore = new Map<string, number>();
   /** The agents with a look ahead whether their process stayed (`watch`), each with what cancels it. */
   private readonly watched = new Map<string, () => void>();
+  /** The agents whose older process showed itself since Paseo's last question for them. */
+  private readonly shown = new Set<string>();
 
   constructor(private readonly options: AgentReopenerOptions) {}
 
@@ -108,6 +110,19 @@ export class AgentReopener {
    * its next message.
    */
   watch(agentId: string, workspaceId: string): void {
+    this.shown.delete(agentId);
+    this.lookLater(agentId, workspaceId);
+  }
+
+  /**
+   * A turn of the chat began. Paseo may have kept its process for what no look finds, such as a subagent, and asks no
+   * second time: only in this turn does that process start something in the background.
+   */
+  turnBegan(agentId: string, workspaceId: string): void {
+    if (this.options.starts.silent(agentId) && !this.watched.has(agentId)) this.lookLater(agentId, workspaceId);
+  }
+
+  private lookLater(agentId: string, workspaceId: string): void {
     const { lifetime } = this.options;
     this.watched.get(agentId)?.();
     const cancel = lifetime.later(OLDER_LOOK_MS, () => {
@@ -131,17 +146,21 @@ export class AgentReopener {
       if (this.watched.has(agentId)) return;
       // It may have asked while its project was read.
       works = found !== "none" && this.options.starts.silent(agentId);
-      // In a turn what is noted stays: with nothing in the background at its end the next message opens the chat anew.
-      if (!works || found === "background") noteOlder(agentId, works ? projectId : null);
+      if (!works) this.shown.delete(agentId);
+      else if (found === "background") this.shown.add(agentId);
+      // The turn of a process that showed itself may start something else, so what is noted stays. Any other may be the
+      // turn of a new one, which asks yet.
+      if (!works || found === "background" || !this.shown.has(agentId)) noteOlder(agentId, works ? projectId : null);
     } catch {
       // Not read: what is noted stays, and the next look tells.
     }
-    if (works && !this.watched.has(agentId)) this.watch(agentId, workspaceId);
+    if (works && !this.watched.has(agentId)) this.lookLater(agentId, workspaceId);
   }
 
   /**
-   * What an agent's process does that the plugin knows nothing of: something in its `background`, or only its `turn`,
-   * though no process has asked since the agent's last open, as a new one does before either. Throws when it cannot be read.
+   * What an agent's process does that the plugin knows nothing of, as none has asked since the agent's last open: something
+   * in its `background`, which a new one has only after it asked, or only its `turn`, which may also be that of a new one
+   * whose box is still starting. Throws when it cannot be read.
    */
   private async unknownWork(paseo: PaseoCalls, agentId: string): Promise<"none" | "turn" | "background"> {
     const { lifetime, starts } = this.options;
@@ -163,8 +182,9 @@ export class AgentReopener {
   async changeOver(paseo: PaseoCalls, agentId: string): Promise<void> {
     const { forget, noteOlder, starts } = this.options;
     const way = starts.way(agentId);
+    const unknown = way === "asks" ? await this.unknownWork(paseo, agentId) : null;
     if (way === "end") await starts.end(agentId);
-    else if (way === "asks" && (await this.unknownWork(paseo, agentId)) === "none") forget(agentId);
+    else if (unknown === "none" || (unknown === "turn" && !this.shown.has(agentId))) forget(agentId);
     else {
       await paseo.agents.ref(agentId).reload();
       noteOlder(agentId, null);

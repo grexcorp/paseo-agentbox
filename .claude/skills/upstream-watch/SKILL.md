@@ -379,10 +379,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `isPluginSessionIdle`), nor while its provider says it may not end (`canStopPluginSession`, `canStopRuntime`: Claude with a
   wakeup or a session's job planned); what the daemon does for the chat does not count (`isDaemonBackgroundWorkItem`: IDs
   that begin with `heartbeat:` or `daemon:`), and closing a process clears the work it had (premise `reopen-waits-for-background-work`:
-  `packages/server/src/server/agent/agent-manager.ts`, `packages/server/src/server/agent/background-work/index.ts`). The
-  list of that work fails until a process has told of some (`readAgentBackgroundWork` in `session.ts`), when the snapshot
-  has no `backgroundWork` either. A reopening that no longer waits, other IDs for the daemon's work, or a list that answers
-  otherwise is a finding.
+  `packages/server/src/server/agent/agent-manager.ts`, `packages/server/src/server/agent/background-work/index.ts`,
+  `packages/server/src/server/agent/providers/claude/runtime-safety.ts`). While neither a process nor the daemon has told of
+  any, the snapshot has no `backgroundWork`, and reading the list fails (`readAgentBackgroundWork` in `session.ts`). A
+  reopening that no longer waits, other IDs for the daemon's work, or a list that answers otherwise is a finding.
 - **Paseo, scheduled runs** (the Switchboard part's stage 1: `server/switchboard/run-decision.ts`, `stage1.ts`,
   `writes.ts`; its reads in `reads.ts`): `agent.turn.after` with the agent's `background`, `parentAgentId` and
   `metadata`, the `turnId` and `outcome.kind` (anything but `completed` keeps a run); the labels Paseo gives a

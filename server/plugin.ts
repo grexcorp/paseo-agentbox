@@ -417,6 +417,9 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     lifetime: stop,
     // The turn an agent's reopening waited for may have been this one.
     turnEnded: () => reopener.soon(),
+    turnBegan: ({ id, workspaceId }) => {
+      if (workspaceId) reopener.turnBegan(id, workspaceId);
+    },
     log,
     data,
     probe: deps.claudeProbe,

@@ -980,14 +980,14 @@ export class SessionManager {
    */
   private behind(state: ProjectState, api: VaultApi, reach: readonly string[]): ProjectStatus["behind"] {
     const lacks = (id: string) => this.lacks(state.sessions.get(id), api, reach);
-    const agents = this.withNewer(state, (id) => lacks(id).length > 0).length;
-    if (agents === 0) return null;
-    const added = new Set([...usedByAgents(state)].flatMap(lacks));
+    const agents = this.withNewer(state, (id) => lacks(id).length > 0);
+    if (agents.length === 0) return null;
+    const added = new Set(agents.flatMap((agentId) => [...state.agents.get(agentId)!.values()].flatMap(lacks)));
     let terminals = 0;
     for (const [id, opened] of state.terminals) {
       if (lacks(id).some((name) => added.has(name))) terminals += opened;
     }
-    return { agents, terminals, services: [...added].sort() };
+    return { agents: agents.length, terminals, services: [...added].sort() };
   }
 
   /** What `reach` has and a live session of `api` was not asked for. */

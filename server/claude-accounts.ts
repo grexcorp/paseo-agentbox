@@ -67,6 +67,8 @@ export interface ClaudeDeps {
   workspace: (paseo: PaseoCalls, workspaceId: string) => Promise<WorkspaceFacts | null>;
   /** Told of each turn that ended, before anything else: the plugin's one handler of that end has no time to spare (RB2). */
   turnEnded?: () => void;
+  /** Told of each turn that begins, for the same reason. */
+  turnBegan?: (agent: { id: string; workspaceId: string | null }) => void;
   /** Replaces the usage check's request, for tests; `model` is the general check's when not given. */
   probe?: (url: string, signal?: AbortSignal, model?: string) => Promise<CheckAnswer>;
   /**
@@ -1211,6 +1213,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     "agent.turn.before",
     async ({ agent }, { paseo }) => {
       seen(paseo);
+      deps.turnBegan?.(agent);
       const own = telling.has(agent.id);
       if (!own) changed(agent.id, "messages");
       await lifetime.answerWithin(TURN_BEFORE_BOUND_MS, async () => {

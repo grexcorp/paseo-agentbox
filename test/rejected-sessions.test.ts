@@ -583,18 +583,68 @@ test("S11: a chat whose older process is at work stays known as one between two 
 });
 
 test("S11: a chat with an older process is not said to keep its access until it is reopened for a service added since", async () => {
+  mock.services.push({ name: "chat", hostPattern: "chat.example.com", bundles: ["office"] });
   const part = start();
   const { agent, h, loadAgain, open, run, stop } = part;
+  const lacking = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).behind;
   await run("a1");
   await loadAgain();
   agent().backgroundWork = { count: 1 };
   await open("a1", { reason: "refresh" });
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  await until(async () => (await lacking()) !== null, "not known yet");
   await run("a2");
   await olderLook(part);
-  h.setSettings({ defaultServices: ["git", "mail"] });
-  const lacking = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).behind;
+  assert.deepEqual([await restartOf(h), await lacking()], [WITH_OLDER, null]);
+  h.setSettings({ defaultServices: ["git", "mail", "chat"] });
   await until(async () => (await lacking()) !== null, "the other chat lacks one");
-  assert.deepEqual(await lacking(), { agents: 1, terminals: 0, services: ["mail"] });
+  assert.deepEqual(await lacking(), { agents: 1, terminals: 0, services: ["chat"] }, "only what that one lacks");
+  await stop();
+});
+
+test("S11: Reopen Agents interrupts no turn whose process is only starting: a new chat's, or one's that Paseo has just opened anew", async () => {
+  const part = start();
+  const { agent, h, loadAgain, open, run, stop } = part;
+  // Its first message was sent, its box starts: the process has not asked yet.
+  await open("a2");
+  agent("a2").running = true;
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  await until(async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).behind !== null, "it lacks one");
+  const added = await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
+  assert.deepEqual([added, h.reloaded], [{ reloaded: 1, failed: 0 }, []]);
+
+  await run("a1");
+  await loadAgain();
+  agent().backgroundWork = { count: 1 };
+  await open("a1", { reason: "refresh" });
+  await olderLook(part);
+  assert.deepEqual(await restartOf(h), WITH_OLDER);
+  // What ran in the background has ended, and with the next message Paseo opens the chat anew.
+  delete agent().backgroundWork;
+  agent().running = true;
+  await open("a1", { reason: "refresh" });
+  await h.rpc("agentbox.restart", { projectId: "prj-a" });
+  assert.deepEqual(h.reloaded, []);
+  await olderLook(part);
+  assert.equal(await restartOf(h), null);
+  await stop();
+});
+
+test("S11: a chat whose older process Paseo kept through a pause between two turns is found once that one starts something in the background", async () => {
+  const part = start();
+  const { agent, h, loadAgain, open, run, stop } = part;
+  await run("a1");
+  await loadAgain();
+  // A subagent, which is not in Paseo's list, has Paseo keep the process.
+  await open("a1", { reason: "refresh" });
+  await olderLook(part);
+  await looksNoMore(part);
+  // The next message, for which Paseo asks no second time.
+  agent().running = true;
+  agent().backgroundWork = { count: 1 };
+  const turn = { agent: { id: "a1", workspaceId: "ws-a" }, turnId: null };
+  await h.runHook("agent.turn.before", turn);
+  await olderLook(part);
   assert.deepEqual(await restartOf(h), WITH_OLDER);
   await stop();
 });
