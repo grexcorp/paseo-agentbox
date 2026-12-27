@@ -2,6 +2,25 @@
 
 ## 1.0.2
 
+### New in the Boxes tab
+
+- **Files of a box.** *Files* in the opened row of a running box opens its project folder, its worktrees and its home:
+  upload, download, move, compress, rename and delete ([Reference](docs/reference.md#the-files-of-a-box)).
+- **Snapshots.** A box can keep copies of its folders and chats, one an hour while something works in it, and bring back
+  what you pick. Off until you turn it on ([Reference](docs/reference.md#the-snapshots-of-a-box)).
+- **Memory per box.** You choose how much memory a box may use, for all or for one, also while it runs. Without a choice
+  it stays at 6 GB. When memory ran out in a box, its row says so.
+- **Restart and Force Stop.** An opened row has *Restart* beside *Stop*; where something still runs, *Force Stop…* and
+  *Force Restart…* say what ends and what stays.
+- **Stop idle boxes.** A box nothing runs in can be stopped after 1 to 24 hours; the next start brings it back. Off until
+  you turn it on.
+- **The *Resources* screen** shows live what each connected host and its running boxes use.
+- **What listens at a preview.** An opened row says whether something listens at the box's preview address, and what to
+  change if not. New boxes get preview ports from 27500 on, which the system hands to no other program, and take the
+  next one when one is taken. Boxes that are there keep theirs.
+
+### Claude accounts
+
 - **You choose which Claude account comes next at a limit.** *Set Order…* under *At the limit* in the *Claude accounts*
   tab puts up to 10 accounts in order, for all projects or, in the row of a project with an account of its own, for that
   one alone. Without an order the
@@ -13,6 +32,27 @@
 
 If you go back to an earlier version and change the Claude accounts there, the order is lost; the accounts and the other
 choices stay.
+
+### Fixed
+
+- **An agent keeps its services** when one is added, and gets a session that works at every start of its process. A chat
+  that goes on with a process from before the plugin was loaded says so.
+- **No box can list the files attached in Paseo,** outside box mode too. An agent opens only what it was given.
+- **A box in use no longer holds up the updates of the others.**
+- **A creation or deletion of a box that was cut off** no longer leaves a box in which no chat starts.
+- **Box mode finds a way on and back** where the host changed since it was set up, or power was lost in the middle. It
+  says that plugins from a Git source are not installed or updated there.
+- **What the tabs say is up to date** after *Check Again* and after a save in another open app.
+- **Box mode: the app's Git keeps to the project it runs in.** It reads no other project and none of the system's
+  programs, reaches no network and no other process, signs no commit, and shows a changed submodule by its commits
+  ([Security](docs/security.md#box-mode-paseos-own-git)). For this box mode now needs `setpriv` from util-linux 2.41 or
+  later (`setpriv --version` shows yours) and a computer with x86_64 or arm64.
+- **A box gets no mount of its own for a worktrees folder inside its project folder.** A box that has one starts nothing
+  until you choose *Set Up Again…* in its row; its files and chats stay.
+
+We recommend this update to everyone, above all in box mode. Update with `paseo plugin update agentbox`; in box mode run
+`~/.local/lib/paseo-box/box-mode/setup.sh update` instead ([what it does](docs/setup.md#box-mode-update)). Your boxes then
+show *Update available*, as each version has its own box image, and go on as they are until you update them.
 
 ## 1.0.1
 
