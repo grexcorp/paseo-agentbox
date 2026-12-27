@@ -853,7 +853,8 @@ sentence that says so; *Retry* changes nothing.
 - **Install it from npm** where the plugin has a package (`npm:<package>`). That works unless the package itself
   depends on something from Git.
 - **One that is installed already** runs on but stays at its version, also when an update closes a security hole. Look
-  at its repository yourself, or remove the plugin and install its npm package.
+  at its repository yourself, or remove the plugin and install its npm package. Paseo
+  deletes the plugin's settings with it, so note them first.
 
 ## Box mode: Podman over its socket
 
