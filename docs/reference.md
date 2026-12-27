@@ -201,8 +201,9 @@ Paseo does not remove it when you uninstall the plugin.
   folder, none for the shared box `none`, and Paseo's worktrees folder of the project) and its home, which belongs to
   the box's user (invariant B29). In box mode the home lies in the box homes' folder instead
   ([Setup](setup.md#box-mode-built-in-boxes)); a box made outside it keeps its old home here after *Set Up Again* or
-  *Create Box* took a copy over, until *Delete Box* with its chats removes both. `boxes/<name>/home-removed/` is what a
-  *Delete Box* cut off midway left; the next one removes it. While a copy is made it lies in the box homes' folder as
+  *Create Box* took a copy over, until *Delete Box* with its chats removes both. `boxes/<name>/home-removed/`, in box mode
+  also `.removed-<name>` in the box homes' folder, is what a *Delete Box* cut off midway left; the plugin's next start or
+  the next deletion removes it. While a copy is made it lies in the box homes' folder as
   `.taking-over-<name>`.
 - `starts.sock`: the socket where the starters of agents ask for the session of each start, and `starts.key` (mode 600),
   the key of the tickets they show there ([Security](security.md#sessions-of-an-agents-later-starts)).
@@ -216,7 +217,8 @@ Paseo does not remove it when you uninstall the plugin.
   `boxes/<name>/rights` marks a box whose first setup inside is still to run, `boxes/<name>/no-network` one the last
   start found without a network, `boxes/<name>/attachments.json` (box mode) which attachment folders it mounts.
 - `boxes/<name>/swap.json`: how the box was before a *Set Up Again* that is replacing its container, so one cut off is
-  undone or finished at the plugin's next start (invariant B30); gone afterwards.
+  undone or finished at the plugin's next start (invariant B30); also written while a *Delete Box* removes the container
+  (invariant B33); gone afterwards.
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, before each start written anew unless it is as it should be
   ([Setup](setup.md#built-in-boxes)). In box mode `neutral-start.sh` beside it is how box mode's guard reaches it.
 - `box-seccomp.json`: the boxes' [seccomp profile](security.md#box-seccomp).

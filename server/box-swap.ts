@@ -1,6 +1,6 @@
 /*
- * The note of a *Set Up Again* that swaps the box's container (B30): written into the box's state folder before the old
- * container is touched, gone once the swap has ended either way. With it the next start of the plugin, or the box's next
+ * The note of a *Set Up Again* that swaps the box's container (B30), or of a *Delete Box* that removes it (B33): written
+ * into the box's state folder before the old container is touched, gone once that has ended either way. With it the next start of the plugin, or the box's next
  * job, ends a swap the daemon's end cut off: `BuiltInBoxes.settleSwaps`.
  */
 
