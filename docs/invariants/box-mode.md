@@ -183,6 +183,8 @@ connected, without a tab opened.
 
 **Test:**
 
+- "BM8: the plugin's look for a repository's remote before a background fetch runs in the folder, so the wrapper lets git
+  read it" in `test/box-mode-git-wrapper.test.ts`
 - "BM8 B163 built-in mode in box mode: Paseo's own fetch, then pull and push from the app, run in the project's box with
   a session each, also in a worktree, and nothing the repository names runs on the host", "BM8 B163 built-in mode in box
   mode: Paseo's kill of a pull ends git in the box and the pull's session", "BM8 B163 built-in mode in box mode: a pull

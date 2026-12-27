@@ -55,6 +55,8 @@ export interface GroupRunSpec {
    */
   program: string;
   argv: readonly string[];
+  /** The folder it runs in, `/` without one. */
+  folder?: string | undefined;
   /** The environment the allowed variables are taken from. */
   daemonEnv: NodeJS.ProcessEnv;
   /** The only variables the program gets, those of them that are set. */
@@ -144,7 +146,7 @@ export function runInGroup(spec: GroupRunSpec): GroupRun & { readonly gone: Prom
         child = spawn(program, [...spec.argv], {
           // The checked file starts; the program sees the path it was named by, as a program behind a link expects.
           argv0,
-          cwd: "/",
+          cwd: spec.folder ?? "/",
           env: childEnv(spec.daemonEnv, spec.allowedEnv),
           shell: false,
           // A process group of its own, so a deadline or a cancel kills the program with what it started in it.

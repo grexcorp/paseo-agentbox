@@ -347,6 +347,29 @@ test("B164: in box mode the plugin reads the daemon user's Git identity through 
   assert.equal(await gitGlobal(refused, "user.name"), "answer: Ada Example");
 });
 
+test("BM8: the plugin's look for a repository's remote before a background fetch runs in the folder, so the wrapper lets git read it", async () => {
+  const daemonEnv = daemonWithIdentity();
+  const root = realpathSync(tempDir("bm8-look-"));
+  const project = join(root, "web");
+  const plain = { env: { PATH: "/usr/bin:/bin", HOME: root } };
+  assert.equal(spawnSync("/usr/bin/git", ["init", "-q", project], plain).status, 0);
+  const url = ["-C", project, "remote", "add", "origin", "https://git.example.com/web.git"];
+  assert.equal(spawnSync("/usr/bin/git", url, plain).status, 0);
+  // As Landlock has it: git runs only where a rule lets it read the project.
+  const setpriv = join(daemonEnv.HOME!, "setpriv-holding");
+  writeFileSync(
+    setpriv,
+    `#!/bin/sh\ncase "$*" in *"path-beneath:read-file,"*":${project} "* | *":${project}/.git/config "*) ;; *) exit 1 ;; esac\n` +
+      `while [ "$1" != -- ]; do shift; done; shift; exec "$@"\n`,
+  );
+  chmodSync(setpriv, 0o755);
+  const env = { ...daemonEnv, BOX_MODE_SETPRIV: setpriv, BOX_MODE_GIT_ROOTS: `${root}\n` };
+  const command = new BoxCommand({ daemonEnv: env, profile: hostProfile(env), lifetime: new Lifetime() });
+  assert.equal(await command.repoWithOrigin(project), join(project, ".git"));
+  assert.equal(await command.repoWithOrigin(root), null);
+  assert.equal(await command.repoWithOrigin(join(root, "gone")), null);
+});
+
 test("B164: outside box mode the Git the plugin asks gets none of the wrapper's variables", async () => {
   const dir = installDir("b164-host-");
   writeFileSync(join(dir, "git"), "#!/bin/sh\nenv | grep -c '^BOX_MODE_' || true\n");

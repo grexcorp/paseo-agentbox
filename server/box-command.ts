@@ -242,7 +242,7 @@ export class BoxCommand {
     if ("ok" in asked) return asked;
     if (this.stopped) return STOPPED;
     const stderr = limits.stderr && argv[0] !== "exec";
-    const end = await this.start(asked.program, asked.argv, allowed, { ...limits, stderr }, input);
+    const end = await this.start(asked.program, asked.argv, allowed, { ...limits, stderr }, { input });
     if (end.kind === "cannotStart" && end.code === "ENOENT") return notOnPath;
     return runResult(end, limits);
   }
@@ -300,7 +300,8 @@ export class BoxCommand {
   /**
    * The repository `folder` lies in, by its common Git folder, for the app's background fetch (server/app-git.ts), or
    * null when Git finds none or it has no remote `origin`. Git as in `gitGlobal`: in box mode the git wrapper, so
-   * nothing the repository's configuration names runs. Never throws.
+   * nothing the repository's configuration names runs. It runs in `folder`, as the wrapper goes by the folder and by no
+   * `-C`. Never throws.
    */
   async repoWithOrigin(folder: string): Promise<string | null> {
     const limits: RunLimits = {
@@ -312,7 +313,7 @@ export class BoxCommand {
     const allowed = [...GIT_ENV, ...gitVariablesOf(this.options.profile)];
     const read = async (...argv: string[]): Promise<string | null> => {
       if (this.stopped) return null;
-      const result = runResult(await this.start("git", ["-C", folder, ...argv], allowed, limits), limits);
+      const result = runResult(await this.start("git", argv, allowed, limits, { folder }), limits);
       const text = result.ok && result.code === 0 ? result.stdout.trim() : "";
       return text === "" ? null : text;
     };
@@ -358,12 +359,12 @@ export class BoxCommand {
     argv: readonly string[],
     allowedEnv: readonly string[],
     limits: RunLimits,
-    input?: Buffer,
+    more: Pick<GroupRunSpec, "input" | "folder"> = {},
   ): Promise<GroupRunEnd> {
     const { timeoutMs, stderr, maxBytes, whenOver } = limits;
     const deadline = this.lifetime.deadline(timeoutMs);
     const { end } = await this.run(
-      { program, argv, allowedEnv, input, stderr: stderr && "tail", deadline, maxBytes, whenOver },
+      { program, argv, allowedEnv, ...more, stderr: stderr && "tail", deadline, maxBytes, whenOver },
       this.options.daemonEnv,
     );
     deadline.release();
