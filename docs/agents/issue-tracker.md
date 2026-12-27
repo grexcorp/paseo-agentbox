@@ -56,7 +56,7 @@ app), has a section `## Wenn es schiefgeht` with one row per step, filled in bef
 | --- | --- | --- | --- | --- |
 
 Each cell says what the next run finds and what the user then sees and can do, or why the case cannot happen. "Unknown"
-is an answer of its own, never "no", "done" or "empty". A cell that names a user's way out gets a test.
+is an answer of its own, never "no", "done" or "empty".
 
 A ticket that decides what may leave a process, run on the host or be reached from a box lists what is allowed;
 everything else is refused.

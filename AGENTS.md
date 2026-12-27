@@ -63,9 +63,9 @@ Paseo plugin "Agentbox".
 - One orchestrator, the IT manager, starts up to five ticket chats at once; parallel work means these chats, nothing
   else. No other chat coordinates building agents.
 - Each ticket chat builds its ticket itself, in its own fresh context (the way `/mattpocock-skills:implement` does).
-- Before the first code, fill in the table "Wenn es schiefgeht"
-  ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md), "When a step goes wrong"): in the ticket, or in
-  `tmp/<topic>/` for a wish without one.
+- When the work takes several steps or waits for an answer from outside, fill in the table "Wenn es schiefgeht"
+  ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md), "When a step goes wrong") before the first code: in
+  the ticket, or in `tmp/<topic>/` for a wish without one.
 - Subagents run only for reviews in a fresh context, never to build. They start through the Agent tool; the Workflow
   tool is not used.
 - After building, a ticket chat starts both reviews at once, in parallel and in a fresh context: the built-in

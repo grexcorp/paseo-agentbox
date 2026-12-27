@@ -11,8 +11,8 @@ level); this file sets up no reviews of its own. Without those rules, a review c
 having worked on the change, and checks it against the rules in this repository (CONTRIBUTING.md,
 docs/invariants/) and against what the change set out to do; a change to docs or texts only needs green CI.
 
-A diff does not show the case nobody thought of. So the review also gets the ticket's table "Wenn es schiefgeht"
-([docs/agents/issue-tracker.md](agents/issue-tracker.md), "When a step goes wrong"), checks each cell against the code,
+A diff does not show the case nobody thought of. So the review also gets the table "Wenn es schiefgeht" (in the ticket, or in `tmp/<topic>/`;
+[docs/agents/issue-tracker.md](agents/issue-tracker.md), "When a step goes wrong"), checks each cell against the code,
 and names each step of the code that has no row.
 
 Every finding gets one of three weights, in this review and in the outside review:
@@ -43,7 +43,7 @@ What follows from the weights:
 
 Before a release the whole repository is reviewed with the prompt below, one area at a time, each by a reviewer of its
 own who gets the prompt with the area named above it: security and secrets; data loss; sessions and starts; boxes; box
-mode; messages and scheduled runs; Claude accounts; screens; tests (which rule could break with no test red). One pass over
+mode; messages and scheduled runs; Claude accounts; screens. One pass over
 everything stays too shallow. Then it is counter-checked: a second review by a reviewer who has not seen the first
 review's findings.
 
