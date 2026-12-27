@@ -27,10 +27,11 @@ import type { BoxUpdateFailure, BoxUpdateInput, BoxUpdatesView } from "../shared
 import { BOX_NAME_PATTERN, boxNameOf, previewsOf, safePreview, type Box } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import type { PreviewBase } from "../shared/preview-base";
-import { chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
+import type { ClaudeSettings } from "../shared/claude-settings";
 import type { BoxesResult, HomeWithoutRecord, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
 import { BOX_TEXTS, type CallRefusalReason, type UpdateRefusalReason } from "./boxes-texts";
+import { projectHomes } from "./order-view";
 import { previewFacts, tailscaleCommand, type RowFact } from "./box-ports-view";
 import { idleLine, idleStoppedText } from "./box-idle-view";
 import { memoryLine, ranOutLately, ranOutLine } from "./box-memory-view";
@@ -1262,9 +1263,10 @@ export function claudeProjectViews(
   now: number,
 ): (projectId: string) => ClaudeProjectView | null {
   let byName: Map<string, AccountView> | null = null;
+  const homeOf = settings === null ? null : projectHomes(settings, status);
   return (projectId) => {
-    if (!settings || settings.accounts.length === 0) return null;
-    const name = chosenAccount(settings, projectId);
+    if (!settings || homeOf === null || settings.accounts.length === 0) return null;
+    const { account: name, moved } = homeOf(projectId);
     if (name !== null && byName === null) {
       byName = new Map();
       for (const v of accountViews(settings, status, now)) if (!byName.has(v.name)) byName.set(v.name, v);
@@ -1275,7 +1277,12 @@ export function claudeProjectViews(
       kind: "account",
       title: view.title,
       mark: view.mark,
-      how: settings.projectAccounts[projectId] === name ? BOX_TEXTS.ownAccount : BOX_TEXTS.activeAccount,
+      how:
+        moved !== null
+          ? BOX_TEXTS.movedAccount
+          : settings.projectAccounts[projectId] === name
+            ? BOX_TEXTS.ownAccount
+            : BOX_TEXTS.activeAccount,
       pill: view.pill,
       meters: view.meters,
       notice: view.notice,

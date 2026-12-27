@@ -1,7 +1,8 @@
 import type { JobRead } from "./sb-job-reads";
 import { entryLabel } from "../shared/assignment";
-import { accountLabel, chosenAccount, type ClaudeSettings } from "../shared/claude-settings";
+import { accountLabel, type ClaudeSettings } from "../shared/claude-settings";
 import { assignedServices, type Settings } from "../shared/settings";
+import type { ClaudeStatus } from "../shared/claude-rpc";
 import type { PairNotes, JobStatus } from "../shared/switchboard/rpc";
 import type { BoxesResult } from "../shared/rpc";
 import type { Settings as MessagesSettings } from "../shared/switchboard/settings";
@@ -10,6 +11,7 @@ import { claudeProjectViews, type TabProject } from "./boxes-view";
 import { accountMark } from "./claude-view";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import type { Known, KnownState } from "./known";
+import { projectHomes } from "./order-view";
 import { phaseView, type PhaseView } from "./sb-phase";
 import { routes as routesWithStates, type ListenerStatus, type RouteState } from "./sb-routes";
 
@@ -33,6 +35,8 @@ export interface Inputs {
   boxesSent: Pending;
   vault: Known<Settings>;
   claude: Known<ClaudeSettings>;
+  /** The accounts' status, of which only the projects' moves are used (`projectHomes`); null until it is read. */
+  claudeStatus: ClaudeStatus | null;
   /** The messages document, which holds the routes. */
   messages: Known<MessagesSettings>;
   /** The notes on the pair rules (`agentbox.sb.pair-notes`), read beside the box list. */
@@ -173,7 +177,8 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
   });
   const parts = boxParts(projects, boxes, inputs.boxesSent);
   const entry = (e: string): ModelEntry => ({ entry: e, label: entryLabel(e) });
-  const claudeOf = claudeProjectViews(claude, null, now);
+  const claudeOf = claudeProjectViews(claude, inputs.claudeStatus, now);
+  const homeOf = claude === null ? null : projectHomes(claude, inputs.claudeStatus);
   const accountByName = new Map<string, ModelAccount>();
   for (const a of accounts) if (!accountByName.has(a.name)) accountByName.set(a.name, a);
   /** How a project gets its account, in the Boxes tab's words, or that it is not known. */
@@ -186,7 +191,7 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
   const messages = valueOf(inputs.messages);
   const list: ModelProject[] = projects
     .map((p) => {
-      const name = claude === null ? null : chosenAccount(claude, p.id);
+      const name = homeOf === null ? null : homeOf(p.id).account;
       return {
         id: p.id,
         title: p.title,

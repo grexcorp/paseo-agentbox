@@ -2,17 +2,22 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import {
+  DAY,
   HISTORY_LENGTH,
   historyOf,
   keepLimitChecks,
   type ModelChecks,
+  type Move,
   type Override,
+  type Place,
   type Reading,
+  SWITCH_COOLDOWN_MS,
   type Waiting,
 } from "../shared/claude-model";
-import { accountNameSchema } from "../shared/claude-settings";
+import { accountNameSchema, MAX_ORDER } from "../shared/claude-settings";
 import {
   modelIdSchema,
+  projectIdSchema,
   PROJECT_NAME_KEPT,
   readingSchema,
   switchEventSchema,
@@ -27,13 +32,36 @@ export type { SwitchEvent };
 export const SWITCH_LOG_LENGTH = 100;
 
 const name = accountNameSchema;
+/** A project's own account and the order for all can make one longer than `MAX_ORDER`. */
+const madeUnder = { order: z.array(name).max(MAX_ORDER + 1), own: z.boolean() };
+/** An earlier plugin version reads one with an order as it does its own, and ends the move at `until`. */
 const overrideSchema = z.object({
   account: name,
   from: name,
   until: z.number(),
   at: z.number(),
   model: modelIdSchema.optional(),
+  order: madeUnder.order.optional(),
+  own: madeUnder.own.optional(),
 });
+/** How long an agent's own move is kept, as an agent deleted while the plugin was off never says so. */
+const MOVE_KEPT_MS = 30 * DAY;
+
+/**
+ * The projects moved to another account (agents without a project under `NO_PROJECT`), and the accounts each agent was
+ * moved off lately, with when. In a file of their own (`claude-places.json`), so an earlier plugin version still reads
+ * `claude-accounts.json` after going back.
+ */
+const placesSchema = z
+  .object({
+    version: z.literal(1),
+    places: z.record(projectIdSchema, z.object({ account: name, from: name, at: z.number(), ...madeUnder }).strict()),
+    left: z.record(z.string().max(128), z.record(name, z.number())),
+  })
+  .strict();
+type Places = z.output<typeof placesSchema>;
+/** Where the place of the agents without a project stands: no project has this ID. */
+const NO_PROJECT = "";
 
 /** Checks kept per account and model made with an agent's model. */
 export const MODEL_HISTORY_LENGTH = 12;
@@ -65,8 +93,7 @@ const waitingSchema = z.record(
   z.string().max(128),
   z
     .object({
-      // An older Paseo's project has its folder's path for an ID.
-      projectId: z.string().max(4096).nullable(),
+      projectId: projectIdSchema.nullable(),
       projectName: z.string().max(PROJECT_NAME_KEPT).nullable(),
       from: name,
       since: z.number(),
@@ -103,8 +130,10 @@ export class ClaudeStore {
   readonly waitingPath: string;
   readonly modelChecksPath: string;
   readonly gatewayPath: string;
+  readonly placesPath: string;
   private record: Record_ = { version: 1, readings: {}, overrides: {}, switches: [] };
   private waitingAgents: Record<string, Waiting> = {};
+  private moved: Places = { version: 1, places: {}, left: {} };
   private modelReadings: Record<string, Record<string, Reading[]>> = {};
   /** The address the checks here were made at (`gatewaySchema`); null when that isn't known. */
   private gateway: z.output<typeof gatewaySchema> | null = null;
@@ -125,12 +154,14 @@ export class ClaudeStore {
     this.waitingPath = join(folder.dir, "claude-waiting.json");
     this.modelChecksPath = join(folder.dir, "claude-model-checks.json");
     this.gatewayPath = join(folder.dir, "claude-gateway.json");
+    this.placesPath = join(folder.dir, "claude-places.json");
   }
 
   async load(): Promise<void> {
     this.record = (await this.read(this.path, recordSchema, "earlier Claude account checks")) ?? this.record;
     this.waitingAgents =
       (await this.read(this.waitingPath, waitingSchema, "agents waiting for a Claude account")) ?? {};
+    this.moved = (await this.read(this.placesPath, placesSchema, "the projects' moves")) ?? this.moved;
     this.modelReadings =
       (await this.read(this.modelChecksPath, modelChecksSchema, "earlier checks with agents' models"))?.readings ?? {};
     this.gateway = await this.read(this.gatewayPath, gatewaySchema, "the address of the earlier checks");
@@ -249,16 +280,81 @@ export class ClaudeStore {
 
   setOverride(agentId: string, override: Override | null): Promise<void> {
     const overrides = { ...this.record.overrides };
-    if (override) overrides[agentId] = override;
-    else if (!(agentId in overrides)) return Promise.resolve();
+    if (override) {
+      const { order, ...rest } = override;
+      overrides[agentId] = order === undefined ? rest : { ...rest, order: [...order] };
+    } else if (!(agentId in overrides)) return Promise.resolve();
     else delete overrides[agentId];
     this.record = { ...this.record, overrides };
     return this.save();
   }
 
-  /** Drops overrides whose account left is free again. */
+  /** The account a project (null: the agents without one) was moved to, or null. */
+  place(projectId: string | null): Place | null {
+    const key = projectId ?? NO_PROJECT;
+    return Object.hasOwn(this.moved.places, key) ? this.moved.places[key]! : null;
+  }
+
+  /** Every project moved to another account; its ID is null for the agents without one. */
+  places(): { projectId: string | null; place: Place }[] {
+    return Object.entries(this.moved.places).map(([id, place]) => ({
+      projectId: id === NO_PROJECT ? null : id,
+      place,
+    }));
+  }
+
+  /** The accounts an agent was moved off lately, each with when. */
+  left(agentId: string): Readonly<Record<string, number>> {
+    return Object.hasOwn(this.moved.left, agentId) ? this.moved.left[agentId]! : {};
+  }
+
+  /**
+   * Keeps the move of an agent of `projectId`: its project's new account, its own, or that it follows its project again
+   * (`Move.goes`), and the account it left. All of it in the same run of code; answers once the files are written.
+   */
+  async addMove(agentId: string, projectId: string | null, move: Move): Promise<void> {
+    const { goes, from, at } = move;
+    const away = (leftAt: number) => leftAt <= at && at - leftAt < SWITCH_COOLDOWN_MS;
+    const left = Object.entries(this.moved.left).flatMap(([id, accounts]) => {
+      const kept = Object.entries(accounts).filter(([, leftAt]) => away(leftAt));
+      return kept.length === 0 ? [] : [[id, Object.fromEntries(kept)] as const];
+    });
+    const all: Places["left"] = Object.fromEntries(left);
+    all[agentId] = { ...all[agentId], [from]: at };
+    const places =
+      goes.with === "project"
+        ? { ...this.moved.places, [projectId ?? NO_PROJECT]: { ...goes.place, order: [...goes.place.order] } }
+        : this.moved.places;
+    this.moved = { ...this.moved, places, left: all };
+    const own = this.setOverride(agentId, goes.with === "agent" ? goes.override : null);
+    await Promise.all([own, this.savePlaces()]);
+  }
+
+  /** Forgets the moves of the projects `ends` names, by ID and place. */
+  endPlaces(ends: (projectId: string | null, place: Place) => boolean): Promise<void> {
+    const kept = this.places().filter(({ projectId, place }) => !ends(projectId, place));
+    if (kept.length === Object.keys(this.moved.places).length) return Promise.resolve();
+    const places = Object.fromEntries(kept.map(({ projectId, place }) => [projectId ?? NO_PROJECT, place]));
+    this.moved = { ...this.moved, places: places as Places["places"] };
+    return this.savePlaces();
+  }
+
+  /** Forgets which accounts the agents `ids` were moved off, so they may get each of them again. */
+  forgetLeft(ids: readonly string[]): Promise<void> {
+    const gone = new Set(ids);
+    const left = Object.fromEntries(Object.entries(this.moved.left).filter(([id]) => !gone.has(id)));
+    if (Object.keys(left).length === Object.keys(this.moved.left).length) return Promise.resolve();
+    this.moved = { ...this.moved, left };
+    return this.savePlaces();
+  }
+
+  /** Drops the agents' own moves that hold no more by their time alone (`overrideHolds`), and those of long ago. */
   pruneOverrides(now: number): Promise<void> {
-    const kept = Object.fromEntries(Object.entries(this.record.overrides).filter(([, o]) => o.until > now));
+    const kept = Object.fromEntries(
+      Object.entries(this.record.overrides).filter(([, o]) =>
+        o.order === undefined ? o.until > now : now - o.at < MOVE_KEPT_MS,
+      ),
+    );
     if (Object.keys(kept).length === Object.keys(this.record.overrides).length) return Promise.resolve();
     this.record = { ...this.record, overrides: kept };
     return this.save();
@@ -340,6 +436,10 @@ export class ClaudeStore {
 
   private save(): Promise<void> {
     return this.saveChecks(this.path, () => this.record);
+  }
+
+  private savePlaces(): Promise<void> {
+    return this.turn(this.placesPath, () => this.put(this.placesPath, this.moved));
   }
 
   private saveModelChecks(): Promise<void> {

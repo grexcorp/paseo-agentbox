@@ -8,6 +8,7 @@ import { settingsDefinition as messagesDefinition } from "../shared/switchboard/
 import { useBoxList } from "./box-list";
 import { mapLineColors, quietTextColor } from "./colors";
 import { listedServices } from "./connection-state";
+import { useClaudeStatus } from "./claude-screen";
 import { AccountDialog, ServicesDialog } from "./connections-dialogs";
 import { asLeft, chose, focusView, KINDS, leave, type FocusState, type Thing } from "./connections-focus";
 import { noticesOf } from "./connections-list";
@@ -74,6 +75,7 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
   const { answer, pending, pace } = useBoxList(host.id);
   const vaultSettings = useVaultSettings();
   const claudeSettings = useSettings(claudeSettingsDefinition);
+  const claudeStatus = useClaudeStatus();
   const messagesDocument = useSettings(messagesDefinition);
   const updateVault = useSettingsUpdater(vaultSettings);
   const updateClaude = useSettingsUpdater(claudeSettings);
@@ -112,6 +114,7 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
     boxesSent: pending,
     vault,
     claude,
+    claudeStatus: claudeStatus.data ?? null,
     messages,
     notes: notesRead(notes),
     listener: known(listener),

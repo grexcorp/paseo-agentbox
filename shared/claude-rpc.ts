@@ -29,6 +29,9 @@ export const readingSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** A project's ID as the accounts keep it; an older Paseo's project has its folder's path for one. */
+export const projectIdSchema = z.string().max(4096);
+
 /** The longest project name the accounts keep; a longer one is cut to it. Paseo sets no limit. */
 export const PROJECT_NAME_KEPT = 200;
 
@@ -65,6 +68,18 @@ export const claudeStatusSchema = z.object({
   waiting: z.array(
     z.object({ agentId: z.string(), projectName: z.string().nullable(), from: z.string(), since: z.number() }),
   ),
+  /** The projects (null: the agents without one) moved to another account at a limit, while that stands. */
+  places: z.array(
+    z.object({
+      projectId: projectIdSchema.nullable(),
+      account: z.string(),
+      from: z.string(),
+      at: z.number(),
+      // What it was made under, so the app finds at once that a change of the settings ended it (`stands`).
+      order: z.array(z.string()),
+      own: z.boolean(),
+    }),
+  ),
   /** Whether a round of checks runs now. */
   checking: z.boolean(),
   /** The server's clock, so the page reckons with the same time. */
@@ -90,4 +105,14 @@ export const claudeReopenRpc = defineRpc({
   name: "agentbox.claude.reopen",
   input: z.object({ account: z.string().optional() }),
   output: z.object({ reopened: z.number().int(), failed: z.number().int() }),
+});
+
+/**
+ * Has a project moved at a limit (null: the agents without one) start with its first account again; running agents keep
+ * theirs until they are opened again. Answers with the status afterwards.
+ */
+export const claudeBackRpc = defineRpc({
+  name: "agentbox.claude.back",
+  input: z.object({ projectId: projectIdSchema.nullable() }),
+  output: claudeStatusSchema,
 });

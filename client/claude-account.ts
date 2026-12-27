@@ -11,7 +11,12 @@ import {
   type Recommendation,
 } from "../shared/claude-model";
 import type { ClaudeStatus } from "../shared/claude-rpc";
-import { gatewayUrlProblem, type ClaudeAccount, type ClaudeSettings } from "../shared/claude-settings";
+import {
+  gatewayUrlProblem,
+  type AccountOrder,
+  type ClaudeAccount,
+  type ClaudeSettings,
+} from "../shared/claude-settings";
 import { checkErrorText, limitNotice, NO_GATEWAY, notChecked } from "../shared/claude-texts";
 import { clock } from "./clock";
 import type { Tone } from "./colors";
@@ -128,7 +133,15 @@ export function accountJudge(
   };
 }
 
-/** The account new agents had best get now, by the shared model's recommendation over the accounts' checks. */
-export function recommendation(accounts: readonly ClaudeAccount[], status: ClaudeStatus, now: number): Recommendation {
-  return recommend(accounts, status.histories, now);
+/**
+ * The account new agents had best get now, by the shared model's recommendation over the accounts' checks: in the `order`
+ * for all while one is set, as the daemon moves agents.
+ */
+export function recommendation(
+  accounts: readonly ClaudeAccount[],
+  order: AccountOrder["names"],
+  status: ClaudeStatus,
+  now: number,
+): Recommendation {
+  return recommend(accounts, status.histories, now, [], null, order);
 }

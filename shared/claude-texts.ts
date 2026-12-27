@@ -133,17 +133,18 @@ export function windowLabel(key: string): { label: string; short: string } {
   return scope ? { label: `${label} (${scope})`, short: `${short} ${scope}` } : { label, short };
 }
 
-/** How often one agent is moved at most (`SWITCH_COOLDOWN_MS`), for the tab's text on moving agents. */
-export const MOVED_AT_MOST = `Each agent is moved at most once in ${SWITCH_COOLDOWN_MS / MINUTE} minutes.`;
+/** When an agent is moved back to an account at the earliest (`SWITCH_COOLDOWN_MS`), for the tab's text on moving agents. */
+export const NOT_MOVED_BACK = `An agent moved off an account isn't moved back to it for ${SWITCH_COOLDOWN_MS / MINUTE} minutes.`;
 
 /** What an agent left waiting at the limit does, for the notification and the tab alike. */
 export const GOES_ON_BY_ITSELF = "goes on by itself once an account has room.";
 
 /** Notifications, made on the daemon: they say how long, not at what time (see `inTime`). */
 export const notifications = {
-  switched: (from: string, to: string, until: number, now: number) => ({
+  /** `stays`: its project was moved with it, and stays there. */
+  switched: (from: string, to: string, until: number, now: number, stays: boolean) => ({
     title: `Agent moved to Claude account ${to}`,
-    body: `${from} is at its limit, free again ${inTime(until - now)}. The agent goes on with ${to}.`,
+    body: `${from} is at its limit, free again ${inTime(until - now)}. The agent goes on with ${to}${stays ? ", and its project stays on it" : ""}.`,
   }),
   moveFailed: (from: string, to: string) => ({
     title: `Agent couldn't go on with Claude account ${to}`,
@@ -155,7 +156,7 @@ export const notifications = {
       ? `${from} is at its limit. ${firstFree.name} is free first, ${inTime(firstFree.at - now)}. The agent ${GOES_ON_BY_ITSELF}`
       : `${from} is at its limit, and no other account can be chosen. The agent ${GOES_ON_BY_ITSELF}`,
   }),
-  /** `moved`: the agent was moved to `from`, a move another account chosen in the settings does not end. */
+  /** `moved`: the agent alone was moved to `from`, so another account chosen for its project does not reach it before it opens again. */
   hint: (from: string, until: number, other: string | null, now: number, moved: boolean) => ({
     title: `Claude account ${from} is at its limit`,
     body: other

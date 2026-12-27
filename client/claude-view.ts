@@ -4,6 +4,7 @@ import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import {
   ACCOUNT_ENV,
   accountLabel,
+  accountOrder,
   chosenAccount,
   claudeAccountSchema,
   gatewayUrlProblem,
@@ -16,7 +17,7 @@ import {
   checkErrorShort,
   FOR_AN_AGENT,
   GOES_ON_BY_ITSELF,
-  MOVED_AT_MOST,
+  NOT_MOVED_BACK,
   tokenText,
   windowLabel,
 } from "../shared/claude-texts";
@@ -28,6 +29,7 @@ import type { Tone } from "./colors";
 import { count, listOf } from "./count";
 import type { Known } from "./known";
 import type { RowLine } from "./list";
+import { movedRow, orderLine, projectHomes, projectsOn } from "./order-view";
 import { READING_PART, unreadSettings, type OverviewPart } from "./overview-view";
 import type { RemoveDialog } from "./remove-row";
 import { quoted, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
@@ -130,6 +132,7 @@ export function accountViews(settings: ClaudeSettings, status: ClaudeStatus | nu
 
 function viewsIn(words: MeterWords, settings: ClaudeSettings, status: ClaudeStatus | null, now: number): AccountView[] {
   const judge = accountJudge(settings, status, now);
+  const projects = projectsOn(settings, status);
   return settings.accounts.map((account, slot) => {
     const { state, standing, pill, reason: notice, checkedAt, numbers, limitedModels } = judge(account.name);
     const ok = state.kind === "ok" ? state : null;
@@ -164,7 +167,7 @@ function viewsIn(words: MeterWords, settings: ClaudeSettings, status: ClaudeStat
       behind: (status?.agents ?? []).filter(
         (a) => a.account === account.name && a.expected !== null && a.expected !== a.account,
       ).length,
-      projects: Object.values(settings.projectAccounts).filter((name) => name === account.name).length,
+      projects: projects.get(account.name) ?? 0,
     };
   });
 }
@@ -431,7 +434,7 @@ export function recommendationView(
   // The active one is weighed too where it is never chosen automatically or its token ends soon: nothing worse than it
   // is called better.
   const weighed = settings.accounts.map((a) => (a === active ? { ...a, autoSelect: true, tokenCreated: "" } : a));
-  const pick = recommendation(weighed, status, now);
+  const pick = recommendation(weighed, accountOrder(settings, null).names, status, now);
   if (pick.kind === "none") {
     if (!pick.firstFree) return nothing;
     const every = settings.accounts.every((a) => judge(a.name).state.kind === "limited");
@@ -473,9 +476,9 @@ const MOVES_SHOWN = 5;
 
 /** What the plugin does when an account is at its limit, behind the section's info sign. */
 export const AT_THE_LIMIT_INFO: readonly string[] = [
-  "When an agent stops because its account is at the limit, the plugin moves it to the account that lasts longest, opens it again and tells it to go on. The conversation stays; the first answer after the move takes a little longer.",
-  "An agent that opens while its account is at the limit gets the account that lasts longest instead.",
-  `${MOVED_AT_MOST} When every account is at its limit, nothing moves, and a notice says when the first one is free. The agent waits and goes on by itself once an account has room; writing to it or archiving it ends the wait.`,
+  "When an agent stops because its account is at the limit, the plugin moves it to the next account, opens it again and tells it to go on. The conversation stays; the first answer after the move takes a little longer.",
+  "The next account is the first one with room in the order you set, and without an order the one that lasts longest. The agent's whole project moves with it and stays there, also once the old account has room again. Where only one model is at its limit, just the agent moves.",
+  `${NOT_MOVED_BACK} When every account is at its limit, nothing moves, and a notice says when the first one is free. The agent waits and goes on by itself once an account has room; writing to it or archiving it ends the wait.`,
   `Accounts with Can be chosen automatically off are never chosen. The last ${MOVES_SHOWN} moves are listed here. Each is also sent as a notification, unless meanwhile you changed a setting, wrote to the agent or closed it, or the plugin stopped.`,
 ];
 
@@ -605,37 +608,61 @@ export const GATEWAY_INFO: readonly string[] = [
 /** Why a project can have an account of its own, behind the section's info sign. */
 export const PROJECTS_INFO: readonly string[] = [
   "A project can keep an account of its own, such as a work account for work projects. The others follow the active account.",
+  "A project moved to another account at a limit stays on it until that one is full too, or until you send it back.",
 ];
 
-/** The projects of the tab: a row for each with an account of its own, and one for all the others together. */
+/** A project on the tab: what its row says, and the button that sends it back while it was moved at a limit. */
+export interface ProjectRow<Project> {
+  project: Project;
+  line: RowLine;
+  back: string | null;
+}
+
+/** The projects of the tab: a row for each that has not simply the active account, and one for all the others together. */
 export interface ProjectRows<Project> {
-  own: { project: Project; line: RowLine }[];
+  own: ProjectRow<Project>[];
+  /** The agents without a project, while they were moved. */
+  none: Omit<ProjectRow<Project>, "project"> | null;
   rest: { title: string; line: string; projects: Project[] } | null;
 }
 
 export function projectRows<Project extends { id: string }>(
   settings: ClaudeSettings,
+  status: ClaudeStatus | null,
   projects: readonly Project[],
+  now: number,
 ): ProjectRows<Project> {
-  const own = projects.flatMap((project): ProjectRows<Project>["own"] => {
+  const homeOf = projectHomes(settings, status);
+  const own: ProjectRow<Project>[] = [];
+  const others: Project[] = [];
+  for (const project of projects) {
     const name = settings.projectAccounts[project.id];
-    if (name === undefined) return [];
+    const home = homeOf(project.id);
+    if (home.moved !== null) {
+      const { line, back } = movedRow(settings, { ...home, moved: home.moved }, now);
+      own.push({ project, line: { text: line }, back });
+    } else if (name === undefined) others.push(project);
     // As its box says it: an account taken off the list meanwhile is given to nobody.
-    const given = chosenAccount(settings, project.id) !== null;
-    const line = given
-      ? { text: `Always ${accountLabel(settings, name)}` }
-      : { look: "Its account isn't in the list, so new agents get none" };
-    return [{ project, line }];
-  });
-  const others = projects.filter(({ id }) => settings.projectAccounts[id] === undefined);
-  if (others.length === 0) return { own, rest: null };
+    else if (home.account === null)
+      own.push({ project, line: { look: "Its account isn't in the list, so new agents get none" }, back: null });
+    else {
+      const text = home.order.own ? orderLine(settings, home.order.names!) : `Always ${accountLabel(settings, name)}`;
+      own.push({ project, line: { text }, back: null });
+    }
+  }
+  const none = homeOf(null);
+  const without = none.moved === null ? null : movedRow(settings, { ...none, moved: none.moved }, now);
   return {
     own,
-    rest: {
-      title: own.length === 0 ? count(others.length, "project") : count(others.length, "other project"),
-      line: `${others.length === 1 ? "Follows" : "Follow"} the active account`,
-      projects: others,
-    },
+    none: without && { line: { text: without.line }, back: without.back },
+    rest:
+      others.length === 0
+        ? null
+        : {
+            title: own.length === 0 ? count(others.length, "project") : count(others.length, "other project"),
+            line: `${others.length === 1 ? "Follows" : "Follow"} the active account`,
+            projects: others,
+          },
   };
 }
 

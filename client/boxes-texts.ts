@@ -537,6 +537,7 @@ export const BOX_TEXTS = {
   noAccount: "New agents of this project get no account from the plugin",
   ownAccount: "Chosen for this project",
   activeAccount: "The active account",
+  movedAccount: "Moved to it at a limit",
 
   /** Own groups: they only sort this list. */
   other: "Other",

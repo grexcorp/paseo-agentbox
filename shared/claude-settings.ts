@@ -37,6 +37,9 @@ export const ACCOUNT_PLACEHOLDER = "{account}";
 /** Most accounts the list holds. */
 export const MAX_ACCOUNTS = 20;
 
+/** The most accounts one order holds, its first one included. */
+export const MAX_ORDER = 10;
+
 const dateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "A date such as 2026-11-02")
@@ -61,6 +64,9 @@ function namedOnce(accounts: ReadonlyArray<{ name: string }>, ctx: z.RefinementC
   });
 }
 
+/** The accounts after the first of an order; one listed twice or not known counts for nothing (`accountOrder`). */
+const orderSchema = cappedArray(accountNameSchema, MAX_ORDER - 1);
+
 /** Past a cap, a list or record is refused before any of its items is read (`shared/capped.ts`). */
 export const claudeSettingsSchema = z.object({
   /** The gateway address of one account, with `{account}` where its name goes. Empty: no checks. */
@@ -72,6 +78,10 @@ export const claudeSettingsSchema = z.object({
   activeAccount: z.union([accountNameSchema, z.literal("")]).default(""),
   /** Paseo project ID → account name, for projects that use another account than the active one. */
   projectAccounts: projectRecord(accountNameSchema).default({}),
+  /** The accounts after the active one, in the order agents go on at a limit; not set: the plugin chooses. */
+  accountOrder: orderSchema.optional(),
+  /** Paseo project ID → the accounts after its own (`projectAccounts`), for projects with an order of their own. */
+  projectOrders: projectRecord(orderSchema).default({}),
   /** Move an agent off an account at its limit, and give new agents another account then. */
   autoSwitch: z.boolean().default(false),
   /** Providers whose agents get an account. */
@@ -128,8 +138,82 @@ export function chosenAccount(settings: ClaudeSettings, projectId: string | null
   return name && settings.accounts.some((a) => a.name === name) ? name : null;
 }
 
+/** The accounts an agent gets one after another, by the settings alone. */
+export interface AccountOrder {
+  /** The account the project starts with (`chosenAccount`). */
+  first: string | null;
+  /** Every account of the order, the first included; null while none is set and the plugin chooses. */
+  names: readonly string[] | null;
+  /** Whether the project has this order of its own, so a change of the one for all changes nothing here. */
+  own: boolean;
+}
+
 /**
- * Gives a project its own account (`null`: it follows the active account again). An account for one
+ * The order of a project (null: of agents without one): its own; else its own account and then the order for all; else
+ * the order for all. Each listed account counts once, at its first place, so a document written by hand stays usable.
+ */
+export function accountOrder(settings: ClaudeSettings, projectId: string | null): AccountOrder {
+  const first = chosenAccount(settings, projectId);
+  const fixed =
+    projectId !== null && Object.hasOwn(settings.projectAccounts, projectId)
+      ? [settings.projectAccounts[projectId]!]
+      : [];
+  const listed = new Set(settings.accounts.map((a) => a.name));
+  const names = (all: readonly string[]) => [...new Set(all)].filter((name) => listed.has(name));
+  if (fixed.length > 0 && Object.hasOwn(settings.projectOrders, projectId!))
+    return { first, names: names([...fixed, ...settings.projectOrders[projectId!]!]), own: true };
+  if (settings.accountOrder === undefined) return { first, names: null, own: false };
+  return { first, names: names([...fixed, settings.activeAccount, ...settings.accountOrder]), own: false };
+}
+
+/** The places after `first` once it leads the order `names`: where it stood before, the ones ahead of it move up. */
+const behind = (first: string, names: readonly string[]) =>
+  [...new Set(names)].filter((name) => name !== "" && name !== first).slice(0, MAX_ORDER - 1);
+
+/** Makes `name` the active account; in a set order it takes the first place, and the one there before the second. */
+export function useAccount(settings: ClaudeSettings, name: string): ClaudeSettings {
+  return {
+    ...settings,
+    activeAccount: name,
+    ...(settings.accountOrder === undefined
+      ? {}
+      : { accountOrder: behind(name, [settings.activeAccount, ...settings.accountOrder]) }),
+  };
+}
+
+const without = <T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> =>
+  Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
+
+/**
+ * Sets the order for all (`projectId` null) or a project's own, its first account included; `names` null takes it away:
+ * the plugin chooses again, or the project follows the order and the account for all. Accounts taken off the list
+ * meanwhile are left out. Refused as `setProjectAccount` is. Applied to the settings as saved by then.
+ */
+export function setAccountOrder(
+  settings: ClaudeSettings,
+  projectId: string | null,
+  names: readonly string[] | null,
+): Changed<ClaudeSettings> {
+  if (names === null) {
+    if (projectId !== null) return setProjectAccount(settings, projectId, null);
+    const { accountOrder: _gone, ...rest } = settings;
+    return { values: rest, problem: null };
+  }
+  const [first, ...after] = names.filter((name) => settings.accounts.some((a) => a.name === name));
+  if (first === undefined) return { values: settings, problem: "None of these accounts is in the list any more" };
+  if (projectId === null)
+    return { values: { ...settings, activeAccount: first, accountOrder: behind(first, after) }, problem: null };
+  const { values, problem } = setProjectAccount(settings, projectId, first);
+  if (problem !== null) return { values, problem };
+  return {
+    values: { ...values, projectOrders: { ...values.projectOrders, [projectId]: behind(first, after) } },
+    problem: null,
+  };
+}
+
+/**
+ * Gives a project its own account (`null`: it follows the active account again, and the order for all). In an order of
+ * its own the account takes the first place. An account for one
  * project more than `MAX_PROJECTS` changes nothing and says why in one sentence. Applied to the
  * settings as saved by then, so it is safe on any of them.
  */
@@ -144,10 +228,28 @@ export function setProjectAccount(
       problem: `At most ${MAX_PROJECTS} projects can have their own account; set another project back to the active account first`,
     };
   }
-  const projectAccounts = { ...settings.projectAccounts };
-  if (account === null) delete projectAccounts[projectId];
-  else projectAccounts[projectId] = account;
-  return { values: { ...settings, projectAccounts }, problem: null };
+  if (account === null)
+    return {
+      values: {
+        ...settings,
+        projectAccounts: without(settings.projectAccounts, projectId),
+        projectOrders: without(settings.projectOrders, projectId),
+      },
+      problem: null,
+    };
+  const own = Object.hasOwn(settings.projectOrders, projectId) ? settings.projectOrders[projectId]! : null;
+  const before = Object.hasOwn(settings.projectAccounts, projectId) ? settings.projectAccounts[projectId]! : "";
+  return {
+    values: {
+      ...settings,
+      projectAccounts: { ...settings.projectAccounts, [projectId]: account },
+      projectOrders:
+        own === null
+          ? settings.projectOrders
+          : { ...settings.projectOrders, [projectId]: behind(account, [before, ...own]) },
+    },
+    problem: null,
+  };
 }
 
 /** Why no account can be added: the list holds `MAX_ACCOUNTS`. Null when it has room. The one home of that limit, for the screen too. */
@@ -183,15 +285,34 @@ export function addAccount(settings: ClaudeSettings, name: string): Changed<Clau
 }
 
 /**
- * Takes the account `name` off the list: projects that had it as their own follow the active account again, and when it
+ * Takes the account `name` off the list and out of every order, in one change. Where it was the first of one, the next
+ * takes its place; without an order the projects that had it as their own follow the active account again, and when it
  * was the active one, none is active until another is chosen. Applied to the settings as saved by then.
  */
 export function removeAccount(settings: ClaudeSettings, name: string): ClaudeSettings {
+  const accounts = settings.accounts.filter((a) => a.name !== name);
+  const listed = new Set(accounts.map((a) => a.name));
+  /** What is left of an order whose first account is `first`. */
+  const left = (first: string, after: readonly string[]): readonly string[] =>
+    first === name ? after.filter((n) => listed.has(n)) : [first, ...after.filter((n) => n !== name)];
+  const { accountOrder: order, ...rest } = settings;
+  const [active = "", ...after] = left(settings.activeAccount, order ?? []);
+  const projectAccounts: Record<string, string> = {};
+  const projectOrders: Record<string, string[]> = {};
+  for (const [id, first] of Object.entries(settings.projectAccounts)) {
+    const own = Object.hasOwn(settings.projectOrders, id) ? settings.projectOrders[id]! : null;
+    const [next, ...others] = left(first, own ?? []);
+    if (next === undefined) continue;
+    projectAccounts[id] = next;
+    if (own !== null) projectOrders[id] = others;
+  }
   return {
-    ...settings,
-    accounts: settings.accounts.filter((a) => a.name !== name),
-    activeAccount: settings.activeAccount === name ? "" : settings.activeAccount,
-    projectAccounts: Object.fromEntries(Object.entries(settings.projectAccounts).filter(([, own]) => own !== name)),
+    ...rest,
+    accounts,
+    activeAccount: active,
+    projectAccounts,
+    projectOrders,
+    ...(order === undefined ? {} : { accountOrder: after }),
   };
 }
 
