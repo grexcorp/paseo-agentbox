@@ -27,7 +27,7 @@ export interface BoxUse {
   uses: number;
   /**
    * The bytes its programs hold besides, which Linux swapped out of memory; 0 where the kernel doesn't count them. What was
-   * read back may keep its copy there (`swapcached`): it is in memory, so it counts in `uses` alone.
+   * read back may keep its copy there (`swapcached`): it is in memory again, so it doesn't count here.
    */
   swapped: number;
   /** The most it may use, in bytes; null without a limit. */

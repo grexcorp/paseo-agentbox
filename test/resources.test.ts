@@ -326,8 +326,11 @@ test("B45: a processor time of the kernel is read in whole ms, and a file withou
     },
   );
   for (const cpu of ["", "user_usec 5\n", "usage_usec -1\n", "usage_usec 1e3\n", "usage_usec 99999999999999999\n"])
-    assert.equal(boxUseOf([stat, "max\n", cpu, "", ""]), null, cpu);
-  assert.equal(boxUseOf(["anon 10\n", "max\n", "usage_usec 1\n", "", ""]), null);
+    assert.equal(boxUseOf([stat, "max\n", cpu, "", "0\n"]), null, cpu);
+  assert.equal(boxUseOf(["anon 10\n", "max\n", "usage_usec 1\n", "", "0\n"]), null);
+  // Everything there but the count of ended programs, which may be missing; a swap that is no number is not.
+  assert.notEqual(boxUseOf([stat, "max\n", "usage_usec 1\n", "", "0\n"]), null);
+  assert.equal(boxUseOf([stat, "max\n", "usage_usec 1\n", "", ""]), null);
 });
 
 test("B45: only a path of a container's own control group counts", () => {
