@@ -15,6 +15,8 @@ const UPLOAD = /^\.agentbox-upload-[0-9a-f]{16}$/;
 const CUT_OFF_MS = 86_400_000;
 /** How long a request for many entries begins with one more; the app asks again for the rest. */
 const SPELL_MS = 5_000;
+/** How many calls a deleted folder has under way at once: what was begun still happens after the program's answer. */
+const AT_ONCE = 8;
 /** What `tar` leaves of the program's time, to take away what it did not finish. */
 const AFTER_TAR_MS = 3_000;
 
@@ -236,6 +238,55 @@ async function each(entries, { now, far }, one) {
   return far;
 }
 
+const SLASH = Buffer.from("/");
+const NOT_EMPTY = new Set(["ENOTEMPTY", "EEXIST"]);
+
+/**
+ * Removes the folder `folder` with all in it, a link itself, and goes on past what can't go. Answers whether all of it went.
+ * Of its calls only `AT_ONCE` are under way at any time: Node's own `rm` begins them all, and its process ends only once
+ * each has been done, so the folder would lose files long after the app was told that the time is over.
+ */
+async function removeFolder(folder) {
+  let whole = true;
+  let free = AT_ONCE;
+  const waiting = [];
+  // The last to come goes first, so a folder that was read is finished before more are.
+  const inTurn = async (call) => {
+    if (free > 0) free--;
+    else await new Promise((go) => waiting.push(go));
+    try {
+      return await call();
+    } catch (error) {
+      if (error?.code !== "ENOENT") whole = false;
+      return null;
+    } finally {
+      if (waiting.length > 0) waiting.pop()();
+      else free++;
+    }
+  };
+  const gone = async (at) => {
+    // Its names as they are, also those that are no text.
+    const read = () => readdir(at, { withFileTypes: true, encoding: "buffer" });
+    // An empty folder goes at once. Only one that is not empty is read, so no link that took its place meanwhile.
+    const held = await inTurn(() =>
+      rmdir(at).then(
+        () => null,
+        (error) => (NOT_EMPTY.has(error?.code) ? read() : Promise.reject(error)),
+      ),
+    );
+    if (held === null) return;
+    await Promise.all(
+      held.map((entry) => {
+        const inIt = Buffer.concat([at, SLASH, entry.name]);
+        return entry.isDirectory() ? gone(inIt) : inTurn(() => unlink(inIt));
+      }),
+    );
+    await inTurn(() => rmdir(at));
+  };
+  await gone(Buffer.from(folder));
+  return whole;
+}
+
 /**
  * Removes what the app showed, a folder with all in it, a link itself; not another kind of thing in its place. What is
  * gone already is as good as removed.
@@ -249,9 +300,7 @@ function remove({ folder, entries, ...world }) {
     if (kind !== "folder") return rm(file, { force: true });
     // Where nothing may leave, what it holds stays too.
     await access(folder, constants.W_OK | constants.X_OK);
-    await rm(file, { recursive: true, force: true }).catch(() => {
-      throw new Refusal("partly");
-    });
+    if (!(await removeFolder(file))) throw new Refusal("partly");
   });
 }
 
@@ -292,7 +341,7 @@ async function pack({ folder, entries, as, start, limitMs }) {
         cwd: folder,
         env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
         stdio: ["pipe", handle.fd, "pipe"],
-        timeout: limitMs - AFTER_TAR_MS,
+        timeout: Math.max(1, limitMs - AFTER_TAR_MS),
         killSignal: "SIGKILL",
       });
       let said = "";
@@ -329,8 +378,13 @@ function named({ does, path, to, entries = [], into, as }) {
   ];
 }
 
-async function run({ input, ...rest }) {
-  const asked = { ...(await request(input)), ...rest };
+async function run({ input, limitMs, over, ...rest }) {
+  const inFull = await request(input);
+  // Podman may have been long to start it: then its time is over before `limitMs`, as the host waits no longer.
+  const left = Math.min(limitMs, inFull.until - rest.now());
+  if (!(left > 0)) throw new Refusal("late");
+  over(left);
+  const asked = { ...inFull, ...rest, limitMs: left };
   const { does, root, path, home } = asked;
   // At the home's top the names of Claude's and Codex's own files are nobody's to list, to read, to change or to take.
   if (home && named(asked).some(([top]) => KEPT.test(top ?? ""))) throw new Refusal("kept");
@@ -342,14 +396,15 @@ async function run({ input, ...rest }) {
 
 /**
  * Reads the one request from `input`, does what it asks for and answers with one line; says so in any case `limitMs`
- * after its start. `end` writes the line and ends the program, with all that still runs or waits. `after` is the
+ * after its start and at the request's `until`, whichever is first. `end` writes the line and ends the program. `after` is the
  * program's `setTimeout`, `now` its `Date.now`, `start` its `spawn`, `umask` what its new files are not open for.
  */
 export function filesInBox({ limitMs, input, end, after, now, start, umask }) {
   const answer = (value) => end(`${JSON.stringify(value)}\n`);
   const far = { did: 0, stayed: [] };
-  after(() => answer(far.did > 0 ? { ok: true, ...far } : { ok: false, why: "late" }), limitMs);
-  run({ input, now, start, umask, limitMs, far }).then(
+  const over = (ms) => after(() => answer(far.did > 0 ? { ok: true, ...far } : { ok: false, why: "late" }), ms);
+  over(limitMs);
+  run({ input, now, start, umask, limitMs, far, over }).then(
     (result) => answer({ ok: true, ...result }),
     (error) => answer({ ok: false, why: whyOf(error) }),
   );

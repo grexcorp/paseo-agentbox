@@ -32,7 +32,10 @@ import {
  * of a fixed form and shown, and nothing on the host follows from it.
  */
 
-/** How long the program in the box may take; it then ends by itself. Below `RUN_MS`, so its answer still comes. */
+/**
+ * How long the program in the box may take from the request on, however long Podman takes to start it; it then ends by
+ * itself. Below `RUN_MS`, so its answer still comes, and nothing in the box goes on after the app's.
+ */
 const PROGRAM_MS = 15_000;
 /** How long Podman may take with it: below the 25 s the plugin has for a call's answer, with time left for `state`. */
 const RUN_MS = 18_000;
@@ -156,7 +159,9 @@ export class BoxFiles {
     const root = (await this.folders(box))[place];
     if (root === null) return refused("noBox");
     this.options.used(box);
-    const json = Buffer.from(JSON.stringify({ ...request, root, home: place === "home" }), "utf8");
+    // The box has the host's clock.
+    const until = Date.now() + PROGRAM_MS;
+    const json = Buffer.from(JSON.stringify({ ...request, root, home: place === "home", until }), "utf8");
     const input = Buffer.concat([Buffer.from(`${json.length} ${data.length}\n`, "latin1"), json, data]);
     const limits: RunLimits = { timeoutMs: RUN_MS, maxBytes: ANSWER_BYTES, whenOver: "fail", stderr: false };
     const run = await this.options.command.podman(podmanFilesArgv(box, PROGRAM_MS), limits, input);
