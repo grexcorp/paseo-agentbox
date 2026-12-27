@@ -1,7 +1,7 @@
 /*
  * The note of a *Set Up Again* that swaps the box's container (B30), or of a *Delete Box* that removes it (B33): written
- * into the box's state folder before the old container is touched, gone once that has ended either way. With it the next start of the plugin, or the box's next
- * job, ends a swap the daemon's end cut off: `BuiltInBoxes.settleSwaps`.
+ * into the box's state folder before the old container is touched, gone once that has ended either way. With it the next
+ * start of the plugin, or the box's next job, ends what the daemon's end cut off: `BuiltInBoxes.settleSwaps`.
  */
 
 /** The note's file name in a box's state folder. */
@@ -25,10 +25,22 @@ export interface BoxSwap {
    * start gets into the box before the note says so or is gone, so what is undone was never used.
    */
   done: boolean;
+  /**
+   * Whether *Delete Box* was removing the box's container: it goes then, unless Podman refuses. Only while the box is
+   * marked: without its mark a start may be in the container.
+   */
+  deletes: boolean;
 }
 
 /** A note that cannot be read: only what the containers themselves say is known. */
-const UNREAD: BoxSwap = Object.freeze({ there: true, running: false, worktrees: undefined, home: null, done: false });
+const UNREAD: BoxSwap = Object.freeze({
+  there: true,
+  running: false,
+  worktrees: undefined,
+  home: null,
+  done: false,
+  deletes: false,
+});
 
 /** `swap` as its file holds it. Pure. */
 export function boxSwapText(swap: BoxSwap): string {
@@ -48,5 +60,5 @@ export function parseBoxSwap(text: string): BoxSwap {
   if (typeof there !== "boolean" || typeof running !== "boolean" || typeof done !== "boolean") return UNREAD;
   if (worktrees !== undefined && worktrees !== null && typeof worktrees !== "string") return UNREAD;
   if (home !== null && (typeof home?.path !== "string" || typeof home.inode !== "number")) return UNREAD;
-  return { there, running, worktrees, home, done };
+  return { there, running, worktrees, home, done, deletes: raw.deletes === true };
 }

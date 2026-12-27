@@ -256,11 +256,15 @@ export const ATTACHMENTS_FILE = "attachments.json";
 const OLD_HOME = "home";
 /** Where *Delete Box* with data puts `OLD_HOME` before it removes it (`removedHomes`). */
 const REMOVED_HOME = "home-removed";
-/**
- * The note of *Delete Box* while Podman removes the container: a swap with nothing to undo (`BoxSwap.done`), which leaves
- * the container there is, not stopped again, or a missing box.
- */
-const DELETING: BoxSwap = { there: true, running: true, worktrees: undefined, home: null, done: true };
+/** The note of *Delete Box* while Podman removes the container: a swap with nothing to undo, whose container goes. */
+const DELETING: BoxSwap = {
+  there: true,
+  running: true,
+  worktrees: undefined,
+  home: null,
+  done: true,
+  deletes: true,
+};
 /** How many folders and files skipped by `ownFiles` the log names, a line each. */
 const SKIPPED_NAMED = 10;
 /** How long ending a swap may take when *Set Up Again* failed, whose own time may be up, or at the plugin's start. */
@@ -485,12 +489,13 @@ export class BuiltInBoxes {
   /**
    * Each home the box `name` may have, and where *Delete Box* with data puts it before it removes it, in the same folder
    * and under no box's name. So a removal that fails, is cut off or outlives the plugin leaves nothing at a home's place,
-   * and never reaches the home of a box made meanwhile.
+   * and never reaches the home of a box made meanwhile. The one from outside box mode is first: while the box's own is
+   * there, no creation takes that one over again (B166).
    */
   private removedHomes(name: string): { home: string; removed: string }[] {
     const old = { home: this.oldHomePath(name), removed: join(boxStateFolder(this.options.data, name), REMOVED_HOME) };
     const homes = boxHomesOf(this.options.profile);
-    return homes === null ? [old] : [{ home: join(homes, name), removed: join(homes, `.removed-${name}`) }, old];
+    return homes === null ? [old] : [old, { home: join(homes, name), removed: join(homes, `.removed-${name}`) }];
   }
 
   /** The base of a new box's `PREVIEW_URL`, the host profile's. */
@@ -1497,6 +1502,7 @@ export class BuiltInBoxes {
       worktrees: record.worktrees,
       home: null,
       done: false,
+      deletes: false,
     };
     if (this.settling.has(name)) await this.settling.get(name);
     this.swapping.add(name);
@@ -1797,7 +1803,7 @@ export class BuiltInBoxes {
         : ended.kind === "refused"
           ? logLine`${outside(ended.step)}, ${ended.why}`
           : outside("");
-    this.options.log(logLine`box ${outside(name)}: its Set Up Again could not be undone or finished yet (${why})`);
+    this.options.log(logLine`box ${outside(name)}: its Set Up Again or Delete Box could not be ended yet (${why})`);
   }
 
   /**
@@ -1872,13 +1878,18 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Leaves the box `name` with one container. Where the new one runs it stays, stopped again when the old one was, and
+   * Leaves the box `name` with one container, after a deletion with none, but one Podman refuses to remove. Where the new one runs it stays, stopped again when the old one was, and
    * the old one goes. Else the new one goes, the record and the home are as before the swap, and the old one has its
    * name back and runs when it did; one that does not start is a stopped box, with a log line. The swap's own copy of
    * a home goes last, as removing a large one takes its time.
    */
   private async oneContainer(name: string, swap: BoxSwap, left: Deadline): Promise<Left | BoxOutcome> {
     const { command, data, log } = this.options;
+    if (swap.deletes && (await creationMark(boxStateFolder(data, name))) !== "none") {
+      // Podman may still be at it, without the plugin that asked for it: a container it is about to remove is none to keep.
+      const rm = await this.step("rm", podmanRmArgv(name, "both"), left);
+      if (rm !== null && rm.kind !== "refused") return rm;
+    }
     const now = await this.containers(name, left);
     if ("kind" in now) return now;
     // Until the old container is put aside, the one of the box's name is the old one.
@@ -1979,10 +1990,10 @@ export class BuiltInBoxes {
     const homesProblem = withData ? await this.boxHomesProblem() : null;
     if (homesProblem !== null) return homesProblem;
     await this.settling.get(name);
-    await this.clearing.get(name);
     const rm = await this.removeContainer(name, left);
     if (rm !== null) return rm;
     if (!withData) return done();
+    await this.clearing.get(name);
     const drop = () => this.removeSnapshots(name, left);
     const dropped = await left.wait(() => this.options.dropSnapshots?.(name, drop) ?? drop(), {
       resolve: timedOut(left),
@@ -2038,8 +2049,8 @@ export class BuiltInBoxes {
    * Removes the container of the box `name`, also one a *Set Up Again* put aside: the next start in it then creates it
    * again (`markMissing`), also when a later step of the deletion fails or is cut off. Podman may remove it without the
    * plugin hearing of it, as the plugin's stop, the daemon's end or the job's limit cuts the step off. So the box is
-   * marked and a note (`DELETING`) written before, and both stay then: the plugin's next start or the box's next job looks
-   * whether the container is there (`settle`). A box already marked is never one to start as it is, so its mark and its
+   * marked and a note (`DELETING`) written before, and both stay then: the plugin's next start or the box's next job
+   * removes the container (`settle`). A box already marked is never one to start as it is, so its mark and its
    * notes stay as they are. Null once it is gone, else how the job ends.
    */
   private async removeContainer(name: string, left: Deadline): Promise<BoxOutcome | null> {
@@ -2064,7 +2075,7 @@ export class BuiltInBoxes {
       // Podman refused it: the box is there as before, or it went all the same.
       if (rm.kind === "refused" && !marked) {
         const look = this.options.command.deadline(BOX_TIMEOUT_MS);
-        await this.endSwap(name, DELETING, look, true);
+        await this.endSwap(name, { ...DELETING, deletes: false }, look, true);
         look.release();
       }
       return rm;

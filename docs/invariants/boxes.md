@@ -796,8 +796,8 @@ as B30 says; the plugin's stop waits at most half a second for that clean-up, an
 with the next try. After a copy of the neutral box's home that failed no upkeep tick tries again, only a start without a project, *Set Up Again* or a
 new start of the plugin. The old home stays; a log line names the box taken over.
 Then every history link of the daemon user into the old home points to the same place in the new one. *Delete Box* with data
-removes the old home, first renamed to `home-removed` in one step, so one cut off leaves nothing to take over, and the links
-into it too. A *Create Box* that wrote a new record and could not make the
+removes the old home, first of all renamed to `home-removed` in one step, before the box's own home goes, so one cut off
+leaves nothing to take over, and the links into it too. A *Create Box* that wrote a new record and could not make the
 home removes that record, so the next one takes no old home of an unknown project for this project's.
 
 The host's own files (`server/own-files.ts`) come only from the daemon's environment, never from a setting:
@@ -1221,10 +1221,12 @@ name is not the box. *Delete Box* marks the box `missing` too, as soon as its co
 next start creates it again), and *Set Up Again* clears that once its box runs. With data the mark goes with the box's
 folder; when a step after the container fails, the next start gets the box with the data not yet taken away, and it can be
 deleted again. The mark and B30's note (nothing to undo) are written before Podman removes the container and stay when the
-step is cut off without an answer (the job's limit, the plugin's stop, the daemon's end): the plugin's next start or the
-box's next job looks whether the container is there, and ends in the box as it was or in a missing one. When Podman
-refuses, that look comes at once. A box already marked keeps its mark and its notes as they are.
-With data each home first gets another name in its folder, no box's, in one step, and only then is removed: a removal that
+step is cut off without an answer (the job's limit, the plugin's stop, the daemon's end). Podman may go on with it
+alone, so the plugin's next start or the box's next job removes the container itself, as long as the box is marked, and
+the box is missing; with data, what the deletion had not come to stays. When Podman refuses, then or at once, a look says
+whether the container is there, and the box is as it was. A box already marked keeps its mark and its notes as they are.
+With data each home, in box mode the one from outside it first (B166), gets another name in its folder, no box's, in one
+step, and only then is removed: a removal that
 fails, is cut off or outlives the plugin never reaches the home of a box made after it, which is new, with the Git
 identity. What is left there goes with the plugin's next start or the next deletion with data. A start's creation joins one under way for the same project (or for none, the neutral box), never starts a
 second; one under way for another project is refused as `otherProject`, another job on the box as `busy`. A `new` with a project for the name `none` is refused (`invalid`).
@@ -1256,9 +1258,13 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
   start, which makes it anew with an empty home, and what is left goes with the plugin's next start or the next
   deletion" (also in box mode), "B33: a removal of the home that outlives the plugin never reaches the home of the box made
   after it", "B33: Delete Box cut off in its podman rm leaves the box to the next start, whether Podman removed the
-  container by then or not, with its data as it was", "B33: Delete Box cut off by the daemon's end in its podman rm leaves
-  a usable box, by the plugin's next start or the next start in the box" (also in box mode), "B33: Delete Box that Podman
-  refuses leaves the box to start, as it was"
+  container by then or not, with its data as it was", "B33 box mode: Delete Box cut off by the daemon's end in its podman
+  rm leaves a usable box, by the plugin's next start or the next start in the box" (also outside box mode), "B33: Delete
+  Box that Podman refuses leaves the box to start, as it was", "B33: a podman rm that goes on without the plugin takes no
+  box away once a start may use it: the plugin's next start ends the deletion itself, unless Podman refuses", "B33: a
+  deletion's note that could not be removed never costs the box made after it: without the mark nothing is removed", "B33
+  box mode: Delete Box waits for the rest of an earlier one's homes only once its container is gone, and without data not
+  at all"
 
 ### B34
 
