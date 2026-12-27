@@ -65,6 +65,10 @@ function settings(patch: Partial<ClaudeSettings> = {}): ClaudeSettings {
   });
 }
 
+/** The overview's row for settings that were read. */
+const tileOf = (value: ClaudeSettings, now: ClaudeStatus | null, at: number) =>
+  claudeTile({ state: "read", value }, now, at);
+
 const ok = (fiveHour: number, week: number, at = NOW - MINUTE): Reading => ({
   at,
   kind: "ok",
@@ -144,7 +148,7 @@ test("C8: an account at its limit whose newest check failed shows the problem, a
     /^Limit reached, free again at .+\. Claude no longer accepts this account's token\./,
   );
   assert.deepEqual(work!.meters, [], "no numbers from before the failed check");
-  const tile = claudeTile(settings(), current, NOW);
+  const tile = tileOf(settings(), current, NOW);
   assert.deepEqual([tile.pill, tile.tone], ["Not working", "danger"]);
   assert.match(tile.line, /^Work: token no longer works\./);
 });
@@ -704,12 +708,12 @@ test("L27: the overview's row for the Claude accounts is short: a quiet line of 
             since: NOW,
           }));
           const now = status(reading === null ? {} : { a: [reading] }, { waiting });
-          return claudeTile(settings({ accounts, activeAccount, autoSwitch }), now, NOW).line;
+          return tileOf(settings({ accounts, activeAccount, autoSwitch }), now, NOW).line;
         }),
       ),
     ),
   );
-  lines.push(claudeTile(settings({ accounts: [], activeAccount: "" }), null, NOW).line);
+  lines.push(tileOf(settings({ accounts: [], activeAccount: "" }), null, NOW).line);
   assert.ok(new Set(lines).size > 20, String(new Set(lines).size));
   for (const line of new Set(lines)) {
     const sentences = line.split(/(?<=[.!?]) /).length;
@@ -827,25 +831,25 @@ test("the tab lists the last five switches, the newest first, as the daemon hand
 });
 
 test("F23: the overview's one Claude row: no accounts is muted; a problem shows first, then agents that wait", () => {
-  assert.deepEqual(claudeTile(settings({ accounts: [], activeAccount: "" }), null, NOW).pill, "Not set up");
+  assert.deepEqual(tileOf(settings({ accounts: [], activeAccount: "" }), null, NOW).pill, "Not set up");
   const failed: Reading = { at: NOW - MINUTE, kind: "error", error: "token-rejected", status: 401, retryAt: null };
   const waiting = [{ agentId: "agent-1234567890", projectName: "Demo", from: "work", since: NOW - HOUR }];
-  const problem = claudeTile(
+  const problem = tileOf(
     settings({ autoSwitch: true }),
     status({ work: [ok(0.1, 0.1)], private: [failed] }, { waiting }),
     NOW,
   );
   assert.deepEqual([problem.tone, problem.pill], ["danger", "Not working"]);
   assert.equal(problem.line, "private: token no longer works. New agents get Work.");
-  const calm = claudeTile(settings(), status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }), NOW);
+  const calm = tileOf(settings(), status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }), NOW);
   assert.equal(calm.pill, null);
   // The active account's own word on its tab, never Working above it (one thing has one verdict), and why.
-  const low = claudeTile(settings(), status({ work: [ok(0.1, 0.99)], private: [ok(0.2, 0.2)] }), NOW);
+  const low = tileOf(settings(), status({ work: [ok(0.1, 0.99)], private: [ok(0.2, 0.2)] }), NOW);
   assert.deepEqual([low.tone, low.pill], ["warning", "Needs a look"]);
   assert.equal(low.line, "New agents get Work, which is running low. 2 of 2 accounts have room.");
   // While none is checked nothing is known of their room.
   for (const none of [status({}), null]) {
-    const { line, tone, pill } = claudeTile(settings(), none, NOW);
+    const { line, tone, pill } = tileOf(settings(), none, NOW);
     assert.deepEqual([line, tone, pill], ["New agents get Work. No account is checked.", "muted", "Not checked"]);
   }
 });
@@ -860,7 +864,7 @@ test("accounts with none active: the overview's Claude row asks for a look, neve
     ["an agent waits", status(room, { waiting })],
   ];
   for (const [what, now] of cases) {
-    const tile = claudeTile(settings({ activeAccount: "", autoSwitch: true }), now, NOW);
+    const tile = tileOf(settings({ activeAccount: "", autoSwitch: true }), now, NOW);
     assert.deepEqual([tile.tone, tile.pill], ["warning", "Needs a look"], what);
     assert.match(tile.line, /^New agents get no account from the plugin\. /, what);
   }
@@ -874,7 +878,7 @@ test("waiting agents: each one's line, and the overview's Claude row says how ma
     /^An agent in Demo has waited since .+, when Work was at its limit and every other account too\. It goes on by itself once an account has room\.$/,
   );
   const tile = (values: ClaudeSettings, agents = waiting) =>
-    claudeTile(values, status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }, { waiting: agents }), NOW);
+    tileOf(values, status({ work: [ok(0.1, 0.1)], private: [ok(0.2, 0.2)] }, { waiting: agents }), NOW);
   assert.deepEqual([tile(on).tone, tile(on).pill], ["warning", "At limit"]);
   assert.equal(tile(on).line, "1 agent waits. It goes on by itself once an account has room.");
   // C7: it goes on by itself only while automatic switching is on, and only with an account it would get.
@@ -1075,7 +1079,7 @@ test("C13: the Claude tab's rows, recommendation, account choices and overview t
       recommendationView(values, s, NOW);
       accountOptions(values.accounts);
       projectRows(values, projects);
-      claudeTile(values, s, NOW);
+      tileOf(values, s, NOW);
     },
   );
 });

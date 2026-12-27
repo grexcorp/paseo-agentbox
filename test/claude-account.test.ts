@@ -179,7 +179,7 @@ test("one standing per Claude account on every tab: the accounts tab's row, the 
             assert.deepEqual(box.notice, judged.reason, `Boxes, the project of ${row.name}`);
           }
         }
-        const tile = claudeTile(s, st, NOW);
+        const tile = claudeTile({ state: "read", value: s }, st, NOW);
         const standings = NAMES.map((name) => judge(name).standing);
         const room = standings.filter((x) => x === "room" || x === "low").length;
         const failing = NAMES.find((name) => judge(name).standing === "problem");

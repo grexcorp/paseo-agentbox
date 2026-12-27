@@ -519,7 +519,7 @@ test("N5: the services dialog says of no service that it is gone before the list
 
 test("N5: the page and its services dialog go by one list of services, the last one Infisical gave, also while it fails now", () => {
   const page = functionIn(PAGE, "Connections");
-  assert.deepEqual(initializers(page, "listed").map(printed), ["listedServices(known(useCatalog()))"]);
+  assert.deepEqual(initializers(page, "listed").map(printed), ["listedServices(useServices())"]);
   assert.deepEqual(initializers(page, "view").map(printed), ["focusView(model, listed, state)"]);
   assert.deepEqual(
     jsxIn(page, "ServicesDialog").map((e) => e.attributes.get("listed")),

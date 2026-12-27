@@ -8,14 +8,14 @@ import { loaded, type Known } from "./known";
 import { threadsRead } from "./sb-threads-view";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
 import { useJobStatus } from "./sb-job-reads";
-import { useCatalog } from "./service-list";
+import { useServices } from "./services";
 import { useVaultSettings } from "./settings-store";
 
 /*
  * The reads of the Messages tab and the Overview's Messages tile, each through the Switchboard part's RPCs, read again
  * when what it depends on in the document changes, and the Agent Vault document (for a route's projects' services).
  * What one read before stays while it is read again, so nothing jumps; a read that failed and has nothing before it
- * is not readable.
+ * is not readable, also where the document changed since, as what was read before may not hold any more.
  */
 
 /** Every query below, by its key: what Check Again reads again, the catalog of the messages service included. */
@@ -47,7 +47,7 @@ export function useMessagesReads(document: Known<Settings>, revision: string | n
   });
   const notes = usePairNotes(document);
   const threads = useQuery({ queryKey: SB_THREADS_KEY, queryFn: () => getThreads({}) });
-  const services = serviceNames(known(useCatalog()));
+  const services = serviceNames(useServices());
   // The Agent Vault document every connected app gets (no request): whether a route's projects have the messages service.
   const vault = useVaultSettings();
   const reads: MessagesReads & { threads: Known<readonly ThreadRow[]> } = {

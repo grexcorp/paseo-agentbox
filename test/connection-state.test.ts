@@ -28,7 +28,7 @@ import {
 } from "../client/connection-state";
 import { applyDraft, toDraft } from "../client/draft";
 import { CONNECTION_TEST_KEY } from "../client/keys";
-import { askAgainMs } from "../client/service-list";
+import { askAgainMs, listNow } from "../client/service-list";
 import { DEFAULT_SETTINGS, testedSettings, type Settings } from "../shared/settings";
 import {
   CONNECT_FIELDS,
@@ -246,20 +246,26 @@ test("L25: after a save in another app, a service list the plugin read with the 
     assert.equal(connectionState(cat, null, null, saved).pill, "Checking", name);
     assert.equal(row(cat, null, null, saved).title, "Checking the connection", name);
     assert.equal(typeof askAgainMs(cat, saved), "number", name);
+    // A screen that shows or offers services has none to go by yet, so it takes none as gone and names no lack.
+    assert.deepEqual(listNow({ state: "read", value: cat }, saved), { state: "reading" }, name);
     // A test of the settings saved now says how they do, whatever the old list says.
     const now = connectionState(cat, null, { ...PROXY_404, ranWith: testedSettings(saved) }, saved);
     assert.equal(now.pill, "Not working", name);
   }
   // Read with the settings saved now, also when others than the connection's changed; or by a plugin that does not say
-  // with which.
+  // with which, or by a newer one that names a setting this app doesn't know.
+  const newer: CatalogResult = { ...connected, readWith: { ...readWith, settingOfLater: "x" } };
   for (const [cat, saved] of [
     [connected, SET_UP],
     [connected, { ...SET_UP, sessionTtlHours: 5 }],
     [CONNECTED, moved],
+    [newer, SET_UP],
   ] as const) {
     assert.equal(connectionState(cat, null, null, saved).label, "Connected");
     assert.equal(askAgainMs(cat, saved), false);
+    assert.deepEqual(listNow({ state: "read", value: cat }, saved), { state: "read", value: cat });
   }
+  for (const cat of [{ state: "reading" }, { state: "failed" }] as const) assert.deepEqual(listNow(cat, moved), cat);
   // Something is missing in what is saved now: the tab asks for it, and no list helps.
   assert.equal(askAgainMs(connected, { ...SET_UP, proxyUrl: "" }), false);
   // A screen that has not read the saved settings goes by the list's own word.

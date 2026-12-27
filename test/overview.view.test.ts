@@ -247,18 +247,21 @@ test("F23: the overview shows its next step above all else as a list's one main 
     vaultNewer: "catalog.dataUpdatedAt > setup.query.dataUpdatedAt",
     setup: "setupView(setup.last, boxes.last)",
   });
-  assert.equal(objectOf(parts).get("vault"), 'saved.state === "reading" ? READING : vaultPart(vault, saved.state)');
+  assert.equal(
+    objectOf(parts).get("vault"),
+    'saved.state === "reading" ? READING_PART : vaultPart(vault, saved.state)',
+  );
   assert.equal(
     objectOf(parts).get("claude"),
-    "claudeRead ? claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()) : READING",
+    "claudeRead ? claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()) : READING_PART",
   );
-  assert.deepEqual(initializers(screen, "settings").map(printed), [
-    'claude.status === "ready" && claude.values ? claude.values : null',
-  ]);
+  assert.deepEqual(initializers(screen, "settings").map(printed), ["loaded(claude)"]);
   // The service list is asked for until it was read with the settings saved now, on both screens that say how it is.
   assert.deepEqual(initializers(screen, "catalog").map(printed), ["useCatalog(connectionTest.settings)"]);
   const tab = functionIn("client/settings-screen.tsx", "Connected");
   assert.deepEqual(initializers(tab, "catalog").map(printed), ["useCatalog(values)"]);
+  // The projects under the status go by the same list: one read with other settings names no service as gone.
+  assert.deepEqual(initializers(tab, "cat").map(printed), ["listFor(catalog.data, values)"]);
 });
 
 test("L28: the overview's rows are grey until each read they go by has answered or failed once, never again while those answers are kept, and the welcome never comes in above rows that stand", () => {
@@ -273,7 +276,7 @@ test("L28: the overview's rows are grey until each read they go by has answered 
   // A read no row goes by holds nothing back either: the accounts' state without an account, and what a tile that says
   // something without it (messages off) could ask for.
   assert.deepEqual(initializers(screen, "claudeRead").map(printed), [
-    'claude.status !== "loading" && (settings === null || settings.accounts.length === 0 || status.isFetched)',
+    'settings.state === "failed" || (settings.state === "read" && (settings.value.accounts.length === 0 || status.isFetched))',
   ]);
   const tiles = functionIn("client/overview.tsx", "useSbTiles");
   assert.deepEqual(
@@ -423,7 +426,7 @@ test("L25: settings that can't be read are never told as missing: the Agent Vaul
     tone: "danger",
     pill: "Not working",
   });
-  assert.deepEqual(claudeTile(null, null, Date.now()), {
+  assert.deepEqual(claudeTile({ state: "failed" }, null, Date.now()), {
     line: "The settings can't be read; the Claude accounts tab says more",
     tone: "danger",
     pill: "Not working",

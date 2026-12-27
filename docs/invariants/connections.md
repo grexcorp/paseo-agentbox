@@ -15,7 +15,7 @@ schedules set by agents and, with *Add the Service*, its service list (RW1, RW2,
 what the client already has: Paseo's project list, the box list through the Boxes tab's query (`useBoxList` in
 `client/box-list.ts`, one key and one pace for both), the three settings documents of this plugin (Agent Vault,
 Claude accounts, messages), each as its values, still loading, or not readable, Agent Vault's catalog with the settings
-tabs' key (`useCatalog` in `client/service-list.ts`), and the two reads of a route's state
+tabs' key (`useServices` in `client/services.ts`), and the two reads of a route's state
 with the Messages tab's keys (`usePairNotes`, `useListenerStatus` in `client/sb-route-reads.ts`, their one home), read
 as often as the box list. A route's state is decided and worded in one place for both, the route module (`routes`,
 `ROUTE_TEXTS`, `ROUTE_WORDS` in `client/sb-routes.ts`), which takes every input itself; a project's box, its dot and

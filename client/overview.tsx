@@ -15,6 +15,7 @@ import {
   connectionsPart,
   overviewRows,
   OVERVIEW_TEXTS,
+  READING_PART,
   vaultPart,
   type OverviewPart,
 } from "./overview-view";
@@ -120,9 +121,6 @@ function NextStep({ row, theme }: { row: Row } & Pick<PluginSurfaceProps, "theme
   return <List rows={[line]} next={row.tab} lines="paseo" theme={theme} />;
 }
 
-/** What the rows of Agent Vault and Claude accounts say until what they go by was read. */
-const READING: OverviewPart = { line: OVERVIEW_TEXTS.checking, tone: "muted", pill: "Checking" };
-
 /** Where the query cache keeps that the rows stood (`useStood`); nothing is asked for under it. */
 const STOOD_KEY = ["agentbox", "overview-stood"];
 
@@ -171,10 +169,11 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
     connectionTest.result,
     connectionTest.settings,
   );
-  const settings = claude.status === "ready" && claude.values ? claude.values : null;
+  const settings = loaded(claude);
   // Without an account the row says so whatever the plugin answers about them.
   const claudeRead =
-    claude.status !== "loading" && (settings === null || settings.accounts.length === 0 || status.isFetched);
+    settings.state === "failed" ||
+    (settings.state === "read" && (settings.value.accounts.length === 0 || status.isFetched));
   const sb = useSbTiles();
   const [runs, messages] = sb.tiles;
   const read =
@@ -191,8 +190,8 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
     {
       connections: connectionsPart(projects.length),
       // Until the saved settings are read the connection's state goes by a list that can be older than they are.
-      vault: saved.state === "reading" ? READING : vaultPart(vault, saved.state),
-      claude: claudeRead ? claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()) : READING,
+      vault: saved.state === "reading" ? READING_PART : vaultPart(vault, saved.state),
+      claude: claudeRead ? claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()) : READING_PART,
       boxes: boxesPart(setupView(setupNow, boxesNow), setupNow.state, boxesNow),
       runs: runs!,
       messages: messages!,

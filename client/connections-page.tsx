@@ -27,7 +27,7 @@ import { CONNECTIONS_ICON, CONNECTIONS_SCREEN, useNav, type TabId } from "./nav"
 import { readAgainHead, useReadAgain } from "./read-again";
 import { useJobStatus } from "./sb-job-reads";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
-import { useCatalog } from "./service-list";
+import { useServices } from "./services";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { SPACE } from "./shapes";
 import { SoftPart } from "./soft";
@@ -85,7 +85,7 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
   );
   const notes = usePairNotes(messages, pace);
   const listener = useListenerStatus(messages, jobStatus, pace);
-  const listed = listedServices(known(useCatalog()));
+  const listed = listedServices(useServices());
   const again = useReadAgain(READS);
   const { projects, refs } = useTabProjects(host.id);
   const before = asLeft(host.id);

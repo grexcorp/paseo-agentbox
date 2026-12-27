@@ -12,6 +12,7 @@ import { quietTextColor } from "./colors";
 import { count } from "./count";
 import { CATALOG_KEY, statusKey } from "./keys";
 import type { Known } from "./known";
+import { listFor } from "./connection-state";
 import { List, ReadingSection, RowMore, Section, type ListRow, type RowNote } from "./list";
 import { ProjectServicesEditor } from "./project-services";
 import { readCatalogAnew } from "./read-again";
@@ -122,6 +123,7 @@ function ProjectPanel({
   theme: PluginTheme;
 }) {
   const settings = useVaultSettings();
+  const values = settings.status === "ready" ? (settings.values as Settings) : null;
   const update = useSettingsUpdater(settings);
   const queryClient = useQueryClient();
   const getCatalog = useRpc(catalogRpc);
@@ -139,7 +141,7 @@ function ProjectPanel({
   const catalog = useQuery({
     queryKey: CATALOG_KEY,
     queryFn: () => getCatalog({}),
-    refetchInterval: ({ state }) => askAgainMs(state.data) || 60_000,
+    refetchInterval: ({ state }) => askAgainMs(state.data, values) || 60_000,
   });
   const status = useQuery({
     queryKey: [...statusKey(projectId), workspaceId],
@@ -148,7 +150,8 @@ function ProjectPanel({
   });
 
   if (settings.status === "loading") return <PanelReading title={name} compact={compact} theme={theme} />;
-  const values = settings.status === "ready" ? (settings.values as Settings) : null;
+  // One read with other settings than those saved counts as still being read.
+  const listed = listFor(catalog.data, values);
 
   const press = async (key: string, word: string, run: () => Promise<Said>) => {
     setWork({ key, word });
@@ -198,10 +201,10 @@ function ProjectPanel({
     status.data === undefined && status.isError ? { state: "failed", error: messageOf(status.error) } : known(status);
   // The metadata, or the plugin's own record when the metadata write failed.
   const blocked = untrusted || status.data?.untrusted === true;
-  const listFails = catalog.isError || (catalog.data?.error ?? null) !== null;
+  const listFails = catalog.isError || (listed?.error ?? null) !== null;
   const rows = panelRows(read, blocked, values === null ? [] : connectionProblems(values), listFails);
   const off = saving || work !== null;
-  const fetchedAt = catalog.data?.fetchedAt ?? null;
+  const fetchedAt = listed?.fetchedAt ?? null;
   const sessions: ListRow[] = [
     {
       key: "renew",
@@ -278,19 +281,19 @@ function ProjectPanel({
             theme={theme}
           />
         </Section>
-      ) : catalog.isLoading ? (
+      ) : listed === undefined && !catalog.isError ? (
         <ReadingSection title="Assignment" rows={2} lines="paseo" theme={theme} />
       ) : (
         <ProjectServicesEditor
           projectId={projectId}
           values={values}
           update={update}
-          services={catalog.data?.services ?? []}
+          services={listed?.services ?? []}
           catalogError={
-            catalog.data?.error ??
+            listed?.error ??
             (catalog.isError
               ? messageOf(catalog.error)
-              : catalog.data && !catalog.data.fetchedAt
+              : listed && !listed.fetchedAt
                 ? "The service list hasn't been read yet; refresh it below"
                 : null)
           }

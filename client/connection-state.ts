@@ -264,11 +264,12 @@ function verdictOf(
 const granted = (services: number, bundles: number) => `${count(services, "service")} in ${count(bundles, "bundle")}`;
 
 /**
- * The connection's state from the service list (`cat`, undefined while read), why the plugin could not be asked
- * (`failed`), and the last connection test (null before one ran) as it holds for the saved `settings` (`testFor`). What
- * is still missing is told from those settings, never from the list, which was read before the last save; only while
- * they are not read yet does the list's own word hold. One read with other settings counts as none (`listFor`). A test that failed shows on the pill once the settings are set
- * up, until a test passes again, a setting it read is changed or the services read since show that it works (`outlived`).
+ * The connection's state from the service list (`read`, undefined while it is being read), why the plugin could not be
+ * asked (`failed`), and the last connection test (null before one ran) as it holds for the saved `settings` (`testFor`).
+ * What is still missing is told from those settings, never from the list, which was read before the last save; only while
+ * they are not read yet does the list's own word hold. One read with other settings counts as none (`listFor`). A test that
+ * failed shows on the pill once the settings are set up, until a test passes again, a setting it read is changed or the
+ * services read since show that it works (`outlived`).
  */
 export function connectionState(
   read: CatalogResult | undefined,
@@ -424,10 +425,14 @@ export function testFor(last: ConnectionTestResult | null, settings: Settings | 
   return areSaved(last.ranWith, settings) ? last : null;
 }
 
-/** Whether `some` settings, by name, are what `settings` holds. */
+/**
+ * Whether `some` settings, by name, are what `settings` holds. One this app doesn't know, as a newer plugin names it, says
+ * nothing.
+ */
 function areSaved(some: Readonly<Record<string, unknown>>, settings: Settings): boolean {
   return Object.entries(some).every(
-    ([name, value]) => JSON.stringify(settings[name as keyof Settings]) === JSON.stringify(value),
+    ([name, value]) =>
+      !Object.hasOwn(settings, name) || JSON.stringify(settings[name as keyof Settings]) === JSON.stringify(value),
   );
 }
 

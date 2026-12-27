@@ -406,9 +406,9 @@ test("Check Again says that not everything could be read when it never reached t
 
 test("the service list is asked for again while the plugin still waits for Infisical, whose answer can take longer than the plugin's; not once it is there, failed or can't be read", () => {
   const listed = list("host-a");
-  const waiting = askAgainMs({ ...listed, waiting: true });
+  const waiting = askAgainMs({ ...listed, waiting: true }, null);
   assert.ok(typeof waiting === "number" && waiting >= 1_000 && waiting <= 10_000, `${waiting}`);
-  assert.equal(askAgainMs(listed), false);
+  assert.equal(askAgainMs(listed, null), false);
   // No answer of the plugin yet: the first one is still out.
-  assert.equal(askAgainMs(undefined), false);
+  assert.equal(askAgainMs(undefined, null), false);
 });

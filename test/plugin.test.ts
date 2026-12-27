@@ -793,14 +793,12 @@ test("unconfigured plugin stays out of the way", async () => {
 
 test("the service list names the settings it was read with, those of the connection as it is now", async () => {
   const { h, stop } = start();
-  await settle();
-  const readWith = async (refresh: boolean) =>
-    (await h.rpc("agentbox.catalog", { refresh })).readWith as Record<string, unknown>;
-  const first = await readWith(false);
-  assert.deepEqual([first.infisicalUrl, first.projectId], [mock.url, PROJECT_ID]);
+  const readWith = async () => ((await h.rpc("agentbox.catalog", {})).readWith ?? {}) as Record<string, unknown>;
+  await until(async () => (await readWith()).projectId === PROJECT_ID, "the list is read with the saved settings");
+  assert.equal((await readWith()).infisicalUrl, mock.url);
   const other = "11111111-0000-4000-8000-000000000000";
   h.setSettings({ projectId: other });
-  assert.equal((await readWith(true)).projectId, other);
+  await until(async () => (await readWith()).projectId === other, "the list is read with those saved since");
   await stop();
 });
 

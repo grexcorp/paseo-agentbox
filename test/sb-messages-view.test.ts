@@ -2336,7 +2336,7 @@ function queryKeys(node: ts.Node): (readonly unknown[])[] {
 
 /**
  * The keys of every query `node` reads, in `file`: its own `useQuery` calls, and those of each read hook (a `use…`
- * function) it calls that `file` imports from another client file, followed there through the import, however deep.
+ * function) it calls that `file` declares itself or imports from another client file, followed there, however deep.
  * `code` holds files read instead of the repo's (the mutations).
  */
 function keysRead(
@@ -2348,6 +2348,8 @@ function keysRead(
   const source = node.getSourceFile();
   const hooks = new Map<string, { file: string; name: string }>();
   for (const statement of source.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name && /^use[A-Z]/.test(statement.name.text))
+      hooks.set(statement.name.text, { file, name: statement.name.text });
     if (
       !ts.isImportDeclaration(statement) ||
       !ts.isStringLiteral(statement.moduleSpecifier) ||

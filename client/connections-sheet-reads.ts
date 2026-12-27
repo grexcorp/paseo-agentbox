@@ -12,7 +12,7 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { SB_AGENT_SCHEDULES_KEY, SB_LISTS_KEY, sbInstructionsKey } from "./keys";
 import type { Known } from "./known";
 import { known, latest, settled } from "./sb-route-reads";
-import { useCatalog } from "./service-list";
+import { useServices } from "./services";
 
 /*
  * What a project's sheet on the Connections page needs beyond what the page reads, in one place, each one of the
@@ -55,13 +55,13 @@ export function useSheetReads(projectId: string, revision: string | null) {
     queryFn: () => getInstructions({ projectId }),
     placeholderData: (previous) => previous,
   });
-  const catalog = useCatalog();
+  const services = listedServices(useServices());
   return {
     schedules: known(schedules),
     /** The schedule list as Remove Its Settings needs it: never an answer from before shown while it is read again. */
     schedulesSettled: settled(schedules),
     instructions: known(instructions),
-    services: listedServices(known(catalog)),
+    services,
     /**
      * Deletes one agent schedule through the plugin's server, which deletes only an agent schedule Paseo lists; answers
      * null once it did, else the server's one sentence why not, and reads the list again either way.

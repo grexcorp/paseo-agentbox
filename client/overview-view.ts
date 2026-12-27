@@ -152,6 +152,9 @@ export function vaultPart(
   return { line, tone, pill };
 }
 
+/** What the rows of Agent Vault and Claude accounts say until what they go by was read. */
+export const READING_PART: OverviewPart = { line: OVERVIEW_TEXTS.checking, tone: "muted", pill: "Checking" };
+
 /** The row of a tab whose settings can't be read. */
 export function unreadSettings(tab: "vault" | "claude"): OverviewPart {
   return { line: OVERVIEW_TEXTS.unreadSettings(tab), tone: "danger", pill: "Not working" };
