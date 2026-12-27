@@ -8,6 +8,7 @@ import {
   type ClaudeSettings,
 } from "../shared/claude-settings";
 import { clock } from "./clock";
+import type { RowLine } from "./list";
 import { asWritten, quoted } from "./ui-texts";
 
 /*
@@ -124,6 +125,8 @@ export interface OrderItem {
   name: string;
   title: string;
   slot: number;
+  /** Its place in the order, from 1; null outside it. */
+  place: number | null;
   line: string | null;
 }
 
@@ -139,6 +142,7 @@ export function orderItems(
         name: a.name,
         title: accountLabel(settings, a.name),
         slot,
+        place: null,
         line: a.autoSelect ? null : "Skipped: it can't be chosen automatically",
       },
     ]),
@@ -147,9 +151,14 @@ export function orderItems(
   for (const { name } of order) items.delete(name);
   // The first one is where agents start, also where it is never chosen by itself.
   return {
-    order: order.map((item, i) => (i === 0 ? { ...item, line: "New agents start here" } : item)),
+    order: order.map((item, i) => ({ ...item, place: i + 1, ...(i === 0 ? { line: "New agents start here" } : {}) })),
     rest: [...items.values()].map((item) => ({ ...item, line: null })),
   };
+}
+
+/** What a press on one of an account's buttons in the order does, read aloud with the account and where it stands. */
+export function orderPress({ title, place }: OrderItem, press: "up" | "down" | "out"): string {
+  return press === "out" ? `Take ${title} out` : `Move ${title} ${press} from place ${place}`;
 }
 
 /** `names` with the one at `place` moved one up (`by` -1) or down (1); the same where there is no place for it. */
@@ -162,15 +171,23 @@ export function movedBy(names: readonly string[], place: number, by: -1 | 1): re
 /** The longest name the button that leads back to it holds beside a project's row on a phone. */
 const BACK_NAME = 14;
 
+/** What a row of *Projects* says, and the button that sends its agents back while they were moved at a limit. */
+export interface HomeRow {
+  line: RowLine;
+  back: string | null;
+}
+
 /** The line and the button of a project that was moved at a limit: where it is, since when, and back to its first account. */
 export function movedRow(
   settings: ClaudeSettings,
   { moved, order }: { moved: Place; order: AccountOrder },
   now: number,
-): { line: string; back: string } {
+): HomeRow {
   const first = order.first === null ? "" : accountLabel(settings, order.first);
   return {
-    line: `On ${accountLabel(settings, moved.account)} since ${clock(moved.at, now)}, as ${accountLabel(settings, moved.from)} was full`,
+    line: {
+      text: `On ${accountLabel(settings, moved.account)} since ${clock(moved.at, now)}, as ${accountLabel(settings, moved.from)} was full`,
+    },
     back: first === "" || first.length > BACK_NAME ? "Go Back" : `Back to ${asWritten(first)}`,
   };
 }

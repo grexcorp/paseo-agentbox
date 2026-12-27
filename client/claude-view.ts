@@ -29,7 +29,7 @@ import type { Tone } from "./colors";
 import { count, listOf } from "./count";
 import type { Known } from "./known";
 import type { RowLine } from "./list";
-import { movedRow, orderLine, projectHomes, projectsOn } from "./order-view";
+import { type HomeRow, movedRow, orderLine, projectHomes, projectsOn } from "./order-view";
 import { READING_PART, unreadSettings, type OverviewPart } from "./overview-view";
 import type { RemoveDialog } from "./remove-row";
 import { quoted, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
@@ -623,18 +623,16 @@ export const PROJECTS_INFO: readonly string[] = [
   "A project moved to another account at a limit stays on it until that one is full too, or until you send it back.",
 ];
 
-/** A project on the tab: what its row says, and the button that sends it back while it was moved at a limit. */
-export interface ProjectRow<Project> {
+/** A project on the tab. */
+export interface ProjectRow<Project> extends HomeRow {
   project: Project;
-  line: RowLine;
-  back: string | null;
 }
 
 /** The projects of the tab: a row for each that has not simply the active account, and one for all the others together. */
 export interface ProjectRows<Project> {
   own: ProjectRow<Project>[];
   /** The agents without a project, while they were moved. */
-  none: Omit<ProjectRow<Project>, "project"> | null;
+  none: HomeRow | null;
   rest: { title: string; line: string; projects: Project[] } | null;
 }
 
@@ -651,8 +649,7 @@ export function projectRows<Project extends { id: string }>(
     const name = settings.projectAccounts[project.id];
     const home = homeOf(project.id);
     if (home.moved !== null) {
-      const { line, back } = movedRow(settings, { ...home, moved: home.moved }, now);
-      own.push({ project, line: { text: line }, back });
+      own.push({ project, ...movedRow(settings, { ...home, moved: home.moved }, now) });
     } else if (name === undefined) others.push(project);
     // As its box says it: an account taken off the list meanwhile is given to nobody.
     else if (home.account === null)
@@ -663,10 +660,9 @@ export function projectRows<Project extends { id: string }>(
     }
   }
   const none = homeOf(null);
-  const without = none.moved === null ? null : movedRow(settings, { ...none, moved: none.moved }, now);
   return {
     own,
-    none: without && { line: { text: without.line }, back: without.back },
+    none: none.moved === null ? null : movedRow(settings, { ...none, moved: none.moved }, now),
     rest:
       others.length === 0
         ? null

@@ -68,9 +68,19 @@ import { meterColor, quietTextColor } from "./colors";
 import { useDialogWrite } from "./dialog-write";
 import { CORNERS } from "./edges";
 import { CLAUDE_STATUS_KEY } from "./keys";
-import { InfoSection, List, OVER_ROW, ReadingSection, RowMore, underText, type HeadAction, type ListRow } from "./list";
+import {
+  InfoSection,
+  List,
+  OVER_ROW,
+  ReadingSection,
+  RowMore,
+  underText,
+  type HeadAction,
+  type ListRow,
+  type RowAction,
+} from "./list";
 import { OrderDialog } from "./order-dialog";
-import { CHANGE_ORDER, orderOffered, orderRow, SET_OWN_ORDER, USE_ORDER_FOR_ALL } from "./order-view";
+import { CHANGE_ORDER, type HomeRow, orderOffered, orderRow, SET_OWN_ORDER, USE_ORDER_FOR_ALL } from "./order-view";
 import { readAgainHead, showAnew } from "./read-again";
 import { RemoveRow } from "./remove-row";
 import { useSettingsUpdater } from "./settings-store";
@@ -683,13 +693,14 @@ function Projects({
       setGoing((all) => new Set([...all].filter((other) => other !== id)));
     }
   };
-  const press = (id: string | null) => ({ disabled: going.has(id), onPress: () => void send(id) });
-  const rows: ListRow[] = own.map(({ project, line, back }) => ({
+  const wayBack = (id: string | null, { back }: HomeRow): RowAction | null =>
+    back === null ? null : { label: back, disabled: going.has(id), onPress: () => void send(id) };
+  const rows: ListRow[] = own.map(({ project, ...row }) => ({
     key: project.id,
     lead: { project: project.id, refs },
     title: project.title,
-    line,
-    action: back === null ? null : { label: back, ...press(project.id) },
+    line: row.line,
+    action: wayBack(project.id, row),
     more: (
       <>
         <ProjectAccount id={project.id} label="Claude account" values={values} saveChanged={saveChanged} />
@@ -709,7 +720,7 @@ function Projects({
       lead: { icon: "Folder" },
       title: "Agents without a project",
       line: none.line,
-      action: none.back === null ? null : { label: none.back, ...press(null) },
+      action: wayBack(null, none),
     });
   if (rest !== null)
     rows.push({
@@ -829,7 +840,7 @@ function AtTheLimit({
                   title: order.title,
                   line: { text: order.line },
                   action: { label: order.button, onPress: () => setOrdering(true) },
-                },
+                } satisfies ListRow,
               ]),
         ]}
         lines="paseo"

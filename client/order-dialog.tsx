@@ -1,20 +1,27 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { MAX_ORDER, setAccountOrder, type ClaudeSettings } from "../shared/claude-settings";
 import type { Changed } from "../shared/settings";
 import { accountMark } from "./claude-view";
-import { quietTextColor } from "./colors";
 import { useDialogWrite } from "./dialog-write";
-import { cardDivider } from "./edges";
-import { movedBy, ORDER_FULL, ORDER_LEFT_OUT, ORDER_TEXT, orderDialog, orderItems, type OrderItem } from "./order-view";
-import { ROW, SPACE } from "./shapes";
+import { PlaceList, type PlaceButton } from "./list";
+import {
+  movedBy,
+  ORDER_FULL,
+  ORDER_LEFT_OUT,
+  ORDER_TEXT,
+  orderDialog,
+  orderItems,
+  orderPress,
+  type OrderItem,
+} from "./order-view";
 import { SAVE_TEXTS } from "./ui-texts";
-import { AccountMark, Dialog, DialogButtons, DialogText, IconButton, useControlSizing } from "./visuals";
-import { grow, Words } from "./words";
+import { Dialog, DialogButtons, DialogText } from "./visuals";
 
 /** The buttons of an account in the order; after a press the focus stays with the account that moved. */
 type Press = "up" | "down" | "out";
+const ICONS: Readonly<Record<Press, string>> = { up: "ArrowUp", down: "ArrowDown", out: "X" };
 
 /**
  * The dialog that orders the accounts agents go on with at a limit: for all, or for one `project`. Each account is moved
@@ -54,56 +61,52 @@ export function OrderDialog({
     setTyped(movedBy(names, place, by));
     setPressed({ name: names[place]!, press: by === -1 ? "up" : "down" });
   };
-  const button = (name: string, press: Press, icon: string, label: string, off: boolean, onPress: () => void) => (
-    <IconButton
-      icon={icon}
-      label={label}
-      disabled={busy || off}
-      onPress={onPress}
-      held={(view) => {
-        if (view === null || off) buttons.current.delete(`${name}:${press}`);
-        else buttons.current.set(`${name}:${press}`, view);
-      }}
-      theme={theme}
-    />
-  );
+  const off = (place: number, press: Press) =>
+    press === "up" ? place === 0 : press === "down" ? place === order.length - 1 : order.length === 1;
+  const button = (name: string, place: number, press: Press, onPress: () => void): PlaceButton => ({
+    icon: ICONS[press],
+    label: orderPress(order[place]!, press),
+    disabled: busy || off(place, press),
+    onPress,
+    held: (view: View | null) => {
+      if (view === null || off(place, press)) buttons.current.delete(`${name}:${press}`);
+      else buttons.current.set(`${name}:${press}`, view);
+    },
+  });
+  const row = ({ name, title, slot, line }: OrderItem) => ({ key: name, mark: accountMark(title, slot), title, line });
   return (
     <Dialog title={view.title} close={() => (busy ? undefined : close())}>
       <DialogText text={ORDER_TEXT} theme={theme} />
-      <View>
-        {order.map((item, i) => (
-          <Item key={item.name} item={item} place={i + 1} ruled={i > 0} theme={theme}>
-            {button(item.name, "up", "ArrowUp", `Move ${item.title} up from place ${i + 1}`, i === 0, () =>
-              move(i, -1),
-            )}
-            {button(
-              item.name,
-              "down",
-              "ArrowDown",
-              `Move ${item.title} down from place ${i + 1}`,
-              i === order.length - 1,
-              () => move(i, 1),
-            )}
-            {button(item.name, "out", "X", `Take ${item.title} out`, order.length === 1, () =>
-              setTyped(names.filter((name) => name !== item.name)),
-            )}
-          </Item>
-        ))}
-      </View>
+      <PlaceList
+        rows={order.map((item, i) => ({
+          ...row(item),
+          place: i + 1,
+          buttons: [
+            button(item.name, i, "up", () => move(i, -1)),
+            button(item.name, i, "down", () => move(i, 1)),
+            button(item.name, i, "out", () => setTyped(names.filter((name) => name !== item.name))),
+          ],
+        }))}
+        theme={theme}
+      />
       {rest.length === 0 ? null : (
         <View>
           <DialogText text={names.length < MAX_ORDER ? ORDER_LEFT_OUT : ORDER_FULL} tone="quiet" theme={theme} />
-          {rest.map((item, i) => (
-            <Item key={item.name} item={item} place={null} ruled={i > 0} theme={theme}>
-              <IconButton
-                icon="Plus"
-                label={`Add ${item.title} at the end`}
-                disabled={busy || names.length >= MAX_ORDER}
-                onPress={() => setTyped([...names, item.name])}
-                theme={theme}
-              />
-            </Item>
-          ))}
+          <PlaceList
+            rows={rest.map((item) => ({
+              ...row(item),
+              place: null,
+              buttons: [
+                {
+                  icon: "Plus",
+                  label: `Add ${item.title} at the end`,
+                  disabled: busy || names.length >= MAX_ORDER,
+                  onPress: () => setTyped([...names, item.name]),
+                },
+              ],
+            }))}
+            theme={theme}
+          />
         </View>
       )}
       <DialogButtons
@@ -124,53 +127,5 @@ export function OrderDialog({
         theme={theme}
       />
     </Dialog>
-  );
-}
-
-/** An account of the dialog: its place, its mark, its name with a quiet line, and what a press does at its end. */
-function Item({
-  item,
-  place,
-  ruled,
-  theme,
-  children,
-}: {
-  item: OrderItem;
-  place: number | null;
-  ruled: boolean;
-  theme: PluginTheme;
-  children: ReactNode;
-}) {
-  const { px } = grow(theme);
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        minHeight: ROW.minHeight[useControlSizing()],
-        ...(ruled ? cardDivider(theme, "paseo") : {}),
-      }}
-    >
-      <Words
-        theme={theme}
-        size="small"
-        line="small"
-        style={{ width: px(24), color: quietTextColor(theme.colors), fontVariant: ["tabular-nums"] }}
-      >
-        {place === null ? "" : String(place)}
-      </Words>
-      <AccountMark mark={accountMark(item.title, item.slot)} theme={theme} />
-      <View style={{ flex: 1, minWidth: 0, marginLeft: SPACE.m, paddingVertical: SPACE.s }}>
-        <Words theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
-          {item.title}
-        </Words>
-        {item.line === null ? null : (
-          <Words theme={theme} size="small" line="small" style={{ color: quietTextColor(theme.colors) }}>
-            {item.line}
-          </Words>
-        )}
-      </View>
-      {children}
-    </View>
   );
 }

@@ -6,6 +6,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import type { Mark } from "./claude-view";
 import { mutedTextColor, pillColors, quietTextColor, stateWordColor, type CardLines, type Tone } from "./colors";
 import { buttonRoom, type ButtonWords } from "./list-room";
+import { cardDivider } from "./edges";
 import { ROW, ROW_PADDING, SMALL_RADIUS, SPACE, TARGET } from "./shapes";
 import { SoftPart } from "./soft";
 import { textOf, typeScale } from "./type-scale";
@@ -14,6 +15,7 @@ import {
   AccountMark,
   AttentionCard,
   Button,
+  IconButton,
   LearnMore,
   ProjectMark,
   Prose,
@@ -25,6 +27,7 @@ import {
   useControlSizing,
   WordSlot,
 } from "./visuals";
+import { grow, Words } from "./words";
 
 /*
  * The one list of the plugin (L26): sections, each a head and a card, and in the card one row per thing. A row is drawn
@@ -872,6 +875,68 @@ function Note({ note, led, theme }: { note: RowNote; led: boolean; theme: Plugin
       >
         <Icon name="X" size={scale.px(ROW.chevron)} color={colors.text} />
       </Pressable>
+    </View>
+  );
+}
+
+/** One of the icon buttons that move a row of a `PlaceList`. */
+export type PlaceButton = Omit<Parameters<typeof IconButton>[0], "theme">;
+
+/** A row of a `PlaceList`. */
+export interface PlaceRow {
+  key: string;
+  /** Its place in the order, from 1; null for what stands outside it. */
+  place: number | null;
+  mark: Mark;
+  title: string;
+  line: string | null;
+  buttons: readonly PlaceButton[];
+}
+
+/**
+ * The rows of a dialog that puts things in order: each with its place, its mark, its name over a quiet line, and icon
+ * buttons that move it. Its rows have the height and the lines of a `List`'s, without its card, as the dialog is one.
+ */
+export function PlaceList({ rows, theme }: { rows: readonly PlaceRow[]; theme: PluginTheme }) {
+  const minHeight = ROW.minHeight[useControlSizing()];
+  const { px } = grow(theme);
+  const quiet = quietTextColor(theme.colors);
+  return (
+    <View>
+      {rows.map(({ key, place, mark, title, line, buttons }, i) => (
+        <View
+          key={key}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            minHeight,
+            ...(i > 0 ? cardDivider(theme, "paseo") : {}),
+          }}
+        >
+          <Words
+            theme={theme}
+            size="small"
+            line="small"
+            style={{ width: px(24), color: quiet, fontVariant: ["tabular-nums"] }}
+          >
+            {place === null ? "" : String(place)}
+          </Words>
+          <AccountMark mark={mark} theme={theme} />
+          <View style={{ flex: 1, minWidth: 0, marginLeft: SPACE.m, paddingVertical: SPACE.s }}>
+            <Words theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
+              {title}
+            </Words>
+            {line === null ? null : (
+              <Words theme={theme} size="small" line="small" style={{ color: quiet }}>
+                {line}
+              </Words>
+            )}
+          </View>
+          {buttons.map((button) => (
+            <IconButton key={button.icon} {...button} theme={theme} />
+          ))}
+        </View>
+      ))}
     </View>
   );
 }
