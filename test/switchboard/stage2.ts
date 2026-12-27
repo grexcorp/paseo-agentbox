@@ -127,7 +127,7 @@ const bindStatus = (host: Host): Promise<BindStatus> => host.rpc(listenerStatusR
  */
 export function loggedBindStatus(host: Host): (port: number) => Promise<BindStatus> {
   return async (port) =>
-    host.logs.some((line) => line.includes(`cannot listen on 127.0.0.1:${port},`) && line.includes("EADDRINUSE"))
+    host.logs.some((line) => line.includes(`cannot listen on 127.0.0.1:${port} yet,`) && line.includes("EADDRINUSE"))
       ? { state: "not-listening", reason: "bind-failed", code: "EADDRINUSE" }
       : { state: "listening" };
 }

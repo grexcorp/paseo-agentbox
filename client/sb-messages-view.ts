@@ -133,7 +133,7 @@ export const MESSAGES_TEXTS = {
       missing: { title: "Set the listen address and port", line: "Agent Vault sends messages there" },
       refused: { title: OTHER_LISTENER, line: "The listen address or port isn't accepted" },
       "no-address": {
-        title: "Connect the listen address or set another",
+        title: "Connect the listen address or change it",
         line: `Starts ${WITHIN_RETRY} once this computer has it, such as by a tunnel`,
       },
       "bind-failed": {
