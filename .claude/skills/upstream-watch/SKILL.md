@@ -255,6 +255,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `fitsOverride` mirrors. Only the usage sources of OpenCode Go and omp start a provider's program without its
   provider (`opencode`, `omp` by name). A new provider, another default, a new key in the override schema or another
   usage source that starts a program is a finding: box mode's setup must turn it off, or the limit must name it.
+- **Paseo, what an app that got in may read** (docs/security.md, "Settings that name an address or a file", as of 0.22.4)
+  (premise `app-is-owner`: `packages/server/src/server/session-admission-auth.ts`,
+  `packages/server/src/server/daemon-state-guard.ts`, `packages/server/src/server/authorization/index.ts`,
+  `packages/server/src/server/session.ts`): every app that got in has all of the owner's rights (`OWNER_PERMISSIONS`), and
+  its file requests read each file the daemon's user can read but a few of Paseo's own, the plugin's data folder included
+  (`canAccessDaemonState`). A narrower right for some apps, or a plugin's data folder no app can read, is a finding: the
+  page can say so then.
 - **Paseo, the variables it sets for a start** (`server/start-env.mjs`, invariants OS10 and OS11, as of 0.21.6)
   (premise `start-variables`: `packages/server/src/server/agent/providers/claude/agent.ts`,
   `packages/server/src/server/agent/providers/claude/query.ts`,

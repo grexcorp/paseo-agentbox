@@ -525,3 +525,19 @@ Where the socket cannot be served, a chat keeps the variables of its open, the l
   when the timer fires just before the end", "S13: an agent's starter tells the plugin how long each of its steps took",
   "S13: the plugin hears how long an agent's start took also when the box does not start or has no network"
   (`test/own-starter.test.ts`)
+
+### S14
+
+A setting that names an address or a file of the host leads to nothing a connected app could not get without it, as every
+connected app can change it. The plugin sends the stored client ID and secret to no address but the one they were entered
+for, and of a file a setting names only content of one form or certificates. What goes to each place is told once, in a
+table of its own ([Security](../security.md#settings-that-name-an-address-or-a-file)), with what Paseo itself gives an app.
+
+**Test:**
+
+- "S14: every setting of the host is told in docs/security.md with what goes to the address or file it names, or names
+  neither" (`test/settings-places.tree.test.ts`)
+- What goes to a place: S9 (Infisical and the files with the client ID and secret), B29 (the CA file), OS8 (the
+  gateway's route), SL1 to SL9 (the listener); for `proxyUrl` and `gitUrls` "env: own names only, deterministic, git
+  entries continue the count" (`test/units.test.ts`) and "review: Git goes through the proxy only for hosts in the
+  session" (`test/plugin.test.ts`)
