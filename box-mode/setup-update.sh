@@ -176,8 +176,10 @@ fetch_version() {
   to=$1
   if [ "$to" = "$have" ]; then
     say "Paseo was installed anew and is not patched for box mode. Patching it again; checking first."
-  else
+  elif [ "$runs" = 1 ]; then
     say "Updating box mode from $have to $to. Checking first; the daemon runs on."
+  else
+    say "Updating box mode from $have to $to. Checking first; $DAEMON_UNIT does not run."
   fi
   # Not npm install: node reads no TypeScript below a node_modules folder. npm checks the download's integrity.
   (cd -- "$work" && "$npm" pack --ignore-scripts --pack-destination "$work/fresh" "paseo-agentbox@$to") \
@@ -215,11 +217,13 @@ stage_paseo() {
       no "cannot read the version of Paseo"
     # Its refusal is a whole sentence already.
     "$node" "$here/paseo-updater.mjs" --stage "$stage" --version "$installed" --backup "$work/patch/patch-backup" \
-      --npm "$(dirname -- "$node")/npm" 9<&- || {
-      [ "$version" != "$have" ] ||
-        printf '%s\n' "Box mode setup: a newer version of paseo-agentbox may fit this Paseo: run $lib/box-mode/setup.sh update --version <x.y.z> with that version." >&2
+      --npm "$(dirname -- "$node")/npm" 2>"$work/errors" 9<&- || {
+      cat -- "$work/errors" >&2
+      [ "$version" != "$have" ] || ! grep -q "patch does not fit" "$work/errors" ||
+        printf '%s\n' "Box mode setup: a newer version of paseo-agentbox may fit this Paseo: run $lib/box-mode/setup.sh update --version <x.y.z> with that version. A plugin from a Git source or a folder takes none that way: $OLD_WAY." >&2
       exit 78
     }
+    cat -- "$work/errors" >&2
     paseo_live=$cli paseo_staged=$stage/lib/node_modules/@getpaseo/cli
     staged_server=$paseo_staged/node_modules/@getpaseo/server
     note_patched "$staged_server" "$work/patch" || no "cannot note the files the patch changed"

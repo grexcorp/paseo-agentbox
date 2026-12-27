@@ -979,7 +979,7 @@ refuses(
 );
 refuses(
   "a PASEO_HOME with no room for its copy in LIB",
-  /^Box mode setup: there is no room for a copy of PASEO_HOME \S+ \(\d+ bytes, and 64 MiB to spare\) in \S+ \(10 bytes free\); nothing was changed\.$/m,
+  /^Box mode setup: there is no room for a copy of PASEO_HOME \S+ \(\d+ bytes, and 32 MiB to spare\) in \S+ \(10 bytes free\); nothing was changed\.$/m,
   (m) =>
     executable(
       join(m.dir, "stand-ins", "df"),

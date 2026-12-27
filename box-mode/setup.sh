@@ -925,7 +925,9 @@ $2
     # `off` puts that copy back by a rename only within one mount. Else it copies it beside PASEO_HOME first, and refuses
     # without the room: said now, while there is no box mode to go back from.
     if ! linked_folders "$path" "$above"; then
-      if [ "$beside_free" = "$free" ] || [ "$(stat -f -c %i -- "$path")" = "$(stat -f -c %i -- "$above")" ]; then
+      # Some file systems have no id and say 0.
+      disk=$(stat -f -c %i -- "$path")
+      if [ "$beside_free" = "$free" ] || { [ "$disk" != 0 ] && [ "$disk" = "$(stat -f -c %i -- "$above")" ]; }; then
         [ $((size * 2 + spare)) -lt "$free" ] ||
           no "there is no room for two copies of PASEO_HOME $home ($size bytes each, and 32 MiB to spare; $free bytes free), one in $lib and the one off puts back beside it"
       else

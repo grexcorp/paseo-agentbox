@@ -660,18 +660,24 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
       old.stderr,
       /version 1\.6\.0 is older than the 1\.7\.0-rc\.1 of the host's files, and update never goes back/,
     );
+    const mayFit =
+      /^Box mode setup: a newer version of paseo-agentbox may fit this Paseo: run \S+\/box-mode\/setup\.sh update --version <x\.y\.z> with that version\. A plugin from a Git source or a folder takes none that way: run setup\.sh off, .*\.$/m;
+    note(m, "on-install", 'echo "npm error network" >&2; exit 1\n');
+    const offline = await update(m);
+    assert.equal(offline.status, REFUSED);
+    assert.match(offline.stderr, /npm could not install Paseo/);
+    assert.doesNotMatch(offline.stderr, mayFit);
+    rmSync(join(m.dir, "on-install"));
     const r = await update(m);
     assert.equal(r.status, REFUSED);
-    assert.match(
-      r.stderr,
-      /^Box mode setup: a newer version of paseo-agentbox may fit this Paseo: run \S+\/box-mode\/setup\.sh update --version <x\.y\.z> with that version\.$/m,
-    );
+    assert.match(r.stderr, mayFit);
     assert.deepEqual(changes(m, calls), []);
     // Paseo's CLI has an answer again once the daemon runs.
     const cli = join(m.dir, "plugin-cli");
     writeFileSync(cli, readFileSync(cli, "utf8").replaceAll("daemon-silent", "daemon-down"));
     const newer = await update(m, ["--version", NEW]);
     assert.equal(newer.status, 0, newer.stderr);
+    assert.match(newer.stdout, /Checking first; paseo-box-daemon\.service does not run\.$/m);
     assert.match(readFileSync(allocatorOf(server), "utf8"), /BOX-MODE PATCH/);
     assert.deepEqual([hostVersion(m), read(m, "plugin-version")], [[NEW, NEW], NEW]);
   });

@@ -195,13 +195,22 @@ test("setup: on refuses without the room beside a PASEO_HOME on another disk tha
     [m.user, "/dev/one", 8_000_000_000],
     [disk, "/dev/two", 10],
   ]);
-  const on = setup(m, onArgs(m));
-  assert.equal(on.status, REFUSED);
-  assert.match(
-    on.stderr,
-    /^Box mode setup: there is no room beside PASEO_HOME \S+ for a copy of it \(\d+ bytes, and 32 MiB to spare; 10 bytes free\), which off needs to put it back, as it lies on another file system than \S+; nothing was changed\.$/m,
+  const refuses = () => {
+    const on = setup(m, onArgs(m));
+    assert.equal(on.status, REFUSED);
+    assert.match(
+      on.stderr,
+      /^Box mode setup: there is no room beside PASEO_HOME \S+ for a copy of it \(\d+ bytes, and 32 MiB to spare; 10 bytes free\), which off needs to put it back, as it lies on another file system than \S+; nothing was changed\.$/m,
+    );
+    assert.equal(existsSync(libDir(m)), false);
+  };
+  refuses();
+  // Two file systems without an id are not one.
+  executable(
+    join(m.dir, "stand-ins", "stat"),
+    `#!/bin/sh\nPATH=/usr/bin:/bin\ncase "$1 $3" in '-f %i') echo 0 ;; *) exec stat "$@" ;; esac\n`,
   );
-  assert.equal(existsSync(libDir(m)), false);
+  refuses();
 });
 
 test("setup: on refuses without the room for two copies where PASEO_HOME and LIB are two mounts of one disk, also a bind mount", () => {
