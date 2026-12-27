@@ -235,7 +235,8 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      as how old it is and reading it again; where there is a second one (*Update All…*), it stands left of that.
    - **Buttons:** small in a row and in what it opens, normal in a dialog and a form; those under one another are as
      wide as the widest. Grey, but for the one thing to do next (the accent) and the button that confirms a deletion
-     (red). Paseo's `SettingsAction` stands only in a card without a button of the plugin's own (L13).
+     (red). Only icons (`IconButton`) where a line has several that move it, as in an order (`PlaceList`): up, down and
+     out, never dragging alone, so it works by touch, by keyboard and read aloud. Paseo's `SettingsAction` stands only in a card without a button of the plugin's own (L13).
    - **Pills** only where there is something to say: what is fine has none. Each is a tint of its colour without an edge,
      22 high (L17).
    - **What a press hits** is at least 44 high touch-sized and 24 pointer-sized (`TARGET`), as padding of its own, never a

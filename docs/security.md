@@ -514,7 +514,8 @@ and on again, since its count only grows (SN4).
 
 The *Connections* page adds no daemon code and no request of its own: it reads the project list, the box list the
 *Boxes* tab reads, the plugin's own settings documents (the Agent Vault, Claude account and messages documents), which
-every connected app gets anyway, Agent Vault's catalog (`agentbox.catalog`, the one the *Agent Vault* tab reads), and,
+every connected app gets anyway, the status of the Claude accounts (`agentbox.claude.status`, the one their tab reads, of
+which it uses only the account each project was moved to), Agent Vault's catalog (`agentbox.catalog`, the one the *Agent Vault* tab reads), and,
 for the state of the routes between projects, the two reads the *Messages* tab
 makes, with the same query keys: `agentbox.sb.pair-notes` and `agentbox.sb.listener.status`, as often as the
 box list, and where the job is (`agentbox.sb.job.status`, the key every tab reads it with), which it uses only

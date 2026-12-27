@@ -1906,6 +1906,33 @@ test("C7: an agent waiting at its model's own limit stays waiting after a restar
   await second.stop();
 });
 
+test("C11: two agents of a project that stop at once move it once, and the next open of each gets the same account", async () => {
+  const run = start({ autoSwitch: true, accounts: THREE });
+  const { h } = run;
+  gateway.answers.c = usage(0.6, 0.6);
+  await h.rpc("agentbox.claude.check", {});
+  const both = ["agent-1", "agent-2"];
+  for (const agentId of both) await h.runHook("agent.open.before", { request: claudeOpen({ agentId }) });
+  gateway.answers.a = usage(1, 1, 429);
+  await Promise.all(both.map((agentId) => h.runHook("agent.turn.after", failedTurn(agentId))));
+  await moveRecorded(h, 2);
+  const { switches, places } = await h.rpc("agentbox.claude.status", {});
+  assert.deepEqual(switches.map((s: any) => [s.agentId, s.from, s.to]).sort(), [
+    ["agent-1", "a", "b"],
+    ["agent-2", "a", "b"],
+  ]);
+  assert.deepEqual(
+    places.map((p: any) => [p.projectId, p.account, p.from]),
+    [["prj-a", "b", "a"]],
+  );
+  for (const agentId of both) {
+    assert.equal(recordOf(run.dataDir, agentId).override, "null", "no move of its own");
+    const out = await h.runHook("agent.open.before", { request: claudeOpen({ agentId, reason: "refresh" }) });
+    assert.equal(accountOf(out), "b");
+  }
+  await run.stop();
+});
+
 test("C11: after a restart, a move made at a model's own limit stays when a round's check with that model finds room on the account left, for its agent alone, until that closes", async () => {
   const first = start({ autoSwitch: true });
   first.h.agent("agent-1").model = FABLE;

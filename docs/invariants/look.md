@@ -417,7 +417,9 @@ is written as a literal, so a check can count the main ones per card (the cards 
 a list, no card holds two, and a function that draws one outside a card of its own counts as a main one in the card it
 is drawn in (so it is never drawn per item, twice in one card, or beside another main one). A `List` holds one at most,
 that of the row it names (L26), and the end of a dialog, `DialogButtons` (*Cancel*, then the verb), counts as the
-dialog's. No `Text` takes a press: what opens outside Paseo because it is the thing to do there (a box's preview, the
+dialog's. Where a line has several buttons that move it (the dialog that orders
+the Claude accounts), each is an `IconButton`, only its icon, with the whole deed and its thing read aloud, and the lines
+are the list's `PlaceList`. No `Text` takes a press: what opens outside Paseo because it is the thing to do there (a box's preview, the
 page that says how a step is done) is a button too, with ↗ after its word and read as a link (`outside`); what only
 tells more is *Learn More* (L19). No `Pressable` outside `client/visuals.tsx` and `client/list.tsx` takes
 the role *button* or *switch* (or a role the check cannot read): a button is `Button`, a switch `Toggle`, and what

@@ -233,8 +233,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `box-updates.json` (mode 600): the boxes that wait for an update, how far the last *Update All* got and each box's
   failed update, so a restart goes on with them; also up to when the weekly update is done and how its last time ended.
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
-- `claude-accounts.json`, `claude-waiting.json`, `claude-model-checks.json` and `claude-gateway.json`: the usage checks of
-  the Claude accounts and the address they were made at, the agents moved or waiting and the switch log, without any text of an agent and without a token
+- `claude-accounts.json`, `claude-places.json`, `claude-waiting.json`, `claude-model-checks.json` and `claude-gateway.json`: the usage checks of
+  the Claude accounts and the address they were made at, the projects and agents moved, the agents waiting and the switch log, without any text of an agent and without a token
   ([what each holds](claude-accounts.md#what-is-kept)).
 - `switchboard/secret` (mode 600, in a folder of mode 700): 32 random bytes, created on the first start; the key
   for the badges, thread records and schedule marks of the Switchboard part. Never logged, shown or sent.

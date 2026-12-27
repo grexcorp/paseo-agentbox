@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.2
+
+- **You choose which Claude account comes next at a limit.** *Set Order…* under *At the limit* in the *Claude accounts*
+  tab puts up to 10 accounts in order, for all projects or in a project's row for that one alone. Without an order the
+  plugin goes on choosing the account that lasts longest ([Automatic switching](docs/claude-accounts.md#automatic-switching)).
+- **A project stays on the account it was moved to,** also without an order and once the first account has room again.
+  Until now an agent went back by itself. The project's row says where it is and has a button that sends it back.
+- **An agent goes on to the next account at once** when the one it was moved to is full too, and is never moved back
+  within 30 minutes to one it just left.
+
+If you go back to an earlier version and change the Claude accounts there, the order is lost; the accounts and the other
+choices stay.
+
 ## 1.0.1
 
 - **Nothing is downloaded for the box image before you confirm it.** A box image that was already on the computer counted

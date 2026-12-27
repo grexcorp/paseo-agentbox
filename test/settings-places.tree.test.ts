@@ -40,6 +40,8 @@ const DOCUMENTS = {
       "probe",
       "activeAccount",
       "projectAccounts",
+      "accountOrder",
+      "projectOrders",
       "autoSwitch",
       "providers",
     ],

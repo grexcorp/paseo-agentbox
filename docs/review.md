@@ -75,7 +75,8 @@ client/connections-place.ts; client/connections-spots.ts, which measures;
 client/sb-routes.ts, the one wording of a route's state, shared with
 the Messages tab, client/sb-route-reads.ts, the one home of a route's two reads, shared with the
 Messages tab, client/sb-job-reads.ts, the one read of where the job is, shared with every tab of the
-messages job, client/box-list.ts, the one place the box list is requested, shared with the Boxes
+messages job, client/order-view.ts, what every tab says of the account a project has now (from the accounts' settings and
+status), client/box-list.ts, the one place the box list is requested, shared with the Boxes
 tab, and client/service-list.ts, the one read of the service list, shared with the settings tabs)
 reads what the client already has and shows names; the curves are drawn in Paseo's HtmlFrame, which
 gets numbers and colours only. It changes a project's services (in the Agent Vault tab's editor) and its
@@ -211,7 +212,8 @@ Severity:
   request ID or a token reaches the plugin's logs, files, notifications or RPC answers;
   CLAUDE_GATEWAY_ACCOUNT gets a name that is not in the list, or is set where invariant C3
   says it is not; automatic switching moves an agent while it is off, or to an
-  account that may not be chosen automatically or is at its limit for the agent's model.
+  account that may not be chosen automatically, is not in the order that holds for its project or is at its limit for the
+  agent's model, or back within 30 minutes to one it was moved off.
 - minor: everything else.
 
 For each finding say which known class it belongs to, or that it is a new class, and why the

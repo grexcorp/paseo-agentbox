@@ -22,8 +22,8 @@ account; the plugin points each agent in its box at its account's address there.
   the tab says so above the list (*Studio has more room*), and *Use* chooses it for new agents. It compares the accounts
   that can be chosen automatically, and the active one, by their last checks: an account with room (both limits below 70
   percent, and neither runs out before its reset) always comes before one that *Needs a look*; within each group the one
-  that lasts longest, then the lower weekly share, then the lower five-hour share. The automatic choices below use the
-  same order.
+  that lasts longest, then the lower weekly share, then the lower five-hour share. The automatic choices below go the same
+  way while no order is set.
 - **Automatic switching** (off by default), described below.
 - **Clear errors:** a failed check shows what went wrong and the next step under the account's row and in Paseo's
   usage list. Opening an agent whose account failed its last check sends a notification (once per account and kind of
@@ -147,9 +147,16 @@ An account with *Can be chosen automatically* off is never chosen, neither recom
 one whose token ends within 7 days.
 
 - **No switching per request.** The plugin only chooses the account when an agent opens.
+- **Which account comes next:** the first one from the top of your order that has room, also where one further down would
+  last longer; set it under *At the limit* (*Set Order…*, from three accounts on; up to 10 accounts). While none is set,
+  the plugin chooses the one that lasts longest, as the *Recommendation* [above](#what-it-does). Accounts at their limit,
+  not working, not checked or not to be chosen automatically are passed over, and one that is not in the order is never
+  chosen.
+- **A project** follows the order for all. With an account of its own it starts there and then goes on in the order for
+  all. *Set Own Order…* in its row gives it an order of its own, which a change of the one for all leaves alone; with one
+  account in it, its agents wait for that one. *Use the Order for All* takes the project's order and account away.
 - **An agent that opens** while its account is at its limit (for its model, see [the check](#the-check)) gets the
-  account that lasts longest instead, among those not at their limit for its model, in the order of the *Recommendation*
-  [above](#what-it-does); the other accounts it may get are checked first unless they were in the last nine
+  next account instead; the other accounts it may get are checked first unless they were in the last nine
   minutes, also with its model, 5 seconds at most. The open decides
   its account within 12 seconds, its lookups included, with what is known by then; what answers later changes nothing.
 - **An agent that stops at the limit:** when a turn fails, the plugin checks the agent's account at once, and
@@ -157,13 +164,18 @@ one whose token ends within 7 days.
   account chosen the same way: the accounts it may move to are checked first in the same way (Paseo may
   name the model only now), then it sets the new account, opens the agent again and sends it `Continue.`.
   The conversation stays.
-- **Once per limit event:** an agent is moved at most once in 30 minutes. It keeps the new account until a check shows
-  the one it left below its limit again (for the model whose limit it was), at the latest until the reset that limit
-  named (at both the 5-hour or weekly limit and the model's own, the later reset); after that it gets its usual
-  account at its next open. An account reset early is so taken back within one round.
+- **The project stays:** when an account is at its limit, the whole project moves with the agent that stopped, and its
+  agents get the new account from their next open on, also after a restart and also once the first account has room
+  again. It moves on only when the new account is full too. Its row under *Projects* says where it is and since when, and
+  *Back to …* sends it back. Choosing another first account, changing the project's own order or taking the account it is
+  on out of the order ends the move too. Agents without a project share one place. Agents that stop together move their
+  project once.
+- **Only a model at its limit:** when the account has room and only the agent's model is at its own limit there, that
+  agent alone is moved, and keeps the new account until it is closed or that one is full too.
+- **Never in a circle:** an agent isn't moved back to an account it was moved off in the last 30 minutes, but it goes
+  on to the next one at once.
 - **All accounts full:** nothing moves. A notification says which account is free first, and how long until then. The
-  agent **waits**, also when it was moved within the last 30 minutes (it then goes on with another account only after
-  them): as soon as a check shows that the account it would get at its next open is below its limit (mostly
+  agent **waits**, also while an account that is not in its order has room: as soon as a check shows that the account it would get at its next open is below its limit (mostly
   the check just after a reset; one older than nine minutes is made anew first, for an agent whose model has limits of
   its own also with that model), the plugin opens it again and sends `Continue.`, and a
   notification says so; if it has to move to another account for this, it opens on the account the notification names.
@@ -186,7 +198,8 @@ one whose token ends within 7 days.
   notification says it goes on, and the plugin's log says what stopped it. Closing or archiving an agent takes its
   move off. No text of the agent is kept.
 - **Off:** at the limit a notification says how long until the account is free again and which other account
-  has room (for an agent moved before, whose move goes on, also to close it and open it again after choosing that one). The agent does not wait to go on by itself. Agents that wait already stay on the list and go on
+  has room, and what brings the agent there: choosing it, sending its project back, or for an agent that was moved
+  alone closing it and opening it again. The agent does not wait to go on by itself. Agents that wait already stay on the list and go on
   once switching is on again. Switching off also stops a move or a resume the plugin is still checking for: an
   agent is opened again and told to go on only while the settings it was decided on, and the agent's turns, are
   as they were (any settings change or a message to the agent stops it; after a settings change a
@@ -202,8 +215,9 @@ one whose token ends within 7 days.
 
 `claude-accounts.json` in the plugin's folder (see [Reference](reference.md#files-the-plugin-keeps)): per account
 the last 48 checks (time, shares, resets, or the kind of error and the status), among them the newest one that
-told the limit when only failed checks came after it, the agents moved automatically
-until their account is free, and the switch log; `claude-model-checks.json` the last 12 checks per account and
+told the limit when only failed checks came after it, the agents that were moved alone, and the switch log;
+`claude-places.json` the projects moved to another account, with when and from which, and the accounts each agent was moved
+off in the last 30 minutes; `claude-model-checks.json` the last 12 checks per account and
 model made with agents' models, among them the newest one that told the model's limit when only failed checks
 came after it (dropped a week after a model's last check); `claude-waiting.json` the agents
 waiting for an account with room (agent ID, project, the account they stopped on, since when, and the agent's
@@ -235,8 +249,8 @@ plain JSON sent to every client.
 The texts on the page, in the usage cards and in notifications use these words, for readers who are not
 technical. The lint rule `invariant/claude-accounts-words`
 ([lint-rules/claude-accounts-words.mjs](../lint-rules/claude-accounts-words.mjs)), run by `npm run lint`, checks the
-texts of `shared/claude-texts.ts`, `client/claude-account.ts`, `client/claude-view.ts`, `client/claude-screen.tsx`
-and `client/overview.tsx`.
+texts of `shared/claude-texts.ts`, `client/claude-account.ts`, `client/claude-view.ts`, `client/claude-screen.tsx`,
+`client/order-view.ts`, `client/order-dialog.tsx` and `client/overview.tsx`.
 
 | Say | Not |
 |---|---|
