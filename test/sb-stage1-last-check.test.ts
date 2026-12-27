@@ -59,6 +59,12 @@ const CHANGES: Array<{ what: string; reason: string; meanwhile(host: Host, run: 
     meanwhile: (_, run) => timelineOf(run).push(prompt("One question about ACME.", "t2")),
   },
   {
+    // Paseo claims the next turn at once; its message enters the timeline only once the provider took it.
+    what: "a message queued behind it starts the next turn",
+    reason: "busy",
+    meanwhile: (_, run) => Object.assign(run, { running: true, nextTurnPending: true }),
+  },
+  {
     what: "the run asks for a permission",
     reason: "pending-permission",
     meanwhile: (_, run) =>

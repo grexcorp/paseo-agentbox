@@ -37,7 +37,8 @@
 // - sending it the framed text (`sendMessage`): the same again;
 // - counting a reply in its record, then in the part's own count (`ThreadState`, a file, no Paseo call)
 //   (`countReply`): `decideReply`;
-// - sending the reply (`sendReply`): `decideReply` on the record as counted;
+// - sending the reply (`sendReply`): `decideReply` on the record as counted; that it was the last one is noted in the
+//   part's own count after that (`ThreadState.markDone`), no Paseo call;
 // - archiving a message agent marked done whose turn completed, under its pair rule's archive when done
 //   (`archiveDone`): `decideDone` (reads: the agent, the settings last), on the `agent.turn.after` hook.
 //
@@ -96,6 +97,7 @@ import {
 } from "./run-decision";
 import {
   detailText,
+  isTimeLimit,
   messageText,
   nonceFor,
   paseoError,
@@ -586,13 +588,12 @@ export async function discardMessageAgent(
  * Counts a reply before anything is sent: in the replying agent's thread record, sealed again for the same agent,
  * then in the part's own count, in one step (`ThreadState.countReply`). A failure after the count costs a reply but
  * can never let a sixth one through, and a record the agent puts back later counts for no more than the part's count.
- * A reply that says `done` marks the record done (Switchboard's GLOSSARY "Archive when done"); a record once done
- * stays done.
  */
 export async function countReply(
   ctx: RequestContext,
-  done: boolean,
-): Promise<({ ok: true; counted: ThreadRecord; origin: AgentNow } | Refusal) & { thread: string | null }> {
+): Promise<
+  { ok: true; counted: ThreadRecord; origin: AgentNow; thread: string } | (Refusal & { thread: string | null })
+> {
   const decided = await decideReply(ctx, null);
   if (!decided.ok) return decided;
   const thread = ctx.sender.agentId;
@@ -604,7 +605,7 @@ export async function countReply(
       ctx.limits.paseoCallMs,
       "stays-counted",
     );
-  const result = await ctx.threads.countReply(thread, decided.record, done, write, () => ctx.clock());
+  const result = await ctx.threads.countReply(thread, decided.record, write, () => ctx.clock());
   // Counted in memory even when the file write fails: then the reply is not sent, as after a failed send.
   if (!result.ok)
     return {
@@ -617,7 +618,9 @@ export async function countReply(
 /**
  * Sends a counted reply into the thread's origin agent, through Paseo's queue for non-agent senders, which waits for
  * the running turn to end and never touches an open permission. An origin agent archived or gone meanwhile gets
- * nothing: the reply is dropped (`dropped` says why).
+ * nothing: the reply is dropped (`dropped` says why). Paseo answers only once it has opened an agent whose process it had
+ * ended, so the send gets the time a create gets. One without an answer by then may still arrive, which is no refusal:
+ * `send-unclear` tells the replying agent not to send it again.
  */
 export async function sendReply(
   ctx: RequestContext,
@@ -627,23 +630,26 @@ export async function sendReply(
   const decided = await decideReply(ctx, counted);
   if (!decided.ok) return decided;
   if (decided.origin.state !== "open") return { ok: true, dropped: decided.origin.state };
+  let began = false;
   try {
     await timedWrite(
       ctx.time,
       ctx.deadline,
-      () =>
-        ctx.paseo.agents
+      () => {
+        began = true;
+        return ctx.paseo.agents
           .ref(counted.fromAgent)
           .send(replyText.prompt(ctx.sender.projectName, ctx.sender.agentId, nonceFor(text), text), {
             activeTurnBehavior: "queue",
-          }),
-      ctx.limits.paseoCallMs,
+          });
+      },
+      ctx.limits.paseoCreateMs,
       "stays-counted",
     );
     return { ok: true, dropped: null };
   } catch (error) {
     // The reply stays counted: it may have reached Paseo's queue before the error.
-    return failed("send-failed", detailText.error(error));
+    return failed(began && isTimeLimit(error) ? "send-unclear" : "send-failed", detailText.error(error));
   }
 }
 

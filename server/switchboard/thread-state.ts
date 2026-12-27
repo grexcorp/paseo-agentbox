@@ -4,7 +4,8 @@
 // it cannot forge a record, but it could put back an older one the part sealed for it, with fewer replies or without
 // `done`. Every reply's count is therefore also kept here, in `<data dir>/switchboard/threads.json`, and every record
 // read (`held`) comes out as fresh as the part knows it: the higher count of the two, and done once either says so.
-// A reply is counted in one step (`countReply`): sealed into the record, written, then counted. The record keeps
+// A reply is counted in one step (`countReply`): sealed into the record, written, then counted. That a reply said the
+// work is done is noted after it was sent (`markDone`), here alone; the record says it from the next count on. It keeps
 // Switchboard's format, byte for byte (`server/thread.ts`; `test/sb-thread-state.test.ts` holds the vectors). What
 // holds without exception: the part itself sends at most `REPLY_LIMIT` replies per thread, also when the job is
 // turned off and on again, since its count only grows (invariant SN4). No other module imports `verifyThread`,
@@ -251,16 +252,15 @@ export class ThreadState {
   }
 
   /**
-   * Counts a reply of `holder` on its record `record` (as `held` read it): sealed again with one reply more, and done
-   * once `done` or the record says so; written through `write`, then counted here (`#count`) at `clock()`, read once
-   * the write is done. A failure after the write costs a reply but can never let one more through, and a record the
-   * agent puts back later counts for no more than this count. A record write that fails counts nothing (`record`);
-   * a count whose file write fails still counts in memory (`count`).
+   * Counts a reply of `holder` on its record `record` (as `held` read it): sealed again with one reply more, written
+   * through `write`, then counted here (`#count`) at `clock()`, read once the write is done. A failure after the write
+   * costs a reply but can never let one more through, and a record the agent puts back later counts for no more than
+   * this count. A record write that fails counts nothing (`record`); a count whose file write fails still counts in
+   * memory (`count`).
    */
   async countReply(
     holder: string,
     record: ThreadRecord,
-    done: boolean,
     write: MetadataWrite,
     clock: () => Date,
   ): Promise<CountedReply> {
@@ -268,7 +268,6 @@ export class ThreadState {
     const counted = sealThread(this.#key.secret, holder, {
       ...fields,
       replies: record.replies + 1,
-      ...(done ? { done: true as const } : {}),
     });
     try {
       await write({ [THREAD_KEY]: { ...counted } });
@@ -281,6 +280,14 @@ export class ThreadState {
       return { ok: false, step: "count", error };
     }
     return { ok: true, counted };
+  }
+
+  /**
+   * Notes that `holder`'s work on its thread `record` (as counted) is done, at `clock()`: no write in Paseo, as every
+   * reader of the record goes through `held`. Rejects when the file can't be written; it holds in memory then, as a count.
+   */
+  markDone(holder: string, record: ThreadRecord, clock: () => Date): Promise<void> {
+    return this.#count(holder, { ...record, done: true }, clock());
   }
 
   /** Removes the record from an agent's metadata through `write` (that agent's); without it the agent can never reply. */

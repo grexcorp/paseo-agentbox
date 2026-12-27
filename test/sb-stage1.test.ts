@@ -244,6 +244,14 @@ test("row 4: a run with a pending permission is only marked", async (t) => {
   assertSkipped(host);
 });
 
+test("row 4 (blocker): a run whose next turn runs already, for a message queued behind it, is only marked", async (t) => {
+  const host = await start(t);
+  // Its message enters the timeline only once the provider took the turn.
+  const run = addRun(host, { running: true, nextTurnPending: true });
+  await host.fire("agent.turn.after", turnAfter(run));
+  assertSkipped(host);
+});
+
 test("row 4: an archived run is only marked", async (t) => {
   const host = await start(t);
   const run = addRun(host, { archivedAt: "2026-12-04T08:20:00.000Z" });

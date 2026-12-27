@@ -54,10 +54,18 @@ within 7 days (SN4) and only while the pair is allowed; the count is written bef
 after it costs a reply and never lets a sixth through.
 A reply goes into the origin agent through Paseo's queue, only while it sits in the sending project; one to an archived
 or gone origin agent is counted and dropped.
+Its send gets the time a create gets (`paseoCreateMs`), as Paseo opens a closed origin agent before it answers.
+One without an answer by then may still arrive, so it is not answered as refused (`send-unclear`, 504).
+A reply's `done` counts only once the reply went out or was dropped: after any other answer the agent stays open.
 
 **Test:**
 
-- the cases of `test/sb-reply.test.ts` and `test/sb-same-project.test.ts`
+- the cases of `test/sb-reply.test.ts` and `test/sb-same-project.test.ts`, among them "a reply gets the time Paseo needs
+  to open its closed origin agent again, longer than any other call" and "a reply Paseo does not confirm in time may have
+  arrived: the answer is no refusal, and says not to send it again"
+- "a last answer Paseo refused or did not confirm in time does not mark the work done: the agent stays open and can say
+  it again"
+- "a last answer to an agent that is archived by then marks the work done all the same" (`test/sb-done.test.ts`)
 
 ### SN4
 
@@ -66,7 +74,8 @@ A thread record counts for no more than the part last counted: the part keeps ea
 threads screen take the higher count and done once either says so.
 They can take no other: the record is read, written and removed only through `ThreadState`
 (`server/switchboard/thread-state.ts`), whose one read (`held`) verifies the record and hands it out as fresh as its
-count, and whose reply count writes the record and the count in one step; no other file names the record's key, seal or
+count, and whose reply count writes the record and the count in one step (done goes into the
+count alone, after the send, and into the record with the next reply); no other file names the record's key, seal or
 check (`test/thread-record-owner.test.ts`).
 The record in the metadata keeps Switchboard's format and MAC, so a record sealed with the part's secret replies here
 from its record as it stands, whoever sealed it.

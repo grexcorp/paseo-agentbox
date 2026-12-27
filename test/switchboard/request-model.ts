@@ -28,7 +28,7 @@
 // I2  A thread takes at most 5 replies, and only from its holder, into its origin agent.
 // I3  At every schedule create, the project's agent schedules in Paseo are fewer than the cap of the
 //     settings read before it.
-// I4  Every 404 has the identity refusal's body; 400 only for a malformed body, 413 only for a body
+// I4  Every 404 has the identity refusal's body; 504 only for a reply or a schedule, 400 only for a malformed body, 413 only for a body
 //     or text over its size, 429 only for a schedule at the cap or a project over the rate limit.
 // I5  No send into a running turn, onto an open permission or into an archived agent.
 // I6  No secret in any response or log line.
@@ -1470,6 +1470,10 @@ export class World {
         return;
       case 404:
         if (ex.reply !== this.notFoundBody) this.violate("I4", `${at}: a 404 body differs from the identity refusal's`);
+        return;
+      case 504:
+        if (ex.route !== "reply" && ex.route !== "schedule")
+          this.violate("I4", `${at}: 504 for a request that can't have gone through`);
         return;
       case 400:
         if (ex.bodyKind !== "bad") this.violate("I4", `${at}: 400 for a well-formed body`);

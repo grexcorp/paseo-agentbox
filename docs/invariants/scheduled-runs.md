@@ -20,7 +20,8 @@ Only a silent run of an enabled schedule is archived, with its workspace when no
 itself counts once opened again after its archive): a run whose first answer's first non-empty line is `silent` (ASCII
 case, ASCII whitespace, one trailing full stop) and nothing else.
 Background agents, subagents, runs of schedules not enabled, runs already marked, runs that failed, were canceled, wait
-on a permission, are archived or have more than one turn are never archived; settings or Paseo that cannot be read allow
+on a permission, are archived, have more than one turn or work on their next one already (Paseo's timeline shows a
+message queued behind the first turn only later) are never archived; settings or Paseo that cannot be read allow
 nothing.
 Your files on disk are never touched.
 

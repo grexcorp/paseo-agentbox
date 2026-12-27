@@ -221,7 +221,7 @@ test("the cap counts a create with an unclear outcome at the decision time: one 
     { limits: { cliMs: CLI_MS } },
     { runner: paseo.runner },
   );
-  assert.equal((await create()).status, 404, "the unclear create");
+  assert.equal((await create()).status, 504, "the unclear create");
   // The next request begins inside the window; its `ls` takes until the window's end.
   duringList = () => time.advance(2 * CLI_MS);
   assert.equal((await create()).status, 202, "at the decision time the window has ended");

@@ -165,19 +165,21 @@ test("a record read is verified for its holder: none, another's or an edited one
   assert.deepEqual(state.held(HOLDER, { [THREAD_KEY]: sealed }), sealed);
 });
 
-test("a counted reply is written into the record and the count; an older record put back is read only as fresh as the count", async () => {
+test("a counted reply is written into the record and the count, done into the count; an older record put back is read only as fresh as the count", async () => {
   const { state, dir } = await opened();
   const agent = agentMetadata();
   await state.start(HOLDER, STARTED, agent.write);
   const first = structuredClone(agent.metadata[THREAD_KEY]);
   let record = state.held(HOLDER, agent.metadata)!;
   for (let n = 1; n <= 2; n++) {
-    const counted = await state.countReply(HOLDER, record, n === 2, agent.write, () => NOW);
+    const counted = await state.countReply(HOLDER, record, agent.write, () => NOW);
     assert.ok(counted.ok);
     assert.equal(counted.counted.replies, n);
     assert.deepEqual(agent.metadata[THREAD_KEY], counted.counted);
     record = counted.counted;
   }
+  assert.match(readFileSync(join(dir, "switchboard", "threads.json"), "utf8"), /"replies":2,"done":false/);
+  await state.markDone(HOLDER, record, () => NOW);
   assert.match(readFileSync(join(dir, "switchboard", "threads.json"), "utf8"), /"replies":2,"done":true/);
   // The agent puts back its first record: fewer replies, no done. It verifies, but reads as the part counted it.
   agent.metadata[THREAD_KEY] = first;
@@ -191,7 +193,8 @@ test("a count for another thread of the same holder does not count", async () =>
   const { state } = await opened();
   const agent = agentMetadata();
   await state.start(HOLDER, STARTED, agent.write);
-  await state.countReply(HOLDER, state.held(HOLDER, agent.metadata)!, true, agent.write, () => NOW);
+  await state.countReply(HOLDER, state.held(HOLDER, agent.metadata)!, agent.write, () => NOW);
+  await state.markDone(HOLDER, state.held(HOLDER, agent.metadata)!, () => NOW);
   const other = sealThread(SECRET_A, HOLDER, { ...THREAD, created: "2026-12-13T11:00:00.000Z", replies: 0 });
   assert.deepEqual(state.held(HOLDER, { [THREAD_KEY]: JSON.parse(JSON.stringify(other)) }), other);
 });
@@ -205,7 +208,6 @@ test("a counted reply whose record write fails is not counted", async () => {
   const failed = await state.countReply(
     HOLDER,
     record,
-    false,
     () => Promise.reject(failure),
     () => NOW,
   );
@@ -219,7 +221,7 @@ test("a counted reply whose count file cannot be written says so, and still coun
   await state.start(HOLDER, STARTED, agent.write);
   const first = structuredClone(agent.metadata[THREAD_KEY]);
   landing.refused = new Error("canary-file");
-  const failed = await state.countReply(HOLDER, state.held(HOLDER, agent.metadata)!, false, agent.write, () => NOW);
+  const failed = await state.countReply(HOLDER, state.held(HOLDER, agent.metadata)!, agent.write, () => NOW);
   assert.deepEqual(failed, { ok: false, step: "count", error: landing.refused });
   agent.metadata[THREAD_KEY] = first;
   assert.equal(state.held(HOLDER, agent.metadata)!.replies, 1);

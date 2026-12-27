@@ -39,6 +39,7 @@ export type SkipReason =
   | "outcome-canceled"
   | "outcome-not-completed"
   | "pending-permission"
+  | "busy"
   | "archived"
   | "opened-again"
   | "timeline-unreadable"
@@ -223,6 +224,9 @@ function decideOn(
   }
   if (snapshot.pendingPermissions.length > 0) return skip("pending-permission");
   if (typeof stage === "string" && now.state === "archived") return skip("archived");
+  // As in `decideDone`: Paseo sets an agent idle before it reports the turn's end, so anything else means a next turn (a
+  // message queued behind this one, which the timeline shows only once the provider took it) or an error.
+  if (typeof stage === "string" && snapshot.status !== "idle") return skip("busy");
   // For `archived`, the timeline is not read again, which holds only while the run is still archived: one opened
   // again is left to the owner, its workspace too.
   if (typeof stage !== "string" && now.state === "open") return skip("opened-again");

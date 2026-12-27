@@ -270,6 +270,9 @@ export const requestError = {
   timeLimit: (ms: number) => new PluginError("TIME_LIMIT", `no answer from Paseo within ${ms} ms`),
 };
 
+/** Whether `error` is a Paseo call's time limit (`requestError.timeLimit`): the call may still have done its work. */
+export const isTimeLimit = (error: unknown): boolean => error instanceof PluginError && error.code === "TIME_LIMIT";
+
 /**
  * Errors from a Paseo answer that reports a failure without rejecting. The answer's own error text
  * is not kept: it can repeat what the call was given.
@@ -507,6 +510,7 @@ export type DecisionReason =
   | "record-failed"
   | "thread-unrecorded"
   | "send-failed"
+  | "send-unclear"
   | "sender-unknown"
   | "sender-archived"
   | "sender-moved"
@@ -535,6 +539,7 @@ export type DecisionReason =
   | "over-cap"
   | "project-not-markable"
   | "cli-failed"
+  | "cli-unclear"
   | "unknown-schedule";
 
 /** What an identified request was about, for its log line. */
@@ -657,6 +662,8 @@ export const detailText = {
   /** A discarded message agent whose thread record could not be removed before its archive. */
   recordNotRemoved: (agentId: string, error: unknown) =>
     logLine`thread record of agent ${outside(agentId)} not removed: ${failureOf(error)}`,
+  /** A last reply that went out but whose mark could not be written: it holds until the plugin starts again. */
+  notMarkedDone: (error: unknown) => logLine`the end of the work not noted in the count: ${failureOf(error)}`,
   /** A reply whose origin agent is archived or gone: counted, answered 202, not sent. */
   discarded: (agentId: string, why: "archived" | "unknown") =>
     why === "archived"
@@ -697,12 +704,13 @@ const response = (status: number, body: string): Response => new BuiltResponse(s
 export type Refused = RefusalReason | DecisionReason | "failed";
 
 /** A refusal's status. */
-export type RefusalStatus = 400 | 404 | 413 | 429 | 503;
+export type RefusalStatus = 400 | 404 | 413 | 429 | 503 | 504;
 
 /**
  * The one home of the listener's refusals (invariant SL8): each reason's status. Every refused check answers
  * the same 404, so a request learns nothing of which check failed; only a malformed body (400), a body or text over its
- * size (413), the rate limit and the cap (429) and a request before the part has a Paseo API (503) are told apart.
+ * size (413), the rate limit and the cap (429), a request before the part has a Paseo API (503) and one that passed every
+ * check but whose write Paseo did not confirm (504: it may have gone through) are told apart.
  * docs/messages.md, "Status codes", is this table (`test/sb-answers.test.ts`).
  */
 export const REFUSAL_STATUS: Readonly<Record<Refused, RefusalStatus>> = {
@@ -732,6 +740,7 @@ export const REFUSAL_STATUS: Readonly<Record<Refused, RefusalStatus>> = {
   "record-failed": 404,
   "thread-unrecorded": 404,
   "send-failed": 404,
+  "send-unclear": 504,
   "sender-unknown": 404,
   "sender-archived": 404,
   "sender-moved": 404,
@@ -758,6 +767,7 @@ export const REFUSAL_STATUS: Readonly<Record<Refused, RefusalStatus>> = {
   "provider-mode-not-approved": 404,
   "project-not-markable": 404,
   "cli-failed": 404,
+  "cli-unclear": 504,
   "unknown-schedule": 404,
   failed: 404,
 };
@@ -769,6 +779,7 @@ export const REFUSAL_BODY: Readonly<Record<RefusalStatus, string>> = {
   413: '{"error":"too large"}',
   429: '{"error":"too many requests"}',
   503: '{"error":"unavailable"}',
+  504: '{"error":"may have gone through"}',
 };
 
 /** What each refusal status means for an agent, in the instructions' answers line; short, it goes to every agent. */
@@ -778,6 +789,7 @@ const REFUSAL_FOR_AGENTS: Readonly<Record<RefusalStatus, string>> = {
   413: "too large",
   429: "too many",
   503: "not ready yet, try again later",
+  504: "may have worked, do not repeat",
 };
 
 /** The refusal statuses with their words for agents, in ascending order (the order of integer keys). */

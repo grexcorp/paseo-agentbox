@@ -19,10 +19,13 @@ export interface Limits {
   keepAliveTimeoutMs: number;
   /**
    * Time limit for one Paseo call: every read (`server/reads.ts`; stage 1's schedule list too) and every
-   * write but an agent create. A call over it fails closed.
+   * write but the two below. A call over it fails closed.
    */
   paseoCallMs: number;
-  /** Time limit for creating an agent; an agent that appears later is archived. */
+  /**
+   * Time limit for creating an agent; an agent that appears later is archived. A reply's send has it too: Paseo opens a
+   * closed origin agent again before it answers.
+   */
   paseoCreateMs: number;
   /** Time limit for one CLI call; the call is killed after it. */
   cliMs: number;

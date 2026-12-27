@@ -751,7 +751,7 @@ test("blocker: prompt text reaches no argument but the last, also when the name 
 
 // --- CLI failures ---------------------------------------------------------------------------------
 
-test("a CLI failure, timeout, missing executable, flood or unusable output gives 404; nothing is pushed; the log has a short detail and no prompt", async (t) => {
+test("a CLI failure, timeout, flood or unusable output gives 504, a missing executable 404; nothing is pushed; the log has a short detail and no prompt", async (t) => {
   const echo = JSON.stringify({ error: { code: "DAEMON_UNREACHABLE", message: `could not schedule: ${PROMPT}` } });
   const cases: Array<[string, Parameters<FakePaseo["answer"]>[1] | "no-paseo", string]> = [
     ["exit 1 with Paseo's error", { kind: "exit", code: 1, stderr: echo }, "failed (exit 1, DAEMON_UNREACHABLE)"],
@@ -786,13 +786,15 @@ test("a CLI failure, timeout, missing executable, flood or unusable output gives
       if (answer !== "no-paseo") cli.answer("create", answer);
       const started = Date.now();
       const reply = await create();
-      assert.equal(reply.status, 404, what);
-      assert.equal(reply.body, (await identityRefusal(port)).body);
+      // Only a CLI that never started leaves Paseo without the create: any other may have made the schedule.
+      const [status, reason] = answer === "no-paseo" ? [404, "cli-failed"] : [504, "cli-unclear"];
+      assert.equal(reply.status, status, what);
+      if (status === 404) assert.equal(reply.body, (await identityRefusal(port)).body);
       // The create's time limit and a margin for the steps around it.
       assert.ok(Date.now() - started < cliMs + 5000, "the request did not wait on the CLI beyond its time limit");
       assert.deepEqual(host.notifications, []);
-      const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(": 404"));
-      assert.ok(line?.includes("cli-failed"), `log line: ${line}`);
+      const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(`: ${status}`));
+      assert.ok(line?.includes(reason), `log line: ${line}`);
       assert.ok(line?.includes(detail), `log line: ${line}`);
       assert.ok(line!.length < 600, "a shortened detail");
     });
@@ -803,32 +805,31 @@ test("after a CLI that never answered, the listener serves the next request norm
   const { plan, runner } = inProcess();
   const { create } = await ready(t, {}, { limits: { cliMs: CLI_MS } }, { runner });
   plan.create = "hang";
-  assert.equal((await create()).status, 404);
+  assert.equal((await create()).status, 504);
   plan.create = "paseo";
   assert.equal((await create()).status, 202);
 });
 
 // --- A create with an unclear outcome ------------------------------------------------------------
 
-test("a create that fails after Paseo made the schedule: 404, nothing is looked for or deleted, and the schedule counts toward the cap", async (t) => {
+test("a create that fails after Paseo made the schedule: no refusal, nothing is looked for or deleted, and the schedule counts toward the cap", async (t) => {
   for (const then of ["hang", "not-json", "no-id", "exit"] as const) {
     await t.test(then, async (t) => {
       const cliMs = CLI_MS;
-      const { host, create, list, cli, port, time } = await ready(
+      const { host, create, list, cli, time } = await ready(
         t,
         { agentSchedules: alphaWith({ cap: 1 }) },
         { limits: { cliMs } },
       );
       cli.answer("create", { kind: "created-then", then });
       const answer = await create();
-      assert.equal(answer.status, 404);
-      assert.equal(answer.body, (await identityRefusal(port)).body);
+      assert.deepEqual([answer.status, answer.body], [504, '{"error":"may have gone through"}']);
       assert.deepEqual(
         cli.calls().map((c) => c.argv[1]),
         ["ls", "create"],
       );
       assert.deepEqual(host.notifications, []);
-      const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(": 404 (cli-failed)"));
+      const line = host.logs.find((l) => l.includes("request from agent agent-1") && l.includes(": 504 (cli-unclear)"));
       assert.ok(
         line?.endsWith(`; counted toward the cap for ${2 * cliMs} ms, then only if paseo schedule ls shows it`),
         `log line: ${line}`,

@@ -176,6 +176,8 @@ The agents' instructions name every refusal status with words for agents from on
 (`REFUSAL_FOR_AGENTS`, beside it), so a new status without words fails the type check.
 A `Response` is built only in that file (only its type leaves it, and a private field keeps an object literal, or a
 spread of a response with another status, from type-checking as one), so no call site picks a status.
+A write that passed every check but whose outcome is unknown (Paseo may have done it) is told apart from a refusal, 504,
+so an agent told "refused" can do it again without doing it twice.
 Cases it closed: the statuses written by hand in docs/messages.md, in the blocker rule of docs/review.md and in SL4 left
 out the `400` the code gives; the instructions' answers line, written by hand, left out the `503`.
 
