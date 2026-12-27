@@ -76,7 +76,9 @@ export function manualClock(start: { now?: number; wall?: number } = {}) {
 /**
  * Stops a plugin that runs on a manual clock: begins its stop, then moves the clock past every time limit of the stop
  * (they run on the plugin's one clock), so a stop that waits for work that never answers ends at its budget, as it
- * does on the real clock. Answers once the stop has returned.
+ * does on the real clock. Answers once the stop has returned. Requests to Infisical may still be under way then (P1 to
+ * P3, "Not covered"): Paseo ends the process, a test does not, so where every request answers and another plugin of the
+ * same host starts on the same Infisical afterwards, `await stop()` alone waits for all of it.
  */
 export async function stopOnManualClock(stop: () => Promise<void>, advance: (ms: number) => void): Promise<void> {
   const stopped = stop();

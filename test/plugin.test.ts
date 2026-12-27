@@ -1730,7 +1730,8 @@ test("hardening: leftovers are looked for again after Infisical was down at star
   // To the retry of the check (5 min), where the upkeep runs it; not past it, so the check's own time limit stands.
   advance(5 * 60_000);
   await until(() => nth(mock.sessions, 0).revokedAt !== null, "revoked on the retry");
-  await stopOnManualClock(stop, advance);
+  // Not on the clock's time (`stopOnManualClock`): the check may still wait for its answer.
+  await stop();
 });
 
 test("leftovers are revoked all, also more than Infisical lists at once, one whose revocation failed at first, and one whose list was refused", async () => {
@@ -1755,7 +1756,9 @@ test("leftovers are revoked all, also more than Infisical lists at once, one who
       advance(5 * 60_000);
     }
     await until(() => mock.activeSessions().length === 0, `none of ${count} is left`);
-    await stopOnManualClock(stop, advance);
+    // Not on the clock's time (`stopOnManualClock`): cut off there, the check would go on into the next round and
+    // revoke that round's session as a leftover of this host.
+    await stop();
   }
 });
 
