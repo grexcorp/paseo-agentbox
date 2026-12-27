@@ -29,7 +29,10 @@ interface Run {
  * Runs the wrapper with `args`. The stand-in setpriv records its arguments and, like setpriv on a kernel without
  * Landlock, fails without running anything when `landlock` is false; with it, it runs the stand-in git.
  */
-function run(args: string[], { landlock = true, env = {} as Record<string, string | undefined> } = {}): Run {
+function run(
+  args: string[],
+  { landlock = true, env = {} as Record<string, string | undefined>, cwd = undefined as string | undefined } = {},
+): Run {
   const dir = tempDir("pn02-wrapper-");
   const setprivArgs = join(dir, "setpriv-args");
   const gitMarker = join(dir, "git-ran");
@@ -57,7 +60,7 @@ function run(args: string[], { landlock = true, env = {} as Record<string, strin
   };
   const merged = { ...base, ...env };
   for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key];
-  const r = spawnSync(WRAPPER, args, { encoding: "utf8", env: merged as NodeJS.ProcessEnv });
+  const r = spawnSync(WRAPPER, args, { encoding: "utf8", env: merged as NodeJS.ProcessEnv, cwd });
   return {
     status: r.status,
     stdout: r.stdout,
@@ -206,6 +209,70 @@ test("git wrapper: a fetch behind another option than -c goes to git under the s
   const r = run(["-C", "/data/projects/p", "fetch", "--dry-run", "--porcelain", "origin"]);
   assert.ok(r.setpriv);
   assert.equal(r.gitRan, true);
+});
+
+/** What the wrapper says to a plugin from a Git source, after its own prefix. */
+const NO_GIT_PLUGINS =
+  "Box mode does not install or update plugins from a Git source. Use the plugin's npm package if it has one " +
+  '(Agentbox, docs/setup.md, "Box mode: plugins from a Git source").';
+
+test("git wrapper: each call Paseo makes over the network for a plugin from a Git source ends with one sentence, and what reads an installed one runs", () => {
+  const home = realpathSync(tempDir("b236-home-"));
+  const [plugins, staging, installed] = ["plugins", "plugins/.staging/id", "plugins/a-plugin/id/checkout"].map((at) =>
+    join(home, at),
+  ) as [string, string, string];
+  // A project of the same shape is none of Paseo's plugins.
+  const project = join(realpathSync(tempDir("b236-project-")), "plugins/.staging/id");
+  for (const folder of [staging, installed, project]) mkdirSync(folder, { recursive: true });
+  const own = ["-c", "core.quotepath=false", "-c", "core.fsmonitor=false"];
+  const remote = "https://paseo.invalid/plugin.git";
+  for (const [cwd, args] of [
+    [staging, ["clone", "--no-checkout", "--filter=blob:none", "--", remote, join(staging, "checkout")]],
+    [staging, ["checkout", "--detach", "0".repeat(40)]],
+    [staging, ["submodule", "update", "--init", "--recursive"]],
+    [plugins, ["ls-remote", "--symref", "--", remote, "HEAD"]],
+  ] as const) {
+    const here = run([...own, ...args], { cwd, env: { PASEO_HOME: home } });
+    assert.deepEqual(
+      [here.status, here.stdout, here.stderr],
+      [126, "", `git (box mode): ${NO_GIT_PLUGINS}\n`],
+      args[0],
+    );
+    assert.equal(here.setpriv, undefined, args[0]);
+    for (const [at, PASEO_HOME] of [
+      [project, home],
+      [cwd, undefined],
+    ] as const) {
+      const elsewhere = run([...own, ...args], { cwd: at, env: { PASEO_HOME } });
+      assert.equal(elsewhere.gitRan, true, `${args[0]} in ${at}`);
+      assert.equal(elsewhere.allowProtocol, "", args[0]);
+    }
+  }
+  for (const args of [
+    ["rev-parse", "--verify", "HEAD"],
+    ["merge-base", "--is-ancestor", "--", "a", "b"],
+  ])
+    assert.equal(run([...own, ...args], { cwd: installed, env: { PASEO_HOME: home } }).gitRan, true, args[0]);
+});
+
+test("git wrapper: Paseo's own install of a plugin from a Git source fails with that sentence and without the address's credentials", () => {
+  const env = daemonWithIdentity();
+  const paseoHome = realpathSync(tempDir("b236-paseo-"));
+  const sources = join(
+    import.meta.dirname,
+    "../node_modules/@getpaseo/server/dist/server/server/plugins/managed-source.js",
+  );
+  const install = `const { ManagedPluginSources } = await import(${JSON.stringify(sources)});
+    await new ManagedPluginSources(process.env.PASEO_HOME)
+      .prepareInstall({ source: "https://ada:hunter2@127.0.0.1:1/plugin.git" })
+      .then(() => console.log("installed"), (error) => console.log(error.message));`;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", install], {
+    encoding: "utf8",
+    env: { ...env, PASEO_HOME: paseoHome },
+  });
+  assert.match(r.stdout, /^Git command failed: /, r.stderr);
+  assert.ok(r.stdout.includes(NO_GIT_PLUGINS), r.stdout);
+  assert.doesNotMatch(r.stdout + r.stderr, /hunter2|Permission denied/);
 });
 
 /** The daemon's environment with the real wrapper first in its PATH, a real git and a setpriv that runs it. */

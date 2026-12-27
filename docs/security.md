@@ -557,7 +557,8 @@ with what it allows fixed by the starter once at the start, never by a setting:
   worktree action shows its error in the app) instead of writing there.
 - **No transport** (`GIT_ALLOW_PROTOCOL` empty, which the repository's config cannot widen, unlike `protocol.allow`):
   git reaches no remote from here, also not through `git://`, which needs no program. Cloning a repository from the
-  app, and installing or updating a plugin from a git source, fail in box mode.
+  app, and installing or updating [a plugin from a Git source](setup.md#box-mode-plugins-from-a-git-source), fail in box
+  mode.
 - **Pull, push and fetch** never run here. The wrapper hands them, with their folder and arguments, to the plugin
   (`server/app-git.ts`) over a Unix socket in the daemon's own `TMPDIR` (mode 700), which no box mounts, and the plugin
   runs them in the project's box through its own starter:

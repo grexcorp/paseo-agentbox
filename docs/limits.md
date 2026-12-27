@@ -138,7 +138,8 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   `GIT_CEILING_DIRECTORIES` does not stop it: Git still finds the `.git` of the folder it starts in. Git's check of
   the folder's owner ("dubious ownership") does not stop it either: Paseo sets `GIT_DIR` itself for some calls, and
   with `GIT_DIR` set Git skips that check. In box mode the plugin's git wrapper runs that Git in a Landlock sandbox
-  ([Security: Box mode: Paseo's own Git](security.md#box-mode-paseos-own-git)).
+  ([Security: Box mode: Paseo's own Git](security.md#box-mode-paseos-own-git)), which also ends installs and updates of
+  [plugins from a Git source](setup.md#box-mode-plugins-from-a-git-source).
 - `paseo.json`. `worktree.servicePorts.portScript` runs as a program each time a service script starts; before
   Paseo 0.22.4 without a hook, since then (getpaseo/paseo#14382) through `command.run.before` with purpose `port`, which also
   reaches `worktree.setup` and `worktree.teardown`; scripts and worktree terminals go through `terminal.create.before`. A service starts from the app, the CLI, or an agent through Paseo's tool

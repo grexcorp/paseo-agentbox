@@ -137,6 +137,8 @@ Landlock holds it: the git wrapper lets git execute only git and its loader, and
 Paseo's Git writes only below the data roots (and to `/dev/null`): a `.git` file `gitdir:` or a `commondir` that
 points outside makes the worktree, commit and stash actions fail visibly, and no file outside changes. In a normal
 repository the same actions, and a branch rename, work.
+`PASEO_HOME/plugins` is no data root either: a plugin from a Git source is not installed or updated, and the wrapper says so
+in one sentence that names the way over npm, without the address.
 
 **Test:**
 
@@ -144,6 +146,9 @@ repository the same actions, and a branch rename, work.
   visibly, and nothing outside changes", "box mode git: with a commondir out of the data roots, worktree create and
   archive, commit and stash fail visibly, and nothing outside changes", "box mode git: in a plain repo, worktree
   create and archive, branch rename, commit and stash work" in `test/box-mode/git.test.ts`
+- "git wrapper: each call Paseo makes over the network for a plugin from a Git source ends with one sentence, and what
+  reads an installed one runs", "git wrapper: Paseo's own install of a plugin from a Git source fails with that sentence
+  and without the address's credentials" in `test/box-mode-git-wrapper.test.ts`
 
 ### BM8
 

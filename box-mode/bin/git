@@ -67,6 +67,15 @@ command_of() {
 }
 case "$(command_of "$@")" in
   fetch | pull | push) exec node "$client" "$@" ;;
+  # What Paseo runs over the network for a plugin from a Git source, in PASEO_HOME/plugins: one sentence instead of
+  # git's own error, a folder it may not write.
+  clone | checkout | submodule | ls-remote)
+    case "$(pwd -P)/" in
+      "${PASEO_HOME:-/dev/null}"/plugins/*)
+        refuse 'Box mode does not install or update plugins from a Git source. Use the plugin'"'"'s npm package if it has one (Agentbox, docs/setup.md, "Box mode: plugins from a Git source").'
+        ;;
+    esac
+    ;;
 esac
 
 write=write-file,remove-dir,remove-file,make-char,make-dir,make-reg,make-sock,make-fifo,make-block,make-sym,refer
