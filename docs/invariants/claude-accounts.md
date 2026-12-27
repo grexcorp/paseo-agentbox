@@ -100,6 +100,8 @@ running low.
   or opens on a full account"
 - "C5: an open that finds its account full gets one with room, checked first when its last check is old, whether the limit
   was known before or its own check found it, also the account it was moved off before"
+- "C5: with the limit known before the open the others are checked at once, also while one of them does not answer with the
+  agent's model"
 - "C5: a moved agent that opens on its new account with room has no other account checked for it"
 - "a switch passes over no account with room for one running low"
 - "an open passes over no account with room for one running low"
@@ -151,7 +153,7 @@ that agent gets `Continue.` once more, unless Paseo recorded the first one by th
 - "C7: an agent whose accounts are all full within 30 minutes of its move waits, and goes on after a reset"
 - "C7: a waiting agent archived, deleted or written to while the plugin was off is not opened again nor told to go on; one
   Paseo can't read then goes on waiting"
-- "C7: a waiting agent goes on only with an account a check of the last minutes found room at, never by an old one"
+- "C7: a waiting agent goes on only with an account a check of the last minutes found room at: one found full anew is passed over"
 - "C7: a waiting agent whose message to go on Paseo refused after a settings change goes on later: that message is
   nobody's writing"
 - "an agent Paseo can't read is said once to go on waiting, not at every check"
@@ -190,9 +192,10 @@ that agent gets `Continue.` once more, unless Paseo recorded the first one by th
 ### C8
 
 A limit ends with the reset that was ahead when the check found it, or ten minutes after the check when the refusing
-window's reset was past by then (the host's clock runs ahead), never with another window's reset, also where the answer
-does not say which window refused; a check whose limit has
-ended says nothing until the account is checked again: 30 seconds after the reset, in the next round, or before an agent opens on it.
+window's reset was past by then (the host's clock runs ahead), never with another window's reset. Where the answer
+names no window that refused and none is full, it is the earliest reset of them all, or those ten minutes when that was
+past. A check whose limit has ended says nothing until the account is checked again: 30 seconds after the reset, in the
+next round, or before an agent opens on it.
 A check that failed (no answer, an error other than a refusal) neither ends nor hides a limit found before it, however
 many follow: one rule for the general checks and those with an agent's model (`limitChecks` in
 `shared/claude-model.ts`), and the checks kept, general or with a model, always hold the newest one that told the limit

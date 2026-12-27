@@ -803,6 +803,48 @@ test("C5: an open that finds its account full gets one with room, checked first 
   }
 });
 
+test("C5: with the limit known before the open the others are checked at once, also while one of them does not answer with the agent's model", async () => {
+  const answered: string[] = [];
+  let release: (() => void) | undefined;
+  const run = start(
+    { autoSwitch: true, accounts: THREE },
+    {
+      plugin: (host, deps) =>
+        createPlugin(host, {
+          ...deps,
+          claudeProbe: async (url, signal, model) => {
+            const what = `${/account\/(\w+)\//.exec(url)?.[1]}${model ? " with the model" : ""}`;
+            if (what === "c with the model") await new Promise<void>((resolve) => (release = resolve));
+            const answer = await probe(url, signal, fetch, model);
+            answered.push(what);
+            return answer;
+          },
+        }),
+    },
+  );
+  const { h } = run;
+  const wall = () => run.clock.clock.wall().getTime();
+  h.agent("agent-1").model = FABLE;
+  gateway.answers.c = usage(0.6, 0.6, 200, wall());
+  await h.rpc("agentbox.claude.check", {});
+  await pass(run, 60);
+  gateway.answers = {
+    a: usage(1, 1, 429, wall()),
+    b: usage(0.2, 0.3, 200, wall()),
+    c: usage(0.6, 0.6, 200, wall()),
+  };
+  await h.rpc("agentbox.claude.check", { account: "a" });
+  answered.length = 0;
+  const opened = h.runHook("agent.open.before", { request: claudeOpen({ reason: "resume" }) });
+  await until(() => release !== undefined, "c is asked with the model");
+  for (const what of ["b", "c", "b with the model"])
+    await until(() => answered.includes(what), `${what} is checked while c does not answer`);
+  run.clock.advance(5_000);
+  assert.equal((await opened).env.CLAUDE_GATEWAY_ACCOUNT, "b", run.logs.join("\n"));
+  release?.();
+  await run.stop();
+});
+
 test("C5: a moved agent that opens on its new account with room has no other account checked for it", async () => {
   const run = start({ autoSwitch: true, accounts: THREE });
   const { h } = run;
@@ -822,7 +864,7 @@ test("C5: a moved agent that opens on its new account with room has no other acc
   await run.stop();
 });
 
-test("C7: a waiting agent goes on only with an account a check of the last minutes found room at, never by an old one", async () => {
+test("C7: a waiting agent goes on only with an account a check of the last minutes found room at: one found full anew is passed over", async () => {
   for (const probe of [false, true]) {
     gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
     const run = start({ autoSwitch: true, probe, accounts: THREE });
@@ -925,6 +967,28 @@ test("a moved agent's hint is its own: another agent told of the same account's 
     ["agent-2", false],
     ["agent-1", true],
   ]);
+  await run.stop();
+});
+
+test("an agent's hint names another account by its own model: one told of the same limit with another model does not take it", async () => {
+  const run = start({ autoSwitch: false });
+  const { h } = run;
+  h.agent("agent-1").model = "opus";
+  h.agent("agent-2").model = FABLE;
+  gateway.modelAnswers[`b ${FABLE}`] = modelRefused();
+  await h.rpc("agentbox.claude.check", {});
+  for (const agentId of ["agent-1", "agent-2"])
+    await h.runHook("agent.open.before", { request: claudeOpen({ agentId }) });
+  gateway.answers.a = usage(1, 1, 429);
+  await h.rpc("agentbox.claude.check", {});
+  for (const agentId of ["agent-1", "agent-2"]) await h.runHook("agent.turn.after", failedTurn(agentId));
+  assert.deepEqual(
+    h.notifications.map((n) => [(n.open as { agentId?: string }).agentId, /Second has room/.test(n.body)]),
+    [
+      ["agent-1", true],
+      ["agent-2", false],
+    ],
+  );
   await run.stop();
 });
 
@@ -2391,23 +2455,24 @@ const FLOWS: Flow[] = [
       done: () => true,
     }),
   ),
-  {
+  ...(["an open", "an open whose own check finds the limit"] as const).map((name): Flow => ({
     // a full: agent-2 opens on b instead.
-    name: "an open",
+    name,
     agentId: "agent-2",
     own: (step) => /^open: /.test(step),
     agentChangeStops: false,
     setup: async ({ h }) => {
       h.agent("agent-2").model = FABLE;
-      gateway.answers.a = usage(1, 0.7, 429);
+      if (name === "an open") gateway.answers.a = usage(1, 0.7, 429);
       await h.rpc("agentbox.claude.check", {});
+      gateway.modelAnswers[`a ${FABLE}`] = modelRefused();
     },
     act: async ({ h }) => {
       const opened = await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "agent-2" }) });
       return opened?.env?.CLAUDE_GATEWAY_ACCOUNT ?? null;
     },
     done: () => true,
-  },
+  })),
 ];
 
 /**

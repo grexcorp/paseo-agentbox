@@ -169,8 +169,8 @@ export const GO_ON_CALL_MS = 10_000;
 
 /**
  * How long a check from the page waits at most for the waiting agents its checks let go on, so its
- * answer shows them; the resumes go on after it. They run one after another, each with a check with
- * the agent's model, so all of them may take far longer than a request may.
+ * answer shows them; the resumes go on after it. They run one after another, each with a check of its
+ * account and with the agent's model, so all of them may take far longer than a request may.
  */
 export const CHECK_WAITS_FOR_RESUMES_MS = 5_000;
 
@@ -189,7 +189,10 @@ const TURN_BEFORE_BOUND_MS = 1_000;
 const TURN_AFTER_SHARE_MS = 5_000;
 const TURN_AFTER_BOUND_MS = 3_000;
 
-/** How long an agent's start waits at most for a fresh check of an account whose limit ended. */
+/**
+ * How long an agent's open waits at most for the fresh checks before it, all of them together: of an account whose limit
+ * ended, with its model, and of the others it may get once its own is at its limit.
+ */
 const OPEN_CHECK_WAIT_MS = 5_000;
 
 /**
@@ -200,10 +203,10 @@ const OPEN_CHECK_WAIT_MS = 5_000;
  */
 export const OPEN_ACCOUNT_MS = 12_000;
 
-/** What a step of an open's account decision answers once `OPEN_ACCOUNT_MS` has passed. */
+/** What a step of an open's account decision answers once its time has passed (`OPEN_ACCOUNT_MS`, `OPEN_CHECK_WAIT_MS`). */
 const TIME_UP = Symbol("time up");
 
-/** A step of an open's account decision, once `OPEN_ACCOUNT_MS` has passed: `TIME_UP`. */
+/** A step of an open's account decision, once its time has passed: `TIME_UP`. */
 const OPEN_LATE = { resolve: TIME_UP } as const;
 
 /** Opening an agent again, or telling it to go on, once `GO_ON_CALL_MS` has passed: a failure. */
@@ -979,19 +982,24 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           modelChecks: store.modelChecks(),
           now: at,
         });
-      try {
-        if (fresh.length > 0) await step("open: checks", checked(fresh));
-        // At its account's limit, also one just found, it may get each of the others: one whose last check is old, as with
-        // the timed checks off, counts as not checked and would be passed over, or be taken though it is full by now.
+      // At its account's limit it may get each of the others: one whose last check is old, as with the timed checks off,
+      // counts as not checked and would be passed over, or be taken though it is full by now.
+      const others = (): typeof fresh => {
         const { account: own, newOverride: move } = opensWith(settings, now());
         const view = model ? { model, checks: store.modelChecks() } : null;
         const full = move?.from ?? own;
-        if (full !== null && stateFor(store.histories(), full, now(), view).kind === "limited") {
-          const others: typeof fresh = far
-            .filter((name) => name !== full)
-            .map((name) => [name, roundAge(name, null, CHECK_EVERY_MS - MINUTE), null]);
-          if (others.length > 0) await step("open: check the others", checked(others));
-        }
+        if (full === null || stateFor(store.histories(), full, now(), view).kind !== "limited") return [];
+        return far
+          .filter((name) => name !== full && !fresh.some(([asked, , m]) => asked === name && m === null))
+          .map((name) => [name, roundAge(name, null, CHECK_EVERY_MS - MINUTE), null]);
+      };
+      // A limit known by now has them asked side by side with the rest, so none waits for a slow one.
+      fresh.push(...others());
+      try {
+        if (fresh.length > 0) await step("open: checks", checked(fresh));
+        // A limit just found.
+        const more = others();
+        if (more.length > 0) await step("open: check the others", checked(more));
       } finally {
         checksBy.release();
       }
@@ -1131,10 +1139,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         const state = stateFor(store.histories(), from, at, view);
         if (state.kind !== "limited") return;
         const other = recommend(decidedOn.accounts, store.histories(), at, [from], view);
-        // One for all agents on the account, but one of its own for a moved one: it has another way on.
+        // One for all agents on the account with the same model, which decides what other account has room, but one of its
+        // own for a moved one: it has another way on.
         const moved = override?.account === from && moveHolds(override);
         notify(
-          `hint:${moved ? agentId : from}:${state.until}`,
+          `hint:${moved ? agentId : from}:${model ?? ""}:${state.until}`,
           notifications.hint(label(from), state.until, other.kind === "pick" ? label(other.name) : null, at, moved),
           agentId,
         );
