@@ -726,8 +726,8 @@ test("setup: any file or folder it copies into LIB or runs that others may chang
       (copy) => (chmodSync(join(copy, "shared", "paseo-config.mjs"), 0o666), "shared/paseo-config.mjs"),
     ],
     [
-      "shared/worktrees-hash.mjs",
-      (copy) => (chmodSync(join(copy, "shared", "worktrees-hash.mjs"), 0o666), "shared/worktrees-hash.mjs"),
+      "server/worktrees-hash.mjs",
+      (copy) => (chmodSync(join(copy, "server", "worktrees-hash.mjs"), 0o666), "server/worktrees-hash.mjs"),
     ],
     [
       "paseo-packages.mjs",
@@ -1302,7 +1302,7 @@ test("setup: the PASEO_HOME off moved aside is closed to everyone but you, and o
   cpSync(join(ROOT, "shared", "box-record.ts"), join(plugin, "shared", "box-record.ts"));
   cpSync(join(ROOT, "shared", "paseo-config.mjs"), join(plugin, "shared", "paseo-config.mjs"));
   cpSync(join(ROOT, "shared", "exact-version.mjs"), join(plugin, "shared", "exact-version.mjs"));
-  cpSync(join(ROOT, "shared", "worktrees-hash.mjs"), join(plugin, "shared", "worktrees-hash.mjs"));
+  cpSync(join(ROOT, "server", "worktrees-hash.mjs"), join(plugin, "server", "worktrees-hash.mjs"));
   const r = runSetup(m, join(plugin, "box-mode", "setup.sh"), onArgs(m));
   assert.equal(r.status, REFUSED, r.stdout + r.stderr);
   assert.match(

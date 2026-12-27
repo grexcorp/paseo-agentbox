@@ -1167,7 +1167,7 @@ After an `on` in a terminal, press *Build Image…* in the *Boxes* tab once: no 
 which the boxes' user owns, and `setup.sh` refuses to run while anyone but root or you may change a file or folder
 of what it copies into `~/.local/lib/paseo-box` (the whole `box-mode/` folder, the plugin's `server/program-check.ts`,
 `server/cli-path.mjs`,
-`shared/preview-base.ts`, `shared/paseo-config.mjs`, `shared/worktrees-hash.mjs`, `shared/exact-version.mjs` and
+`shared/preview-base.ts`, `shared/paseo-config.mjs`, `server/worktrees-hash.mjs`, `shared/exact-version.mjs` and
 `shared/box-record.ts` with their folders and the plugin's folder), or one is a link (its copy would lead out of
 LIB), naming the first one, before it reads any of them: it runs and reads its files from there, and the copies are
 trusted later (before `on`, the refusal names the `chmod` that fixes it; one of these files missing is refused as
@@ -1228,7 +1228,7 @@ aside.
 1. copies `box-mode/`, the program check (`server/program-check.ts`), the rule for the CLI wrapper's folder in a `PATH`
    (`server/cli-path.mjs`), the preview base's rule
    (`shared/preview-base.ts`), Paseo's config reader (`shared/paseo-config.mjs`), the name of a project's worktrees folder
-   (`shared/worktrees-hash.mjs`), the order of versions
+   (`server/worktrees-hash.mjs`), the order of versions
    (`shared/exact-version.mjs`) and the form of a box's record
    (`shared/box-record.ts`) into `~/.local/lib/paseo-box`, yours and closed to group and others: the starter runs
    them as you, and the plugin's own copies lie in `PASEO_HOME`;

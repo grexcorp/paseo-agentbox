@@ -61,7 +61,7 @@ import { buildEnv } from "../server/env";
 import { holderOf } from "../server/lock-reader.mjs";
 import { SERVICE_PORTS } from "../server/service-forward.mjs";
 import { isServiceStart } from "../server/start-env.mjs";
-import { worktreesHash } from "../shared/worktrees-hash.mjs";
+import { worktreesHash } from "../server/worktrees-hash.mjs";
 import { transcriptsSlug } from "../server/built-in-boxes";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
 import { DATA_ROOTS_VAR, NO_BOX_HOMES } from "../server/host-profile";

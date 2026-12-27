@@ -10,7 +10,7 @@
 // answer Paseo would cut (at 20 MiB), so in the middle of a path maybe, is none: nothing over MOST bytes is passed on.
 import { lstatSync, readFileSync, readSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { worktreesHash } from "../shared/worktrees-hash.mjs";
+import { worktreesHash } from "../server/worktrees-hash.mjs";
 
 const MOST = 1024 * 1024;
 

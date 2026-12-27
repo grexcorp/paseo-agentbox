@@ -71,7 +71,7 @@ import {
 import { SWAP_FILE } from "../server/box-swap";
 import { OWN_STARTER_SENTENCES, OWN_STARTER_SOURCE, ownStarterWrap } from "../server/own-starter";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
-import { worktreesHash } from "../shared/worktrees-hash.mjs";
+import { worktreesHash } from "../server/worktrees-hash.mjs";
 import {
   boxJobSchema,
   NO_BOX,

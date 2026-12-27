@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseConfig, worktreesRoot } from "../shared/paseo-config.mjs";
-import { worktreesHash } from "../shared/worktrees-hash.mjs";
+import { worktreesHash } from "./worktrees-hash.mjs";
 
 /*
  * Where Paseo puts the worktrees of a project (S5 16): `<base>/<hash>`, as `getPaseoWorktreesRoot` in

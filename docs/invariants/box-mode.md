@@ -510,7 +510,7 @@ box mode's guard before them (BM22; the plugin's own starter wraps every start) 
 refuses a daemon `PATH` without `podman` (naming that `PATH` and the host user's `podman`), and the boxes' user must
 read the `podman` the daemon finds there. It runs only while no one but root and the host user can change a file or
 folder of what it copies into LIB (the whole `box-mode/` folder, `server/program-check.ts`, `server/cli-path.mjs`,
-`shared/preview-base.ts`, `shared/paseo-config.mjs`, `shared/worktrees-hash.mjs`, `shared/exact-version.mjs` and
+`shared/preview-base.ts`, `shared/paseo-config.mjs`, `server/worktrees-hash.mjs`, `shared/exact-version.mjs` and
 `shared/box-record.ts` with their folders and the plugin's folder) and none is a link, checked before it reads one of them, from the same set the copy
 step copies (no list by hand), and going back runs only the copy in LIB. `off` trusts nothing the daemon could write in
 `PASEO_HOME`: `on` copies the whole `PASEO_HOME` into LIB before it changes anything (and refuses first when LIB has no

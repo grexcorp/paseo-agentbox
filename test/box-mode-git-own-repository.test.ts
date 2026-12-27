@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { worktreesHash } from "../shared/worktrees-hash.mjs";
+import { worktreesHash } from "../server/worktrees-hash.mjs";
 import { tempDir } from "./temp-dir";
 
 const WRAPPER = join(import.meta.dirname, "..", "box-mode", "bin", "git");
@@ -542,8 +542,16 @@ test("BM43: a worktree a box lists in its repository never names another reposit
     writeFileSync(join(entry, "gitdir"), `${named}/.git\n`);
     for (const [args, expected] of forms) {
       const r = w.paseo(a, args);
-      // In this form a path with a line break ends at it: what is left of it is a folder of a's own.
-      const out = r.out.replace(`worktree ${a}/x\n\n`, "");
+      // In this form a path with a line break ends at it: what is left of it is a folder of a's own. So is one that does
+      // not begin with a slash: Git from 2.48 on reads it from the worktree's folder in a's git folder.
+      const ownFolder = `${entry}/${named}`;
+      const end = args.includes("-z") ? "\0" : "\n";
+      const out = r.out
+        .replace(`worktree ${a}/x\n\n`, "")
+        .split(end + end)
+        .filter((one) => !one.startsWith(`worktree ${ownFolder}${end}`))
+        .join(end + end)
+        .replace(`\0${ownFolder}\0`, "\0\0");
       assert.deepEqual([r.status, out], [0, expected], `${JSON.stringify(named)}: ${args.join(" ")}: ${r.err}`);
     }
   }

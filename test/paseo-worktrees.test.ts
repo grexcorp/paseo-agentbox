@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { defaultDataDir } from "../server/data-dir";
 import { paseoHomeOf, worktreesBase } from "../server/paseo-worktrees";
-import { worktreesHash } from "../shared/worktrees-hash.mjs";
+import { worktreesHash } from "../server/worktrees-hash.mjs";
 import { computeHostId } from "../server/plugin";
 
 /*
