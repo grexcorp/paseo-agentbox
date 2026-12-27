@@ -874,13 +874,18 @@ async function claudeAcrossStop() {
   return { ...run, asked, release };
 }
 
-/** What the Claude accounts' record holds for `agentId`: its override and its switches. */
+/** What the Claude accounts' files hold for `agentId`: the accounts projects were moved to, its own move and its switches. */
 function claudeRecordOf(h: ReturnType<typeof createHarness>, agentId: string) {
   const record = JSON.parse(readFileSync(join(h.dir, "data", "claude-accounts.json"), "utf8")) as {
     overrides: Record<string, { account: string }>;
     switches: Array<{ agentId: string; to: string; reason: string; continued: boolean | null }>;
   };
+  const file = join(h.dir, "data", "claude-places.json");
+  const { places } = (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { places: {} }) as {
+    places: Record<string, { account: string }>;
+  };
   return {
+    moved: Object.values(places).map(({ account }) => account),
     override: record.overrides[agentId]?.account ?? null,
     switches: record.switches
       .filter((s) => s.agentId === agentId)
@@ -924,11 +929,12 @@ for (const hook of ["agent.turn.after", "agent.open.before"] as const) {
       "no agent created, archived or given metadata, no workspace archived after the stop began",
     );
     assert.equal(h.notifications.length, atBegin.notifications, "no notification sent after the stop began");
-    assert.deepEqual(atBegin.record, { override: null, switches: [] });
+    assert.deepEqual(atBegin.record, { moved: [], override: null, switches: [] });
     assert.deepEqual(
       claudeRecordOf(h, agentId),
       {
-        override: "b",
+        moved: ["b"],
+        override: null,
         switches: [
           hook === "agent.turn.after"
             ? { to: "b", reason: "limit", continued: false }

@@ -77,7 +77,7 @@ before there were orders.
 - "one standing per Claude account on every tab: the accounts tab's row, the overview's tile, Boxes; and no account is
   recommended whose pill says At limit or Not working, nor one that needs a look while another has room, nor one worse
   than the active one, over random checks and checks with a model" (`test/claude-account.test.ts`)
-- In `test/claude.order.test.ts`: "C4: with an order, the first account from the top that has room, whatever lasts
+- In `test/claude-order.test.ts`: "C4: with an order, the first account from the top that has room, whatever lasts
   longer; one that may not be chosen is passed over", "a project follows the order for all, starts it with an account of
   its own, or has an order of its own, and goes back", "an account removed at the first place, in the middle and at the
   end, for all and in a project's own order", "an order that names an account twice, one that is not in the list, or too
@@ -113,7 +113,7 @@ before one running low. Its project's account comes before both when that is ano
   may no longer be chosen by itself, so no agent follows it there; the account the user put first is taken in any case",
   "C5: a waiting agent whose own move was taken off does not go on with its project's account within 30 minutes of leaving
   it"
-  (`test/claude.order.test.ts`)
+  (`test/claude-order.test.ts`)
 - "C5: a waiting agent does not go on within 30 minutes on the account it was moved off, also when another agent moves the
   project there", "C5: a waiting agent moved alone and closed does not go on
   within 30 minutes with the account it left", "C5: the account the user put first is checked before a move, also one that is never chosen by itself"
@@ -174,10 +174,10 @@ that agent gets `Continue.` once more, unless Paseo recorded the first one by th
 - "C7: an agent whose accounts are all full within 30 minutes of its move waits, and goes on after a reset"
 - "C7: with every account of the order full and another with room, the agent waits, and goes on with the first of the
   order that is free again" and "an order of one account alone: its agents wait for it, also while another has room"
-  (`test/claude.order.test.ts`)
+  (`test/claude-order.test.ts`)
 - "C7: the account named as free first may be one the agent left in the last 30 minutes: once it may go back and that one
   has room", "C7: the account named as free first may be the project's own, also where that is never chosen by itself"
-  (`test/claude.order.test.ts`), "C7: an agent that waits while its project's new account may no longer be chosen by itself
+  (`test/claude-order.test.ts`), "C7: an agent that waits while its project's new account may no longer be chosen by itself
   goes on once its own has room", "C7: a waiting agent goes on at once when its project is sent back to an
   account with room"
 - "C7: a waiting agent archived, deleted or written to while the plugin was off is not opened again nor told to go on; one
@@ -370,7 +370,7 @@ names the account it leaves, not the project's.
   the agent is not moved again"
 - "C11: after a restart, a close that comes while the plugin still reads its files ends the move the files hold"
 - "C11: a project's move outlives an account taken off the list, also the first one, and ends as the project goes back to
-  the account for all" (`test/claude.order.test.ts`)
+  the account for all" (`test/claude-order.test.ts`)
 - "C11: an agent's own move that a change of the settings ended does not come back with that change taken back", "C11: a
   project sent back takes along an agent that was moved alone before, also after a restart"
 - "with switching off, an agent still on the account its project left is told to open again, not to choose an account"

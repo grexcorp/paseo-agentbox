@@ -1279,6 +1279,7 @@ test("L3, L7: the edges block gives each card the radius and line it had, in eve
 test("the strong tabs draw no card edge in the theme's border by hand, in any client file they import", () => {
   const graph = new Map([
     ...importGraph("client/boxes-screen.tsx"),
+    ...importGraph("client/claude-screen.tsx"),
     ...importGraph("client/connections-page.tsx"),
     ...importGraph("client/sb-runs-screen.tsx"),
     ...importGraph("client/sb-messages-screen.tsx"),
