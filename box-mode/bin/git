@@ -72,7 +72,7 @@ case "$(command_of "$@")" in
   clone | checkout | submodule | ls-remote)
     case "$(pwd -P)/" in
       "${PASEO_HOME:-/dev/null}"/plugins/*)
-        refuse 'Box mode does not install or update plugins from a Git source. Use the plugin'"'"'s npm package if it has one (Agentbox, docs/setup.md, "Box mode: plugins from a Git source").'
+        refuse 'Box mode does not install or update plugins from a Git source; use the plugin'"'"'s npm package if it has one (Agentbox, docs/setup.md, "Box mode: plugins from a Git source").'
         ;;
     esac
     ;;

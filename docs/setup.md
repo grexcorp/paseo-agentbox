@@ -850,9 +850,10 @@ one of Paseo's directory that names a Git commit): its Git has no way to the net
 of the daemon's ([Security](security.md#box-mode-paseos-own-git)). The plugin store shows "Git command failed" with a
 sentence that says so; *Retry* changes nothing.
 
-- **Install it from npm** where the plugin has a package (`npm:<package>`): this way does not use Git.
+- **Install it from npm** where the plugin has a package (`npm:<package>`). That works unless the package itself
+  depends on something from Git.
 - **One that is installed already** runs on but stays at its version, also when an update closes a security hole. Look
-  at its repository yourself, or take its npm package instead.
+  at its repository yourself, or remove the plugin and install its npm package.
 
 ## Box mode: Podman over its socket
 

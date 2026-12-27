@@ -213,7 +213,7 @@ test("git wrapper: a fetch behind another option than -c goes to git under the s
 
 /** What the wrapper says to a plugin from a Git source, after its own prefix. */
 const NO_GIT_PLUGINS =
-  "Box mode does not install or update plugins from a Git source. Use the plugin's npm package if it has one " +
+  "Box mode does not install or update plugins from a Git source; use the plugin's npm package if it has one " +
   '(Agentbox, docs/setup.md, "Box mode: plugins from a Git source").';
 
 test("git wrapper: each call Paseo makes over the network for a plugin from a Git source ends with one sentence, and what reads an installed one runs", () => {

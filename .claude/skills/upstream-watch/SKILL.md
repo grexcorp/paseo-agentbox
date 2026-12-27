@@ -178,11 +178,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   neutral box instead of being refused. `command.run.before`
   reaches only worktree setup and teardown and the port script (purpose `port`, getpaseo/paseo#14382); the first `agent.open.before` wrap by plugin id stays, and a failed open
   tells no plugin. A new hook or setting that reaches one of them, or a new thing run on the host without a hook, is a
-  finding. Box mode's git wrapper (`box-mode/bin/git`, docs/security.md "Box mode: Paseo's own Git") relies on two
-  facts of the same files: Paseo starts `git` by name through the daemon's `PATH` (`spawnProcess("git", …)` in
+  finding. Box mode's git wrapper (`box-mode/bin/git`, docs/security.md "Box mode: Paseo's own Git") relies on
+  three facts of the same files: Paseo starts `git` by name through the daemon's `PATH` (`spawnProcess("git", …)` in
   `run-git-command.ts`), and its background fetch is the only `fetch --dry-run --porcelain`
   (`git-quarantined-fetch.ts`, Git 2.41 or later). A `git` started by path or with its own `PATH`, or another fetch
-  with those two options, is a finding. The plugin runs only the forms of `"fetch"`, `"pull"` and `"push"`, and the `-c` pairs
+  with those two options, is a finding. For a plugin from a Git source Paseo runs `clone`, `checkout`, `submodule` and `ls-remote`
+  in `PASEO_HOME/plugins` (`plugins/managed-source.ts`), which the wrapper ends with a sentence that names npm: another
+  folder or call for it is a finding, as the store then shows git's own error again. The plugin runs only the forms of `"fetch"`, `"pull"` and `"push"`, and the `-c` pairs
   before them, that `server/app-git-form.ts` lists (from `checkout-git.ts`, `worktree.ts`, `worktree-base-ref.ts` and
   `git-quarantined-fetch.ts` in `packages/server/src/utils`), and ends them after 110
   seconds, before Paseo kills a pull or push (120 seconds; `fetchRemoteRef` waits only 15 and then takes the ref it has):
