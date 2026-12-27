@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { View } from "react-native";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import {
@@ -13,13 +13,7 @@ import {
   useToast,
 } from "@getpaseo/plugin/client/ui";
 import { ADD_ACCOUNT, CHECK_EVERY } from "../shared/claude-texts";
-import {
-  claudeBackRpc,
-  claudeCheckRpc,
-  claudeReopenRpc,
-  claudeStatusRpc,
-  type ClaudeStatus,
-} from "../shared/claude-rpc";
+import { claudeBackRpc, claudeCheckRpc, claudeReopenRpc, type ClaudeStatus } from "../shared/claude-rpc";
 import {
   ACCOUNT_PLACEHOLDER,
   addAccount,
@@ -67,6 +61,7 @@ import {
 import { meterColor, quietTextColor } from "./colors";
 import { useDialogWrite } from "./dialog-write";
 import { CORNERS } from "./edges";
+import { useClaudeStatus } from "./claude-status";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import {
   InfoSection,
@@ -90,12 +85,6 @@ import { useTabProjects } from "./tab-projects";
 import { SAVE_TEXTS } from "./ui-texts";
 import { AttentionCard, Button, Notice, ProjectMark, Prose, SaveLine, StatusPill } from "./visuals";
 import { Field, grow, Words } from "./words";
-
-/** The server's view of the accounts, read again every minute while the tab is open. */
-export function useClaudeStatus() {
-  const getStatus = useRpc(claudeStatusRpc);
-  return useQuery({ queryKey: CLAUDE_STATUS_KEY, queryFn: () => getStatus({}), refetchInterval: 60_000 });
-}
 
 export function ClaudeScreen(props: PluginSurfaceProps) {
   return <ClaudeAccounts key={props.host.id} {...props} />;

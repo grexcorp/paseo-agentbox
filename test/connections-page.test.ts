@@ -78,6 +78,8 @@ const REQUESTS: Allowed = {
   "client/box-list.ts": ["boxesRpc"],
   "client/service-list.ts": ["catalogRpc"],
   "client/sb-job-reads.ts": ["jobStatusRpc"],
+  // The accounts projects were moved to at a limit.
+  "client/claude-status.ts": ["claudeStatusRpc"],
   [ROUTE_READS]: ["pairNotesRpc", "listenerStatusRpc"],
   // While the job is here Paseo's lists; while a sheet is open the rest.
   [SHEET_READS]: ["listsRpc", "agentSchedulesRpc", "instructionsRpc", "deleteAgentScheduleRpc"],

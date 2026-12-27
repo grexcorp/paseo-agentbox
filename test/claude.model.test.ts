@@ -62,7 +62,7 @@ const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
 
 /** What an agent has when its project starts with `first`, no order is set and nothing was moved but what `over` says. */
 const standing = (first: string | null, over: Partial<Standing> = {}): Standing => ({
-  order: { first, names: null, own: false },
+  order: { first, names: null, own: false, fixed: false },
   place: null,
   override: null,
   left: {},
@@ -531,7 +531,7 @@ test("opening: its project's account, also moved; with switching on, one at its 
   const histories = { a: [ok(NOW, 1)], b: [ok(NOW, 0.2)] };
   const base = { standing: standing("a"), accounts, histories, now: NOW };
   assert.deepEqual(accountAtOpen({ ...base, autoSwitch: false }), { account: "a", move: null });
-  const place = { account: "b", from: "a", at: NOW, order: ["a"], own: false };
+  const place = { account: "b", from: "a", at: NOW, order: ["a"], own: false, fixed: false };
   assert.deepEqual(accountAtOpen({ ...base, autoSwitch: true }), {
     account: "b",
     move: { account: "b", from: "a", until: NOW + 2 * HOUR, at: NOW, goes: { with: "project", place } },
@@ -566,7 +566,7 @@ test("opening: a move from before there were orders holds until the reset it nam
 test("opening: a switched account that is full itself is passed over too, with switching on", () => {
   const accounts = [account("a"), account("b"), account("c")];
   const histories = { a: [ok(NOW, 1)], b: [ok(NOW, 1, 0.9)], c: [ok(NOW, 0.1)] };
-  const place = { account: "b", from: "a", at: NOW - HOUR, order: ["a"], own: false };
+  const place = { account: "b", from: "a", at: NOW - HOUR, order: ["a"], own: false, fixed: false };
   const base = { standing: standing("a", { place }), accounts, histories, now: NOW };
   assert.deepEqual(accountAtOpen({ ...base, autoSwitch: true }), {
     account: "c",
@@ -789,7 +789,7 @@ test("C8: a model's limit that ended since its check is no longer known: no room
   );
   const ended: ModelChecks = { a: { [FABLE]: [refused] } };
   const fable = { model: FABLE, checks: ended };
-  const base = { standing: standing("a"), autoSwitch: true, accounts, histories, now: NOW };
+  const base = { from: "a", standing: standing("a"), autoSwitch: true, accounts, histories, now: NOW };
   assert.notEqual(stateFor(histories, "a", NOW, fable).kind, "ok", "a reset that passed is no check");
   assert.equal(resumeAccount({ ...base, model: FABLE, modelChecks: ended })?.account ?? null, null);
   assert.equal(recommend(accounts, histories, NOW, [], fable).kind, "none");
@@ -818,7 +818,7 @@ test("C10: a check with an agent's model that failed tells nothing of its limit:
   const failed: ModelChecks = { a: { [FABLE]: [refused, overloaded] }, b: { [FABLE]: [refused, slow] } };
   const fable = { model: FABLE, checks: failed };
   assert.equal(stateFor(histories, "a", NOW, fable).kind, "limited");
-  const base = { standing: standing("a"), autoSwitch: true, accounts, histories, now: NOW };
+  const base = { from: "a", standing: standing("a"), autoSwitch: true, accounts, histories, now: NOW };
   assert.equal(
     resumeAccount({ ...base, model: FABLE, modelChecks: failed })?.account ?? null,
     null,
@@ -1145,6 +1145,7 @@ test("C10: an account at both a general limit and its model's own is free for th
     model: FABLE,
     order: ["a"],
     own: false,
+    fixed: false,
   };
   assert.deepEqual(alone?.goes, { with: "agent", override });
   assert.deepEqual(
@@ -1280,7 +1281,7 @@ test("C7: a waiting agent goes on only while automatic switching is on, and with
   const accounts = [account("a"), account("b")];
   // a is full; b has room.
   const histories = { a: [ok(NOW - MINUTE, 1, 0.5, true)], b: [ok(NOW - MINUTE, 0.2, 0.3)] };
-  const base = { accounts, histories, model: null, modelChecks: {}, now: NOW };
+  const base = { from: "a", accounts, histories, model: null, modelChecks: {}, now: NOW };
   const moved = resumeAccount({ ...base, standing: standing("a"), autoSwitch: true });
   assert.equal(moved?.account, "b", "it goes on with b");
   assert.deepEqual(
@@ -1308,8 +1309,9 @@ test("C5: a waiting agent goes on with its own account or the next one, and with
   const room = ok(NOW - MINUTE, 0.2, 0.3);
   const at = (leftA: number, histories: Record<string, Reading[]>) =>
     resumeAccount({
+      from: "b",
       standing: standing("a", {
-        place: { account: "b", from: "a", at: leftA, order: ["a"], own: false },
+        place: { account: "b", from: "a", at: leftA, order: ["a"], own: false, fixed: false },
         left: { a: leftA },
       }),
       autoSwitch: true,

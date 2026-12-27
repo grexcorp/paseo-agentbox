@@ -33,7 +33,7 @@ export const SWITCH_LOG_LENGTH = 100;
 
 const name = accountNameSchema;
 /** A project's own account and the order for all can make one longer than `MAX_ORDER`. */
-const madeUnder = { order: z.array(name).max(MAX_ORDER + 1), own: z.boolean() };
+const madeUnder = { order: z.array(name).max(MAX_ORDER + 1), own: z.boolean(), fixed: z.boolean() };
 /** An earlier plugin version reads one with an order as it does its own, and ends the move at `until`. */
 const overrideSchema = z.object({
   account: name,
@@ -43,6 +43,8 @@ const overrideSchema = z.object({
   model: modelIdSchema.optional(),
   order: madeUnder.order.optional(),
   own: madeUnder.own.optional(),
+  fixed: madeUnder.fixed.optional(),
+  projectId: projectIdSchema.nullable().optional(),
 });
 /** How long an agent's own move is kept, as an agent deleted while the plugin was off never says so. */
 const MOVE_KEPT_MS = 30 * DAY;
@@ -326,17 +328,31 @@ export class ClaudeStore {
         ? { ...this.moved.places, [projectId ?? NO_PROJECT]: { ...goes.place, order: [...goes.place.order] } }
         : this.moved.places;
     this.moved = { ...this.moved, places, left: all };
-    const own = this.setOverride(agentId, goes.with === "agent" ? goes.override : null);
+    const own = this.setOverride(agentId, goes.with === "agent" ? { ...goes.override, projectId } : null);
     await Promise.all([own, this.savePlaces()]);
   }
 
-  /** Forgets the moves of the projects `ends` names, by ID and place. */
-  endPlaces(ends: (projectId: string | null, place: Place) => boolean): Promise<void> {
+  /**
+   * Forgets the moves `ends` names, by the project (null: of agents without one): those of projects, and those of single
+   * agents made under an order.
+   */
+  async endMoves(ends: (projectId: string | null, move: Place) => boolean): Promise<void> {
     const kept = this.places().filter(({ projectId, place }) => !ends(projectId, place));
-    if (kept.length === Object.keys(this.moved.places).length) return Promise.resolve();
-    const places = Object.fromEntries(kept.map(({ projectId, place }) => [projectId ?? NO_PROJECT, place]));
-    this.moved = { ...this.moved, places: places as Places["places"] };
-    return this.savePlaces();
+    const own = Object.entries(this.record.overrides).filter(([, { order, own, fixed, projectId, ...move }]) => {
+      if (order === undefined || projectId === undefined) return true;
+      return !ends(projectId, { ...move, order, own: own === true, fixed: fixed === true });
+    });
+    const writes: Promise<void>[] = [];
+    if (kept.length !== Object.keys(this.moved.places).length) {
+      const places = Object.fromEntries(kept.map(({ projectId, place }) => [projectId ?? NO_PROJECT, place]));
+      this.moved = { ...this.moved, places: places as Places["places"] };
+      writes.push(this.savePlaces());
+    }
+    if (own.length !== Object.keys(this.record.overrides).length) {
+      this.record = { ...this.record, overrides: Object.fromEntries(own) };
+      writes.push(this.save());
+    }
+    await Promise.all(writes);
   }
 
   /** Forgets which accounts the agents `ids` were moved off, so they may get each of them again. */

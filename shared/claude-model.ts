@@ -525,10 +525,12 @@ export function recommend(
 
 /** What a move was made under, so a change of it in the settings ends the move (`stands`). */
 interface MadeUnder {
-  /** The project's own order then, else the account it started with alone. */
+  /** The order then, its first account at the top; the first alone while the plugin chose. */
   order: readonly string[];
   /** Whether that was an order of the project's own. */
   own: boolean;
+  /** Whether the project had an account of its own then, so going back to the account for all ends the move, also the same one. */
+  fixed: boolean;
 }
 
 /** The account a project was moved to at a limit: its agents get it until that one is full too. */
@@ -552,6 +554,8 @@ export interface Override extends Partial<MadeUnder> {
   at: number;
   /** The model whose limit `from` was at, when it was that model's own. */
   model?: string;
+  /** The agent's project, null for none, so a change for the project ends it too; missing as `order` is. */
+  projectId?: string | null;
 }
 
 /** Which model an agent is judged for, and the checks made with it; both optional. */
@@ -571,9 +575,10 @@ export interface Standing {
   left: Readonly<Record<string, number>>;
 }
 
-const madeUnder = ({ first, names, own }: AccountOrder): MadeUnder => ({
+const madeUnder = ({ first, names, own, fixed }: AccountOrder): MadeUnder => ({
   own,
-  order: own ? names! : first === null ? [] : [first],
+  fixed,
+  order: names ?? (first === null ? [] : [first]),
 });
 
 /**
@@ -586,10 +591,11 @@ export function stands(
   accounts: readonly ClaudeAccount[],
 ): boolean {
   const listed = new Set(accounts.map((a) => a.name));
-  if (!listed.has(move.account) || move.own !== order.own) return false;
+  if (!listed.has(move.account) || move.own !== order.own || move.fixed !== order.fixed) return false;
   if (order.names !== null && !order.names.includes(move.account)) return false;
-  const now = madeUnder(order).order;
   const then = move.order.filter((name) => listed.has(name));
+  if (!order.own) return (then[0] ?? null) === order.first;
+  const now = order.names ?? [];
   return then.length === now.length && then.every((name, i) => name === now[i]);
 }
 
@@ -625,6 +631,13 @@ export type SwitchDecision =
 const awayUntil = (leftAt: number, now: number): number | null =>
   leftAt <= now && now - leftAt < SWITCH_COOLDOWN_MS ? leftAt + SWITCH_COOLDOWN_MS : null;
 
+/** The accounts an agent was moved off in the last 30 minutes, each with when it may go back to it. */
+const awayFrom = (left: Standing["left"], now: number): { name: string; at: number }[] =>
+  Object.entries(left).flatMap(([name, leftAt]) => {
+    const at = awayUntil(leftAt, now);
+    return at === null ? [] : [{ name, at }];
+  });
+
 interface Judged extends ForModel {
   standing: Standing;
   autoSwitch: boolean;
@@ -633,9 +646,13 @@ interface Judged extends ForModel {
   now: number;
 }
 
+/** Whether an agent may be moved to its project's account `home`: the one the user put first, else only one that may be chosen by itself. */
+const mayTake = (home: string, { standing, accounts, now }: Judged): boolean =>
+  home === standing.order.first || accounts.some((a) => a.name === home && a.autoSelect && tokenFit(a, now));
+
 /**
  * Where an agent on `from`, which is at its limit until `until`, goes on: with its project's account where that is
- * another one with room, so agents that stop together move the project once; else with the account `recommend` picks in
+ * another one with room that it may take (`mayTake`), so agents that stop together move the project once; else with the account `recommend` picks in
  * the project's order. Never with one it was moved off in the last 30 minutes, so it is on each account once in that
  * time. Else the account that can take it first.
  */
@@ -647,14 +664,12 @@ function moveOff(
   const { standing, accounts, histories, now } = input;
   const { order } = standing;
   const view = viewOf(input.model, input.modelChecks);
-  const away = Object.entries(standing.left).flatMap(([name, leftAt]) => {
-    const at = awayUntil(leftAt, now);
-    return at === null || name === from ? [] : [{ name, at }];
-  });
+  const away = awayFrom(standing.left, now).filter(({ name }) => name !== from);
   const isAway = new Set(away.map(({ name }) => name));
   const home = homeAccount(standing, accounts);
   const base = { from, until, at: now };
-  if (home !== null && home !== from && !isAway.has(home) && stateFor(histories, home, now, view).kind === "ok")
+  const takes = home !== null && home !== from && !isAway.has(home) && mayTake(home, input);
+  if (takes && stateFor(histories, home, now, view).kind === "ok")
     return { move: { ...base, account: home, goes: { with: "home" } } };
   const pick = recommend(accounts, histories, now, [from, ...isAway], view, order.names);
   if (pick.kind === "pick") {
@@ -667,17 +682,13 @@ function moveOff(
     const override = { ...base, account, ...limitModel(histories, from, now, view), ...under };
     return { move: { ...base, account, goes: { with: "agent", override } } };
   }
-  const soon = away.filter(
-    ({ name }) =>
-      recommend(
-        accounts.filter((a) => a.name === name),
-        histories,
-        now,
-        [],
-        view,
-        order.names,
-      ).kind === "pick",
-  );
+  // One it was moved off counts once it may go back there and the account has room, the later of the two.
+  const soon = away.flatMap(({ name, at }) => {
+    const only = accounts.filter((a) => a.name === name);
+    const alone = recommend(only, histories, now, [], view, order.names);
+    if (alone.kind === "pick") return [{ name, at }];
+    return alone.firstFree === null ? [] : [{ name, at: Math.max(at, alone.firstFree.at) }];
+  });
   const first = [...soon, ...(pick.firstFree ? [pick.firstFree] : [])].sort((a, b) => a.at - b.at)[0];
   return { move: null, firstFree: first ?? null };
 }
@@ -719,7 +730,12 @@ export function overrideHolds(
   const { accounts, histories, now } = input;
   if (override.order !== undefined)
     return stands(
-      { account: override.account, order: override.order, own: override.own === true },
+      {
+        account: override.account,
+        order: override.order,
+        own: override.own === true,
+        fixed: override.fixed === true,
+      },
       input.order,
       accounts,
     );
@@ -769,14 +785,27 @@ export interface Waiting {
  * The account a waiting agent goes on with now, with the move its open would make to it (kept, so
  * the open after it gets that account), or null while it has to wait: only with automatic switching
  * on, the account it would get as it opens, once that one has room by a check made after the limit
- * (not merely by a reset that passed).
+ * (not merely by a reset that passed). `from` is the account it stopped on. Where another agent moved the project to an
+ * account this one left in the last 30 minutes, or may not be moved to (`mayTake`), it goes on with the next one that
+ * takes it, else it waits.
  */
-export function resumeAccount(input: Judged): { account: string; move: Move | null } | null {
+export function resumeAccount(input: Judged & { from: string }): { account: string; move: Move | null } | null {
   if (!input.autoSwitch) return null;
   const { account, move } = accountAtOpen(input);
   if (!account) return null;
+  const { from, standing, accounts, histories, now } = input;
   const view = viewOf(input.model, input.modelChecks);
-  return stateFor(input.histories, account, input.now, view).kind === "ok" ? { account, move } : null;
+  const { place, order } = standing;
+  const movedThere = place !== null && place.account === account && stands(place, order, accounts);
+  if (move === null && account !== from && movedThere) {
+    const left = awayFrom(standing.left, now).some(({ name }) => name === account);
+    if (left || !mayTake(account, input)) {
+      const state = stateFor(histories, from, now, view);
+      const { move: other } = moveOff(from, state.kind === "limited" ? state.until : now, input);
+      return other && { account: other.account, move: other };
+    }
+  }
+  return stateFor(histories, account, now, view).kind === "ok" ? { account, move } : null;
 }
 
 /** The window lengths, for Paseo's usage cards. */

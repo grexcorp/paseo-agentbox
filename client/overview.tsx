@@ -22,7 +22,7 @@ import {
 import { useSetup } from "./setup-read";
 import { setupView } from "./setup-view";
 import { useTabProjects } from "./tab-projects";
-import { useClaudeStatus } from "./claude-screen";
+import { useClaudeStatus } from "./claude-status";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, SB_SCHEDULES_KEY, SETUP_KEY } from "./keys";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { useCatalog } from "./service-list";

@@ -140,30 +140,34 @@ export function chosenAccount(settings: ClaudeSettings, projectId: string | null
 
 /** The accounts an agent gets one after another, by the settings alone. */
 export interface AccountOrder {
-  /** The account the project starts with (`chosenAccount`). */
+  /** The account the project starts with: the first of `names`, else `chosenAccount`. */
   first: string | null;
   /** Every account of the order, the first included; null while none is set and the plugin chooses. */
   names: readonly string[] | null;
   /** Whether the project has this order of its own, so a change of the one for all changes nothing here. */
   own: boolean;
+  /** Whether the project has an account of its own, with an order of its own or without. */
+  fixed: boolean;
 }
 
 /**
  * The order of a project (null: of agents without one): its own; else its own account and then the order for all; else
- * the order for all. Each listed account counts once, at its first place, so a document written by hand stays usable.
+ * the order for all. Each listed account counts once, at its first place, and one not listed is
+ * passed over, also at the top, so a document written by hand stays usable.
  */
 export function accountOrder(settings: ClaudeSettings, projectId: string | null): AccountOrder {
-  const first = chosenAccount(settings, projectId);
-  const fixed =
+  const account =
     projectId !== null && Object.hasOwn(settings.projectAccounts, projectId)
       ? [settings.projectAccounts[projectId]!]
       : [];
+  const fixed = account.length > 0;
+  const own = fixed && Object.hasOwn(settings.projectOrders, projectId!);
+  if (!own && settings.accountOrder === undefined)
+    return { first: chosenAccount(settings, projectId), names: null, own, fixed };
+  const after = own ? settings.projectOrders[projectId!]! : [settings.activeAccount, ...settings.accountOrder!];
   const listed = new Set(settings.accounts.map((a) => a.name));
-  const names = (all: readonly string[]) => [...new Set(all)].filter((name) => listed.has(name));
-  if (fixed.length > 0 && Object.hasOwn(settings.projectOrders, projectId!))
-    return { first, names: names([...fixed, ...settings.projectOrders[projectId!]!]), own: true };
-  if (settings.accountOrder === undefined) return { first, names: null, own: false };
-  return { first, names: names([...fixed, settings.activeAccount, ...settings.accountOrder]), own: false };
+  const names = [...new Set([...account, ...after])].filter((name) => listed.has(name));
+  return { first: names[0] ?? null, names, own, fixed };
 }
 
 /** The places after `first` once it leads the order `names`: where it stood before, the ones ahead of it move up. */
@@ -312,7 +316,8 @@ export function removeAccount(settings: ClaudeSettings, name: string): ClaudeSet
     activeAccount: active,
     projectAccounts,
     projectOrders,
-    ...(order === undefined ? {} : { accountOrder: after }),
+    // With one account left there is nothing to order, and accounts added later are not left out unseen.
+    ...(order === undefined || accounts.length < 2 ? {} : { accountOrder: after }),
   };
 }
 

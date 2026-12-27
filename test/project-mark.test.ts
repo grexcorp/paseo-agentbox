@@ -232,6 +232,8 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
   const tab = functionIn("client/claude-screen.tsx", "Projects");
   assert.deepEqual(leadsOf("client/claude-screen.tsx", "Projects"), [
     "{ project: project.id, refs }",
+    // The agents without a project, moved to another account at a limit.
+    '{ icon: "Folder" }',
     '{ icon: "Folders" }',
   ]);
   const others = jsxIn(tab, "ProjectMark");

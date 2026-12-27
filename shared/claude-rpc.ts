@@ -78,6 +78,7 @@ export const claudeStatusSchema = z.object({
       // What it was made under, so the app finds at once that a change of the settings ended it (`stands`).
       order: z.array(z.string()),
       own: z.boolean(),
+      fixed: z.boolean(),
     }),
   ),
   /** Whether a round of checks runs now. */

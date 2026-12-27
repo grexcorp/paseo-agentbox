@@ -203,7 +203,8 @@ Paseo's own cache, which is Paseo's read, not a plugin request), the two reads o
 (`useRpc(pairNotesRpc)`, `useRpc(listenerStatusRpc)` and their queries, only in `client/sb-route-reads.ts`, called by
 the page once each with the box list's pace), the part's status (`useRpc(jobStatusRpc)` and its query, only
 in `client/sb-job-reads.ts`, with the tabs' key, read by the page and the sheet only through `phaseView`,
-MT6), Agent Vault's services (`catalogRpc` with its query, only in `client/service-list.ts`, with the settings tabs'
+MT6), the Claude accounts' status, for the account a project was moved to at a limit (`useRpc(claudeStatusRpc)` with its
+query, only in `client/claude-status.ts`, with the Claude accounts tab's key), Agent Vault's services (`catalogRpc` with its query, only in `client/service-list.ts`, with the settings tabs'
 key, and once more in `client/read-again.ts`, which asks Infisical itself on *Check Again*) and the sheet's (`listsRpc`,
 read only while the job is here, and while a sheet is open `agentSchedulesRpc`,
 `instructionsRpc` and `deleteAgentScheduleRpc`, with their queries, only in

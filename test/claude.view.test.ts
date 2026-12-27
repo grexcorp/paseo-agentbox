@@ -1081,6 +1081,7 @@ function longStatus(accounts: readonly string[], n: number): ClaudeStatus {
       at: NOW - i,
       order: [],
       own: false,
+      fixed: false,
     })),
   });
 }

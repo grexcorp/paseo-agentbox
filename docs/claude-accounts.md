@@ -23,7 +23,7 @@ account; the plugin points each agent in its box at its account's address there.
   that can be chosen automatically, and the active one, by their last checks: an account with room (both limits below 70
   percent, and neither runs out before its reset) always comes before one that *Needs a look*; within each group the one
   that lasts longest, then the lower weekly share, then the lower five-hour share. The automatic choices below go the same
-  way while no order is set.
+  way while no order is set. With an order it names the first account from the top that has room, also one running low.
 - **Automatic switching** (off by default), described below.
 - **Clear errors:** a failed check shows what went wrong and the next step under the account's row and in Paseo's
   usage list. Opening an agent whose account failed its last check sends a notification (once per account and kind of
@@ -144,7 +144,7 @@ the plugin's texts name *Check Again* for the next check, not a time.
 
 Off by default; *Switch to another account on its own*, under *At the limit* on the tab, switches it on for all accounts.
 An account with *Can be chosen automatically* off is never chosen, neither recommended nor switched to, and neither is
-one whose token ends within 7 days.
+one whose token ends within 7 days. Only the account you put first, for all or for a project, is taken in any case.
 
 - **No switching per request.** The plugin only chooses the account when an agent opens.
 - **Which account comes next:** the first one from the top of your order that has room, also where one further down would
@@ -153,7 +153,8 @@ one whose token ends within 7 days.
   not working, not checked or not to be chosen automatically are passed over, and one that is not in the order is never
   chosen.
 - **A project** follows the order for all. With an account of its own it starts there and then goes on in the order for
-  all. *Set Own Order…* in its row gives it an order of its own, which a change of the one for all leaves alone; with one
+  all. *Set Own Order…* in its row gives it an order of its own (one that follows the account for all gets an account of
+  its own under *Other projects* first, and then has a row), which a change of the one for all leaves alone; with one
   account in it, its agents wait for that one. *Use the Order for All* takes the project's order and account away.
 - **An agent that opens** while its account is at its limit (for its model, see [the check](#the-check)) gets the
   next account instead; the other accounts it may get are checked first unless they were in the last nine
@@ -172,8 +173,9 @@ one whose token ends within 7 days.
   project once.
 - **Only a model at its limit:** when the account has room and only the agent's model is at its own limit there, that
   agent alone is moved, and keeps the new account until it is closed or that one is full too.
-- **Never in a circle:** an agent isn't moved back to an account it was moved off in the last 30 minutes, but it goes
-  on to the next one at once.
+- **Never in a circle:** an agent isn't moved back to an account it was moved off in the last 30 minutes, nor goes on
+  there after a wait, but it goes on to the next one at once. Opening it yourself gives it its project's account also
+  within that time.
 - **All accounts full:** nothing moves. A notification says which account is free first, and how long until then. The
   agent **waits**, also while an account that is not in its order has room: as soon as a check shows that the account it would get at its next open is below its limit (mostly
   the check just after a reset; one older than nine minutes is made anew first, for an agent whose model has limits of

@@ -72,7 +72,7 @@ import {
   type TabRequest,
   type TabState,
 } from "./boxes-view";
-import { useClaudeStatus } from "./claude-screen";
+import { useClaudeStatus } from "./claude-status";
 import { collapsedIn, setCollapsed } from "./collapsed";
 import { mutedTextColor } from "./colors";
 import { useCopy } from "./copy";

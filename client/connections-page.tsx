@@ -8,7 +8,7 @@ import { settingsDefinition as messagesDefinition } from "../shared/switchboard/
 import { useBoxList } from "./box-list";
 import { mapLineColors, quietTextColor } from "./colors";
 import { listedServices } from "./connection-state";
-import { useClaudeStatus } from "./claude-screen";
+import { useClaudeStatus } from "./claude-status";
 import { AccountDialog, ServicesDialog } from "./connections-dialogs";
 import { asLeft, chose, focusView, KINDS, leave, type FocusState, type Thing } from "./connections-focus";
 import { noticesOf } from "./connections-list";

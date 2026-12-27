@@ -33,6 +33,7 @@ const moved = (projectId: string | null, account = "studio", from = "work") => (
   at: NOW - 60_000,
   order: ["work"],
   own: false,
+  fixed: false,
 });
 
 test("the row on the order is there from three accounts on, while agents are moved, and while one is set", () => {

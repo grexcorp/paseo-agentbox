@@ -90,12 +90,15 @@ before there were orders.
 
 An agent is moved only with automatic switching on, only off an account at its limit, never to the account it is on, and
 never back to one it was moved off in the last 30 minutes, so with n accounts it is moved at most n - 1 times in that
-time. To the next one it goes on at once. Without an account to move to it waits (C7).
+time. To the next one it goes on at once. Without an account to move to it waits (C7), and does not go on with one it was
+moved off in that time either, also when another agent moved the project there (`resumeAccount`). Only an open someone
+makes gives it its project's account within the 30 minutes, and so does a choice of the user.
 Before that is decided, and before an agent opens with its account at its limit, also one the open's own check just
 found, each other account it may get whose last check is
 over nine minutes old is checked, general and with its model.
 It is moved, and a new agent is given an account, as C4 chooses: by the order, and without one an account with room
-before one running low. Its project's account comes before both when that is another one with room (C11).
+before one running low. Its project's account comes before both when that is another one with room (C11) that may be
+chosen by itself, or the one the user put first (`mayTake`).
 
 **Test:**
 
@@ -106,8 +109,12 @@ before one running low. Its project's account comes before both when that is ano
   (`test/claude.model.test.ts`)
 - "C5: an agent goes on down the accounts, a full, then b ten minutes later, then c, and never back to one it left in
   the last 30 minutes, also with the timed checks off"
-- "C5: over limits, resets, models and changed orders, no agent comes back within 30 minutes to an account it was moved
-  off at a limit, and none is moved to one at its limit" (`test/claude.order.test.ts`)
+- "C5: over limits, resets, models and changed orders, no agent is moved, or goes on after a wait, to an account it was moved
+  off at a limit in the last 30 minutes, and none is moved to one at its limit", "C5: an agent goes to its project's
+  account only where that may be chosen by itself, but to the one the user put first in any case"
+  (`test/claude.order.test.ts`)
+- "C5: a waiting agent does not go on within 30 minutes on the account it was moved off, also when another agent moves the
+  project there", "C5: the account the user put first is checked before a move, also one that is never chosen by itself"
 - "with the timed checks off, an account checked long ago is checked again before an agent at its limit is left waiting,
   or opens on a full account"
 - "C5: an open that finds its account full gets one with room, checked first when its last check is old, whether the limit
@@ -166,6 +173,9 @@ that agent gets `Continue.` once more, unless Paseo recorded the first one by th
 - "C7: with every account of the order full and another with room, the agent waits, and goes on with the first of the
   order that is free again" and "an order of one account alone: its agents wait for it, also while another has room"
   (`test/claude.order.test.ts`)
+- "C7: the account named as free first may be one the agent left in the last 30 minutes: once it may go back and that one
+  has room" (`test/claude.order.test.ts`), "C7: a waiting agent goes on at once when its project is sent back to an
+  account with room"
 - "C7: a waiting agent archived, deleted or written to while the plugin was off is not opened again nor told to go on; one
   Paseo can't read then goes on waiting"
 - "C7: a waiting agent goes on only with an account a check of the last minutes found room at: one found full anew is passed over"
@@ -316,8 +326,10 @@ its agents gets the new account from its next open on, also after a restart and 
 again. The project moves on only when the new account is at its limit too. Agents without a project share one place.
 Agents of a project that stop at once move it once: the later ones go to the account the first one moved it to.
 A move ends when the first account or the project's own order is changed, when its account is no longer in the order that
-holds or off the list, and by the button that sends the project back (`stands`); a change taken back later brings no move
-back. An account only taken off the list ends no other move.
+holds or off the list, as the project goes back to the account for all, and by the button that sends the project back
+(`stands`); a change taken back later brings no move back, neither a project's nor an agent's own (`endMoves`). An account
+only taken off the list ends no other move. A project sent back takes along its agents that were moved alone, and one that
+waits goes on at once when its account has room.
 When only the agent's model is at its limit there, the agent alone moves (`Override`), so two agents with different
 models never push their project back and forth; that move ends as a project's does, and with the agent's close or archive,
 also one that comes after a restart before the plugin has read its files (the move is taken off once that read is over,
@@ -327,7 +339,8 @@ room on the account left (for the model of the move, when its own limit ends las
 (at both a general limit and the model's own, the later one).
 Every round checks every account, also one at its limit, and with the model of each move that holds, also after a restart.
 With switching off the notification at the limit names a way that reaches the agent: choosing the account, sending the
-project back to its first one, or for an agent moved alone closing it and opening it again. An open that moves the agent on
+project back to its first one, or, where the agent's next open gives it another account with room, closing it and opening
+it again. An open that moves the agent on
 names the account it leaves, not the project's.
 
 **Test:**
@@ -351,6 +364,11 @@ names the account it leaves, not the project's.
 - "C11: a move off an account at its 5-hour limit and its model's own holds until the model's reset, not the 5-hour one;
   the agent is not moved again"
 - "C11: after a restart, a close that comes while the plugin still reads its files ends the move the files hold"
+- "C11: a project's move outlives an account taken off the list, also the first one, and ends as the project goes back to
+  the account for all" (`test/claude.order.test.ts`)
+- "C11: an agent's own move that a change of the settings ended does not come back with that change taken back", "C11: a
+  project sent back takes along an agent that was moved alone before, also after a restart"
+- "with switching off, an agent still on the account its project left is told to open again, not to choose an account"
 - "a project moved at a limit has a row of its own with the way back, as long as the move stands"
   (`test/claude-order.view.test.ts`)
 
@@ -461,7 +479,8 @@ A recommendation stands above the accounts only while another one is better than
 one with the same numbers is not.
 A project is a row of its own only where it has an account or an order of its own or was moved at a limit, which its row
 says with the way back; all the others are one row, which opens each. The row on the order stands under *At the limit*
-from three accounts on, so with one or two the tab is as without orders.
+from three accounts on while agents are switched, so with one or two the tab is as without orders; an order that is set
+has it from two accounts on and also with switching off, as it can be taken away there.
 The gateway stands first while its address is missing or not usable, says there that no account is checked, and stands
 last else.
 With accounts but none of them active nothing works by itself, so the overview says *Needs a look*,

@@ -5,7 +5,6 @@ import {
   ACCOUNT_ENV,
   accountLabel,
   accountOrder,
-  chosenAccount,
   claudeAccountSchema,
   gatewayUrlProblem,
   removeAccount,
@@ -361,7 +360,7 @@ export function gatewayEdit(
 
 /**
  * What Remove asks for the account `name`: who loses it and what they get then, as the settings give it once it is gone
- * (`removeAccount`, `chosenAccount`): its projects the active account, or none while none is active. Projects with
+ * (`removeAccount`, `accountOrder`): its projects the active account, or none while none is active. Projects with
  * another account of their own keep it, also when the active one goes, which stands under the two sentences (L27).
  */
 export function removeAccountDialog(settings: ClaudeSettings, name: string): RemoveDialog {
@@ -371,9 +370,9 @@ export function removeAccountDialog(settings: ClaudeSettings, name: string): Rem
   const led = theirIds.filter((id) => Object.hasOwn(after.projectAccounts, id)).length;
   const projects = theirIds.length - led;
   const which = count(projects, "project");
-  const next = chosenAccount(after, null);
+  const next = accountOrder(after, null).first;
   const keep = Object.entries(after.projectAccounts).filter(
-    ([id, own]) => own === settings.projectAccounts[id] && chosenAccount(after, id) !== null,
+    ([id, own]) => own === settings.projectAccounts[id] && accountOrder(after, id).first !== null,
   ).length;
   const kept =
     keep === 1
@@ -424,7 +423,7 @@ export type RecommendationView =
   | { kind: "full" | "unset"; title: string; text: string };
 
 /**
- * What stands above the accounts: the one new agents had best get now (the one that lasts longest), with one click to
+ * What stands above the accounts: the one new agents had best get now (by the order, else the one that lasts longest), with one click to
  * choose it, but only where it is better than the active one: while that has no room (running low, at its limit or
  * failing) and would not be the pick itself, nor as good as it. Else which account is free first while none can be
  * picked, or that none is active. Nothing while nothing is checked yet or no account but the active one can be chosen.
@@ -516,7 +515,7 @@ export type WaitingAgent = ClaudeStatus["waiting"][number];
 /** When an agent left waiting goes on, as the daemon decides it (`resumeAccount` in shared/claude-model.ts). */
 function goesOn(settings: ClaudeSettings): string {
   if (!settings.autoSwitch) return "goes on once automatic switching is on again.";
-  return chosenAccount(settings, null) === null
+  return accountOrder(settings, null).first === null
     ? "goes on by itself once it has an account with room."
     : GOES_ON_BY_ITSELF;
 }

@@ -46,6 +46,7 @@ import {
   gatewayUrlProblem,
   probeUrl,
   type ClaudeSettings,
+  type AccountOrder,
 } from "../shared/claude-settings";
 import { CONTINUE_PROMPT, type HintWay, NO_GATEWAY, notifications } from "../shared/claude-texts";
 import { paseoTime } from "../shared/paseo-values";
@@ -409,7 +410,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     if (next.gatewayUrl !== settings.gatewayUrl) addresses++;
     settings = next;
     // Forgotten now, not only passed over, so a change taken back later does not bring a move back.
-    void store.endPlaces((projectId, place) => !stands(place, accountOrder(settings, projectId), settings.accounts));
+    void store.endMoves((projectId, move) => !stands(move, accountOrder(settings, projectId), settings.accounts));
     // While no address is set, or none that can be asked, there are no other checks: those of the last one stay.
     const { gatewayUrl } = settings;
     const moved = gatewayUrl !== "" && gatewayUrlProblem(gatewayUrl) === null && store.keepGateway(gatewayUrl, now());
@@ -478,6 +479,12 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       left: store.left(agentId),
     };
   }
+
+  /** The accounts an agent may be moved to by `order`: those that may be chosen by themselves, and its first in any case. */
+  const mayGet = ({ first, names }: AccountOrder): string[] =>
+    settings.accounts
+      .filter(({ name, autoSelect }) => name === first || (autoSelect && names?.includes(name) !== false))
+      .map(({ name }) => name);
 
   /**
    * Whether the model of an agent's own move still says what the agent uses: for a move made under an order while there is
@@ -779,6 +786,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             const waiting = decision.waiting;
             if (!waiting) return null;
             const pick = resumeAccount({
+              from: waiting.from,
               standing: standingOf(decision.settings, agentId, waiting.projectId),
               autoSwitch: decision.settings.autoSwitch,
               accounts: decision.settings.accounts,
@@ -974,10 +982,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       const fresh: Array<[string, number, string | null]> = near
         .filter((name) => limitEnded(store.history(name), now()))
         .map((name) => [name, 0, null]);
-      const { names } = standing.order;
-      const far = settings.autoSwitch
-        ? settings.accounts.filter((a) => a.autoSelect && names?.includes(a.name) !== false).map((a) => a.name)
-        : [];
+      const far = settings.autoSwitch ? mayGet(standing.order) : [];
       for (const m of new Set([model, override?.model].filter((x): x is string => !!x))) {
         for (const name of new Set([...near, ...far]))
           fresh.push([name, roundAge(name, m, CHECK_EVERY_MS - MINUTE), m]);
@@ -1128,10 +1133,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       if (!settings.autoSwitch || stateFor(store.histories(), from, now(), view).kind !== "limited") continue;
       // Only a recent check shows whether another account has room, which one may lack after a change of the address or
       // with the timed checks off, and only one with its model whether it has room for it.
-      const { names } = accountOrder(settings, record.projectId);
-      const others = settings.accounts
-        .filter((a) => a.autoSelect && a.name !== from && names?.includes(a.name) !== false)
-        .flatMap(({ name }) => (model ? [null, model] : [null]).map((of) => ({ name, of })));
+      const others = mayGet(accountOrder(settings, record.projectId))
+        .filter((name) => name !== from)
+        .flatMap((name) => (model ? [null, model] : [null]).map((of) => ({ name, of })));
       await step(
         "turn: check the others",
         Promise.all(
@@ -1178,9 +1182,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         const alone =
           override?.account === from &&
           accountNow({ ...forModel, standing, accounts, histories: store.histories(), now: at }) === from;
-        // An agent moved alone has its project's account to go back to, when that has room.
+        // Its next open gives it its project's account, where that is another one: named first, when it has room.
         const reopen =
-          alone && project !== null && project !== from && stateFor(store.histories(), project, at, view).kind === "ok";
+          project !== null && project !== from && stateFor(store.histories(), project, at, view).kind === "ok";
         const pick = reopen ? null : recommend(accounts, store.histories(), at, [from], view, order.names);
         const other = reopen ? project : pick?.kind === "pick" ? pick.name : null;
         // The first account is chosen already: a project moved off it is put back.
@@ -1196,7 +1200,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         // own for an agent moved alone, and for a project moved or with an order of its own: they have another way on.
         const whose = alone
           ? `agent:${agentId}`
-          : order.own || project !== order.first
+          : order.own || reopen || project !== order.first
             ? `project:${record.projectId ?? ""}`
             : from;
         notify(
@@ -1404,13 +1408,20 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   host.handle(claudeBackRpc, async ({ projectId }, { paseo }) => {
     seen(paseo);
     await ready;
-    // Its agents may be on accounts of their own, and may get the first one again at once.
-    const ids = [...agents].filter(([, r]) => r.projectId === projectId).map(([id]) => id);
+    // Its agents may be on accounts of their own, and may get the first one again at once: those opened since the start,
+    // and those the files name.
+    const ofProject = (all: Iterable<[string, { projectId?: string | null }]>) =>
+      [...all].filter(([, of]) => of.projectId === projectId).map(([id]) => id);
+    const ids = [
+      ...new Set([agents, Object.entries(store.overrides()), Object.entries(store.waiting())].flatMap(ofProject)),
+    ];
     await Promise.all([
-      store.endPlaces((id) => id === projectId),
+      store.endMoves((id) => id === projectId),
       store.forgetLeft(ids),
       ...ids.map((id) => store.setOverride(id, null)),
     ]);
+    // One that waits may have an account with room now.
+    resumeWaiting();
     return status();
   });
 

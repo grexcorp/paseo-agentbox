@@ -3,7 +3,8 @@
 ## 1.0.2
 
 - **You choose which Claude account comes next at a limit.** *Set Order…* under *At the limit* in the *Claude accounts*
-  tab puts up to 10 accounts in order, for all projects or in a project's row for that one alone. Without an order the
+  tab puts up to 10 accounts in order, for all projects or, in the row of a project with an account of its own, for that
+  one alone. Without an order the
   plugin goes on choosing the account that lasts longest ([Automatic switching](docs/claude-accounts.md#automatic-switching)).
 - **A project stays on the account it was moved to,** also without an order and once the first account has room again.
   Until now an agent went back by itself. The project's row says where it is and has a button that sends it back.

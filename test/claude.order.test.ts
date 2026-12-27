@@ -5,6 +5,7 @@ import {
   accountAtOpen,
   accountNow,
   decideSwitch,
+  homeAccount,
   HOUR,
   MINUTE,
   resumeAccount,
@@ -17,6 +18,7 @@ import {
 } from "../shared/claude-model";
 import {
   accountOrder,
+  addAccount,
   claudeSettingsSchema,
   MAX_ORDER,
   removeAccount,
@@ -60,6 +62,15 @@ const check = (used: number, until = NOW + 2 * HOUR, at = NOW): Reading => ({
 const histories = (letters: string) =>
   Object.fromEntries([...letters].map((l) => [l.toLowerCase(), [check(l === l.toLowerCase() ? 0.2 : 1)]]));
 
+/** A judgment for agents without a project, with `letters` for the checks. */
+const base = (s: ClaudeSettings, letters: string) => ({
+  standing: standing(s),
+  autoSwitch: true,
+  accounts: s.accounts,
+  histories: histories(letters),
+  now: NOW,
+});
+
 const standing = (s: ClaudeSettings, projectId: string | null = null, over: Partial<Standing> = {}): Standing => ({
   order: accountOrder(s, projectId),
   place: null,
@@ -97,8 +108,8 @@ test("an order of one account alone: its agents wait for it, also while another 
     limitedUntil: NOW + 2 * HOUR,
     firstFree: { name: "b", at: NOW + 2 * HOUR },
   });
-  assert.equal(resumeAccount({ ...base, standing: standing(s, "p") }), null);
-  assert.equal(resumeAccount({ ...base, histories: histories("aBc"), standing: standing(s) })?.account, "a");
+  assert.equal(resumeAccount({ ...base, from: "b", standing: standing(s, "p") }), null);
+  assert.equal(resumeAccount({ ...base, from: "b", standing: standing(s) })?.account, "a");
 });
 
 test("C4: with an order, the first account from the top that has room, whatever lasts longer; one that may not be chosen is passed over", () => {
@@ -123,12 +134,55 @@ test("C4: with an order, the first account from the top that has room, whatever 
   assert.equal(goesTo(settings("abcd", { accountOrder: ["d"] }), "AbcD"), "all-full", "only those of the order");
 });
 
+test("C7: the account named as free first may be one the agent left in the last 30 minutes: once it may go back and that one has room", () => {
+  const s = settings("ab");
+  const at = NOW + 10 * MINUTE;
+  const freeFirst = (a: Reading, b: Reading) => {
+    const decision = decideSwitch({
+      from: "b",
+      standing: standing(s, "p", { left: { a: NOW } }),
+      autoSwitch: true,
+      accounts: s.accounts,
+      histories: { a: [a], b: [b] },
+      now: at,
+    });
+    return decision.kind === "all-full" ? decision.firstFree : decision.kind;
+  };
+  const full = check(1, NOW + 5 * HOUR, at);
+  assert.deepEqual(freeFirst(check(1, NOW + 2 * HOUR, at), full), { name: "a", at: NOW + 2 * HOUR });
+  assert.deepEqual(freeFirst(check(1, NOW + 15 * MINUTE, at), full), { name: "a", at: NOW + SWITCH_COOLDOWN_MS });
+  assert.deepEqual(freeFirst(check(1, NOW + 6 * HOUR, at), full), { name: "b", at: NOW + 5 * HOUR });
+});
+
+test("C5: an agent goes to its project's account only where that may be chosen by itself, but to the one the user put first in any case", () => {
+  const s = settings("abc", { accountOrder: ["b", "c"] });
+  const never = (name: string, patch: object) => ({
+    ...s,
+    accounts: s.accounts.map((a) => (a.name === name ? { ...a, ...patch } : a)),
+  });
+  const place = { account: "b", from: "a", at: NOW - HOUR, order: ["a", "b", "c"], own: false, fixed: false };
+  const ending = { tokenCreated: new Date(NOW - 362 * 24 * HOUR).toISOString().slice(0, 10) };
+  const goesTo = (values: ClaudeSettings, from: string, checks: string, over: Partial<Standing>) => {
+    const base = { from, standing: standing(values, "p", over), autoSwitch: true, now: NOW };
+    const judged = { ...base, accounts: values.accounts, histories: histories(checks) };
+    const decision = decideSwitch(judged);
+    const moved = decision.kind === "switch" ? decision.move.account : decision.kind;
+    return [moved, resumeAccount(judged)?.account ?? null];
+  };
+  assert.deepEqual(goesTo(s, "a", "Abc", { place }), ["b", "b"]);
+  for (const patch of [{ autoSelect: false }, ending]) {
+    assert.deepEqual(goesTo(never("b", patch), "a", "Abc", { place }), ["c", "c"], JSON.stringify(patch));
+    assert.deepEqual(goesTo(never("b", patch), "a", "AbC", { place }), ["all-full", null], "none may take it");
+  }
+  assert.deepEqual(goesTo(never("a", { autoSelect: false }), "b", "aBc", {}), ["a", "a"], "chosen by the user");
+});
+
 test("C7: with every account of the order full and another with room, the agent waits, and goes on with the first of the order that is free again", () => {
   const s = settings("abcd", { accountOrder: ["b", "c"] });
   const base = { autoSwitch: true, accounts: s.accounts, now: NOW, standing: standing(s) };
   assert.equal(decideSwitch({ ...base, from: "a", histories: histories("ABCd") }).kind, "all-full");
-  assert.equal(resumeAccount({ ...base, histories: histories("ABCd") }), null, "d is not in the order");
-  const resumed = resumeAccount({ ...base, histories: histories("Abcd") });
+  assert.equal(resumeAccount({ ...base, from: "a", histories: histories("ABCd") }), null, "d is not in the order");
+  const resumed = resumeAccount({ ...base, from: "a", histories: histories("Abcd") });
   assert.deepEqual([resumed?.account, resumed?.move?.goes.with], ["b", "project"]);
 });
 
@@ -164,6 +218,43 @@ test("an account removed at the first place, in the middle and at the end, for a
   assert.equal(removeAccount(settings("abc"), "a").activeAccount, "", "without an order none is active, as before");
 });
 
+test("C11: a project's move outlives an account taken off the list, also the first one, and ends as the project goes back to the account for all", () => {
+  const moved = (s: ClaudeSettings, account: string) => {
+    const { move } = accountAtOpen({
+      standing: standing(s, "p"),
+      autoSwitch: true,
+      accounts: s.accounts,
+      histories: histories([..."abc"].map((n) => (n === account ? n : n.toUpperCase())).join("")),
+      now: NOW,
+    });
+    assert.ok(move?.goes.with === "project");
+    const { place } = move.goes;
+    return (after: ClaudeSettings) => homeAccount(standing(after, "p", { place }), after.accounts);
+  };
+  const all = settings("abc", { accountOrder: ["b", "c"] });
+  const own = settings("abc", { projectAccounts: { p: "a" }, projectOrders: { p: ["b", "c"] } });
+  for (const s of [all, own]) {
+    const home = moved(s, "c");
+    assert.equal(home(s), "c");
+    assert.equal(home(removeAccount(s, "a")), "c");
+    assert.equal(home(removeAccount(s, "b")), "c");
+    assert.equal(home(removeAccount(s, "c")), "a");
+  }
+  assert.equal(moved(all, "c")(useAccount(removeAccount(all, "a"), "c")), "c", "chosen");
+  assert.equal(moved(all, "b")(useAccount(removeAccount(all, "a"), "c")), "c", "a choice after the removal ends it");
+  // Its own account was the active one, so nothing but the project's choice changes.
+  const same = settings("abc", { projectAccounts: { p: "a" } });
+  assert.equal(moved(same, "b")(same), "b");
+  assert.equal(moved(same, "b")(setProjectAccount(same, "p", null).values), "a");
+});
+
+test("an order goes with the last account beside the active one, so accounts added later are used", () => {
+  let s = removeAccount(settings("ab", { accountOrder: ["b"] }), "b");
+  assert.deepEqual([s.activeAccount, s.accountOrder], ["a", undefined]);
+  s = addAccount(s, "c").values;
+  assert.equal(resumeAccount({ ...base(s, "Ac"), from: "a" })?.account, "c");
+});
+
 test("an order that names an account twice, one that is not in the list, or too many: the document stays valid or is refused as a whole", () => {
   const s = settings("abc", {
     accountOrder: ["gone", "b", "a", "b", "c"],
@@ -174,6 +265,14 @@ test("an order that names an account twice, one that is not in the list, or too 
   assert.equal(namesOf(s, "p"), "ca");
   assert.equal(namesOf(s, "stray"), "abc", "places without a first account are none of its own");
   assert.equal(namesOf(settings("ab", { accountOrder: ["b"], activeAccount: "" })), "b");
+  const unknown = settings("abc", {
+    activeAccount: "gone",
+    accountOrder: ["b", "c"],
+    projectAccounts: { p: "gone", q: "gone" },
+    projectOrders: { p: ["c", "b"] },
+  });
+  const firsts = [null, "p", "q"].map((id) => accountOrder(unknown, id).first);
+  assert.deepEqual(firsts, ["b", "c", "b"], "one not listed is passed over at the top too");
   const long = (n: number) => ({ accountOrder: Array.from({ length: n }, (_, i) => `x${i}`) });
   assert.ok(claudeSettingsSchema.safeParse(long(MAX_ORDER - 1)).success);
   assert.ok(!claudeSettingsSchema.safeParse(long(MAX_ORDER)).success);
@@ -220,7 +319,7 @@ const step = fc.record({
   change: fc.option(change, { nil: null, freq: 5 }),
 });
 
-test("C5: over limits, resets, models and changed orders, no agent comes back within 30 minutes to an account it was moved off at a limit, and none is moved to one at its limit", async () => {
+test("C5: over limits, resets, models and changed orders, no agent is moved, or goes on after a wait, to an account it was moved off at a limit in the last 30 minutes, and none is moved to one at its limit", async () => {
   await fc.assert(
     fc.asyncProperty(fc.array(step, { minLength: 5, maxLength: 25 }), async (steps) => {
       const store = new ClaudeStore(
@@ -235,11 +334,15 @@ test("C5: over limits, resets, models and changed orders, no agent comes back wi
         model: i % 2 === 1 ? FABLE : null,
         account: "a",
         left: new Map<string, number>(),
+        waits: false,
       }));
+      /** When the settings were changed last: the user's choice may lead an agent back at once. */
+      let changedAt = 0;
       for (const { minutes, full, model, agent: i, opens, change } of steps) {
         now += minutes * MINUTE;
         if (change?.kind === "use") s = useAccount(s, change.name);
         if (change?.kind === "order") s = setAccountOrder(s, change.project, change.names).values;
+        if (change !== null) changedAt = now;
         const reading = (until: number) => [check(until === 0 ? 0.2 : 1, now + (until || 120) * MINUTE, now)];
         const by = (list: readonly number[]) => Object.fromEntries([..."abcd"].map((n, k) => [n, reading(list[k]!)]));
         const checks = by(full);
@@ -262,8 +365,19 @@ test("C5: over limits, resets, models and changed orders, no agent comes back wi
           model: agent.model,
           modelChecks,
         };
+        const early = (account: string) => {
+          const leftAt = agent.left.get(account);
+          return leftAt !== undefined && now - leftAt < SWITCH_COOLDOWN_MS;
+        };
         let move: Move | null = null;
-        if (opens) {
+        if (agent.waits) {
+          const resumed = resumeAccount({ ...input, from: agent.account });
+          if (resumed === null) continue;
+          assert.ok(!early(resumed.account) || changedAt >= agent.left.get(resumed.account)!, "goes on there too soon");
+          agent.waits = false;
+          move = resumed.move;
+          if (move === null) agent.account = resumed.account;
+        } else if (opens) {
           const opened = accountAtOpen(input);
           move = opened.move;
           if (move === null) agent.account = opened.account!;
@@ -271,13 +385,13 @@ test("C5: over limits, resets, models and changed orders, no agent comes back wi
         } else {
           const decision = decideSwitch({ ...input, from: agent.account });
           if (decision.kind === "switch") move = decision.move;
+          agent.waits = decision.kind === "all-full";
         }
         if (move === null) continue;
         const view = agent.model === null ? null : { model: agent.model, checks: modelChecks };
         assert.equal(stateFor(checks, move.account, now, view).kind, "ok", "moved only to one with room");
         assert.ok(has.order.names?.includes(move.account) !== false, "moved only within the order");
-        const leftAt = agent.left.get(move.account);
-        assert.ok(leftAt === undefined || now - leftAt >= SWITCH_COOLDOWN_MS, `back on ${move.account} too soon`);
+        assert.ok(!early(move.account), `back on ${move.account} too soon`);
         await store.addMove(agent.id, agent.projectId, move);
         agent.left.set(move.from, now);
         agent.account = move.account;
