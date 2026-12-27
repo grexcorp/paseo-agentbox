@@ -211,7 +211,8 @@ Paseo does not remove it when you uninstall the plugin.
   the word `swap`), each with its
   process's pid and start time (invariant B32).
 - `boxes/<name>/creating`: the daemon's pid and start time while the box is being created or *Set Up Again* replaces its
-  container, `missing` after a creation that failed or a *Delete Box* without data; a start waits for it or creates the box again (invariant B33).
+  container, `missing` after a creation that failed or a *Delete Box* that kept data; a start waits for it or creates the box again (invariant B33).
+  `boxes/<name>/run` holds the id of the creation's `podman run`, so the next one can remove what one cut off left.
   `boxes/<name>/rights` marks a box whose first setup inside is still to run, `boxes/<name>/no-network` one the last
   start found without a network, `boxes/<name>/attachments.json` (box mode) which attachment folders it mounts.
 - `boxes/<name>/swap.json`: how the box was before a *Set Up Again* that is replacing its container, so one cut off is

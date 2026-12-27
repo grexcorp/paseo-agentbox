@@ -1173,6 +1173,12 @@ export function podmanRmArgv(name: string, which: "box" | "aside" | "both"): Pod
 const RUN_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const CONTAINER_ID = /^[0-9a-f]{64}$/;
 
+/** The run's id in the text of its note, or null when it is none. Pure. */
+export function runIdOf(text: string): string | null {
+  const run = text.trim();
+  return RUN_ID.test(run) ? run : null;
+}
+
 /** Podman's argv that prints the full id of the container the run `run` made, also a stopped one. Pure. */
 export function podmanMadeByArgv(run: string): PodmanArgv {
   if (!RUN_ID.test(run)) throw new Error("not a run's id");

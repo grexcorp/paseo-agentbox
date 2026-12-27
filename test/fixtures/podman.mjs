@@ -296,7 +296,8 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   process.exitCode = 126;
 } else if (args[0] === "rm" && containers().some((c) => c.id === args.at(-1))) {
   // Without `--force` Podman removes none that runs (exit 2).
-  if (!args.includes("--force") && containers().find((c) => c.id === args.at(-1)).state === "running")
+  if (failing("rm")) process.exitCode = 125;
+  else if (!args.includes("--force") && containers().find((c) => c.id === args.at(-1)).state === "running")
     process.exitCode = 2;
   else keep((list) => list.filter((c) => c.id !== args.at(-1)));
 } else if (args[0] === "ps") {

@@ -48,6 +48,12 @@ export const CREATE_PASTA_TOO_OLD = "missing: pasta too old";
 export const CREATE_IMAGE_FAILED = "missing: image build failed";
 /** A creation that built no image as the user never agreed to that (B38): told apart as `CREATE_IMAGE_FAILED` is. */
 export const CREATE_NOT_ALLOWED = "missing: image build not allowed yet";
+/**
+ * The note of a creation's own `podman run` in a box's state folder: that run's id (`RUN_LABEL`, server/podman-boxes.ts),
+ * written before it, gone after the box's creation mark. A creation cut off in between, by the plugin's stop, the daemon's
+ * end or the job's limit, leaves it with the container Podman may have made: the next one removes that one first.
+ */
+export const RUN_FILE = "run";
 /** The marks of a box that is missing, each with its own sentence of the own starter. */
 export type MissingMark =
   typeof CREATE_MISSING | typeof CREATE_PASTA_TOO_OLD | typeof CREATE_IMAGE_FAILED | typeof CREATE_NOT_ALLOWED;
@@ -221,9 +227,12 @@ export async function endCreating(state: string, made: boolean, missing: Missing
   await writeFile(file, missing, { mode: 0o600 }).catch(() => undefined);
 }
 
-/** The box whose state folder is `state` runs (made or set up again): its marks go. Never throws. */
+/**
+ * The box whose state folder is `state` runs (made or set up again): its marks go, the note of its run last, as a
+ * creation cut off that leaves the mark needs it. Never throws.
+ */
 export async function boxRuns(state: string): Promise<void> {
-  await rm(join(state, CREATING_FILE), { force: true }).catch(() => undefined);
+  for (const file of [CREATING_FILE, RUN_FILE]) await rm(join(state, file), { force: true }).catch(() => undefined);
   networkRenewed(state);
 }
 
@@ -244,7 +253,8 @@ export async function markMissing(state: string, mark: MissingMark = CREATE_MISS
 /**
  * The creation mark of the box whose state folder is `state`: `none` without one, `running` while it names a live
  * process (`holds`), `missing` otherwise (a creation failed or was cut off with its daemon, also one whose pid another
- * process has now, or the box was deleted): never "made", as such a creation never got to `podman run`.
+ * process has now, or the box was deleted): never "made", also when it was cut off after its `podman run`, as the next one
+ * removes what that left (`RUN_FILE`).
  */
 export async function creationMark(state: string): Promise<"none" | "running" | "missing"> {
   let mark: string;

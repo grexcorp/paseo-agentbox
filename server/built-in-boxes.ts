@@ -50,6 +50,7 @@ import {
   JOB_FILE,
   markCreating,
   markMissing,
+  RUN_FILE,
   type MissingMark,
   networkRenewed,
   NO_NETWORK_FILE,
@@ -103,6 +104,7 @@ import {
   podmanRunArgv,
   podmanMadeByArgv,
   podmanRmMadeArgv,
+  runIdOf,
   runRefusal,
   takenPort,
   type BoxSetup,
@@ -1092,6 +1094,20 @@ export class BuiltInBoxes {
     return this.copyFailed.has(name);
   }
 
+  /**
+   * Removes the container a creation of the box `name` left that was cut off in its `podman run` or before the box's mark
+   * went, by the note of that run (`RUN_FILE`). No session was ever in it: the mark kept every start out. Null when none is
+   * left, else how the job ends, with the note there for the next one.
+   */
+  private async dropCutOff(name: string, left: Deadline): Promise<BoxOutcome | null> {
+    const run = runIdOf(await readFile(this.runPath(name), "utf8").catch(() => ""));
+    if (run === null) return null;
+    const { found, end } = await this.removeMade(run, left);
+    if (found && end === null)
+      this.options.log(logLine`box ${outside(name)}: removed the container a creation that was cut off had left`);
+    return end;
+  }
+
   /** Runs `work` with the check its clean-up goes on by: without a limit, but `STOP_CLEAN_MS` from the plugin's stop on. */
   private async cleaning(work: (cleans: () => boolean) => Promise<void>): Promise<void> {
     const { command } = this.options;
@@ -1150,6 +1166,8 @@ export class BuiltInBoxes {
     if (!("mounts" in rules)) return rules;
     const chosen = await this.chosen(name, left);
     if ("kind" in chosen) return chosen;
+    const cutOff = await this.dropCutOff(name, left);
+    if (cutOff !== null) return cutOff;
     const found = project === null ? null : await this.worktreesFolder(name, project);
     // Before anything of the box is made, and only what the box then may write: outside box mode what the `chown` below
     // gives it, in box mode, where the daemon is the boxes' user, the folders of the project it mounts.
@@ -1205,8 +1223,10 @@ export class BuiltInBoxes {
     // The rights step is due from before the box runs, so a creation cut off after `run` leaves it to Set Up Again.
     const rightsMark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (project !== null && !this.boxMode) await data.write(rightsMark, "", 0o600);
-    const run = ({ port, worktrees }: BoxPlace) =>
-      this.runStep(
+    const run = async ({ port, worktrees }: BoxPlace) => {
+      const id = randomUUID();
+      await data.write(this.runPath(name), id, 0o600);
+      return this.runStep(
         {
           name,
           project,
@@ -1221,7 +1241,9 @@ export class BuiltInBoxes {
           image,
         },
         left,
+        id,
       );
+    };
     let at: BoxPlace = place;
     let ran = await run(at);
     // Another program may hold the port of a new box, whose address nobody knows yet: the next one does as well. A box
@@ -1891,13 +1913,18 @@ export class BuiltInBoxes {
     if (homesProblem !== null) return homesProblem;
     if (this.settling.has(name)) await this.settling.get(name);
     const rm = await this.step("rm", podmanRmArgv(name, "both"), left);
-    if (rm !== null) return rm;
-    // The box is gone: the next start in it creates it again (server/box-lock.ts).
-    if (!withData) {
-      await markMissing(boxStateFolder(data, name));
-      await data.remove(this.swapPath(name));
-      return done();
+    if (rm !== null) {
+      // Podman may have removed it all the same, with an answer that came too late.
+      const look = this.options.command.deadline(BOX_TIMEOUT_MS);
+      if ((await this.containerThere(name, look)) === false) await markMissing(boxStateFolder(data, name));
+      look.release();
+      return rm;
     }
+    // The box is gone: the next start in it creates it again (server/box-lock.ts), also when its data stays below because
+    // a step fails or is cut off. When all of it goes, the mark goes too.
+    await markMissing(boxStateFolder(data, name));
+    await data.remove(this.swapPath(name));
+    if (!withData) return done();
     const drop = () => this.removeSnapshots(name, left);
     const dropped = await left.wait(() => this.options.dropSnapshots?.(name, drop) ?? drop(), {
       resolve: timedOut(left),
@@ -1934,7 +1961,7 @@ export class BuiltInBoxes {
       await data.remove(join(state, JOB_FILE));
       await data.remove(
         join(state, CREATING_FILE),
-        join(state, SWAP_FILE),
+        join(state, RUN_FILE),
         join(state, NO_NETWORK_FILE),
         join(state, RIGHTS_FILE),
         join(state, ATTACHMENTS_FILE),
@@ -2103,18 +2130,22 @@ export class BuiltInBoxes {
    * The box's own `podman run` as a step: its error output is searched for the refusals the plugin knows
    * (`runRefusal`), each with a fixed reason of its own; any other goes into the log line as every step's (B27).
    * The container a refused run left goes (`removeMade`), so the next try does not meet its name; a name taken left
-   * none.
+   * none. `run` is its id: a creation notes it first (`RUN_FILE`); of a *Set Up Again*'s, the swap's note tells.
    */
-  private async runStep(setup: Omit<BoxSetup, "run">, left: Deadline): Promise<BoxOutcome | null> {
+  private async runStep(
+    setup: Omit<BoxSetup, "run">,
+    left: Deadline,
+    run: string = randomUUID(),
+  ): Promise<BoxOutcome | null> {
     if (left.passed) return timedOut(left);
-    const run = randomUUID();
     const limits = { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) };
     const result = await this.options.command.podman(podmanRunArgv({ ...setup, run }), limits);
     if (!result.ok) return failedRun(result);
     if (result.code === 0) return null;
     const why = runRefusal(result.stderr);
     if (why === "nameTaken") return nameTaken;
-    const gone = await this.removeMade(run, left);
+    const gone = (await this.removeMade(run, left)).end === null;
+    if (!gone) this.options.log(logLine`box: the container of a refused run could not be removed`);
     if (why === "pastaTooOld")
       return { kind: "failed", failure: why, reason: logLine`pasta is too old for the box's network` };
     if (why === "portTaken") {
@@ -2130,23 +2161,26 @@ export class BuiltInBoxes {
     return refused("run", result);
   }
 
+  private runPath(name: string): string {
+    return join(boxStateFolder(this.options.data, name), RUN_FILE);
+  }
+
   /**
-   * Removes the container the refused run `run` made, found by that run's own label and removed by its id: never one of
-   * the box's name another run made, also when Podman's words for a taken name were not known. One that stays gets a
-   * log line, and the answer is false.
+   * Removes the container the run `run` made, found by that run's own label and removed by its id: never one of the box's
+   * name another run made, also when Podman's words for a taken name were not known. Whether it was `found`, and `end` how
+   * a job ends that needs it gone, null when none is left.
    */
-  private async removeMade(run: string, left: Deadline): Promise<boolean> {
-    const stays = () => {
-      this.options.log(logLine`box: the container of a refused run could not be removed`);
-      return false;
-    };
-    if (left.passed) return stays();
+  private async removeMade(run: string, left: Deadline): Promise<{ found: boolean; end: BoxOutcome | null }> {
+    if (left.passed) return { found: false, end: timedOut(left) };
     const limits = { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) };
-    const found = await this.options.command.podman(podmanMadeByArgv(run), limits);
-    if (!found.ok || found.code !== 0) return stays();
-    if (found.stdout.trim() === "") return true;
-    const rm = podmanRmMadeArgv(found.stdout);
-    return rm === null || (await this.step("rm", rm, left)) !== null ? stays() : true;
+    const listed = await this.options.command.podman(podmanMadeByArgv(run), limits);
+    if (!listed.ok) return { found: false, end: failedRun(listed) };
+    if (listed.code !== 0) return { found: false, end: refused("look", listed) };
+    if (listed.stdout.trim() === "") return { found: false, end: null };
+    const rm = podmanRmMadeArgv(listed.stdout);
+    if (rm !== null) return { found: true, end: await this.step("rm", rm, left) };
+    const reason = outside("the container of an earlier run could not be read");
+    return { found: true, end: { kind: "failed", failure: "cannotStart", reason } };
   }
 
   /**

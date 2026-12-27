@@ -1200,17 +1200,22 @@ The stop of an idle box takes it as *Restart* does (B48).
 In built-in mode a creation (*Create Box*, or a start's, `BoxActions.ensure`) first writes
 `<data folder>/boxes/<box>/creating` with the daemon's pid and start time (as B32's job file); a mark counts as a
 creation under way only while that process runs, read as B32 reads it; any other mark (`missing`, a pid alone, one
-whose process is gone or whose pid another process has now) counts as `missing`, never as a box made, as such a
-creation never got to `podman run`. *Set Up Again* writes the same mark while it swaps the container; one it left is ended
+whose process is gone or whose pid another process has now) counts as `missing`, never as a box made. A creation cut off
+in its `podman run` or right after it (the plugin's stop, the daemon's end, the job's limit) may have left a container all
+the same. So the id of that run (its label, B27) is noted in `<data folder>/boxes/<box>/run` before it, and the note goes
+after the mark. The next creation first removes the container of that run, in which no session ever was, as the mark kept
+every start out; when it can't be removed, the creation ends so and the note stays. No other container of the box's name is
+touched. *Set Up Again* writes the same mark while it swaps the container; one it left is ended
 by its note before anything is made (B30). Once the box is made the mark goes, a creation that ends
 otherwise leaves `missing` in it (after a failed image build `missing: image build failed`, B150), unless the box ran by then: once `podman run` of the box ends 0 the mark goes, so a later step that
 fails leaves a box to start, never one to create again; its rights step and history link B30's *Set Up Again*
 makes up for. A creation of a box that is there marks and changes nothing: with a record, no mark and Podman's list (B27's) naming the
 box, it ends `failed` as `a container of the box's name is already there` (for another project as another project's box
 data), for a start of its project done; a list that fails ends it failed too. A container that only has the box's
-name is not the box. *Delete Box* without data marks the box `missing` too (the
-next start creates it again), *Set Up Again* clears that once its box runs, and with data the mark goes with the box's
-folder. A start's creation joins one under way for the same project (or for none, the neutral box), never starts a
+name is not the box. *Delete Box* marks the box `missing` too, as soon as its container is gone (the
+next start creates it again), and *Set Up Again* clears that once its box runs. With data the mark goes with the box's
+folder; when a step after the container fails, the next start gets the box with the data that stayed, and it can be deleted
+again. One that ends without Podman's answer looks whether the container is gone. A start's creation joins one under way for the same project (or for none, the neutral box), never starts a
 second; one under way for another project is refused as `otherProject`, another job on the box as `busy`. A `new` with a project for the name `none` is refused (`invalid`).
 The neutral box `none` is made only for a start without a project, never from the tab's *Create Box*: no project folder
 mounted, the box home its working folder (`--workdir=/home/node`), the home given to the box's user, no rights step
@@ -1230,6 +1235,14 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
   missing just before another start's creation ended goes into that box and makes none, the shared box too; one of
   another project is refused"
   (`test/built-in-boxes.test.ts`)
+- A creation or a deletion cut off (`test/built-in-boxes.test.ts`): "B33: a creation cut off by the daemon's end in its
+  podman run leaves a container the next start's creation removes, the shared box's too" (also in box mode), "B33: a
+  creation the job's limit or the plugin's stop ends in its podman run leaves a container the next creation removes", "B33:
+  a creation cut off whose container can't be removed yet keeps it for the next one; one that made none removes no other of
+  the box's name", "B33: Set Up Again of a box whose creation was cut off in its podman run makes it one to start, and no
+  later creation removes it", "B33: Delete Box with data that fails once the container is gone leaves the box to the next
+  start, which makes it again with the data that stayed" (also in box mode), "B33: Delete Box whose limit ends it though
+  Podman removed the container leaves the box to the next start"
 
 ### B34
 

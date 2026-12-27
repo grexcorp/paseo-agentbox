@@ -31,7 +31,7 @@ import {
   BUILT_IN_NEW_TIMEOUT_MS,
   BUILT_IN_RENEW_TIMEOUT_MS,
 } from "../server/box-actions";
-import { BoxCommand } from "../server/box-command";
+import { BoxCommand, type RunResult } from "../server/box-command";
 import { BoxSource } from "../server/box-source";
 import {
   CREATE_IMAGE_FAILED,
@@ -49,7 +49,7 @@ import { boxStateFolder, BuiltInBoxes, transcriptsSlug, type ProjectFolder } fro
 import { BOX_CA_FILE } from "../server/ca-file";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
-import { logLine } from "../server/log-text";
+import { logLine, outside } from "../server/log-text";
 import { createPlugin } from "../server/plugin";
 import {
   BOX_LABEL,
@@ -4552,6 +4552,144 @@ test("B33: a creation marks the box with the daemon's pid and start time while i
   assert.equal(readFileSync(mark, "utf8"), CREATE_MISSING);
   assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
   assert.ok(!existsSync(join(w.dataDir, "boxes", "web")), "the state folder goes, the mark with it");
+});
+
+/** What a job hears of a Podman step its limit ended, whatever Podman did by then. */
+const TOO_LATE = { ok: false, kind: "timeout", reason: outside("too late") } as const;
+/** The note of a box's own `podman run` (B33). */
+const runNote = (w: ReturnType<typeof world>, name: string) => join(w.dataDir, "boxes", name, "run");
+/** Two starts in `project`, one after the other, get the one box `name`, made by the first. */
+async function startsGetTheBox(w: ReturnType<typeof world>, name: string, project: string | null, why: string) {
+  writeFileSync(join(w.run, "podman-ps.json"), "live");
+  for (const nth of ["first", "second"]) {
+    assert.deepEqual(await w.actions.ensure(name, project, async () => w.projects), { ok: true });
+    await w.actions.settled();
+    assert.equal(w.actions.list()[0]?.state, "done", `${why}, the ${nth} start: ${w.logs.join("\n")}`);
+  }
+  assertOneBox(w, name, "running", why);
+  assert.ok(!existsSync(runNote(w, name)), `${why}: the run's note`);
+}
+
+for (const boxMode of [false, true])
+  test(`B33${boxMode ? " box mode" : ""}: a creation cut off by the daemon's end in its podman run leaves a container the next start's creation removes, the shared box's too`, async (t) => {
+    await Promise.all(
+      (["web", NO_BOX] as const).map(async (name) => {
+        const project = name === NO_BOX ? null : "prj_web";
+        const w = world(undefined, undefined, boxMode);
+        w.project("web");
+        const podman = w.command.podman.bind(w.command);
+        let made = false;
+        w.command.podman = async (argv, limits) => {
+          const result = await podman(argv, limits);
+          if (argv[0] !== "run" || argv.includes("--rm")) return result;
+          made = true;
+          return new Promise(() => undefined);
+        };
+        t.after(() => w.command.stop());
+        assert.deepEqual(await w.actions.ensure(name, project, async () => w.projects), { ok: true });
+        await until(() => made, name);
+        daemonGone(w, name);
+        assert.deepEqual(containersOf(w), [[containerName(name), "running"]]);
+
+        const v = world(undefined, undefined, boxMode, { root: w.root });
+        v.project("web");
+        await v.builtIn.settleSwaps();
+        await startsGetTheBox(v, name, project, name);
+      }),
+    );
+  });
+
+/** *Create Box* of `name`, whose podman run makes the container, or not (`made`), and is cut off: the job hears only `end`. */
+async function cutInRun(w: ReturnType<typeof world>, name: string, end: RunResult, made = true) {
+  const podman = w.command.podman.bind(w.command);
+  w.command.podman = async (argv, limits) => {
+    const own = argv[0] === "run" && !argv.includes("--rm");
+    const result = own && !made ? end : await podman(argv, limits);
+    return own ? end : result;
+  };
+  const job = await w.act({ action: "new", name, project: `prj_${name}` });
+  w.command.podman = podman;
+  assert.equal(job.state, "failed");
+}
+
+test("B33: a creation the job's limit or the plugin's stop ends in its podman run leaves a container the next creation removes", async () => {
+  const stopped = { ok: false, kind: "stopped", reason: outside("stopped") } as const;
+  for (const end of [TOO_LATE, stopped]) {
+    const w = world();
+    w.project("web");
+    await cutInRun(w, "web", end);
+    assert.deepEqual(containersOf(w), [[containerName("web"), "running"]], end.kind);
+    await startsGetTheBox(w, "web", "prj_web", end.kind);
+    assert.ok(w.logs.some((line) => line.includes("removed the container a creation that was cut off had left")));
+  }
+});
+
+test("B33: a creation cut off whose container can't be removed yet keeps it for the next one; one that made none removes no other of the box's name", async () => {
+  const w = world();
+  w.project("web");
+  await cutInRun(w, "web", TOO_LATE);
+  writeFileSync(join(w.run, "podman-fail"), "rm\n");
+  const refused = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([refused.state, refused.reason], ["refused", "Podman refused to remove the box"]);
+  rmSync(join(w.run, "podman-fail"));
+  await startsGetTheBox(w, "web", "prj_web", "once Podman removes it");
+
+  assert.equal((await w.act({ action: "rm", name: "web" })).state, "done");
+  await cutInRun(w, "web", TOO_LATE, false);
+  // Meanwhile someone else made a container of that name.
+  const file = join(w.run, "podman-containers");
+  const other = `${JSON.stringify({ id: "d".repeat(64), name: containerName("web"), run: "another" })}\n`;
+  writeFileSync(file, other);
+  const taken = await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.deepEqual([taken.state, taken.reason], ["failed", BOX_NAME_TAKEN]);
+  assert.equal(readFileSync(file, "utf8"), other, "it stays");
+});
+
+test("B33: Set Up Again of a box whose creation was cut off in its podman run makes it one to start, and no later creation removes it", async () => {
+  const w = world();
+  w.project("web");
+  await cutInRun(w, "web", TOO_LATE);
+  assert.equal((await w.act({ action: "renew", name: "web" })).state, "done");
+  assertOneBox(w, "web", "running", "set up again");
+  assert.ok(!existsSync(runNote(w, "web")));
+});
+
+for (const boxMode of [false, true])
+  test(`B33${boxMode ? " box mode" : ""}: Delete Box with data that fails once the container is gone leaves the box to the next start, which makes it again with the data that stayed`, async () => {
+    const w = world(undefined, undefined, boxMode);
+    w.project("web");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    writeFileSync(join(w.boxHome("web"), "chat"), "text");
+    const removeTree = w.data.removeTree.bind(w.data);
+    if (boxMode)
+      w.data.removeTree = async (path, inTime, ...rest) => {
+        if (path === w.boxHome("web")) throw Object.assign(new Error("no"), { code: "EIO" });
+        return removeTree(path, inTime, ...rest);
+      };
+    else writeFileSync(join(w.run, "podman-fail"), "unshare\n");
+    assert.notEqual((await w.act({ action: "rm", name: "web", data: true })).state, "done");
+    assert.deepEqual(containersOf(w), []);
+    w.data.removeTree = removeTree;
+    rmSync(join(w.run, "podman-fail"), { force: true });
+    await startsGetTheBox(w, "web", "prj_web", "after the deletion that failed");
+    assert.equal(readFileSync(join(w.boxHome("web"), "chat"), "utf8"), "text");
+    // The box is in the list again, so the deletion can be asked for again.
+    assert.equal((await w.act({ action: "rm", name: "web", data: true })).state, "done");
+    assert.ok(!existsSync(w.boxHome("web")));
+  });
+
+test("B33: Delete Box whose limit ends it though Podman removed the container leaves the box to the next start", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const podman = w.command.podman.bind(w.command);
+  w.command.podman = async (argv, limits) => {
+    const result = await podman(argv, limits);
+    return argv[0] === "rm" ? TOO_LATE : result;
+  };
+  assert.equal((await w.act({ action: "rm", name: "web" })).reason, "timed out");
+  w.command.podman = podman;
+  await startsGetTheBox(w, "web", "prj_web", "after the deletion");
 });
 
 /** Podman has the box `name`'s container now, as the plugin made it, or (`foreign`) one without the box's label. */
