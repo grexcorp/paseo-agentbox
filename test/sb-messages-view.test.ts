@@ -2401,6 +2401,23 @@ function checkAgainCheck(code: ReadonlyMap<string, string> = new Map()): void {
     );
 }
 
+test("MT2: a secret stored in another app is seen here once that app saves the settings: whether one is stored is read again with every change of the document, as where the job is", () => {
+  /** What the one `useQuery` that `name` holds is given. */
+  const queryOf = (path: string, hook: string, name: string) => {
+    const [query] = initializers(functionIn(path, hook), name);
+    assert.ok(query !== undefined && ts.isCallExpression(query) && query.expression.getText() === "useQuery");
+    return objectOf(query.arguments[0]);
+  };
+  for (const [query, key] of [
+    [queryOf("client/sb-job-reads.ts", "useJobStatus", "query"), "SB_JOB_KEY"],
+    [queryOf("client/sb-messages-reads.ts", "useMessagesReads", "token"), "SB_TOKEN_KEY"],
+  ] as const) {
+    assert.equal(query.get("queryKey"), `[...${key}, revision]`);
+    // What was read before stands until the answer, so nothing jumps.
+    assert.equal(query.get("placeholderData"), "(previous) => previous");
+  }
+});
+
 test("MT2: Check Again reads everything again: MESSAGES_KEYS holds the key of every query the Messages tab and its tile read, also those of the read hooks it calls in another file", () => {
   checkAgainCheck();
   // The reads of a route's state live in client/sb-route-reads.ts and are followed there: without their keys in

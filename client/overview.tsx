@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { SettingsRow } from "@getpaseo/plugin/client/ui";
 import { View } from "react-native";
-import { claudeSettingsDefinition, DEFAULT_CLAUDE_SETTINGS } from "../shared/claude-settings";
+import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { schedulesRpc } from "../shared/switchboard/rpc";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
 import { claudeTile } from "./claude-view";
@@ -154,10 +154,10 @@ function useStood(read: boolean): boolean {
 export function Overview({ theme, host }: PluginSurfaceProps) {
   const nav = useNav();
   const again = useReadAgain(OVERVIEW_KEYS);
-  const catalog = useCatalog();
+  const connectionTest = useConnectionTest();
+  const catalog = useCatalog(connectionTest.settings);
   const claude = useSettings(claudeSettingsDefinition);
   const status = useClaudeStatus();
-  const connectionTest = useConnectionTest();
   const saved = loaded(useVaultSettings());
   const setup = useSetup();
   const setupNow = steady(setup.query, setup.answer);
@@ -171,9 +171,10 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
     connectionTest.result,
     connectionTest.settings,
   );
-  const settings = claude.status === "ready" && claude.values ? claude.values : DEFAULT_CLAUDE_SETTINGS;
+  const settings = claude.status === "ready" && claude.values ? claude.values : null;
   // Without an account the row says so whatever the plugin answers about them.
-  const claudeRead = claude.status !== "loading" && (settings.accounts.length === 0 || status.isFetched);
+  const claudeRead =
+    claude.status !== "loading" && (settings === null || settings.accounts.length === 0 || status.isFetched);
   const sb = useSbTiles();
   const [runs, messages] = sb.tiles;
   const read =
@@ -190,7 +191,7 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
     {
       connections: connectionsPart(projects.length),
       // Until the saved settings are read the connection's state goes by a list that can be older than they are.
-      vault: saved.state === "reading" ? READING : vaultPart(vault),
+      vault: saved.state === "reading" ? READING : vaultPart(vault, saved.state),
       claude: claudeRead ? claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()) : READING,
       boxes: boxesPart(setupView(setupNow, boxesNow), setupNow.state, boxesNow),
       runs: runs!,

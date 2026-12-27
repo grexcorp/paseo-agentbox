@@ -28,7 +28,7 @@ import type { Tone } from "./colors";
 import { count, listOf } from "./count";
 import type { Known } from "./known";
 import type { RowLine } from "./list";
-import type { OverviewPart } from "./overview-view";
+import { unreadSettings, type OverviewPart } from "./overview-view";
 import type { RemoveDialog } from "./remove-row";
 import { quoted, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 
@@ -515,9 +515,11 @@ export function waitingLine(settings: ClaudeSettings, waiting: WaitingAgent, now
 /**
  * The overview's row for the Claude accounts, in the words of their own tab: an account with a problem first, then that
  * none is active, as nothing works by itself then, then agents that wait for an account with room (F23: one row per
- * tab, so automatic switching speaks in this row), then how the active one stands.
+ * tab, so automatic switching speaks in this row), then how the active one stands. `settings`: null where they can't
+ * be read, which is never told as having none.
  */
-export function claudeTile(settings: ClaudeSettings, status: ClaudeStatus | null, now: number): OverviewPart {
+export function claudeTile(settings: ClaudeSettings | null, status: ClaudeStatus | null, now: number): OverviewPart {
+  if (settings === null) return unreadSettings("claude");
   const views = accountViews(settings, status, now);
   if (views.length === 0)
     return {

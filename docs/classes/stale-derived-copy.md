@@ -20,7 +20,10 @@ sentence (`writeGroups` in `client/box-groups-dialogs.ts`), never silently; a ch
 `allOrNone` (`shared/box-groups.ts`), so a step refused there leaves the groups as they are and is said too, never
 made in part.
 The CA store checks the proxy in use when the write runs.
-Reports derived with one connection are shown only for it.
+Reports derived with one connection are shown only for it, on the screen too: the last connection test (`testFor`) and the
+service list (`listFor` in `client/connection-state.ts`) name the settings they were made with and count only while
+those are saved, and whether a messages secret is stored is read again with every change of its document, so a change
+in another open app is not judged by what this one read before it.
 Why a session ended is kept per session, so "restart needed" gives the reason of the sessions agents use.
 Paseo keeps the variables a chat was opened with and starts its process again with them, so a revoked session came back
 with each start; the own starter asks the plugin for them at every start instead (S13, `server/agent-starts.ts`).
@@ -41,6 +44,7 @@ A move to another Claude account holds only while the newest check finds the acc
   `test/assignment.properties.test.ts`
 - "final review: a CA whose write waits while the proxy changes is dropped" in `test/proxy-ca.test.ts`
 - "review 4: restart needed gives the reason of the session the agent uses, not an older one" in `test/plugin.test.ts`
+- L25 (`test/connection-state.test.ts`) and MT2 (`test/sb-messages-view.test.ts`), for a change in another open app
 - C11 (`test/claude.model.test.ts`, `test/claude.plugin.test.ts`)
 - G1, G2 (`test/box-groups.test.ts`), with the source check "a change of several steps is built with allOrNone:
   outside shared/box-groups.ts, no function in client/ or shared/ calls more than one change of the groups" for the

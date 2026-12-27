@@ -654,7 +654,12 @@ ID and secret drop the last test's result, which was for the ones before, and th
 (`forgetTest`, `testBegins`); a failed test is over once the services read after it show that what failed works again
 (`outlived`). What says *Checking* is being checked: the service
 list is asked for again until Infisical has answered, also while the one from before or an error is shown (`waiting` in the plugin's
-answer, `useCatalog` in `client/service-list.ts`); a read that failed just before is that answer, so the asking ends. The services of the list are known
+answer, `useCatalog` in `client/service-list.ts`); a read that failed just before is that answer, so the asking ends.
+A list read with other settings than those saved now counts as none there (`listFor`; the plugin's answer names them, `readWith`),
+as after a save in another open app, of which this one hears only by the settings: it says neither *Connected* nor which
+address failed, but *Checking*, and is asked for again until it was read with those. Settings that can't be read are never
+told as missing: the Overview's Agent Vault row says so when the plugin started with them (one that runs goes on with
+those it had, so its word holds), its Claude row always. The services of the list are known
 only once Infisical gave one (`listedServices`), so before that no service counts as gone. A project counts as removed
 only while Paseo's own list, read, does not hold it (`goneProjects` in `client/removed-projects.ts`). A row that leads
 to a tab names the state and the tab, never a control on it (`vaultPart` in `client/overview-view.ts`).
@@ -671,13 +676,18 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
   services; never the client ID and secret, as the plugin reads with the login it holds, nor the proxy or a session", "a
   new client ID and secret drop the last test's result, and that of a test still running, as it was for the ones before
   though no setting shows it", "the services of the list Infisical gave: an answer of the plugin before Infisical's first
-  one is no empty list"
+  one is no empty list", "L25: after a save in another app, a service list the plugin read with the settings before says
+  neither Connected nor which address failed: the connection is Checking, and the list is asked for until it was read
+  with those saved now"
+- In `test/plugin.test.ts`: "the service list names the settings it was read with, those of the connection as it is now"
 - In `test/read-again.test.ts`: "the service list is asked for again while the plugin still waits for Infisical, whose
   answer can take longer than the plugin's; not once it is there, failed or can't be read"
 - In `test/removed-projects.view.test.ts`: "removed projects: those that neither Paseo's project list, as read, nor the
   app's projects hold; none while that list is not read or could not be, whatever the app has loaded so far"
 - In `test/overview.view.test.ts`: "L25: the Agent Vault row names no control of its tab: it gives the state's own words
-  while it works, else the state and the tab that says what to do"
+  while it works, else the state and the tab that says what to do", "L25: settings that can't be read are never told as
+  missing: the Agent Vault row says so when the plugin started with them, and the Claude row whenever its own can't be
+  read"
 - In `test/panel.test.ts`: "L25: the panel tells what the connection lacks from the saved settings, and that its status
   can't be read from the read itself"
 

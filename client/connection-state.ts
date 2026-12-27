@@ -237,12 +237,11 @@ function verdictOf(
     };
   }
   if (problems.length > 0) return { is: "notSetUp", problems };
-  if (!cat) return { is: "checking", line: "Reading the service list…" };
-  const worked = cat.fetchedAt !== null;
-  if (test !== null && !test.ok && !outlived(test, cat)) {
+  const worked = (cat?.fetchedAt ?? null) !== null;
+  if (test !== null && !test.ok && !(cat && outlived(test, cat))) {
     const { field, cause } = test;
     // The address gave the service list before, or its Infisical says itself that it is down: then it is not wrong.
-    const down = field === "infisicalUrl" && cause === null && (worked || cat.failure?.kind === "unavailable");
+    const down = field === "infisicalUrl" && cause === null && (worked || cat?.failure?.kind === "unavailable");
     return {
       is: "wrong",
       label: `Test failed at ${clockOf(test.ranAt)}`,
@@ -251,6 +250,7 @@ function verdictOf(
       detail: test.steps.find((s) => s.status === "failed")?.detail ?? null,
     };
   }
+  if (!cat) return { is: "checking", line: "Reading the service list…" };
   if (cat.error) {
     const why = unreadReason(cat.failure ?? { kind: "other", status: null }, worked, settings);
     return { is: "wrong", label: "Can't read the services", ...why, detail: cat.error };
@@ -267,15 +267,16 @@ const granted = (services: number, bundles: number) => `${count(services, "servi
  * The connection's state from the service list (`cat`, undefined while read), why the plugin could not be asked
  * (`failed`), and the last connection test (null before one ran) as it holds for the saved `settings` (`testFor`). What
  * is still missing is told from those settings, never from the list, which was read before the last save; only while
- * they are not read yet does the list's own word hold. A test that failed shows on the pill once the settings are set
+ * they are not read yet does the list's own word hold. One read with other settings counts as none (`listFor`). A test that failed shows on the pill once the settings are set
  * up, until a test passes again, a setting it read is changed or the services read since show that it works (`outlived`).
  */
 export function connectionState(
-  cat: CatalogResult | undefined,
+  read: CatalogResult | undefined,
   failed: string | null,
   last: ConnectionTestResult | null,
   settings: Settings | null,
 ): ConnectionState {
+  const cat = listFor(read, settings);
   const problems = settings === null ? (cat?.configProblems ?? []) : connectionProblems(settings);
   const complete = problems.length === 0;
   const steps = failed === null && !complete;
@@ -377,7 +378,7 @@ export function statusRow({
   unsaved: boolean;
 }): StatusRowView {
   const test = testFor(last, settings);
-  const verdict = verdictOf(cat, failed, connectionProblems(settings), test, settings);
+  const verdict = verdictOf(listFor(cat, settings), failed, connectionProblems(settings), test, settings);
   const busy = testing ? "Testing…" : reading ? "Checking…" : null;
   if (verdict.is === "wrong" || verdict.is === "notSetUp") {
     // Where only an address for Git is wrong; all else that is missing shows the form (`asksToConnect`).
@@ -420,10 +421,24 @@ export function statusRow({
  */
 export function testFor(last: ConnectionTestResult | null, settings: Settings | null): ConnectionTestResult | null {
   if (last === null || settings === null) return null;
-  const same = Object.entries(last.ranWith).every(
+  return areSaved(last.ranWith, settings) ? last : null;
+}
+
+/** Whether `some` settings, by name, are what `settings` holds. */
+function areSaved(some: Readonly<Record<string, unknown>>, settings: Settings): boolean {
+  return Object.entries(some).every(
     ([name, value]) => JSON.stringify(settings[name as keyof Settings]) === JSON.stringify(value),
   );
-  return same ? last : null;
+}
+
+/**
+ * The service list as it holds for `settings`, the settings saved now: none once the plugin read it with others or had
+ * nothing to read it with, while those saved now lack nothing. So it is right after a save, also one in another app,
+ * which this one hears of only by the settings; `useCatalog` asks until the plugin read it with those.
+ */
+export function listFor(cat: CatalogResult | undefined, settings: Settings | null): CatalogResult | undefined {
+  if (cat === undefined || settings === null || connectionProblems(settings).length > 0) return cat;
+  return cat.configProblems.length === 0 && areSaved(cat.readWith ?? {}, settings) ? cat : undefined;
 }
 
 /** Whether the last test, as it holds for `settings`, failed. */

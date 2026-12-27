@@ -5,7 +5,7 @@ import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
 import type { ConnectionState } from "./connection-state";
 import { count } from "./count";
-import { SETTINGS_TABS, type TabId } from "./nav";
+import { SETTINGS_TABS, tabTitle, type TabId } from "./nav";
 import type { Known, KnownState } from "./known";
 import type { SetupView } from "./setup-view";
 import { sentences, type PillWord } from "./ui-texts";
@@ -61,6 +61,8 @@ export const OVERVIEW_TEXTS = {
   connectVault: "Connect Agent Vault",
   vaultWhy: "Agents get no services until then",
   vaultNotSetUp: "Not set up yet. The Agent Vault tab asks for all it needs.",
+  /** Where the settings of `tab` can't be read: neither set up nor missing. */
+  unreadSettings: (tab: "vault" | "claude") => `The settings can't be read; the ${tabTitle(tab)} tab says more`,
   vaultWrong: (state: string) => `${state}. The Agent Vault tab says why and what to do.`,
   connections: (projects: number) =>
     projects === 0
@@ -131,9 +133,15 @@ function nextStep({ vault, vaultNewer, setup }: NextFrom): { tab: TabId; step: N
 
 /**
  * The Agent Vault row, from the connection's one state: its own words while it works. What is missing or wrong is put
- * right on that tab, by controls this row does not show, so then it says the state and leads there (L25).
+ * right on that tab, by controls this row does not show, so then it says the state and leads there (L25). `saved`: whether
+ * the saved settings could be read. Where they can't, a plugin that started with them says that it lacks some, which is
+ * not so; one that runs goes on with those it had, so what it says of the connection holds.
  */
-export function vaultPart({ steps, tone, label, hint, pill }: ConnectionState): OverviewPart {
+export function vaultPart(
+  { steps, tone, label, hint, pill }: ConnectionState,
+  saved: Exclude<KnownState, "reading">,
+): OverviewPart {
+  if (steps && saved === "failed") return unreadSettings("vault");
   const line = steps
     ? OVERVIEW_TEXTS.vaultNotSetUp
     : tone === "danger"
@@ -142,6 +150,11 @@ export function vaultPart({ steps, tone, label, hint, pill }: ConnectionState): 
         ? `${label}. ${hint}.`
         : `${label}…`;
   return { line, tone, pill };
+}
+
+/** The row of a tab whose settings can't be read. */
+export function unreadSettings(tab: "vault" | "claude"): OverviewPart {
+  return { line: OVERVIEW_TEXTS.unreadSettings(tab), tone: "danger", pill: "Not working" };
 }
 
 /** The Connections row: how many projects it wires up, without a state of its own. */

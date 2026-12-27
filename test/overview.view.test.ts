@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SETTINGS_TABS, tabTitle } from "../client/nav";
+import { claudeTile } from "../client/claude-view";
 import { connectionState, type ConnectionState } from "../client/connection-state";
 import type { Known } from "../client/known";
 import {
@@ -161,7 +162,7 @@ test("F23: with everything there the overview names no next step, also with Clau
   const rows = overviewRows(
     {
       ...PARTS,
-      vault: vaultPart(vault),
+      vault: vaultPart(vault, "read"),
       boxes: boxesPart(setup, "read", BOXES),
       claude: { ...off, pill: "Not set up" },
       messages: off,
@@ -246,7 +247,18 @@ test("F23: the overview shows its next step above all else as a list's one main 
     vaultNewer: "catalog.dataUpdatedAt > setup.query.dataUpdatedAt",
     setup: "setupView(setup.last, boxes.last)",
   });
-  assert.equal(objectOf(parts).get("vault"), 'saved.state === "reading" ? READING : vaultPart(vault)');
+  assert.equal(objectOf(parts).get("vault"), 'saved.state === "reading" ? READING : vaultPart(vault, saved.state)');
+  assert.equal(
+    objectOf(parts).get("claude"),
+    "claudeRead ? claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()) : READING",
+  );
+  assert.deepEqual(initializers(screen, "settings").map(printed), [
+    'claude.status === "ready" && claude.values ? claude.values : null',
+  ]);
+  // The service list is asked for until it was read with the settings saved now, on both screens that say how it is.
+  assert.deepEqual(initializers(screen, "catalog").map(printed), ["useCatalog(connectionTest.settings)"]);
+  const tab = functionIn("client/settings-screen.tsx", "Connected");
+  assert.deepEqual(initializers(tab, "catalog").map(printed), ["useCatalog(values)"]);
 });
 
 test("L28: the overview's rows are grey until each read they go by has answered or failed once, never again while those answers are kept, and the welcome never comes in above rows that stand", () => {
@@ -261,7 +273,7 @@ test("L28: the overview's rows are grey until each read they go by has answered 
   // A read no row goes by holds nothing back either: the accounts' state without an account, and what a tile that says
   // something without it (messages off) could ask for.
   assert.deepEqual(initializers(screen, "claudeRead").map(printed), [
-    'claude.status !== "loading" && (settings.accounts.length === 0 || status.isFetched)',
+    'claude.status !== "loading" && (settings === null || settings.accounts.length === 0 || status.isFetched)',
   ]);
   const tiles = functionIn("client/overview.tsx", "useSbTiles");
   assert.deepEqual(
@@ -326,8 +338,10 @@ test("L27: the overview's own texts are short: a quiet line of at most 80 charac
     connectionsPart(12).line,
     OVERVIEW_TEXTS.vaultNotSetUp,
     OVERVIEW_TEXTS.vaultWhy,
-    vaultPart(vault).line,
-    vaultPart(connectionState(catalog(), "The daemon does not answer", null, CONNECTED)).line,
+    vaultPart(vault, "read").line,
+    vaultPart(connectionState(catalog(), "The daemon does not answer", null, CONNECTED), "read").line,
+    OVERVIEW_TEXTS.unreadSettings("vault"),
+    OVERVIEW_TEXTS.unreadSettings("claude"),
   ];
   for (const text of lines) {
     assert.ok(text.length <= 80, `${text.length}: ${text}`);
@@ -355,7 +369,7 @@ test("L27: the overview's own texts are short: a quiet line of at most 80 charac
 });
 
 test("L25: the Agent Vault row names no control of its tab: it gives the state's own words while it works, else the state and the tab that says what to do", () => {
-  const line = (state: Partial<ConnectionState>) => vaultPart(state as ConnectionState).line;
+  const line = (state: Partial<ConnectionState>) => vaultPart(state as ConnectionState, "read").line;
   const cases: [Partial<ConnectionState>, string][] = [
     [
       { tone: "success", label: "Connected", hint: "3 services in 1 bundle granted to this host, read at 12:05" },
@@ -388,10 +402,31 @@ test("L25: the Agent Vault row names no control of its tab: it gives the state's
     ],
   ];
   for (const [state, said] of cases) assert.equal(line(state), said);
-  assert.deepEqual(vaultPart({ ...cases[0]![0], pill: "Active" } as ConnectionState), {
-    line: cases[0]![1],
-    tone: "success",
-    pill: "Active",
+  for (const saved of ["read", "failed"] as const)
+    assert.deepEqual(vaultPart({ ...cases[0]![0], pill: "Active" } as ConnectionState, saved), {
+      line: cases[0]![1],
+      tone: "success",
+      pill: "Active",
+    });
+});
+
+test("L25: settings that can't be read are never told as missing: the Agent Vault row says so when the plugin started with them, and the Claude row whenever its own can't be read", () => {
+  // The plugin has no settings either, and says that it lacks some.
+  const started = connectionState(
+    catalog({ fetchedAt: null, configProblems: ["The settings are not loaded yet"] }),
+    null,
+    null,
+    null,
+  );
+  assert.deepEqual(vaultPart(started, "failed"), {
+    line: "The settings can't be read; the Agent Vault tab says more",
+    tone: "danger",
+    pill: "Not working",
+  });
+  assert.deepEqual(claudeTile(null, null, Date.now()), {
+    line: "The settings can't be read; the Claude accounts tab says more",
+    tone: "danger",
+    pill: "Not working",
   });
 });
 

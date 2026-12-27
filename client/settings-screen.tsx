@@ -361,7 +361,7 @@ function Connected(tab: Tab) {
   const { values, current, edits, changed, discard, saving, lock, update, write, hostId, theme } = tab;
   const toast = useToast();
   const queryClient = useQueryClient();
-  const catalog = useCatalog();
+  const catalog = useCatalog(values);
   const again = useReadAgain(STATUS_KEYS);
   const test = useConnectionTest();
   // A test reads the credentials and asks the proxy too, so what the tab says of both is read again after one.

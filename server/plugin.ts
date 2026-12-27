@@ -36,6 +36,7 @@ import {
   missingConnectionSettings,
   proxyUrlProblem,
   settingsDefinition,
+  testedSettings,
   type Settings,
 } from "../shared/settings";
 import { UNTRUSTED_KEY } from "../shared/settings";
@@ -980,6 +981,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       failure: late ? { kind: "unreachable" as const, status: null } : (snap?.failure ?? null),
       waiting,
       configProblems: problems,
+      readWith: current ? testedSettings(current.settings) : undefined,
       hostId: manager.hostId,
     };
   });

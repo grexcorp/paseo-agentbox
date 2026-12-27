@@ -181,6 +181,8 @@ daemon's copy of the last minute, and only the latest such read is shown.
   same comparison: listening as saved ends it"
 - "MT2: the listener's answers are counted for the settings as now read, so an answer from before a change back to
   settings read earlier does not end the reading again"
+- "MT2: a secret stored in another app is seen here once that app saves the settings: whether one is stored is read again
+  with every change of the document, as where the job is"
 - "MT2: Check Again reads everything again: MESSAGES_KEYS holds the key of every query the Messages tab and its tile
   read, also those of the read hooks it calls in another file"
 - In `test/read-again.test.ts`: "Check Again says it reads while it does and cannot be pressed meanwhile; then it says

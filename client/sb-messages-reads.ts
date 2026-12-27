@@ -39,7 +39,12 @@ export function useMessagesReads(document: Known<Settings>, revision: string | n
   const listener = useListenerStatus(document, status, (data, answers) =>
     document.state === "read" ? listenerPollMs(document.value, status, data, answers) : false,
   );
-  const token = useQuery({ queryKey: SB_TOKEN_KEY, queryFn: () => getToken({}) });
+  // The form stores the secret before it saves the document, so this read, also in another open app, finds it.
+  const token = useQuery({
+    queryKey: [...SB_TOKEN_KEY, revision],
+    queryFn: () => getToken({}),
+    placeholderData: (previous) => previous,
+  });
   const notes = usePairNotes(document);
   const threads = useQuery({ queryKey: SB_THREADS_KEY, queryFn: () => getThreads({}) });
   const services = serviceNames(known(useCatalog()));

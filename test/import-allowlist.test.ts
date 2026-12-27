@@ -668,7 +668,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/list.tsx": ["HeadAction", "RowLine"],
     "client/ui-texts.ts": ["PillWord", "SUMMARY_TEXTS"],
     "client/colors.ts": ["Tone"],
-    "client/connection-state.ts": ["listedServices"],
+    "client/connection-state.ts": ["listFor", "listedServices"],
     "client/connections-texts.ts": ["CONNECTION_TEXTS"],
     "client/draft.ts": ["applyDraft", "toDraft"],
     "client/keys.ts": [
@@ -1213,6 +1213,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "boxesPart",
       "connectionsPart",
       "overviewRows",
+      "unreadSettings",
       "vaultPart",
     ],
     "client/project-services.tsx": ["ProjectServicesEditor", "ProjectsSection"],

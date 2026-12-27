@@ -81,6 +81,12 @@ export const catalogRpc = defineRpc({
     /** The plugin still waits for Infisical's answer, so this is not the last word: the app asks again soon. */
     waiting: z.boolean(),
     configProblems: z.array(z.string()),
+    /**
+     * The settings of the connection the list was read with, by name (`testedSettings` in shared/settings.ts): it holds
+     * only while they are the saved settings (`listFor` in client/connection-state.ts). Missing from an older plugin and
+     * while the plugin has no settings.
+     */
+    readWith: z.record(z.string(), z.unknown()).optional(),
     hostId: z.string(),
   }),
 });
