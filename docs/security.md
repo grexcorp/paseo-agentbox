@@ -68,11 +68,12 @@ the stored client ID and secret. The plugin can't close that. Give the daemon's 
 the daemon's user, and set the identity's [trusted IPs](hardening.md#simple-host-identity).
 
 A changed address stays after the app that changed it is gone. When an app should no longer have had access, look at the
-addresses in the *Agent Vault*, *Claude accounts* and *Messages* tabs too, and revoke the sessions.
+addresses in the *Agent Vault*, *Claude accounts* and *Messages* tabs too, revoke the sessions, and replace the client
+secret in Infisical, as the app could read it.
 
 | Setting | What goes there |
 | --- | --- |
-| `infisicalUrl` | The client ID and secret entered for this address, never those entered for another, or those in files you manage ([Client ID and secret](#client-id-and-secret)). With each request for a session the host's ID, the Paseo project's ID and, unless turned off, its name, and the services asked for. |
+| `infisicalUrl` | The client ID and secret entered for this address, never those entered for another; where you name files of your own, the pair in them ([Client ID and secret](#client-id-and-secret)). With each request for a session the host's ID, the Paseo project's ID and, unless turned off, its name, and the services asked for. |
 | `clientIdFile`, `clientSecretFile` | Nothing. What is in the file goes to the Infisical URL, and only when it has the form of a client ID or secret ([Client ID and secret](#client-id-and-secret)). |
 | `proxyUrl` | The session tokens, and the requests of what starts after the change. Its CA certificate is taken from there too, unless `caFile` names one. |
 | `caFile` | Nothing. A built-in box gets the certificates in the file and nothing else of it (invariant B29). |

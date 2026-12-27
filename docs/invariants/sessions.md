@@ -532,5 +532,6 @@ table of its own ([Security](../security.md#settings-that-name-an-address-or-a-f
 - "S14: every setting of the host is told in docs/security.md with what goes to the address or file it names, or names
   neither" (`test/settings-places.tree.test.ts`)
 - What goes to a place: S9 (Infisical and the files with the client ID and secret), B29 (the CA file), OS8 (the
-  gateway's route), SL1 to SL9 (the listener). `proxyUrl` and `gitUrls` have no test of their own: the proxy is meant to get
-  the session token and every request an agent sends through it, whichever address it has.
+  gateway's route), SL1 to SL9 (the listener); for `proxyUrl` and `gitUrls` "env: own names only, deterministic, git
+  entries continue the count" (`test/units.test.ts`) and "review: Git goes through the proxy only for hosts in the
+  session" (`test/plugin.test.ts`)
