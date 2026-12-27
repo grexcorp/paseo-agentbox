@@ -41,6 +41,7 @@ import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
 import type { DataFolder } from "./data-dir";
+import type { Deadline } from "./deadline";
 import type { Registration, Registrar } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { RpcError, type PaseoCalls, type PluginHost } from "./stop";
@@ -828,15 +829,15 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * account set, another provider, a history view, an untrusted workspace, or a workspace that
    * cannot be told, or settings not read, within `OPEN_ACCOUNT_MS`). Opening while the chosen
    * account is at its limit, with automatic switching on, gives it the account that lasts longest
-   * instead.
+   * instead. `by` is the open's own bound, which began with it: what the open did before it asked here counts too.
    */
-  async function accountForOpen(paseo: PaseoCalls, request: OpenFacts): Promise<OpenAccount | null> {
+  async function accountForOpen(paseo: PaseoCalls, request: OpenFacts, by: Deadline): Promise<OpenAccount | null> {
     if (request.purpose === "history") return null;
     seen(paseo);
     // Each wait ends once the open's own time is up (`OPEN_ACCOUNT_MS`, a deadline on the lifetime's clock), and the
     // account is decided with what is known then; a lookup or a check not begun by then is not begun at all, so
     // nothing of this open is left to run later.
-    const bound = lifetime.deadline(OPEN_ACCOUNT_MS);
+    const bound = lifetime.deadline(Math.min(OPEN_ACCOUNT_MS, by.left()));
     try {
       // Not read in time: no account is known.
       if (

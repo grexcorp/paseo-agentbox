@@ -9,8 +9,11 @@ export const CLAUDE_STATUS_KEY = ["agentbox", "claude-status"];
 export const BOXES_KEY = ["agentbox", "boxes"];
 /** What listens in a box, for its opened row in the Boxes tab. */
 export const boxPortsKey = (box: string | null) => ["agentbox", "box-ports", box];
-/** What the host and the running boxes use, for the Resources screen. */
+/** What the hosts and their running boxes use, for the Resources screen; `resourcesKey` is one host's. */
 export const RESOURCES_KEY = ["agentbox", "resources"];
+export const resourcesKey = (host: string) => [...RESOURCES_KEY, host];
+/** The projects of another host, as Paseo lists them there. */
+export const hostProjectsKey = (host: string) => ["agentbox", "host-projects", host];
 /** What the Files screen reads of the boxes' files: a box's places, and the list of a folder in one. */
 export const BOX_FILES_KEY = ["agentbox", "box-files"];
 export const boxPlacesKey = (box: string) => [...BOX_FILES_KEY, box, "places"];

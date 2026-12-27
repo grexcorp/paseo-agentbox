@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   symlinkSync,
   truncateSync,
   unlinkSync,
@@ -45,6 +46,7 @@ import {
   type PodmanArgv,
 } from "../server/podman-boxes";
 import { nodeFolder, notes } from "./box-fixtures";
+import { until } from "./harness";
 import { tempDir } from "./temp-dir";
 
 const ID = "0123456789abcdef";
@@ -65,7 +67,8 @@ function program(raw: Buffer, limitMs = 15_000, holdOpen = false): Promise<strin
 }
 
 const framed = (request: object, data: Buffer = Buffer.alloc(0)) => {
-  const json = Buffer.from(JSON.stringify(request), "utf8");
+  // Its end is far off but in the tests of it, so a slow start of the program takes none of its time.
+  const json = Buffer.from(JSON.stringify({ until: Date.now() + 3_600_000, ...request }), "utf8");
   return Buffer.concat([Buffer.from(`${json.length} ${data.length}\n`), json, data]);
 };
 
@@ -362,10 +365,128 @@ test("B43: an entry that can't leave its folder is not left in both, and a folde
   }
 });
 
+test("B43: a deletion whose time is over goes on with no more than the few calls under way, which the program's end waits for", async () => {
+  const root = tempDir("av-files-");
+  const big = join(root, "big");
+  mkdirSync(big);
+  // Far more than go in one round of Node's event loop, so the time is over in the middle.
+  const files = 2_000;
+  for (let i = 0; i < files; i++) writeFileSync(join(big, `${i}`), "");
+  const left = () => readdirSync(big).length;
+  let timeUp = () => {};
+  let atEnd: number | null = null;
+  let after = 0;
+  const answered = new Promise<string>((end) =>
+    filesInBox({
+      limitMs: 15_000,
+      input: [framed({ root, home: false, does: "remove", path: [], entries: [{ name: "big", kind: "folder" }] })],
+      end: (line) => {
+        // The program is gone then; here it goes on and ends with a second line.
+        if (atEnd !== null) return;
+        atEnd = left();
+        // As at the program's end, none of its code runs any more: what it began still happens, until nothing changes.
+        for (let was = atEnd, looks = 0; looks < 500; looks++) {
+          const now = left();
+          if (now !== was) looks = 0;
+          was = now;
+        }
+        after = left();
+        end(line);
+      },
+      after: (then) => (timeUp = then),
+      now: Date.now,
+      start: () => assert.fail("nothing is started"),
+      umask: 0o022,
+    }),
+  );
+  const begun = () => (left() === files ? void setImmediate(begun) : timeUp());
+  begun();
+  assert.deepEqual(JSON.parse(await answered), no("late"));
+  assert.ok(atEnd !== null && atEnd > 8, `its time was over in the middle, with ${atEnd} left`);
+  assert.ok(atEnd - after <= 8, `${atEnd - after} more went after the answer`);
+  await until(() => !existsSync(big), "the program, which goes on here, is done with it");
+});
+
+test("B43: a deletion never goes through a link that takes the place of a folder it is in", async () => {
+  const root = tempDir("av-files-");
+  const [big, shared] = [join(root, "p", "big"), join(root, "shared")];
+  for (const dir of [big, shared]) {
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 2_000; i++) writeFileSync(join(dir, `${i}`), "");
+  }
+  const answered = programIn(root).remove(["p"], "folder");
+  await until(() => readdirSync(big).length < 2_000, "the deletion is in the folder", { everyMs: 1 });
+  renameSync(big, join(root, "away"));
+  symlinkSync(shared, big);
+  await answered;
+  assert.equal(readdirSync(shared).length, 2_000);
+});
+
+test("B43: a deletion never goes through a link that takes the place of the folder its entries lie in", async () => {
+  const root = tempDir("av-files-");
+  const [place, shared] = [join(root, "p"), join(root, "shared")];
+  const big = join(place, "a");
+  for (const dir of [big, join(place, "b"), join(shared, "b")]) {
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 2_000; i++) writeFileSync(join(dir, `${i}`), "");
+  }
+  const answered = programIn(root).entries("remove", ["p"], { a: "folder", b: "folder" });
+  await until(() => readdirSync(big).length < 2_000, "the deletion is at the first", { everyMs: 1 });
+  renameSync(place, join(root, "away"));
+  symlinkSync(shared, place);
+  assert.deepEqual(await answered, { ok: true, did: 2, stayed: [] });
+  assert.equal(readdirSync(join(shared, "b")).length, 2_000);
+  assert.deepEqual(readdirSync(join(root, "away")), []);
+});
+
+test("B43: a folder that is moved elsewhere while it is deleted is not said to be gone", async () => {
+  const root = tempDir("av-files-");
+  const big = join(root, "p", "big");
+  mkdirSync(big, { recursive: true });
+  for (let i = 0; i < 2_000; i++) writeFileSync(join(big, `${i}`), "");
+  const answered = programIn(root).entries("remove", [], { p: "folder" });
+  await until(() => readdirSync(big).length < 2_000, "the deletion is in the folder", { everyMs: 1 });
+  renameSync(big, join(root, "away"));
+  assert.deepEqual(await answered, { ok: true, did: 1, stayed: [{ name: "p", why: "partly" }] });
+  assert.ok(existsSync(join(root, "away")));
+});
+
+test("B43: a request that reaches the box when its time is over does nothing, and one that is late has only what is left", async () => {
+  const root = tempDir("av-files-");
+  writeFileSync(join(root, "a"), "");
+  const ask = async (left: number) => {
+    const times: number[] = [];
+    const line = await new Promise<string>((end) =>
+      filesInBox({
+        limitMs: 15_000,
+        input: [framed({ root, home: false, does: "list", path: [], shown: 10, until: 60_000 + left })],
+        end,
+        after: (_then, ms) => times.push(ms),
+        now: () => 60_000,
+        start: () => assert.fail("nothing is started"),
+        umask: 0o022,
+      }),
+    );
+    return [times, JSON.parse(line).ok];
+  };
+  assert.deepEqual(await ask(20_000), [[15_000, 15_000], true]);
+  assert.deepEqual(await ask(4_000), [[15_000, 4_000], true]);
+  assert.deepEqual(await ask(0), [[15_000], false]);
+  // Podman was long to start the program: the entry the app was told nothing of is still there.
+  const raw = framed({ root, home: false, does: "remove", path: [], entries: [{ name: "a", kind: "file" }], until: 1 });
+  assert.deepEqual(JSON.parse(await program(raw)), no("late"));
+  assert.deepEqual(readdirSync(root), ["a"]);
+  // Too little of it is left for an archive, which would have to be taken away again.
+  const files = programIn(root);
+  const packed = await files.entries("pack", [], { a: "file" }, { as: "a.tar.gz", until: Date.now() + 3_000 });
+  assert.deepEqual(packed, no("late"));
+  assert.deepEqual(readdirSync(root), ["a"]);
+});
+
 test("B43: a request for many entries that takes too long at one of them says how far it came, so the next begins with that one", async () => {
   const root = tempDir("av-files-");
   const entries = ["a", "b", "c"].map((name) => ({ name, kind: "file" }));
-  for (const late of [1, 0]) {
+  for (const late of [2, 1]) {
     for (const { name } of entries) writeFileSync(join(root, name), "");
     let timeUp = () => {};
     let looks = 0;
@@ -375,13 +496,13 @@ test("B43: a request for many entries that takes too long at one of them says ho
         input: [framed({ root, home: false, does: "remove", path: [], entries })],
         end,
         after: (then) => (timeUp = then),
-        // The time is up at the first look before an entry is begun, or right at the start.
+        // The first look is for the request's own time. Then the time is up before a second entry is begun, or right at the start.
         now: () => (looks++ === late && timeUp(), 0),
         start: () => assert.fail("nothing is started"),
         umask: 0o022,
       }),
     );
-    assert.deepEqual(JSON.parse(line), late === 0 ? no("late") : { ok: true, did: 1, stayed: [] });
+    assert.deepEqual(JSON.parse(line), late === 1 ? no("late") : { ok: true, did: 1, stayed: [] });
   }
 });
 
@@ -592,10 +713,10 @@ test("B43: a place is only one the box's record has, its home without a record t
 
 /** The server's part over a Podman that answers `results` in turn, with what it was asked. */
 function answering(results: RunResult[], record: BoxRecord | null = recordOf("/projects/web-shop")) {
-  const runs: { argv: PodmanArgv; input: Buffer | undefined }[] = [];
+  const runs: { argv: PodmanArgv; input: Buffer | undefined; timeoutMs: number }[] = [];
   const logs: string[] = [];
-  const podman = async (argv: PodmanArgv, _limits: unknown, input?: Buffer) => {
-    runs.push({ argv, input });
+  const podman = async (argv: PodmanArgv, { timeoutMs }: { timeoutMs: number }, input?: Buffer) => {
+    runs.push({ argv, input, timeoutMs });
     const result = results.shift();
     assert.ok(result, "no more runs than answers");
     return result;
@@ -613,10 +734,14 @@ const state = (...states: string[]) =>
 const LISTING = { box: "web-shop", place: "home", path: [] };
 
 test("B43: the home is the box's own, asked for as the place whose Claude and Codex files are kept", async () => {
+  const before = Date.now();
   const { files, runs } = answering([exit(0, '{"ok":true,"entries":[],"more":0,"unnamable":0,"kept":2}\n')]);
   assert.deepEqual(await files.list(LISTING), { ok: true, entries: [], more: 0, unnamable: 0, kept: 2 });
   const [size, ...rest] = String(runs[0]!.input).split("\n");
-  assert.deepEqual(JSON.parse(rest.join("\n")), { does: "list", path: [], shown: 1000, root: BOX_HOME, home: true });
+  const { until, ...request } = JSON.parse(rest.join("\n"));
+  assert.deepEqual(request, { does: "list", path: [], shown: 1000, root: BOX_HOME, home: true });
+  // Over before Podman's run is given up, however long Podman takes to start the program.
+  assert.ok(until > before && until - Date.now() <= runs[0]!.timeoutMs - 3_000, String(until - before));
   assert.equal(size, `${Buffer.byteLength(rest.join("\n"))} 0`);
 });
 

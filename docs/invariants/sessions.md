@@ -484,6 +484,8 @@ such end.
 The starter tells the plugin how long each of its steps took, also when it gives up or the box does not start or has no
 network, and a start of more than `SLOW_START_MS` (10 s) has one log line with them, unless the plugin does not know the
 chat or does not answer at all.
+An open begins to serve the socket first and takes the agent on last, in one step with making its ticket: so an open that
+takes all the time it has, and is not refused, gives the starter that ticket too. A plugin that stops while it begins to serve leaves the place to the next one.
 Where the socket cannot be served, a chat keeps the variables of its open, the log says so, and S11 has Paseo reload it.
 
 **Test:**
@@ -495,7 +497,8 @@ Where the socket cannot be served, a chat keeps the variables of its open, the l
   again after a refused first look since the plugin was loaded again", "S13: a start the plugin refuses, does not know
   or does not answer starts nothing, with a sentence that says so", "S13: a start that took long has one log line with what took how
   long, also one that gave up; one that did not has none", "S13: after Revoke in the panel a chat's process runs on
-  without access, and the chat's next one gets a session", "S13: where the socket cannot be served, chats start with the
+  without access, and the chat's next one gets a session", "S13: a chat whose open took all the time it has asks at its
+  later starts as any other", "S13: a plugin that stops while it begins to serve the socket leaves the place to the next one", "S13: where the socket cannot be served, chats start with the
   session of their open, and a new one takes Paseo's reload"
 - "S13: a start whose process is gone before its answer says nothing under the project, and holds no session"
   (`test/rejected-sessions.test.ts`)

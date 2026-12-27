@@ -15,6 +15,8 @@ const UPLOAD = /^\.agentbox-upload-[0-9a-f]{16}$/;
 const CUT_OFF_MS = 86_400_000;
 /** How long a request for many entries begins with one more; the app asks again for the rest. */
 const SPELL_MS = 5_000;
+/** How many calls a deleted folder has under way at once: what was begun still happens after the program's answer. */
+const AT_ONCE = 8;
 /** What `tar` leaves of the program's time, to take away what it did not finish. */
 const AFTER_TAR_MS = 3_000;
 
@@ -236,23 +238,106 @@ async function each(entries, { now, far }, one) {
   return far;
 }
 
+const NOT_EMPTY = new Set(["ENOTEMPTY", "EEXIST"]);
+
+/**
+ * The folder at `path`, held open, never one behind a link. What is in it is reached through `itself`, so it does not
+ * matter what stands at `path` later. `there` answers whether it still has a place, there or elsewhere.
+ */
+async function holdFolder(path) {
+  const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  return {
+    itself: `/proc/self/fd/${handle.fd}`,
+    there: async () => (await handle.stat()).nlink > 0,
+    close: () => handle.close(),
+  };
+}
+
+/** `holdFolder` with the folder's entries, their names as they are, also those that are no text. */
+async function openFolder(path) {
+  const handle = await holdFolder(path);
+  try {
+    return { ...handle, entries: await readdir(handle.itself, { withFileTypes: true, encoding: "buffer" }) };
+  } catch (error) {
+    await handle.close();
+    // One of its entries went while it was read, not the folder.
+    throw error?.code === "ENOENT" ? new Refusal("changed") : error;
+  }
+}
+
+/**
+ * Removes the folder `folder` with all in it, a link itself, and goes on past what can't go. Answers whether all of it went.
+ * Of its calls only `AT_ONCE` are under way at any time: Node's own `rm` begins them all, and its process ends only once
+ * each has been done, so the folder would lose files long after the app was told that the time is over.
+ */
+async function removeFolder(folder) {
+  let whole = true;
+  let free = AT_ONCE;
+  const waiting = [];
+  // The last to come goes first, so a folder that was read is finished before more are, and few are held open.
+  const inTurn = async (call) => {
+    if (free > 0) free--;
+    else await new Promise((go) => waiting.push(go));
+    try {
+      return await call();
+    } catch (error) {
+      if (error?.code !== "ENOENT") whole = false;
+      return null;
+    } finally {
+      if (waiting.length > 0) waiting.pop()();
+      else free++;
+    }
+  };
+  const gone = async (path) => {
+    // An empty folder goes at once.
+    const opened = await inTurn(() =>
+      rmdir(path).then(
+        () => null,
+        (error) => (NOT_EMPTY.has(error?.code) ? openFolder(path) : Promise.reject(error)),
+      ),
+    );
+    if (opened === null) return;
+    await Promise.all(
+      opened.entries.map((entry) => {
+        const inIt = Buffer.concat([Buffer.from(`${opened.itself}/`), entry.name]);
+        return entry.isDirectory() ? gone(inIt) : inTurn(() => unlink(inIt));
+      }),
+    );
+    await inTurn(async () => {
+      try {
+        await rmdir(path);
+      } catch (error) {
+        // Moved elsewhere meanwhile it is empty, but not gone.
+        if (error?.code !== "ENOENT" || (await opened.there())) whole = false;
+      } finally {
+        await opened.close();
+      }
+    });
+  };
+  await gone(folder);
+  return whole;
+}
+
 /**
  * Removes what the app showed, a folder with all in it, a link itself; not another kind of thing in its place. What is
  * gone already is as good as removed.
  */
-function remove({ folder, entries, ...world }) {
-  return each(entries, world, async ({ name, kind }) => {
-    const file = `${folder}/${name}`;
-    const stat = await lstat(file).catch((error) => (error?.code === "ENOENT" ? null : Promise.reject(error)));
-    if (stat === null) return;
-    if (kindOf(stat) !== kind) throw new Refusal("changed");
-    if (kind !== "folder") return rm(file, { force: true });
-    // Where nothing may leave, what it holds stays too.
-    await access(folder, constants.W_OK | constants.X_OK);
-    await rm(file, { recursive: true, force: true }).catch(() => {
-      throw new Refusal("partly");
+async function remove({ folder, entries, ...world }) {
+  const { itself, close } = await holdFolder(folder);
+  try {
+    return await each(entries, world, async ({ name, kind }) => {
+      const file = `${itself}/${name}`;
+      const stat = await lstat(file).catch((error) => (error?.code === "ENOENT" ? null : Promise.reject(error)));
+      if (stat === null) return;
+      if (kindOf(stat) !== kind) throw new Refusal("changed");
+      if (kind !== "folder") return rm(file, { force: true });
+      // Where nothing may leave, what it holds stays too.
+      await access(itself, constants.W_OK | constants.X_OK);
+      if (!(await removeFolder(file))) throw new Refusal("partly");
     });
-  });
+  } finally {
+    await close();
+  }
 }
 
 /** Moves entries into another folder of the same place, each under its own name. */
@@ -283,6 +368,7 @@ function whyNoTar(code, signal, said) {
  * `tar`, with fixed words, does it: the names go in on its input, and it packs a link as a link.
  */
 async function pack({ folder, entries, as, start, limitMs }) {
+  if (limitMs <= AFTER_TAR_MS) throw new Refusal("late");
   if ((await lstat(`${folder}/${as}`).catch(() => null)) !== null) throw new Refusal("exists");
   const beside = `${folder}/.agentbox-upload-${randomBytes(8).toString("hex")}`;
   const handle = await open(beside, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o666);
@@ -329,8 +415,13 @@ function named({ does, path, to, entries = [], into, as }) {
   ];
 }
 
-async function run({ input, ...rest }) {
-  const asked = { ...(await request(input)), ...rest };
+async function run({ input, limitMs, over, ...rest }) {
+  const inFull = await request(input);
+  // Podman may have been long to start it: then its time is over before `limitMs`, as the host waits no longer.
+  const left = Math.min(limitMs, inFull.until - rest.now());
+  if (!(left > 0)) throw new Refusal("late");
+  over(left);
+  const asked = { ...inFull, ...rest, limitMs: left };
   const { does, root, path, home } = asked;
   // At the home's top the names of Claude's and Codex's own files are nobody's to list, to read, to change or to take.
   if (home && named(asked).some(([top]) => KEPT.test(top ?? ""))) throw new Refusal("kept");
@@ -342,14 +433,15 @@ async function run({ input, ...rest }) {
 
 /**
  * Reads the one request from `input`, does what it asks for and answers with one line; says so in any case `limitMs`
- * after its start. `end` writes the line and ends the program, with all that still runs or waits. `after` is the
+ * after its start and at the request's `until`, whichever is first. `end` writes the line and ends the program. `after` is the
  * program's `setTimeout`, `now` its `Date.now`, `start` its `spawn`, `umask` what its new files are not open for.
  */
 export function filesInBox({ limitMs, input, end, after, now, start, umask }) {
   const answer = (value) => end(`${JSON.stringify(value)}\n`);
   const far = { did: 0, stayed: [] };
-  after(() => answer(far.did > 0 ? { ok: true, ...far } : { ok: false, why: "late" }), limitMs);
-  run({ input, now, start, umask, limitMs, far }).then(
+  const over = (ms) => after(() => answer(far.did > 0 ? { ok: true, ...far } : { ok: false, why: "late" }), ms);
+  over(limitMs);
+  run({ input, now, start, umask, limitMs, far, over }).then(
     (result) => answer({ ok: true, ...result }),
     (error) => answer({ ok: false, why: whyOf(error) }),
   );

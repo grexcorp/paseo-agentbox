@@ -3,17 +3,21 @@
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
+import { createServer } from "node:http";
+import { connect, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { ClaudeAgentClient } from "../node_modules/@getpaseo/server/dist/server/server/agent/providers/claude/agent.js";
-import { SLOW_START_MS, STARTS_KEY, STARTS_SOCKET, UNKNOWN_START } from "../server/agent-starts";
+import { AgentStarts, SLOW_START_MS, STARTS_KEY, STARTS_SOCKET, UNKNOWN_START } from "../server/agent-starts";
+import { OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { forgetRefusedLogins } from "../server/infisical";
+import { Lifetime } from "../server/lifetime";
 import { OWN_STARTER_SENTENCES, TICKET_ENV } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
 import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
 import { agreeToBuilds, notes } from "./box-fixtures";
 import { workspace } from "./fake-host";
 import { alive, boundChecked, builtInEnv, createHarness, nth, openRequest, until } from "./harness";
+import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { tempDir } from "./temp-dir";
 
@@ -334,6 +338,70 @@ test("S13: after Revoke in the panel a chat's process runs on without access, an
   await endProcess(shop);
   await shop.say("again");
   assert.equal(shop.sessionOf(1)?.revokedAt, null);
+});
+
+test("S13: a chat whose open took all the time it has asks at its later starts as any other", async (t) => {
+  // The gateway says nothing, so the look at the Claude account takes all the time it has.
+  let looks = 0;
+  const gateway = createServer(() => void looks++);
+  await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+  t.after(() => (gateway.closeAllConnections(), gateway.close()));
+  const { port } = gateway.address() as AddressInfo;
+  const accounts = [{ name: "a", label: "A", tokenCreated: "", autoSelect: true }];
+  const h = createHarness(
+    { infisicalUrl: mock.url, defaultServices: ["git"] },
+    { gatewayUrl: `http://127.0.0.1:${port}/{account}`, probe: false, accounts, activeAccount: "a", autoSwitch: true },
+  );
+  h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
+  Object.assign(h.agent("a1"), { model: "claude-fable-5", workspaceId: "ws-a" });
+  const { clock, advance } = manualClock({ wall: Date.now() });
+  // Paseo takes long to say where the agent works.
+  const { workspaces } = h.paseo;
+  const refOf = workspaces.ref.bind(workspaces);
+  let asked = 0;
+  workspaces.ref = (id) => {
+    const ref = refOf(id);
+    const refresh = async () => {
+      if (asked++ < 1) await new Promise<void>((resolve) => clock.timer(7_500, resolve));
+      return ref.refresh();
+    };
+    return Object.assign(Object.create(ref) as typeof ref, { refresh });
+  };
+  const stop = createPlugin(h.server, {
+    hostId: "testhost-1234",
+    daemonEnv: builtInEnv(),
+    log: boundChecked(() => undefined),
+    dataDir: join(h.dir, "data"),
+    time: clock,
+  });
+  endings.push(() => stopOnManualClock(stop, advance));
+  const from = clock.now();
+  let open = false;
+  const opening = h.runHook("agent.open.before", { request: openRequest({ agentId: "a1", provider: "claude" }) });
+  void opening.then(() => (open = true));
+  await until(() => asked > 0, "Paseo is asked for the workspace");
+  advance(7_500);
+  await until(() => looks > 0, "the gateway is asked");
+  await until(() => mock.sessions.length === 1, "the session is there");
+  await until(() => (open || advance(100), open), "the chat is open");
+  assert.equal(clock.now() - from, OPEN_ACCOUNT_MS);
+  assert.ok((await opening).wrap.includes("--ask"));
+  assert.ok((await opening).env[TICKET_ENV]);
+});
+
+test("S13: a plugin that stops while it begins to serve the socket leaves the place to the next one", async () => {
+  const dir = tempDir("av-starts-");
+  const lifetime = new Lifetime();
+  const writes: Array<() => void> = [];
+  const write = () => new Promise<void>((resolve) => void writes.push(resolve));
+  const starts = new AgentStarts({ lifetime, data: { dir, write }, ended: () => undefined, log: () => undefined });
+  const serving = starts.serve();
+  await until(() => writes.length === 1, "the key is being kept");
+  lifetime.begin();
+  nth(writes, 0)();
+  await serving;
+  assert.ok(!existsSync(join(dir, STARTS_SOCKET)));
+  assert.equal(starts.hold({ agentId: "a1", startsAgain: true, variables: async () => ({}) }), null);
 });
 
 test("S13: where the socket cannot be served, chats start with the session of their open, and a new one takes Paseo's reload", async () => {

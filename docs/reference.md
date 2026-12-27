@@ -65,8 +65,8 @@
   buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)); and a screen with
   the files of each running box ([The files of a box](#the-files-of-a-box)) and snapshots of its folders
   ([The snapshots of a box](#the-snapshots-of-a-box)). See [Setup](setup.md#boxes).
-- **Resources:** a screen with the memory and the processor time the host and each running box use, live
-  ([The Resources screen](#the-resources-screen)).
+- **Resources:** a screen with the memory and the processor time the host and each running box use, live, also of every
+  other host the app is connected with ([The Resources screen](#the-resources-screen)).
 - **Pull and push in box mode:** from the app they use the access of the project's bundles, for remotes under one of the
   *Git addresses* (or with *Also set as general proxy*), never over SSH. When Git fails at the access, the message starts
   with what is missing ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
@@ -561,7 +561,12 @@ the *Boxes* tab.
   else; one drawn as an outline is of a time in which that part is not known, as while a box starts or stops.
 - **Processor** is how many cores are busy, as a mean over the last 2 seconds. The bars of all boxes share one scale, so a higher bar is a busier box.
 - **When it measures.** Every 2 seconds, and only while someone looks at the screen: nothing is measured
-  otherwise, so the bars begin anew each time it is opened.
+  otherwise, so the bars begin anew each time it is opened, and those of a host that was not among the shown ones too.
+- **More than one host.** Where the app knows several, the screen shows each with its boxes, this one first, and at the
+  top you choose one of them instead of *All hosts*. A press on a box opens the *Boxes* tab of its host. A host that is not
+  connected says so, and so does one whose plugin can't be asked: it is not installed or turned off there, an older version, or not
+  allowed in this app. The app asks each host itself, and the plugin tells none of another. Another host's boxes have a plain
+  mark instead of their project's icon.
 
 A box or a host from nine tenths of its memory on says *Memory nearly full*, and a box that ran out of memory says that
 for as long as [its row](#the-boxes-tab) does. While Podman fails, the boxes it named last stay for about a minute. What the numbers come from and who can read them:

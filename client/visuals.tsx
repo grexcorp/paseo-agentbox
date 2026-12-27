@@ -377,8 +377,8 @@ export function SelectTile({
  * A row of a few segments of which one is chosen (Projects, Services or Accounts), drawn as Paseo's segmented control:
  * the chosen one a light pill on the grey track, its word in the text colour, the others quiet (`selectionColors`,
  * `segmentTrack`). Paseo's `SettingsSelect` is the choice wherever a whole settings row fits (the Connections sheet,
- * Messages, Claude accounts); this one stands where none does, above the Connections page's list, since Paseo hands
- * plugins no bare segmented control.
+ * Messages, Claude accounts); this one stands where none does, above the Connections page's list and above the hosts of
+ * the Resources screen, since Paseo hands plugins no bare segmented control.
  */
 export function Segments<T extends string>({
   options,

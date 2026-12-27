@@ -465,8 +465,8 @@ A choice among a few is drawn by a block, never by a screen: a tile of which one
 Paseo's accent as its edge over a light tint of it; the edge moved toward the text colour only where the accent does
 not stand out from the card at 3:1), a row of segments is `Segments` (Paseo's segmented control: the chosen one a light
 pill on the grey track). A choice in a whole settings row is Paseo's own `SettingsSelect` (the Connections sheet,
-Messages, Claude accounts); `Segments` stands only where none fits, above the list of the Connections page, since Paseo
-hands plugins no bare segmented control. Their colours come from `selectionColors` and `segmentTrack`
+Messages, Claude accounts); `Segments` stands only where none fits, above the list of the Connections page and above the
+hosts of the Resources screen, since Paseo hands plugins no bare segmented control. Their colours come from `selectionColors` and `segmentTrack`
 (`client/colors.ts`), their
 words read at 4.5:1. No `Pressable` outside `client/visuals.tsx` takes the theme's text colour or accent as its fill or
 edge, however the colour is reached (read with the type checker, as the card line check of L7).
