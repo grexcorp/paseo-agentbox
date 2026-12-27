@@ -104,8 +104,8 @@ export class AgentReopener {
    * Paseo asked for the variables of a chat it has open. After the plugin was loaded again it does so before the chat's
    * next message, and starts another process with them, but not while something runs in the background: then the chat
    * goes on with its old one, whose session ended with the plugin's stop, and which the plugin knows nothing of
-   * (`worksUnknown`). It is looked at for as long as that holds. When the work ends, Paseo opens the chat anew with its
-   * next message.
+   * (`unknownWork`). It is looked at for as long as that one works. When it no longer does, Paseo opens the chat anew with
+   * its next message.
    */
   watch(agentId: string, workspaceId: string): void {
     const { lifetime } = this.options;
@@ -122,32 +122,38 @@ export class AgentReopener {
     const paseo = this.options.paseo();
     if (!paseo) return;
     const late = { reject: () => new Error("not answered in time") };
-    let older = true;
+    let works = true;
     try {
-      older = await this.worksUnknown(paseo, agentId);
-      const projectId = older ? await lifetime.within(LOOK_MS, projectOf(paseo, workspaceId), late) : null;
+      const found = await this.unknownWork(paseo, agentId);
+      const projectId =
+        found === "background" ? await lifetime.within(LOOK_MS, projectOf(paseo, workspaceId), late) : null;
       // Asked about again meanwhile, it has its next look, which tells.
       if (this.watched.has(agentId)) return;
       // It may have asked while its project was read.
-      older &&= this.options.starts.silent(agentId);
-      noteOlder(agentId, older ? projectId : null);
+      works = found !== "none" && this.options.starts.silent(agentId);
+      // In a turn what is noted stays: with nothing in the background at its end the next message opens the chat anew.
+      if (!works || found === "background") noteOlder(agentId, works ? projectId : null);
     } catch {
       // Not read: what is noted stays, and the next look tells.
     }
-    if (older && !this.watched.has(agentId)) this.watch(agentId, workspaceId);
+    if (works && !this.watched.has(agentId)) this.watch(agentId, workspaceId);
   }
 
   /**
-   * Whether the agent has a process the plugin knows nothing of: something runs in its background though no process has
-   * asked since its last open, and a new one has nothing there before it asked. Throws when it cannot be read.
+   * What an agent's process does that the plugin knows nothing of: something in its `background`, or only its `turn`,
+   * though no process has asked since the agent's last open, as a new one does before either. Throws when it cannot be read.
    */
-  private async worksUnknown(paseo: PaseoCalls, agentId: string): Promise<boolean> {
+  private async unknownWork(paseo: PaseoCalls, agentId: string): Promise<"none" | "turn" | "background"> {
     const { lifetime, starts } = this.options;
-    if (!starts.silent(agentId)) return false;
-    const items = await lifetime.within(LOOK_MS, paseo.agents.ref(agentId).backgroundWork.list(), {
-      reject: () => new Error("not answered in time"),
-    });
-    return starts.silent(agentId) && items.some((item) => !isDaemons(item));
+    if (!starts.silent(agentId)) return "none";
+    const late = { reject: () => new Error("not answered in time") };
+    const ref = paseo.agents.ref(agentId);
+    const agent = (await lifetime.within(LOOK_MS, ref.refresh(), late))?.agent;
+    // Paseo has no list, and says so with an error, until the agent's process tells of its work for the first time.
+    const items = agent?.backgroundWork?.count ? await lifetime.within(LOOK_MS, ref.backgroundWork.list(), late) : [];
+    if (!starts.silent(agentId)) return "none";
+    if (items.some((item) => !isDaemons(item))) return "background";
+    return agent?.status === "running" ? "turn" : "none";
   }
 
   /**
@@ -158,7 +164,7 @@ export class AgentReopener {
     const { forget, noteOlder, starts } = this.options;
     const way = starts.way(agentId);
     if (way === "end") await starts.end(agentId);
-    else if (way === "asks" && !(await this.worksUnknown(paseo, agentId))) forget(agentId);
+    else if (way === "asks" && (await this.unknownWork(paseo, agentId)) === "none") forget(agentId);
     else {
       await paseo.agents.ref(agentId).reload();
       noteOlder(agentId, null);

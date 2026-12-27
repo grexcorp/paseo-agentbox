@@ -980,7 +980,7 @@ export class SessionManager {
    */
   private behind(state: ProjectState, api: VaultApi, reach: readonly string[]): ProjectStatus["behind"] {
     const lacks = (id: string) => this.lacks(state.sessions.get(id), api, reach);
-    const agents = this.agentsWith(state, (id) => lacks(id).length > 0).length;
+    const agents = this.withNewer(state, (id) => lacks(id).length > 0).length;
     if (agents === 0) return null;
     const added = new Set([...usedByAgents(state)].flatMap(lacks));
     let terminals = 0;
@@ -1018,7 +1018,7 @@ export class SessionManager {
   private agentsLacking(projectId: string, state: ProjectState): string[] {
     const now = this.reachNow(projectId);
     if (now === null) return [];
-    return this.agentsWith(state, (id) => this.lacks(state.sessions.get(id), now.api, now.reach).length > 0);
+    return this.withNewer(state, (id) => this.lacks(state.sessions.get(id), now.api, now.reach).length > 0);
   }
 
   /** What the assignment reaches with the connection there is now (`reach`); null without one, or before its catalog is read. */
@@ -1032,6 +1032,11 @@ export class SessionManager {
   /** The agents of a project of which a process runs with a session (its ID) that `which` picks. */
   private agentsWith(state: ProjectState, which: (sessionId: string) => boolean): string[] {
     return [...state.agents].filter(([, sessions]) => [...sessions.values()].some(which)).map(([agentId]) => agentId);
+  }
+
+  /** As `agentsWith`, but those that go on with an older process: that one does not have the session of the agent's open. */
+  private withNewer(state: ProjectState, which: (sessionId: string) => boolean): string[] {
+    return this.agentsWith(state, which).filter((agentId) => !state.older.has(agentId));
   }
 
   /**

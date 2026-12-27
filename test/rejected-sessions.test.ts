@@ -388,8 +388,7 @@ const restartOf = async (h: ReturnType<typeof start>["h"]) =>
   (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded;
 const STARTED_AGAIN = "the plugin was started again while something ran in the background";
 const WITH_OLDER = { agents: 1, waiting: 0, terminals: 0, reason: STARTED_AGAIN };
-const olderLooks = (h: ReturnType<typeof start>["h"]) =>
-  h.calls.filter((c) => c.op === "agentBackgroundWork.list").length;
+const olderLooks = (h: ReturnType<typeof start>["h"]) => h.calls.filter((c) => c.op === "agent.refresh").length;
 /** Lets the next look for an older process of a chat come and end. */
 const olderLook = async ({ h, advance }: Pick<ReturnType<typeof start>, "h" | "advance">) => {
   const before = olderLooks(h);
@@ -521,6 +520,82 @@ test("S11: Reopen Agents reloads a chat with an older process also before it is 
   await h.rpc("agentbox.revoke", { projectId: "prj-a" });
   assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a" }), { reloaded: 1, failed: 0 });
   assert.deepEqual(h.reloaded, ["a1"]);
+  await stop();
+});
+
+test("S11: a chat no process of which has started yet is looked at once, and Reopen Agents leaves it to its first one", async () => {
+  const part = start();
+  const { h, loadAgain, open, run, stop } = part;
+  await run("a1");
+  await loadAgain();
+  // Paseo has no list of its background work before its process tells of it, nor after a reload.
+  await open("a1", { reason: "refresh" });
+  await olderLook(part);
+  await looksNoMore(part);
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  await until(async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).behind !== null, "it lacks one");
+  const added = await h.rpc("agentbox.restart", { projectId: "prj-a", which: "behind" });
+  assert.deepEqual(added, { reloaded: 1, failed: 0 });
+  await open("a1");
+  await h.rpc("agentbox.revoke", { projectId: "prj-a" });
+  assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a" }), { reloaded: 1, failed: 0 });
+  assert.equal(await restartOf(h), null);
+  assert.deepEqual(h.reloaded, [], "its next process asks by itself");
+  await stop();
+});
+
+test("S11: a chat known to have an older process counts no more once someone reloaded it, though it has not started again", async () => {
+  const part = start();
+  const { agent, h, loadAgain, open, run, stop } = part;
+  await run("a1");
+  await loadAgain();
+  agent().backgroundWork = { count: 1 };
+  await open("a1", { reason: "refresh" });
+  await olderLook(part);
+  assert.deepEqual(await restartOf(h), WITH_OLDER);
+  await open("a1", { reason: "refresh" });
+  delete agent().backgroundWork;
+  await olderLook(part);
+  assert.equal(await restartOf(h), null);
+  await looksNoMore(part);
+  await stop();
+});
+
+test("S11: a chat whose older process is at work stays known as one between two things in its background, also to Reopen Agents", async () => {
+  const part = start();
+  const { agent, h, loadAgain, open, run, stop } = part;
+  await run("a1");
+  await loadAgain();
+  agent().running = true;
+  agent().backgroundWork = { count: 0 };
+  await open("a1", { reason: "refresh" });
+  await olderLook(part);
+  assert.equal(await restartOf(h), null, "Paseo may open it anew after this turn");
+  agent().backgroundWork = { count: 1 };
+  await olderLook(part);
+  assert.deepEqual(await restartOf(h), WITH_OLDER);
+  agent().backgroundWork = { count: 0 };
+  await olderLook(part);
+  assert.deepEqual(await restartOf(h), WITH_OLDER, "its turn may start something else");
+  assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a" }), { reloaded: 1, failed: 0 });
+  assert.deepEqual(h.reloaded, ["a1"], "the process the plugin does not know is ended");
+  await stop();
+});
+
+test("S11: a chat with an older process is not said to keep its access until it is reopened for a service added since", async () => {
+  const part = start();
+  const { agent, h, loadAgain, open, run, stop } = part;
+  await run("a1");
+  await loadAgain();
+  agent().backgroundWork = { count: 1 };
+  await open("a1", { reason: "refresh" });
+  await run("a2");
+  await olderLook(part);
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  const lacking = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).behind;
+  await until(async () => (await lacking()) !== null, "the other chat lacks one");
+  assert.deepEqual(await lacking(), { agents: 1, terminals: 0, services: ["mail"] });
+  assert.deepEqual(await restartOf(h), WITH_OLDER);
   await stop();
 });
 

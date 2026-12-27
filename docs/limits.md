@@ -25,10 +25,11 @@
   environment names those of its process.
 - A plugin reload (also an update) or daemon restart ends all sessions. Paseo then reopens a chat before its next
   message with a new session; a running step is not interrupted. While something the chat started still runs in the
-  background, such as a server or a subagent, Paseo doesn't reopen it, as that would end it too: the chat goes on
-  without access, and gets it back with the first message after that has ended. Within half a minute of its next message *Agentbox* in the
-  workspace shows *Restart needed* for it, but not while only a subagent runs. *Reopen Agents* there doesn't wait: Paseo then
-  reloads the chat (above), which ends what runs in the background.
+  background, such as a server or a subagent, or while Claude has a wakeup or a job planned, Paseo doesn't reopen it, as
+  that would end it too: the chat goes on without access, and gets it back with the first message after that has ended.
+  Within half a minute of its next message *Agentbox* in the workspace shows *Restart needed* for a chat with something in
+  its background. *Reopen Agents* there doesn't wait: Paseo then reloads the chat (above), which ends what runs in the
+  background. A chat with only a subagent or something planned isn't shown there: reload it in Paseo.
 - The plugin sets `http.<address>.sslCAInfo` for Git, not `http.proxySSLCAInfo`. An `https://` proxy therefore
   needs a certificate the agent's system already trusts.
 - The host ID is the machine name plus a hash of the Paseo home's path. Two daemons on machines with the same

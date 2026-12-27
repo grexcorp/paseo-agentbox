@@ -546,9 +546,13 @@ export function createHost() {
         completed.add(call);
       },
       backgroundWork: {
-        /** As Paseo 0.22.4 (agent/background-work/index.js): the daemon's items have IDs of their own namespaces. */
+        /**
+         * As Paseo 0.22.4 (agent/background-work/index.js): the daemon's items have IDs of their own namespaces. Where no
+         * process has told of its work yet, also after a reload, there is no list (session.js `readAgentBackgroundWork`).
+         */
         async list() {
           await take({ op: "agentBackgroundWork.list", id });
+          if (known(id).backgroundWork === undefined) throw new Error("Background work inventory is unavailable");
           const { count = 0, heartbeatCount = 0, daemonCount = 0 } = known(id).backgroundWork ?? {};
           return Array.from({ length: count }, (_, i) => ({
             id:
