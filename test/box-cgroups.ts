@@ -3,12 +3,14 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from "node:path";
 
 /**
- * A box's control group in a test: bytes of its programs' own memory, of what they share, its limit, `max` for none, how
+ * A box's control group in a test: bytes of its programs' own memory, of what they share and of what Linux swapped out of
+ * both (null for a kernel that doesn't count it), its limit, `max` for none, how
  * long its programs ran, in ms, and how many the kernel ended as memory ran out, null for a kernel that doesn't say.
  */
 export interface GroupFixture {
   own: number;
   shared?: number;
+  swapped?: number | null;
   limit: number | "max";
   ran?: number;
   ended?: number | null;
@@ -33,13 +35,15 @@ export function putCgroup(root: string, container: string, group: GroupFixture |
     return;
   }
   mkdirSync(folder, { recursive: true });
-  const { own, shared = 0, limit, ran = 0, ended = 0 } = group;
+  const { own, shared = 0, swapped = 0, limit, ran = 0, ended = 0 } = group;
   // The files the kernel keeps in memory to read them faster (`file`) hold what is shared, too.
   writeFileSync(
     join(folder, "memory.stat"),
     `anon ${own}\nfile ${shared + 7_000_000}\nkernel 1000\nshmem ${shared}\nfile_mapped 5\n`,
   );
   writeFileSync(join(folder, "memory.max"), `${limit}\n`);
+  if (swapped === null) rmSync(join(folder, "memory.swap.current"), { force: true });
+  else writeFileSync(join(folder, "memory.swap.current"), `${swapped}\n`);
   writeFileSync(join(folder, "cpu.stat"), `usage_usec ${ran * 1000}\nuser_usec 5\nsystem_usec 7\n`);
   // `oom` counts the times the box was at its limit, `oom_kill` the programs ended, also when the host had none left.
   if (ended === null) rmSync(join(folder, "memory.events"), { force: true });

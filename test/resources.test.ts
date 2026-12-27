@@ -315,15 +315,19 @@ test("B45: more running boxes than the answer holds are cut, so it still reads",
 
 test("B45: a processor time of the kernel is read in whole ms, and a file without its number gives nothing", () => {
   const stat = "anon 10\nshmem 5\n";
-  assert.deepEqual(boxUseOf([stat, "max\n", "usage_usec 1999\nuser_usec 1\n", "oom_kill 3\noom_group_kill 4\n"]), {
-    uses: 15,
-    limit: null,
-    ran: 1,
-    ended: 3,
-  });
+  assert.deepEqual(
+    boxUseOf([stat, "max\n", "usage_usec 1999\nuser_usec 1\n", "oom_kill 3\noom_group_kill 4\n", "9\n"]),
+    {
+      uses: 15,
+      swapped: 9,
+      limit: null,
+      ran: 1,
+      ended: 3,
+    },
+  );
   for (const cpu of ["", "user_usec 5\n", "usage_usec -1\n", "usage_usec 1e3\n", "usage_usec 99999999999999999\n"])
-    assert.equal(boxUseOf([stat, "max\n", cpu, ""]), null, cpu);
-  assert.equal(boxUseOf(["anon 10\n", "max\n", "usage_usec 1\n", ""]), null);
+    assert.equal(boxUseOf([stat, "max\n", cpu, "", ""]), null, cpu);
+  assert.equal(boxUseOf(["anon 10\n", "max\n", "usage_usec 1\n", "", ""]), null);
 });
 
 test("B45: only a path of a container's own control group counts", () => {

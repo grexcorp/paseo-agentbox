@@ -214,7 +214,9 @@ export class BoxMemoryLimits {
     for (const [name, group] of groups) {
       const use = await readBoxUse(group, cgroups);
       if (use === null) continue;
-      found.set(name, { now: { has: use.limit ?? this.host(), uses: use.uses }, ranOut: this.ranOut.of(name, use) });
+      // What is swapped out counts too: the programs hold it, and under a lower limit it has no room to come back.
+      const now = { has: use.limit ?? this.host(), uses: use.uses + use.swapped };
+      found.set(name, { now, ranOut: this.ranOut.of(name, use) });
     }
     return found;
   }

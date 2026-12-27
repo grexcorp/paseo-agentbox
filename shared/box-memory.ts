@@ -43,7 +43,7 @@ export function memoryOf(choice: MemoryChoice, name: string): BoxMemory {
  */
 export const MEMORY_FITS = 0.8;
 
-/** A running box as the daemon found it: its limit and what its programs hold, both in bytes. */
+/** A running box as the daemon found it: its limit and what its programs hold, also swapped out, both in bytes. */
 export interface MemoryNow {
   has: number;
   uses: number;

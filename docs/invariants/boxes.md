@@ -1812,7 +1812,7 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
   With nothing left to do there is no look.
   Looks never overlap, and one asked for during another sees what was saved since.
 - **Never too low.** A lower number is given only to a box that uses at most `MEMORY_FITS` of it, as the kernel ends programs of a box over its limit; until then the box keeps the one it has.
-  What a box uses is what its programs hold: their own memory and what they share, such as a database's buffers.
+  What a box uses is what its programs hold: their own memory and what they share, such as a database's buffers, also what Linux swapped out of it (`memory.swap.current`).
   Files the kernel keeps in memory to read them faster don't count, it gives those back by itself.
   A box whose numbers can't be read keeps its limit, and holds up no other: where Podman ends at one box without a word about any, each half of them is asked about alone, down to that box, with `CGROUP_CALLS` calls at most.
 - **The other limits stay.** The same call names the limit of the processes, which Podman before 5.4 otherwise sets back to its own.
@@ -1852,6 +1852,8 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
 - "B246: an opened row says how much memory its box may use, and of a running box that does not have it what it has and what
   comes next; nothing while the settings are not read", "B246: the limits to choose from end at the host's memory, but the
   one chosen stays; the dialog starts at the box's own choice and saves only that box's" (`test/boxes.view.test.ts`)
+- "B44: what Linux swapped out of a box counts for whether a lower limit fits, as its programs hold it still"
+  (`test/box-memory.test.ts`)
 - "B44: programs the kernel ended in a box as memory ran out are counted since its start, and news for a day; where the
   kernel does not say, neither does the answer", "B44: a box started again counts from nothing, also when as many programs
   were ended in it since", "B44: of two windows' answers the one read first and done last changes nothing" (`test/box-memory.test.ts`)
@@ -1869,7 +1871,7 @@ The *Resources* screen shows what the host and each running box use, live, and o
   All windows share one measurement (`RESOURCES_FRESH_MS`).
   Podman runs only to say which boxes run and where their control groups stand, at most once per `RESOURCES_BOXES_MS`, whether it answers or fails, and again after a box action or when a box is gone.
 - **What.** The numbers are the kernel's own: Node's for the host, and for a box the files of its control group (`server/box-cgroup.ts`), of which only whole numbers are taken.
-  A box's memory is what its programs hold, their own and what they share, such as a database's buffers.
+  A box's memory is what its programs hold in it, their own and what they share, such as a database's buffers; what Linux swapped out of it is not shown.
   Files the kernel keeps in memory to read them faster don't count, at a box or at the host, as it gives those back by itself.
   The answer holds numbers, box names and whether memory ran out in a box lately (B44), nothing of a program; the daemon keeps only the last one, and what B44 names.
 - **How busy** the processor is comes from two answers: each counts the time the processor worked, and the app divides what was added by the time between them.

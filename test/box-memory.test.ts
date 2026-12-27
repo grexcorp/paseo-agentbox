@@ -51,6 +51,8 @@ interface Running {
   uses: number;
   /** Bytes they share. */
   shared?: number;
+  /** Bytes of both that Linux swapped out. */
+  swapped?: number | null;
   limit: number;
   /** How many of its programs the kernel ended, null when it does not say. */
   ended?: number | null;
@@ -242,9 +244,17 @@ test("B246: what a box uses is its programs' own memory and what they share, nev
   };
   putCgroup(root, "web", { own: 1000, shared: 500, limit: 4 * GB });
   const { group, numbers } = await read();
-  assert.deepEqual(numbers, { uses: 1500, limit: 4 * GB, ran: 0, ended: 0 });
+  assert.deepEqual(numbers, { uses: 1500, swapped: 0, limit: 4 * GB, ran: 0, ended: 0 });
   putCgroup(root, "web", { own: 1000, limit: "max" });
-  assert.deepEqual(await read(), { group, numbers: { uses: 1000, limit: null, ran: 0, ended: 0 } });
+  assert.deepEqual(await read(), { group, numbers: { uses: 1000, swapped: 0, limit: null, ran: 0, ended: 0 } });
+  // What is swapped out is told apart from what is in memory, and nothing where the kernel does not count it.
+  for (const [swapped, told] of [
+    [700, 700],
+    [null, 0],
+  ] as const) {
+    putCgroup(root, "web", { own: 1000, swapped, limit: "max" });
+    assert.deepEqual((await read()).numbers, { uses: 1000, swapped: told, limit: null, ran: 0, ended: 0 });
+  }
   // Started again, it has another group in the same place.
   putCgroup(root, "web", null);
   putCgroup(root, "web", { own: 1000, limit: "max" });
@@ -306,7 +316,7 @@ test("B44: of two windows' answers the one read first and done last changes noth
   let now = 0;
   const boxes = new RanOutBoxes(() => now);
   const of = (use: Partial<BoxUse>) =>
-    boxes.of("web", { group: "7", uses: GB, limit: 6 * GB, ran: 5_000, ended: 1, ...use });
+    boxes.of("web", { group: "7", uses: GB, swapped: 0, limit: 6 * GB, ran: 5_000, ended: 1, ...use });
   assert.deepEqual(of({}), { programs: 1, lately: true });
   now = RAN_OUT_NEWS_MS;
   assert.deepEqual(of({ ran: 4_999 }), { programs: 1, lately: false });
@@ -388,6 +398,18 @@ test("B246: a box that uses too much for a lower limit keeps the one it has, the
   assert.equal(web.limit, 6 * GB);
 });
 
+test("B44: what Linux swapped out of a box counts for whether a lower limit fits, as its programs hold it still", async () => {
+  const web: Running = { uses: GB, swapped: 4 * GB, limit: 6 * GB };
+  const w = looks({ web }, all(6));
+  await w.save(all(2));
+  assert.deepEqual(w.updates(), []);
+  assert.match(await w.line("web"), /^Up to 6 GB for now: with 5 GB in use, .* once it uses less than 1\.6 GB/);
+  // A kernel that does not count it, as without swap: only what is in memory is known.
+  web.swapped = null;
+  await w.pass(MEMORY_LOOK_MS);
+  assert.deepEqual(w.updates(), [[...podmanMemoryArgv("web", 2)]]);
+});
+
 test("B246: whatever is chosen and used, no box gets a limit it does not fit in, and after a look the answer says of each running box whether it has its limit, and why not", async () => {
   const memoryArb = fc.constantFrom(...BOX_MEMORY);
   await fc.assert(
@@ -397,6 +419,7 @@ test("B246: whatever is chosen and used, no box gets a limit it does not fit in,
         fc.record({
           uses: fc.nat({ max: 32 * GB }),
           shared: fc.nat({ max: 32 * GB }),
+          swapped: fc.nat({ max: 32 * GB }),
           limit: fc.oneof(
             memoryArb.map((gb) => gb * GB),
             fc.constant(HOST),
@@ -412,14 +435,15 @@ test("B246: whatever is chosen and used, no box gets a limit it does not fit in,
         await w.save(all(memory, ownMemory));
         const { running } = await w.answer();
         assert.equal(running.length, Object.values(boxes).filter(({ state }) => state === "running").length);
-        for (const [name, { uses, shared, limit, state }] of Object.entries(boxes)) {
+        for (const [name, { uses, shared, swapped, limit, state }] of Object.entries(boxes)) {
           const was = before[name]!;
           const wanted = memoryOf(all(memory, ownMemory), name);
           if (state !== "running") {
             assert.equal(limit, was.limit);
             continue;
           }
-          if (limit < was.limit) assert.ok(uses + shared <= limit * MEMORY_FITS, `${name} uses ${uses} of ${limit}`);
+          const holds = uses + shared + swapped;
+          if (limit < was.limit) assert.ok(holds <= limit * MEMORY_FITS, `${name} holds ${holds} of ${limit}`);
           const has = Math.min(limit, HOST) === Math.min(wanted * GB, HOST);
           const box = running.find((at) => at.name === name)!;
           assert.equal(memoryState(box, wanted, HOST), has ? "set" : "inUse");
