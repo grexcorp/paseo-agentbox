@@ -53,6 +53,29 @@ Every connected app can change the Infisical URL and the paths of credential fil
   the proxy URL hands its agent the new address together with its session token, so the server there sees the token and
   the agent's requests. The token reaches the project's assigned services until it expires or is revoked.
 
+## Settings that name an address or a file
+
+Every connected app can change every setting. So one that names an address or a file of the host leads to nothing the app
+could not get without it (invariant S14). What no app can read, no such setting sends anywhere: the client ID and secret
+stored in the app, and the content of the host's files. What does go to an address is what every connected app reaches
+anyway: it can open a terminal in a project, which gets a session, read the project's chats and write to its agents.
+So a changed address counts at once and needs no confirmation on the host. The one exception is a client ID and secret in
+[files you manage yourself](#client-id-and-secret).
+
+A changed address stays after the app that changed it is gone. When an app should no longer have had access, look at the
+addresses in the *Agent Vault*, *Claude* and *Messages* tabs too, and revoke the sessions.
+
+| Setting | What goes there |
+| --- | --- |
+| `infisicalUrl` | The client ID and secret entered for this address, never those entered for another ([Client ID and secret](#client-id-and-secret)). |
+| `clientIdFile`, `clientSecretFile` | Nothing. What is in the file goes to the Infisical URL, and only when it has the form of a client ID or secret ([Client ID and secret](#client-id-and-secret)). |
+| `proxyUrl` | The session tokens, and the requests of what starts after the change. Its CA certificate is taken from there too, unless `caFile` names one. |
+| `caFile` | Nothing. A built-in box gets the certificates in the file and nothing else of it (invariant B29). |
+| `gitUrls` | Nothing new. Git requests to these addresses go through the proxy. |
+| `gatewayUrl` | The Claude requests of agents that have an account in a built-in box, and the usage checks, without a Claude token ([Claude accounts](#claude-accounts)). |
+| `listenAddress`, `listenPort` | Nothing. The plugin waits there for the agents' messages, and refuses what comes without the service token and an agent's badge ([Messages listener](#messages-listener)). |
+| `agentAddress` | The messages of agents and their badges, through the proxy, which reaches only the services assigned to the project. |
+
 ## Sessions of an agent's later starts
 
 Paseo starts an agent's process again without asking the plugin, so the starter asks for the session of that moment

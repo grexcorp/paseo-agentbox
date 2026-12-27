@@ -519,3 +519,17 @@ Where the socket cannot be served, a chat keeps the variables of its open, the l
   when the timer fires just before the end", "S13: an agent's starter tells the plugin how long each of its steps took",
   "S13: the plugin hears how long an agent's start took also when the box does not start or has no network"
   (`test/own-starter.test.ts`)
+
+### S14
+
+A setting that names an address or a file of the host leads to nothing a connected app could not get without it, as every
+connected app can change it: neither the stored client ID and secret nor the content of a host's file goes to a place a
+setting names. What does go there is told once, in a table of its own
+([Security](../security.md#settings-that-name-an-address-or-a-file)); the files the user manages are the exception told there.
+
+**Test:**
+
+- "S14: every setting of the host is told in docs/security.md with what goes to the address or file it names, or names
+  neither" (`test/settings-places.test.ts`)
+- What each of them may send: S9 (Infisical and the files with the client ID and secret), B29 (the CA file), OS8 (the
+  gateway's route), SL1 to SL9 (the listener).

@@ -476,6 +476,9 @@ one class meet in a line only when they change the same sentence.
   the docs; enforced by a test from inside a real built-in box for each (BM36, B31) and options the box sets itself.
 - [state-per-box-name](docs/classes/state-per-box-name.md): what the plugin keeps per box name handed to another
   project; enforced by the one module that hands it out, `BuiltInBoxes.ofProject` and its type `ProjectBox` (B29).
+- [place-named-by-a-setting](docs/classes/place-named-by-a-setting.md): a setting every connected app can change names an
+  address or a file of the host, and what is secret goes there; enforced by the address each stored pair is bound to
+  (S9), the certificates written anew (B29), and the test that every such setting is told in docs/security.md (S14).
 - [refused-without-reason](docs/classes/refused-without-reason.md): a refusal that reaches the user without its
   reason; enforced by the type `BoxOutcome` (`server/built-in-boxes.ts`), whose `refused` holds the step of Podman and
   its exit code (B27, B150), and by `ProgramAnswer` (`server/box-command.ts`) for the program check's (B26, B153).
