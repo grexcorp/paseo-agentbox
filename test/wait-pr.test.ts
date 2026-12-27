@@ -126,6 +126,15 @@ test("a conflict with main ends both waits, as no run starts and no merge follow
   assert.equal(passing.code, CODES.good);
 });
 
+test("a pull request closed at the commit checked out is told as closed, whatever its checks say, and one merged without a run ends the wait", async () => {
+  for (const pr of [open("COMPLETED", [GREEN], { state: "CLOSED" }), open(null, [], { state: "CLOSED" })]) {
+    const end = await waitOn("ci", [open("IN_PROGRESS", [RUNNING]), pr]);
+    assert.deepEqual([end.code, end.text, end.asked], [CODES.bad, "closed without a merge", 2]);
+  }
+  const merged = await waitOn("ci", [open(null, [], { state: "MERGED" })]);
+  assert.deepEqual([merged.code, merged.asked], [CODES.bad, 1]);
+});
+
 test("a number without a pull request ends the wait at once", async () => {
   const end = await waitOn("ci", [new NoPullRequest("no such pull request")]);
   assert.deepEqual([end.code, end.asked], [CODES.usage, 1]);

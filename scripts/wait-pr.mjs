@@ -26,6 +26,7 @@ const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner
   }}}}}}`;
 
 const short = (oid) => oid.slice(0, 7);
+const closed = { code: CODES.bad, text: "closed without a merge" };
 const conflict = { code: CODES.bad, text: "it has a conflict with main", looks: 2 };
 
 /**
@@ -39,8 +40,10 @@ export function ciEnd(pr, head, seen = true) {
     const text = `it is at ${short(pr.headRefOid)}, checked out beside this script is ${short(head)}`;
     return { code: CODES.usage, text, looks: seen || pr.state !== "OPEN" ? 1 : 4 };
   }
+  if (pr.state === "CLOSED") return closed;
   // A suite without a workflow run belongs to an app that may never report.
   const runs = commit.checkSuites.nodes.filter((suite) => suite.workflowRun);
+  if (runs.length === 0 && pr.state === "MERGED") return { code: CODES.bad, text: "merged, and no check ran" };
   // GitHub starts no run for a pull request with a conflict.
   if (runs.length === 0) return pr.mergeStateStatus === "DIRTY" ? conflict : null;
   if (runs.some((suite) => suite.status !== "COMPLETED")) return null;
@@ -55,7 +58,7 @@ export function ciEnd(pr, head, seen = true) {
 /** How the merge ended: null while the pull request is in the queue or waits for its checks to enter it. */
 export function mergeEnd(pr) {
   if (pr.state === "MERGED") return { code: CODES.good, text: "merged" };
-  if (pr.state === "CLOSED") return { code: CODES.bad, text: "closed without a merge" };
+  if (pr.state === "CLOSED") return closed;
   if (pr.isInMergeQueue) return null;
   if (pr.mergeStateStatus === "DIRTY") return conflict;
   if (pr.autoMergeRequest) {
