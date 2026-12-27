@@ -29,14 +29,29 @@ export const RESOURCES_TEXTS = {
   unread: "Can't be read right now",
   noBoxes: "No box is running",
   noList: { title: "Boxes not shown", why: "Podman gives no box list; the Boxes tab says why" },
-  failed: "The numbers can't be read right now. This page goes on asking for them.",
+  /** In a host's row, in place of its picture. */
+  failed: "Can't be read right now; this page goes on asking",
+  /** Where the app has more than one host. */
+  hosts: {
+    /** The choice of which are shown, read aloud, and the first of it. */
+    label: "Hosts shown",
+    all: "All hosts",
+    off: "Not connected",
+    coming: "Connecting…",
+    /** The plugin is not installed there, is turned off, or its version can't be asked from another host yet. */
+    missing: "Agentbox isn't on there, or is an older version",
+    version: "Another version of Agentbox runs there; update the older one",
+  },
   /** For a screen reader, after a figure: what its bars show. */
   most: (amount: string) => `Highest bar: ${amount}`,
   about: {
     label: "How to Read This",
-    what: "What this host and each running box use, live. A press on a box opens the Boxes tab.",
+    what: (several: boolean) =>
+      several
+        ? "What each host and its running boxes use, live. A press on a box opens the Boxes tab of its host."
+        : "What this host and each running box use, live. A press on a box opens the Boxes tab.",
     memory: "What the programs hold. A box's bars reach the top at its limit, the host's when nothing is left.",
-    processor: "How many cores are busy. The bars of all boxes share one scale, so a higher one is a busier box.",
+    processor: "How many cores are busy. The bars of a host's boxes share one scale, so a higher one is a busier box.",
     lines: "A thicker line is more memory, faster dots are more work for the processor.",
     time: (barMs: number, bars: number) =>
       `Each bar is ${barMs / 1000} seconds, all of them the last ${(bars * barMs) / 60_000} minutes. Nothing is measured while this page is closed.`,

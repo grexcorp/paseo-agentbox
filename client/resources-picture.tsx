@@ -36,7 +36,8 @@ export function ResourcesPicture({ view, title, place, refs, theme, onBox }: Pic
   const lines = place.sides !== 0;
   const boxRow = (box: BoxView): ListRow => ({
     key: box.name,
-    lead: box.project === null ? { icon: "Box" } : { project: box.project, refs },
+    // Another host's project has a mark only where this one has the same.
+    lead: box.project === null || !refs.has(box.project) ? { icon: "Box" } : { project: box.project, refs },
     title: box.title,
     line: box.line,
     below: box.figures === null ? null : <Figures figures={box.figures} full={box.full} beside theme={theme} />,
@@ -70,7 +71,7 @@ export function ResourcesPicture({ view, title, place, refs, theme, onBox }: Pic
         : null;
   if (place.sides === 0)
     return (
-      <View style={{ gap: SPACE.xl }}>
+      <View style={{ gap: SPACE.m }}>
         {hostCard}
         {none === null ? list(view.boxes!) : <List rows={[none]} lines="strong" theme={theme} />}
       </View>

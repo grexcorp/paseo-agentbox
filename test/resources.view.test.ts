@@ -5,10 +5,15 @@ import type { TabProject } from "../client/boxes-view";
 import { curves, type End, type Place } from "../client/connections-place";
 import { RESOURCES_TEXTS } from "../client/resources-texts";
 import {
+  ALL_HOSTS,
   BAR_MS,
   BARS,
   type Bar,
   boxTitles,
+  firstRead,
+  hostLine,
+  type HostRead,
+  hostsView,
   inSides,
   resourcesPace,
   resourcesPlace,
@@ -358,6 +363,64 @@ test("B45: the view is worked out in time that grows as the running boxes do: 10
   );
 });
 
+test("B50: with one host in the app there is nothing to choose; with more all are shown, this one first, then the connected ones, each by name", () => {
+  const own = { id: "srv-1", label: "server-a" };
+  const known = [
+    { serverId: "srv-4", label: "laptop", status: "offline" },
+    { serverId: "srv-3", label: "server-c", status: "online" },
+    { serverId: "srv-1", label: "server-a", status: "connecting" },
+    { serverId: "srv-2", label: "server-b", status: "online" },
+    { serverId: "srv-5", label: "desktop", status: "connecting" },
+  ] as const;
+  for (const alone of [[], [known[2]]]) {
+    const one = hostsView(alone, own, ALL_HOSTS);
+    assert.deepEqual(one.options, []);
+    // The screen stands on what its own host answers, whatever the app says of the connection meanwhile.
+    assert.deepEqual(one.shown, [{ id: "srv-1", title: "server-a", own: true, link: "on" }]);
+  }
+  const all = hostsView(known, own, ALL_HOSTS);
+  assert.deepEqual(
+    all.shown.map(({ id, link }) => [id, link]),
+    [
+      ["srv-1", "on"],
+      ["srv-2", "on"],
+      ["srv-3", "on"],
+      ["srv-5", "coming"],
+      ["srv-4", "off"],
+    ],
+  );
+  assert.deepEqual(
+    all.options.map(({ title }) => title),
+    ["All hosts", "server-a", "server-b", "server-c", "desktop", "laptop"],
+  );
+  const one = hostsView(known, own, "srv-3");
+  assert.deepEqual([one.chosen, one.shown.map(({ id }) => id), one.options], ["srv-3", ["srv-3"], all.options]);
+  // One that was taken out of the app is no choice any more.
+  const gone = hostsView(known.slice(2), own, "srv-3");
+  assert.deepEqual([gone.chosen, gone.shown.length], [ALL_HOSTS, 3]);
+});
+
+test("B50: a host without a picture says why: not connected, no plugin that can be asked, another version, or numbers that can't be read", () => {
+  const host = { id: "srv-2", title: "server-b", own: false, link: "on" } as const;
+  const read = (now: Partial<HostRead>): HostRead => ({ answers: [], none: null, failed: false, ...now });
+  const measured = [answer(10_000, {}, {})];
+  for (const [link, now, line, first] of [
+    ["on", {}, { text: "Measuring…" }, true],
+    ["on", { answers: measured }, null, false],
+    // What was measured before stays, as when this host does not answer once.
+    ["on", { answers: measured, failed: true }, null, false],
+    ["on", { failed: true }, { look: "Can't be read right now; this page goes on asking" }, false],
+    ["on", { none: "missing" }, { text: "Agentbox isn't on there, or is an older version" }, false],
+    ["on", { none: "version" }, { look: "Another version of Agentbox runs there; update the older one" }, false],
+    // Numbers of before are none of now once the host is gone.
+    ["off", { answers: measured }, { state: { word: "Not connected", dot: "off" } }, false],
+    ["coming", { answers: measured }, { state: { word: "Connecting…", dot: "busy" } }, false],
+  ] as const) {
+    assert.deepEqual(hostLine({ ...host, link }, read(now)), line, JSON.stringify([link, now]));
+    assert.equal(firstRead({ ...host, link }, read(now)), first, JSON.stringify([link, now]));
+  }
+});
+
 test("B45: the explanation's numbers are those of the bars, and it promises no log line that may not be there", () => {
   assert.equal(
     T.about.time(BAR_MS, BARS),
@@ -369,8 +432,9 @@ test("B45: the explanation's numbers are those of the bars, and it promises no l
 });
 
 test("L27: what the Resources screen says in a row is short: a title of at most 40 characters, a quiet line of at most 80 without a full stop", () => {
-  for (const title of [T.title, T.noBoxes, T.noList.title]) assert.ok(title.length <= 40, title);
-  for (const line of [T.row, T.full, T.unread, T.noList.why]) {
+  for (const title of [T.title, T.noBoxes, T.noList.title, T.hosts.all]) assert.ok(title.length <= 40, title);
+  const { off, coming, missing, version } = T.hosts;
+  for (const line of [T.row, T.full, T.unread, T.noList.why, T.failed, off, coming, missing, version]) {
     assert.ok(line.length <= 80, line);
     assert.doesNotMatch(line, /\.$/);
   }

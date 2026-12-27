@@ -261,7 +261,10 @@ connected app can read these numbers, as it can the box list: how busy the host 
 programs run there or what they do. They come from the kernel's counters: Podman, with fixed arguments, only says which
 boxes run and where a box's counters stand, and a path is taken only when it is that of a container's control group
 below the kernel's own folder. The daemon measures only while someone looks and keeps no measurement but the last one
-(invariant B45). Of a box in which Linux ended programs as memory ran out, connected apps also learn that and how many
+(invariant B45). With several hosts in the app the screen shows them all (invariant B50): the app asks each daemon over its
+own connection, as it does for that host's tabs, and no host gets another's numbers or learns of it. Within the app the
+plugin of one host reads what that of another answers; Paseo runs all plugins there as one trusted program, so this is no
+new way for anything. Of a box in which Linux ended programs as memory ran out, connected apps also learn that and how many
 there were, not which; for that the daemon keeps their number, when it first saw it and the box's limit then, in memory
 only (invariant B44).
 

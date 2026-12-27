@@ -167,6 +167,81 @@ function timesOf(answers: readonly Resources[]): Times | null {
   };
 }
 
+/** A host as the app has it: one it knows, connected or not (`useHosts`). */
+interface AppHost {
+  serverId: string;
+  label: string;
+  status: "idle" | "connecting" | "online" | "offline" | "error";
+}
+
+/** A host the screen shows. */
+export interface ShownHost {
+  id: string;
+  title: string;
+  /** The one the screen belongs to. */
+  own: boolean;
+  /** How the app is connected with it. */
+  link: "on" | "coming" | "off";
+}
+
+/** The choice of every host. No host's ID is empty. */
+export const ALL_HOSTS = "";
+
+const LINKS = { online: "on", connecting: "coming", idle: "off", offline: "off", error: "off" } as const;
+
+/**
+ * The hosts to choose from, none where the app has only this one, and those `chosen` shows: this one first, then the
+ * connected ones and the others, each by name. A choice whose host is gone from the app shows them all again.
+ */
+export function hostsView(
+  known: readonly AppHost[],
+  own: { id: string; label: string },
+  chosen: string,
+): { options: readonly { id: string; title: string }[]; chosen: string; shown: readonly ShownHost[] } {
+  // Its own screen is drawn from what this host answers, whatever the app says of the connection meanwhile.
+  const all: ShownHost[] = [
+    { id: own.id, title: own.label, own: true, link: "on" },
+    ...known
+      .filter(({ serverId }) => serverId !== own.id)
+      .map(({ serverId, label, status }) => ({ id: serverId, title: label, own: false, link: LINKS[status] }))
+      .sort(
+        (a, b) =>
+          Number(b.link === "on") - Number(a.link === "on") ||
+          a.title.localeCompare(b.title) ||
+          a.id.localeCompare(b.id),
+      ),
+  ];
+  const one = all.filter(({ id }) => id === chosen);
+  return {
+    options: all.length === 1 ? [] : [{ id: ALL_HOSTS, title: T.hosts.all }, ...all],
+    chosen: one.length === 0 ? ALL_HOSTS : chosen,
+    shown: one.length === 0 ? all : one,
+  };
+}
+
+/** What the screen read of a host: its answers, or why there are none, and whether the last read failed. */
+export interface HostRead {
+  answers: readonly Resources[];
+  /** Nobody can be asked there (`missing`), or it answers as another version of the plugin (`version`). */
+  none: "missing" | "version" | null;
+  failed: boolean;
+}
+
+/** Whether the first answer of a host is still to come. */
+export const firstRead = ({ link }: ShownHost, { answers, none, failed }: HostRead): boolean =>
+  link === "on" && none === null && !failed && answers.length === 0;
+
+/** What stands in place of a host's picture: why there is none, `look` where somebody should see to it; null for none. */
+export function hostLine(host: ShownHost, read: HostRead): RowLine | null {
+  const { link } = host;
+  const { answers, none } = read;
+  if (link === "off") return { state: { word: T.hosts.off, dot: "off" } };
+  if (link === "coming") return { state: { word: T.hosts.coming, dot: "busy" } };
+  if (none !== null) return none === "missing" ? { text: T.hosts.missing } : { look: T.hosts.version };
+  if (firstRead(host, read)) return { text: T.measuring };
+  return answers.length === 0 ? { look: T.failed } : null;
+}
+
 /** The projects' titles by the name of their box; one that two projects would share is nobody's. */
 export function boxTitles(projects: readonly TabProject[]): ReadonlyMap<string, TabProject> {
   const titles = new Map<string, TabProject | null>();

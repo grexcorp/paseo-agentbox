@@ -13,6 +13,7 @@ import { BoxesScreen } from "./client/boxes-screen";
 import { ClaudeScreen } from "./client/claude-screen";
 import { sayConnected } from "./client/connected";
 import { ConnectionsPage, ConnectionsSidebarRow } from "./client/connections-page";
+import { speakForHost } from "./client/hosts";
 import {
   CONNECTIONS_ICON,
   CONNECTIONS_SCREEN,
@@ -187,7 +188,10 @@ export default function contribute(client: PluginClientContext) {
       }),
     );
   }
-  removers.push(sayConnected(client));
+  removers.push(
+    sayConnected(client),
+    speakForHost(client, () => nav.openTab("boxes")),
+  );
   // A remover may answer with a promise; Paseo gets them all, so a failed removal is not lost.
   return () => Promise.all(removers.map((remove) => remove())).then(() => undefined);
 }
