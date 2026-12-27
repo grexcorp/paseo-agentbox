@@ -683,14 +683,13 @@ function Projects({
       setGoing((all) => new Set([...all].filter((other) => other !== id)));
     }
   };
-  const back = (id: string | null, label: string | null): ListRow["action"] =>
-    label === null ? null : { label, disabled: going.has(id), onPress: () => void send(id) };
-  const rows: ListRow[] = own.map(({ project, line, back: label }) => ({
+  const press = (id: string | null) => ({ disabled: going.has(id), onPress: () => void send(id) });
+  const rows: ListRow[] = own.map(({ project, line, back }) => ({
     key: project.id,
     lead: { project: project.id, refs },
     title: project.title,
     line,
-    action: back(project.id, label),
+    action: back === null ? null : { label: back, ...press(project.id) },
     more: (
       <>
         <ProjectAccount id={project.id} label="Claude account" values={values} saveChanged={saveChanged} />
@@ -710,7 +709,7 @@ function Projects({
       lead: { icon: "Folder" },
       title: "Agents without a project",
       line: none.line,
-      action: back(null, none.back),
+      action: none.back === null ? null : { label: none.back, ...press(null) },
     });
   if (rest !== null)
     rows.push({

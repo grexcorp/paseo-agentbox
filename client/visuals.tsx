@@ -205,6 +205,45 @@ export function Toggle({
   );
 }
 
+/**
+ * A button that is only an icon, for a line with several of them, such as an account's place in an order: `label` says
+ * the whole deed with its thing, as nothing else on it does. `held` gets its view, to move the focus to it.
+ */
+export function IconButton({
+  icon,
+  label,
+  disabled,
+  onPress,
+  held,
+  theme,
+}: {
+  icon: string;
+  label: string;
+  disabled: boolean;
+  onPress(): void;
+  held?: (view: View | null) => void;
+  theme: PluginTheme;
+}) {
+  const target = Math.max(TARGET[useControlSizing()], SPACE.xl + SPACE.s);
+  return (
+    <Pressable
+      ref={held}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{ width: target, height: target, alignItems: "center", justifyContent: "center" }}
+    >
+      <Icon
+        name={icon}
+        size={typeScale(theme.fontSize).px(ROW.lead)}
+        color={disabled ? mutedTextColor(theme.colors) : theme.colors.foreground}
+      />
+    </Pressable>
+  );
+}
+
 /** What a button says in its label's place while what it does is under way, and whether it is now. */
 export interface ButtonWork {
   /** In Title Case, as the label is: "Saving…". */

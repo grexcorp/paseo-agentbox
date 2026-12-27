@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon } from "@getpaseo/plugin/client/ui";
 import { MAX_ORDER, setAccountOrder, type ClaudeSettings } from "../shared/claude-settings";
 import type { Changed } from "../shared/settings";
 import { accountMark } from "./claude-view";
-import { mutedTextColor, quietTextColor } from "./colors";
+import { quietTextColor } from "./colors";
 import { useDialogWrite } from "./dialog-write";
 import { cardDivider } from "./edges";
 import { movedBy, ORDER_FULL, ORDER_LEFT_OUT, ORDER_TEXT, orderDialog, orderItems, type OrderItem } from "./order-view";
-import { ROW, SPACE, TARGET } from "./shapes";
+import { ROW, SPACE } from "./shapes";
 import { SAVE_TEXTS } from "./ui-texts";
-import { AccountMark, Dialog, DialogButtons, DialogText, useControlSizing } from "./visuals";
+import { AccountMark, Dialog, DialogButtons, DialogText, IconButton, useControlSizing } from "./visuals";
 import { grow, Words } from "./words";
 
 /** The buttons of an account in the order; after a press the focus stays with the account that moved. */
@@ -56,7 +55,7 @@ export function OrderDialog({
     setPressed({ name: names[place]!, press: by === -1 ? "up" : "down" });
   };
   const button = (name: string, press: Press, icon: string, label: string, off: boolean, onPress: () => void) => (
-    <PlaceButton
+    <IconButton
       icon={icon}
       label={label}
       disabled={busy || off}
@@ -96,7 +95,7 @@ export function OrderDialog({
           <DialogText text={names.length < MAX_ORDER ? ORDER_LEFT_OUT : ORDER_FULL} tone="quiet" theme={theme} />
           {rest.map((item, i) => (
             <Item key={item.name} item={item} place={null} ruled={i > 0} theme={theme}>
-              <PlaceButton
+              <IconButton
                 icon="Plus"
                 label={`Add ${item.title} at the end`}
                 disabled={busy || names.length >= MAX_ORDER}
@@ -173,41 +172,5 @@ function Item({
       </View>
       {children}
     </View>
-  );
-}
-
-/** One of an account's buttons: only its icon, named aloud with the account. */
-function PlaceButton({
-  icon,
-  label,
-  disabled,
-  onPress,
-  held,
-  theme,
-}: {
-  icon: string;
-  label: string;
-  disabled: boolean;
-  onPress(): void;
-  held?: (view: View | null) => void;
-  theme: PluginTheme;
-}) {
-  const target = Math.max(TARGET[useControlSizing()], SPACE.xl + SPACE.s);
-  return (
-    <Pressable
-      ref={held}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={{ width: target, height: target, alignItems: "center", justifyContent: "center" }}
-    >
-      <Icon
-        name={icon}
-        size={grow(theme).px(ROW.lead)}
-        color={disabled ? mutedTextColor(theme.colors) : theme.colors.foreground}
-      />
-    </Pressable>
   );
 }
