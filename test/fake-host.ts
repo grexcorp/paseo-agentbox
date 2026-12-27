@@ -91,6 +91,8 @@ export interface FakeAgent {
   running?: boolean;
   /** A status other than `running` or `idle` (Paseo's lifecycle), over `running`. */
   lifecycle?: "initializing" | "error" | "closed";
+  /** When its last message from a user was recorded; never unless set. */
+  lastUserMessageAt?: string;
   /** When Paseo created the agent; a fixed time a day before the tests' `NOW` unless set. */
   createdAt?: string;
   /**
@@ -389,7 +391,7 @@ export function createHost() {
       model: a.model ?? null,
       createdAt: a.createdAt ?? "2026-12-04T08:00:00.000Z",
       updatedAt: "2026-12-04T08:00:00.000Z",
-      lastUserMessageAt: null,
+      lastUserMessageAt: a.lastUserMessageAt ?? null,
       status: a.lifecycle ?? (a.running ? "running" : "idle"),
       capabilities: {},
       currentModeId: null,

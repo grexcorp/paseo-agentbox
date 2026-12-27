@@ -175,9 +175,10 @@ function windowsOf(reading: Reading & { kind: "ok" }): WindowReading[] {
 /**
  * When the limit a check found ends, judged at the time of the check; null when it found none. A
  * full 5-hour or weekly window ends at its reset (the latest, if both are full). A refusal ends
- * with the windows that refused (any window, such as a model's own); without such a window, at
- * the earliest reset that was still ahead then, or ten minutes after the check when the answer
- * named none. A further window that is full without refusing counts for other models: it limits
+ * with the windows that refused (any window, such as a model's own), or ten minutes after the check
+ * when their reset was past by then: this host's clock is ahead, and the refusal still stands. Without
+ * such a window it ends at the earliest reset that was still ahead then, or ten minutes after the
+ * check when the answer named none. A further window that is full without refusing counts for other models: it limits
  * nothing here.
  */
 function limitEnd(reading: Reading): number | null {
@@ -188,7 +189,10 @@ function limitEnd(reading: Reading): number | null {
   const refused = reading.rejected
     ? [...windows, ...(reading.others ?? [])].filter((w) => w.rejected).map((w) => w.resetsAt)
     : [];
-  if (full.length + refused.length > 0) return Math.max(...full, ...refused);
+  if (full.length + refused.length > 0) {
+    const last = Math.max(...full, ...refused);
+    return reading.rejected && last <= reading.at ? reading.at + CHECK_EVERY_MS : last;
+  }
   if (!reading.rejected) return null;
   const ahead = windows.map((w) => w.resetsAt).filter((t) => t > reading.at);
   return ahead.length > 0 ? Math.min(...ahead) : reading.at + CHECK_EVERY_MS;
@@ -534,14 +538,19 @@ interface ForModel {
 export type SwitchDecision =
   | { kind: "off" }
   | { kind: "not-limited" }
-  | { kind: "cooldown"; until: number }
+  | { kind: "cooldown" }
   | { kind: "switch"; to: string; limitedUntil: number }
   | { kind: "all-full"; limitedUntil: number; firstFree: { name: string; at: number } | null };
+
+/** Whether an agent moved at `lastSwitchAt` is not moved again yet. */
+const cools = (lastSwitchAt: number | null, now: number): boolean =>
+  lastSwitchAt !== null && now - lastSwitchAt < SWITCH_COOLDOWN_MS;
 
 /**
  * Whether an agent on `from` that stopped is moved to another account: only with automatic
  * switching on, only when `from` is at its limit, at most once per cooldown, and only to an account
- * `recommend` picks. Otherwise it says why not, and when an account is free again.
+ * `recommend` picks. Otherwise it says why not, and when an account is free again. With none to pick it is
+ * `all-full`, also within the cooldown: the agent then waits, which moves nothing.
  */
 export function decideSwitch(
   input: ForModel & {
@@ -558,11 +567,11 @@ export function decideSwitch(
   const view = viewOf(input.model, input.modelChecks);
   const state = stateFor(histories, from, now, view);
   if (state.kind !== "limited") return { kind: "not-limited" };
-  if (input.lastSwitchAt !== null && now - input.lastSwitchAt < SWITCH_COOLDOWN_MS) {
-    return { kind: "cooldown", until: input.lastSwitchAt + SWITCH_COOLDOWN_MS };
-  }
   const pick = recommend(accounts, histories, now, [from], view);
-  if (pick.kind === "pick") return { kind: "switch", to: pick.name, limitedUntil: state.until };
+  if (pick.kind === "pick") {
+    if (cools(input.lastSwitchAt, now)) return { kind: "cooldown" };
+    return { kind: "switch", to: pick.name, limitedUntil: state.until };
+  }
   // The agent's own account counts too: it may be the one free first.
   const own = { name: from, at: state.until };
   const firstFree = pick.firstFree && pick.firstFree.at < own.at ? pick.firstFree : own;
@@ -636,7 +645,7 @@ export interface Waiting {
  * The account a waiting agent goes on with now, with the move its open would make to it (kept, so
  * the open after it gets that account), or null while it has to wait: only with automatic switching
  * on, the account it would get as it opens, once that one has room by a check made after the limit
- * (not merely by a reset that passed).
+ * (not merely by a reset that passed); within the cooldown of its last move only one that needs no other.
  */
 export function resumeAccount(
   input: ForModel & {
@@ -651,7 +660,7 @@ export function resumeAccount(
 ): { account: string; newOverride: Override | null } | null {
   if (!input.autoSwitch) return null;
   const { account, newOverride } = accountAtOpen(input);
-  if (!account) return null;
+  if (!account || (newOverride && cools(input.override?.at ?? null, input.now))) return null;
   return stateFor(input.histories, account, input.now, viewOf(input.model, input.modelChecks)).kind === "ok"
     ? { account, newOverride }
     : null;

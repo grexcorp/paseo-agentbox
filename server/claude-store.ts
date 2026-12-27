@@ -11,7 +11,13 @@ import {
   type Waiting,
 } from "../shared/claude-model";
 import { accountNameSchema } from "../shared/claude-settings";
-import { modelIdSchema, readingSchema, switchEventSchema, type SwitchEvent } from "../shared/claude-rpc";
+import {
+  modelIdSchema,
+  PROJECT_NAME_KEPT,
+  readingSchema,
+  switchEventSchema,
+  type SwitchEvent,
+} from "../shared/claude-rpc";
 import type { DataFolder } from "./data-dir";
 import { failure, logLine, outside, type LogText } from "./log-text";
 
@@ -59,8 +65,9 @@ const waitingSchema = z.record(
   z.string().max(128),
   z
     .object({
-      projectId: z.string().max(128).nullable(),
-      projectName: z.string().max(200).nullable(),
+      // An older Paseo's project has its folder's path for an ID.
+      projectId: z.string().max(4096).nullable(),
+      projectName: z.string().max(PROJECT_NAME_KEPT).nullable(),
       from: name,
       since: z.number(),
       model: modelIdSchema.optional(),

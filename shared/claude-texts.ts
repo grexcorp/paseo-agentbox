@@ -155,10 +155,11 @@ export const notifications = {
       ? `${from} is at its limit. ${firstFree.name} is free first, ${inTime(firstFree.at - now)}. The agent ${GOES_ON_BY_ITSELF}`
       : `${from} is at its limit, and no other account can be chosen. The agent ${GOES_ON_BY_ITSELF}`,
   }),
-  hint: (from: string, until: number, other: string | null, now: number) => ({
+  /** `moved`: the agent was moved to `from`, a move another account chosen in the settings does not end. */
+  hint: (from: string, until: number, other: string | null, now: number, moved: boolean) => ({
     title: `Claude account ${from} is at its limit`,
     body: other
-      ? `Free again ${inTime(until - now)}. ${other} has room: choose it under Settings, Claude accounts.`
+      ? `Free again ${inTime(until - now)}. ${other} has room: choose it under Settings, Claude accounts${moved ? ", then close this agent and open it again" : ""}.`
       : `Free again ${inTime(until - now)}. No other account has room right now.`,
   }),
   resumed: (account: string) => ({

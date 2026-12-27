@@ -15,6 +15,7 @@ import { GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { WAITING_AGAIN_MS } from "../server/claude-store";
 import { RpcError } from "../server/stop";
 import { forgetRefusedLogins } from "../server/infisical";
+import { claudeStatusSchema } from "../shared/claude-rpc";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
@@ -654,6 +655,198 @@ test("C5: a failed turn at the limit moves the agent, opens it again and tells i
   await stop();
 });
 
+/** A third account, `Third`, beside a and b. */
+const THREE = [
+  { name: "a", label: "Personal", tokenCreated: "", autoSelect: true },
+  { name: "b", label: "Second", tokenCreated: "", autoSelect: true },
+  { name: "c", label: "Third", tokenCreated: "", autoSelect: true },
+];
+
+/** Advances the clock by `minutes` in steps of ten, each after the checks of the one before have ended. */
+async function pass(run: ReturnType<typeof start>, minutes: number) {
+  for (let left = minutes; left > 0; left -= 10) {
+    run.clock.advance(Math.min(left, 10) * MINUTE);
+    await until(async () => !(await run.h.rpc("agentbox.claude.status", {})).checking, "no check is under way");
+  }
+}
+
+test("C7: an agent whose accounts are all full within 30 minutes of its move waits, and goes on after a reset", async () => {
+  const run = start({ autoSwitch: true });
+  const { h } = run;
+  const wall = () => run.clock.clock.wall().getTime();
+  await h.rpc("agentbox.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.answers.a = usage(1, 0.7, 429, wall());
+  await h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(h);
+  await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  await pass(run, 20);
+  gateway.answers.b = usage(1, 0.9, 429, wall());
+  await h.runHook("agent.turn.after", failedTurn());
+  const { waiting } = await h.rpc("agentbox.claude.status", {});
+  assert.deepEqual(
+    waiting.map((w: any) => [w.agentId, w.from]),
+    [["agent-1", "b"]],
+  );
+  assert.ok(h.notifications.some((n) => /All Claude accounts are at their limit/.test(n.title)));
+  gateway.answers.a = usage(0.1, 0.7, 200, wall() + 2 * HOUR);
+  run.clock.advance(100 * MINUTE + 31 * SECOND);
+  await until(() => h.sent.length === 2, "it goes on after a's reset");
+  await run.stop();
+});
+
+test("C5: a waiting agent moved in the last 30 minutes is not moved to another account with room; it is once they are over, also with the timed checks off", async () => {
+  const run = start({ autoSwitch: true, accounts: THREE });
+  const { h } = run;
+  const wall = () => run.clock.clock.wall().getTime();
+  gateway.answers.c = usage(1, 0.3, 429, wall());
+  await h.rpc("agentbox.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.answers.a = usage(1, 0.7, 429, wall());
+  await h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(h);
+  await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  await pass(run, 10);
+  gateway.answers.b = usage(1, 0.9, 429, wall());
+  await h.runHook("agent.turn.after", failedTurn());
+  // c was reset early.
+  gateway.answers.c = usage(0.1, 0.3, 200, wall());
+  const started = Date.now();
+  await h.rpc("agentbox.claude.check", { account: "c" });
+  await waitAsLongAgain(Date.now() - started, { atLeastMs: 150 });
+  assert.equal((await h.rpc("agentbox.claude.status", {})).waiting.length, 1, "it waits");
+  assert.equal(h.reloaded.length, 1, "no second move within the 30 minutes");
+  await pass(run, 30);
+  await moveRecorded(h, 2);
+  assert.equal(h.sent.length, 2, "it goes on with c once they are over");
+  const { switches } = await h.rpc("agentbox.claude.status", {});
+  assert.deepEqual([switches[0].from, switches[0].to], ["b", "c"]);
+  await run.stop();
+});
+
+test("with the timed checks off, an account checked long ago is checked again before an agent at its limit is left waiting, or opens on a full account", async () => {
+  for (const model of [null, FABLE]) {
+    for (const how of ["stops", "opens"] as const) {
+      const run = start({ autoSwitch: true });
+      const { h } = run;
+      const wall = () => run.clock.clock.wall().getTime();
+      if (model) h.agent("agent-1").model = model;
+      gateway.answers = { a: usage(0.42, 0.61), b: usage(0.2, 0.3) };
+      await h.rpc("agentbox.claude.check", {});
+      await h.runHook("agent.open.before", { request: claudeOpen() });
+      await pass(run, 60);
+      gateway.answers = { a: usage(1, 0.7, 429, wall()), b: usage(0.2, 0.3, 200, wall()) };
+      const why = `${how}, ${model}`;
+      if (how === "stops") {
+        await h.runHook("agent.turn.after", failedTurn());
+        await until(() => h.sent.length === 1, `${why}: moved and told to go on`);
+      } else {
+        await h.rpc("agentbox.claude.check", { account: "a" });
+        const out = await h.runHook("agent.open.before", { request: claudeOpen() });
+        assert.equal(out.env.CLAUDE_GATEWAY_ACCOUNT, "b", why);
+      }
+      assert.deepEqual((await h.rpc("agentbox.claude.status", {})).waiting, [], why);
+      await run.stop();
+    }
+  }
+});
+
+test("a moved agent that opens while its new account is full: the notification, the list and the log name the account it leaves", async () => {
+  const run = start({ autoSwitch: true, accounts: THREE });
+  const { h } = run;
+  const wall = () => run.clock.clock.wall().getTime();
+  gateway.answers.c = usage(0.6, 0.6, 200, wall());
+  await h.rpc("agentbox.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.answers.a = usage(1, 1, 429, wall());
+  await h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(h);
+  gateway.answers.b = usage(1, 0.4, 429, wall());
+  await h.rpc("agentbox.claude.check", { account: "b" });
+  const out = await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  assert.equal(out.env.CLAUDE_GATEWAY_ACCOUNT, "c");
+  const { switches } = await h.rpc("agentbox.claude.status", {});
+  assert.deepEqual([switches[0].from, switches[0].to, switches[0].reason], ["b", "c", "open"]);
+  const told = h.notifications.at(-1);
+  assert.match(told!.body, /^Second is at its limit, free again in [^.]+\. The agent goes on with Third\.$/);
+  assert.ok(run.logs.some((line) => /agent agent-1 opens with Claude account c: b is at its limit/.test(line)));
+  await run.stop();
+});
+
+test("a moved agent at the limit with switching off is told a way that reaches it: its move outlives another account chosen under Settings", async () => {
+  const run = start({ autoSwitch: true, accounts: THREE });
+  const { h } = run;
+  gateway.answers.c = usage(0.6, 0.6);
+  await h.rpc("agentbox.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.answers.a = usage(1, 1, 429);
+  await h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(h);
+  await h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
+  await changeSettings(run, { autoSwitch: false });
+  gateway.answers.b = usage(1, 0.4, 429);
+  await h.runHook("agent.turn.after", failedTurn());
+  const hint = h.notifications.at(-1)!;
+  assert.match(hint.title, /Second is at its limit/);
+  assert.match(
+    hint.body,
+    /Third has room: choose it under Settings, Claude accounts, then close this agent and open it again\.$/,
+  );
+  await changeSettings(run, { activeAccount: "c" });
+  await h.runHook("agent.close.after", { agent: hookAgent("agent-1") });
+  const out = await h.runHook("agent.open.before", { request: claudeOpen() });
+  assert.equal(out.env.CLAUDE_GATEWAY_ACCOUNT, "c", "as the text says");
+  await run.stop();
+});
+
+test("Check Again checks an account also after the host's clock was set back", async () => {
+  let back = 0;
+  const run = start(
+    {},
+    {
+      plugin: (host, deps) => {
+        const time = deps!.time!;
+        return createPlugin(host, { ...deps, time: { ...time, wall: () => new Date(time.wall().getTime() - back) } });
+      },
+    },
+  );
+  await run.h.rpc("agentbox.claude.check", { account: "a" });
+  back = HOUR;
+  gateway.answers.a = usage(0.77, 0.61);
+  const status = await run.h.rpc("agentbox.claude.check", { account: "a" });
+  assert.equal(status.histories.a.at(-1).fiveHour.used, 0.77);
+  await run.stop();
+});
+
+test("a project's long name or ID keeps the tab readable after a move, and its waiting agent across a restart", async () => {
+  const long = { name: "n".repeat(300), id: `/${"p".repeat(299)}` };
+  const names = (run: ReturnType<typeof start>) =>
+    run.h.workspaces.set("ws-a", workspace("ws-a", long.id, long.name, { cwd: "/projects/prj-a" }));
+  const moved = start({ autoSwitch: true });
+  names(moved);
+  await moved.h.rpc("agentbox.claude.check", {});
+  await moved.h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.answers.a = usage(1, 0.7, 429);
+  await moved.h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(moved.h);
+  claudeStatusSchema.parse(await moved.h.rpc("agentbox.claude.status", {}));
+  await moved.stop();
+
+  gateway.answers.a = usage(0.42, 0.61);
+  const first = start({ autoSwitch: true });
+  names(first);
+  await leaveWaiting(first.h);
+  await first.stop();
+  const second = start({ autoSwitch: true }, { dataDir: first.dataDir });
+  const { waiting } = await second.h.rpc("agentbox.claude.status", {});
+  assert.deepEqual(
+    waiting.map((w: any) => [w.agentId, w.projectName]),
+    [["agent-1", "n".repeat(200)]],
+    second.logs.join("\n"),
+  );
+  await second.stop();
+});
+
 test("C2: an agent that cannot be opened again or told to go on is listed as not continued; the record holds no text of it", async () => {
   const { h, stop } = start({ autoSwitch: true });
   await h.rpc("agentbox.claude.check", {});
@@ -1015,6 +1208,39 @@ test("C7: after a restart, an archive or a message that comes while the plugin s
   assert.deepEqual(second.h.reloaded, []);
   assert.deepEqual(second.h.sent, []);
   await second.stop();
+});
+
+test("C7: a waiting agent archived, deleted or written to while the plugin was off is not opened again nor told to go on; one Paseo can't read then goes on waiting", async () => {
+  for (const what of ["archived", "deleted", "written to", "unread", "none of it"] as const) {
+    const first = start({ autoSwitch: true });
+    await leaveWaiting(first.h);
+    await first.stop();
+    const { h, stop, logs, clock } = start({ autoSwitch: true }, { dataDir: first.dataDir });
+    if (what !== "deleted") {
+      const agent = h.agent("agent-1");
+      // Written to before it stopped, as every agent was.
+      agent.lastUserMessageAt = new Date(Date.now() - HOUR).toISOString();
+      if (what === "archived") agent.archivedAt = new Date().toISOString();
+      if (what === "written to") agent.lastUserMessageAt = new Date(Date.now() + MINUTE).toISOString();
+    }
+    if (what === "unread") h.fail["agent.refresh"] = true;
+    gateway.answers.b = usage(0.1, 0.9);
+    await h.rpc("agentbox.claude.check", { account: "b" });
+    const waiting = async () => (await h.rpc("agentbox.claude.status", {})).waiting.length;
+    if (what === "none of it") await until(() => h.sent.length === 1, what);
+    else if (what === "unread") {
+      await until(() => logs.some((line) => /agent agent-1 keeps waiting/.test(line)), what);
+      assert.equal(await waiting(), 1, what);
+      h.fail["agent.refresh"] = false;
+      clock.advance(10 * MINUTE);
+      await until(() => h.sent.length === 1, "it goes on at the next look");
+    } else {
+      await until(async () => (await waiting()) === 0, `${what}: ${logs.join("\n")}`);
+      assert.deepEqual([h.reloaded, h.sent], [[], []], what);
+      assert.ok(!h.notifications.some((n) => /goes on/.test(n.title)), what);
+    }
+    await stop();
+  }
 });
 
 test("C7: after a restart, a waiting agent goes on at the first hook of any kind, not only an agent's", async () => {
@@ -1811,14 +2037,17 @@ test("C10: a waiting agent goes on with the account its log names, also when it 
   const agents = second.h.paseo.agents;
   const ref = agents.ref;
   const openedWith: string[] = [];
+  second.h.agent("agent-1");
+  let opens = false;
   agents.ref = (id: string) => {
     const r = ref(id);
     return {
       ...r,
       // Paseo does not say the agent's model at its open again.
-      refresh: async () => null as never,
+      refresh: async () => (opens ? (null as never) : r.refresh()),
       // Opening an agent again runs the open hook.
       reload: async () => {
+        opens = true;
         const o = await second.h.runHook("agent.open.before", { request: claudeOpen({ reason: "refresh" }) });
         openedWith.push(o.env.CLAUDE_GATEWAY_ACCOUNT);
         return r.reload();

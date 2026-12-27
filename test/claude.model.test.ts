@@ -473,9 +473,10 @@ test("C5: a switch only with automatic switching on, only off a full account, at
         });
         if (!autoSwitch) return assert.equal(decision.kind, "off");
         if (fromUsed < 1) return assert.equal(decision.kind, "not-limited");
-        if (sinceSwitch !== null && sinceSwitch < SWITCH_COOLDOWN_MS) return assert.equal(decision.kind, "cooldown");
         const free = others.map((u, i) => (u < 1 ? `o${i}` : null)).filter(Boolean);
+        // Also within the cooldown: waiting is no move.
         if (free.length === 0) return assert.equal(decision.kind, "all-full");
+        if (sinceSwitch !== null && sinceSwitch < SWITCH_COOLDOWN_MS) return assert.equal(decision.kind, "cooldown");
         assert.equal(decision.kind, "switch");
         if (decision.kind === "switch") {
           assert.ok(free.includes(decision.to));
@@ -1261,6 +1262,51 @@ test("C7: a waiting agent goes on only while automatic switching is on, and with
       `switching off: it waits, also when ${chosen}, its own account, has room`,
     );
   }
+});
+
+test("C5: a waiting agent moved in the last 30 minutes goes on with its own account, and with another only after them", () => {
+  const accounts = [account("a"), account("b"), account("c")];
+  const waiting = { projectId: null, projectName: null, from: "b", since: NOW - MINUTE };
+  const full = ok(NOW - MINUTE, 1, 0.5, true);
+  const room = ok(NOW - MINUTE, 0.2, 0.3);
+  const at = (moved: number, histories: Record<string, Reading[]>) =>
+    resumeAccount({
+      waiting,
+      chosen: "a",
+      override: { account: "b", from: "a", until: NOW + 2 * HOUR, at: moved },
+      autoSwitch: true,
+      accounts,
+      histories,
+      now: NOW,
+    })?.account;
+  const recent = NOW - SWITCH_COOLDOWN_MS + 1;
+  assert.equal(at(recent, { a: [full], b: [full], c: [room] }), undefined, "c has room: a second move");
+  assert.equal(at(recent, { a: [full], b: [room], c: [full] }), "b", "its own has room again");
+  assert.equal(at(recent, { a: [room], b: [full], c: [full] }), "a", "the one it was moved off: its move ends");
+  assert.equal(at(NOW - SWITCH_COOLDOWN_MS, { a: [full], b: [full], c: [room] }), "c", "after the 30 minutes");
+});
+
+test("a refusal whose reset is past by this host's clock holds for ten minutes, whatever other windows' resets are ahead: the account has no room", () => {
+  // The host's clock is ahead: the reset the answer names is still to come where it was made.
+  const refused: Reading = {
+    at: NOW,
+    kind: "ok",
+    fiveHour: { used: 1, resetsAt: NOW - 30_000, rejected: true },
+    week: { used: 0.4, resetsAt: NOW + 3 * DAY },
+    rejected: true,
+  };
+  const state = accountState([refused], NOW);
+  assert.equal(state.kind, "limited");
+  assert.equal(limitedUntil(refused, NOW), NOW + 10 * MINUTE);
+  assert.equal(limitEnded([refused], NOW + 10 * MINUTE), true, "then it is checked again");
+  const accounts = [account("a"), account("b")];
+  assert.deepEqual(recommend(accounts, { a: [refused], b: [ok(NOW, 1)] }, NOW), {
+    kind: "none",
+    firstFree: { name: "a", at: NOW + 10 * MINUTE },
+  });
+  // A window that refused and is still to end counts as before.
+  const week: Reading = { ...refused, week: { used: 1, resetsAt: NOW + 3 * DAY, rejected: true } };
+  assert.equal(limitedUntil(week, NOW), NOW + 3 * DAY);
 });
 
 test("an account named constructor has no checks until it is checked, and then its own", async () => {

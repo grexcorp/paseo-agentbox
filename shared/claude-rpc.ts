@@ -29,11 +29,14 @@ export const readingSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** The longest project name the accounts keep; a longer one is cut to it. Paseo sets no limit. */
+export const PROJECT_NAME_KEPT = 200;
+
 /** An automatic switch: which agent, from which account to which, when and why. No text of the agent. */
 export const switchEventSchema = z.object({
   at: z.number(),
   agentId: z.string().max(128),
-  projectName: z.string().max(200).nullable(),
+  projectName: z.string().max(PROJECT_NAME_KEPT).nullable(),
   from: accountNameSchema,
   to: accountNameSchema,
   /** `limit`: the agent stopped at the limit and was moved; `open`: it opened while its account was at its limit. */

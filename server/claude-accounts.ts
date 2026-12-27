@@ -23,7 +23,13 @@ import {
   type Reading,
   type Waiting,
 } from "../shared/claude-model";
-import { claudeCheckRpc, claudeReopenRpc, claudeStatusRpc, type ClaudeStatus } from "../shared/claude-rpc";
+import {
+  claudeCheckRpc,
+  claudeReopenRpc,
+  claudeStatusRpc,
+  PROJECT_NAME_KEPT,
+  type ClaudeStatus,
+} from "../shared/claude-rpc";
 import {
   ACCOUNT_ENV,
   ACCOUNT_NAME,
@@ -37,6 +43,7 @@ import {
   type ClaudeSettings,
 } from "../shared/claude-settings";
 import { CONTINUE_PROMPT, NO_GATEWAY, notifications } from "../shared/claude-texts";
+import { paseoTime } from "../shared/paseo-values";
 import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
@@ -331,7 +338,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   /**
    * Takes the agent off the waiting list: only the wait `decision` saw, so a wait written since (its
    * own new turn stopped at a limit again) stays. Needs no decision that still holds otherwise: what
-   * ends a wait here (told to go on, or failed to) holds whatever changed. Whether it did.
+   * ends a wait here (told to go on, failed to, or ended while the plugin was off) holds whatever changed. Whether it
+   * did.
    */
   function leave(decision: Decided): Promise<boolean> {
     return store.replaceWaiting(decision.agentId, decision.waiting, null);
@@ -488,7 +496,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     const url = probeUrl(settings.gatewayUrl, account);
     if (!url || !known(account) || lifetime.begun) return Promise.resolve(null);
     const latest = historyOf(account, model).at(-1);
-    if (latest && now() - latest.at < maxAgeMs) return Promise.resolve(latest);
+    // One dated after now is from before this host's clock was set back, and says nothing of its age.
+    if (latest && latest.at <= now() && now() - latest.at < maxAgeMs) return Promise.resolve(latest);
     const key = model ? `${url} ${model}` : url;
     const began = now();
     // Every check there is by then was made at the address set now (`keepGateway`).
@@ -558,6 +567,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
 
   lifetime.every(CHECK_EVERY_MS, () => {
     if ((settings.probe || waitsUnseen()) && settings.gatewayUrl) void runRound();
+    // Also without a check: one waits out the 30 minutes since its move, or could not be looked at.
+    if (Object.keys(store.waiting()).length > 0) resumeWaiting();
   });
   /** Once, after the first settings applied: plans the checks after a reset still to come, and checks every account. */
   function beginChecks(): void {
@@ -619,6 +630,24 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     if (model) agentModels.set(agentId, model);
     else agentModels.delete(agentId);
     return model;
+  }
+
+  /**
+   * What ended the wait `waiting` of an agent without a hook telling this plugin, as it was off then: Paseo's snapshot of
+   * the agent says it was archived, or that someone wrote to it since; or Paseo has no such agent. Null when nothing did,
+   * `unread` when Paseo does not say in time.
+   */
+  async function endedUnseen(paseo: PaseoCalls, agentId: string, waiting: Waiting): Promise<LogText | "unread" | null> {
+    try {
+      const late = { reject: () => new Error("not answered in time") };
+      const read = await lifetime.within(MODEL_LOOKUP_MS, paseo.agents.ref(agentId).refresh(), late);
+      if (!read) return logLine`Paseo no longer has it`;
+      if (read.agent.archivedAt) return logLine`it was archived`;
+      const written = paseoTime(read.agent.lastUserMessageAt);
+      return written !== null && written > waiting.since ? logLine`someone wrote to it` : null;
+    } catch {
+      return "unread";
+    }
   }
 
   /**
@@ -741,6 +770,21 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             if (pick && !modelRoom(pick.account, model)) pick = null;
           }
           if (!pick) continue;
+          const before = pick;
+          const ended = await step("resume: look at the agent", endedUnseen(paseo, agentId, before.waiting));
+          if (lifetime.begun) continue;
+          if (ended === "unread") {
+            log(logLine`agent ${outside(agentId)} keeps waiting for a Claude account: Paseo did not say how it is`);
+            continue;
+          }
+          if (ended !== null) {
+            if (await step("resume: no longer waiting", leave(before.decision)))
+              log(logLine`agent ${outside(agentId)} no longer waits for a Claude account: ${ended}`);
+            continue;
+          }
+          // Decided again on what holds after the look.
+          pick = judge();
+          if (!pick || (model && !modelRoom(pick.account, model))) continue;
           const { account, newOverride, decision, waiting } = pick;
           // Its move is kept, with its model, so its open after the reload gets the account named here.
           if (newOverride && !(await step("resume: move", move(decision, newOverride)))) continue;
@@ -866,7 +910,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           agents.delete(request.agentId);
           return null;
         }
-        facts = found;
+        facts = { ...found, projectName: found.projectName?.slice(0, PROJECT_NAME_KEPT) ?? null };
       }
       const learned = await step(
         "open: model",
@@ -885,6 +929,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         .filter((name) => limitEnded(store.history(name), now()))
         .map((name) => [name, 0, null]);
       const far = settings.autoSwitch ? settings.accounts.filter((a) => a.autoSelect).map((a) => a.name) : [];
+      // At a limit, it may get each of those: one whose last check is old, as with the timed checks off, counts as not
+      // checked, and would be passed over.
+      const view = model ? { model, checks: store.modelChecks() } : null;
+      if (near.some((name) => stateFor(store.histories(), name, now(), view).kind === "limited"))
+        for (const name of far) if (!near.includes(name)) fresh.push([name, CHECK_EVERY_MS - MINUTE, null]);
       for (const m of new Set([model, override?.model].filter((x): x is string => !!x))) {
         for (const name of new Set([...near, ...far]))
           fresh.push([name, roundAge(name, m, CHECK_EVERY_MS - MINUTE), m]);
@@ -949,23 +998,24 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         projectId: facts?.projectId ?? null,
         projectName: facts?.projectName ?? null,
       });
-      if (newOverride && chosen) {
+      if (newOverride) {
+        const { from } = newOverride;
         void move(decision, newOverride);
         void store.addSwitch({
           at,
           agentId: request.agentId,
           projectName: facts?.projectName ?? null,
-          from: chosen,
+          from,
           to: account,
           reason: "open",
           continued: null,
         });
         log(
-          logLine`agent ${outside(request.agentId)} opens with Claude account ${outside(account)}: ${outside(chosen)} is at its limit`,
+          logLine`agent ${outside(request.agentId)} opens with Claude account ${outside(account)}: ${outside(from)} is at its limit`,
         );
         notify(
           `open:${request.agentId}:${newOverride.until}`,
-          notifications.switched(label(chosen), label(account), newOverride.until, at),
+          notifications.switched(label(from), label(account), newOverride.until, at),
           request.agentId,
         );
       }
@@ -989,9 +1039,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * switching on, the agent gets the account that lasts longest, is opened again with it and told
    * to go on; at most once per cooldown. With every account full it waits for one with room.
    * Otherwise a notification says when an account is free. Reads nothing of the turn but whether
-   * it failed. For an agent whose model has limits of its own, the accounts it may move to are
-   * checked with that model first, as at an open: Paseo may name the model only now; and one without
-   * any check gets its first. A switch's
+   * it failed. The accounts it may move to are checked first, unless their last check is recent, and
+   * for an agent whose model has limits of its own also with that model, as at an open: Paseo may name
+   * the model only now. A switch's
    * reopening, and what is recorded and told of it, runs as background work the stop counts, so the
    * hook answers once the move is decided.
    */
@@ -1013,14 +1063,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       await step("turn: check", Promise.all([check(from, age), model ? check(from, age, model) : null]));
       const view = model ? { model, checks: store.modelChecks() } : null;
       if (!settings.autoSwitch || stateFor(store.histories(), from, now(), view).kind !== "limited") continue;
-      // Only a check with its model shows whether another account has room for it, and only a check at all whether one has
-      // room that has none yet, as after a change of the address.
+      // Only a recent check shows whether another account has room, which one may lack after a change of the address or
+      // with the timed checks off, and only one with its model whether it has room for it.
       const others = settings.accounts
         .filter((a) => a.autoSelect && a.name !== from)
-        .flatMap(({ name }) => [
-          ...(store.history(name).length === 0 ? [{ name, of: null }] : []),
-          ...(model ? [{ name, of: model }] : []),
-        ]);
+        .flatMap(({ name }) => (model ? [null, model] : [null]).map((of) => ({ name, of })));
       await step(
         "turn: check the others",
         Promise.all(
@@ -1064,7 +1111,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         const other = recommend(decidedOn.accounts, store.histories(), at, [from], view);
         notify(
           `hint:${from}:${state.until}`,
-          notifications.hint(label(from), state.until, other.kind === "pick" ? label(other.name) : null, at),
+          notifications.hint(
+            label(from),
+            state.until,
+            other.kind === "pick" ? label(other.name) : null,
+            at,
+            override?.account === from && moveHolds(override),
+          ),
           agentId,
         );
         if (decision.kind === "cooldown")
