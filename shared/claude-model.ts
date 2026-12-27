@@ -524,7 +524,7 @@ export function recommend(
 }
 
 /** What a move was made under, so a change of it in the settings ends the move (`stands`). */
-interface MadeUnder {
+export interface MadeUnder {
   /** The order then, its first account at the top; the first alone while the plugin chose. */
   order: readonly string[];
   /** Whether that was an order of the project's own. */
@@ -582,8 +582,9 @@ const madeUnder = ({ first, names, own, fixed }: AccountOrder): MadeUnder => ({
 });
 
 /**
- * Whether a move of a project, or of one agent, still stands: its account is listed and in the order that holds now, and
- * neither the first account nor the project's own order was changed since. An account taken off the list is no change.
+ * Whether a move of a project, or of one agent, still stands: its account is listed, in the order that holds now and
+ * still one that may be chosen by itself or the order's first, and neither the first account nor the project's own order
+ * was changed since. An account taken off the list is no change.
  */
 export function stands(
   move: MadeUnder & { account: string },
@@ -591,12 +592,26 @@ export function stands(
   accounts: readonly ClaudeAccount[],
 ): boolean {
   const listed = new Set(accounts.map((a) => a.name));
-  if (!listed.has(move.account) || move.own !== order.own || move.fixed !== order.fixed) return false;
+  const taken = accounts.some((a) => a.name === move.account && (a.autoSelect || a.name === order.first));
+  if (!taken || move.own !== order.own) return false;
   if (order.names !== null && !order.names.includes(move.account)) return false;
   const then = move.order.filter((name) => listed.has(name));
-  if (!order.own) return (then[0] ?? null) === order.first;
-  const now = order.names ?? [];
-  return then.length === now.length && then.every((name, i) => name === now[i]);
+  if (order.own) return then.length === order.names!.length && then.every((name, i) => name === order.names![i]);
+  // A project's account goes with the account taken off the list; else the project went back to the one for all, or left it.
+  if (move.fixed !== order.fixed && (move.order[0] === undefined || listed.has(move.order[0]))) return false;
+  return (then[0] ?? null) === order.first;
+}
+
+/**
+ * What a move that `stands` is kept as once the settings changed: made under the order that holds now, so the next change
+ * is judged against this one. Null for one that ended.
+ */
+export function carriedOver(
+  move: MadeUnder & { account: string },
+  order: AccountOrder,
+  accounts: readonly ClaudeAccount[],
+): MadeUnder | null {
+  return stands(move, order, accounts) ? madeUnder(order) : null;
 }
 
 /** The account a project's agents get now: the one it was moved to while that stands, else its order's first. */
@@ -646,13 +661,9 @@ interface Judged extends ForModel {
   now: number;
 }
 
-/** Whether an agent may be moved to its project's account `home`: the one the user put first, else only one that may be chosen by itself. */
-const mayTake = (home: string, { standing, accounts, now }: Judged): boolean =>
-  home === standing.order.first || accounts.some((a) => a.name === home && a.autoSelect && tokenFit(a, now));
-
 /**
  * Where an agent on `from`, which is at its limit until `until`, goes on: with its project's account where that is
- * another one with room that it may take (`mayTake`), so agents that stop together move the project once; else with the account `recommend` picks in
+ * another one with room, so agents that stop together move the project once; else with the account `recommend` picks in
  * the project's order. Never with one it was moved off in the last 30 minutes, so it is on each account once in that
  * time. Else the account that can take it first.
  */
@@ -668,9 +679,9 @@ function moveOff(
   const isAway = new Set(away.map(({ name }) => name));
   const home = homeAccount(standing, accounts);
   const base = { from, until, at: now };
-  const takes = home !== null && home !== from && !isAway.has(home) && mayTake(home, input);
-  if (takes && stateFor(histories, home, now, view).kind === "ok")
-    return { move: { ...base, account: home, goes: { with: "home" } } };
+  const other = home !== null && home !== from ? { name: home, state: stateFor(histories, home, now, view) } : null;
+  if (other?.state.kind === "ok" && !isAway.has(other.name))
+    return { move: { ...base, account: other.name, goes: { with: "home" } } };
   const pick = recommend(accounts, histories, now, [from, ...isAway], view, order.names);
   if (pick.kind === "pick") {
     const { name: account } = pick;
@@ -689,6 +700,9 @@ function moveOff(
     if (alone.kind === "pick") return [{ name, at }];
     return alone.firstFree === null ? [] : [{ name, at: Math.max(at, alone.firstFree.at) }];
   });
+  // Its project's account is taken once it is free also where it may not be chosen by itself.
+  if (other?.state.kind === "limited" && !isAway.has(other.name))
+    soon.push({ name: other.name, at: other.state.until });
   const first = [...soon, ...(pick.firstFree ? [pick.firstFree] : [])].sort((a, b) => a.at - b.at)[0];
   return { move: null, firstFree: first ?? null };
 }
@@ -785,25 +799,20 @@ export interface Waiting {
  * The account a waiting agent goes on with now, with the move its open would make to it (kept, so
  * the open after it gets that account), or null while it has to wait: only with automatic switching
  * on, the account it would get as it opens, once that one has room by a check made after the limit
- * (not merely by a reset that passed). `from` is the account it stopped on. Where another agent moved the project to an
- * account this one left in the last 30 minutes, or may not be moved to (`mayTake`), it goes on with the next one that
- * takes it, else it waits.
+ * (not merely by a reset that passed). `from` is the account it stopped on. Where it would get one it was moved off in
+ * the last 30 minutes, as another agent moved the project back there, it goes on with the next one that has room, else it
+ * waits until those are over.
  */
 export function resumeAccount(input: Judged & { from: string }): { account: string; move: Move | null } | null {
   if (!input.autoSwitch) return null;
   const { account, move } = accountAtOpen(input);
   if (!account) return null;
-  const { from, standing, accounts, histories, now } = input;
+  const { from, histories, now } = input;
   const view = viewOf(input.model, input.modelChecks);
-  const { place, order } = standing;
-  const movedThere = place !== null && place.account === account && stands(place, order, accounts);
-  if (move === null && account !== from && movedThere) {
-    const left = awayFrom(standing.left, now).some(({ name }) => name === account);
-    if (left || !mayTake(account, input)) {
-      const state = stateFor(histories, from, now, view);
-      const { move: other } = moveOff(from, state.kind === "limited" ? state.until : now, input);
-      return other && { account: other.account, move: other };
-    }
+  if (move === null && account !== from && awayFrom(input.standing.left, now).some(({ name }) => name === account)) {
+    const state = stateFor(histories, from, now, view);
+    const { move: next } = moveOff(from, state.kind === "limited" ? state.until : now, input);
+    return next && { account: next.account, move: next };
   }
   return stateFor(histories, account, now, view).kind === "ok" ? { account, move } : null;
 }

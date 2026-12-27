@@ -5,6 +5,7 @@ import {
   accountAtOpen,
   accountNow,
   accountState,
+  carriedOver,
   CHECK_EVERY_MS,
   classify,
   decideSwitch,
@@ -236,6 +237,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   const store = new ClaudeStore(deps.data, log, (ms, task) => void lifetime.later(ms, task));
   const handle = host.registerSettings(claudeSettingsDefinition);
   let settings: ClaudeSettings = DEFAULT_CLAUDE_SETTINGS;
+  /** Whether saved settings were applied, so `settings` are not the defaults. */
+  let applied = false;
   /** Counts the changes of the gateway address, so one that is taken back counts too. */
   let addresses = 0;
   const inFlight = new Map<string, Promise<Reading | null>>();
@@ -408,9 +411,16 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     }
     const next = state.values as ClaudeSettings;
     if (next.gatewayUrl !== settings.gatewayUrl) addresses++;
+    const before = applied ? settings : null;
     settings = next;
+    applied = true;
     // Forgotten now, not only passed over, so a change taken back later does not bring a move back.
-    void store.endMoves((projectId, move) => !stands(move, accountOrder(settings, projectId), settings.accounts));
+    void store.keepMoves((projectId, move) => carriedOver(move, accountOrder(settings, projectId), settings.accounts));
+    // Another first account is the user's choice: an agent may go to it at once, also where it was moved off it lately.
+    if (before !== null) {
+      const first = (s: ClaudeSettings, projectId: string | null) => accountOrder(s, projectId).first;
+      void store.forgetLeft(agentsOf((projectId) => first(before, projectId) !== first(settings, projectId)));
+    }
     // While no address is set, or none that can be asked, there are no other checks: those of the last one stay.
     const { gatewayUrl } = settings;
     const moved = gatewayUrl !== "" && gatewayUrlProblem(gatewayUrl) === null && store.keepGateway(gatewayUrl, now());
@@ -469,7 +479,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
 
   /**
    * What an agent of `projectId` has now, by the settings `s` and the moves made: every judgment of an agent's account
-   * starts from it. The project of a move is not kept, so one made under an order is judged only with it.
+   * starts from it. A move made under an order is judged only with
+   * the order of its project.
    */
   function standingOf(s: ClaudeSettings, agentId: string, projectId: string | null): Standing {
     return {
@@ -480,7 +491,20 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     };
   }
 
-  /** The accounts an agent may be moved to by `order`: those that may be chosen by themselves, and its first in any case. */
+  /** The agents of the projects `of` names (null: without one): those opened since the start, and those the files name. */
+  function agentsOf(of: (projectId: string | null) => boolean): string[] {
+    const known: Iterable<[string, { projectId?: string | null }]>[] = [
+      agents,
+      Object.entries(store.overrides()),
+      Object.entries(store.waiting()),
+    ];
+    const ids = known.flatMap((all) =>
+      [...all].filter(([, { projectId }]) => projectId !== undefined && of(projectId)).map(([id]) => id),
+    );
+    return [...new Set(ids)];
+  }
+
+  /** The accounts an agent may be moved to by `order`: those that may be chosen by themselves, and its first. */
   const mayGet = ({ first, names }: AccountOrder): string[] =>
     settings.accounts
       .filter(({ name, autoSelect }) => name === first || (autoSelect && names?.includes(name) !== false))
@@ -1408,15 +1432,10 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   host.handle(claudeBackRpc, async ({ projectId }, { paseo }) => {
     seen(paseo);
     await ready;
-    // Its agents may be on accounts of their own, and may get the first one again at once: those opened since the start,
-    // and those the files name.
-    const ofProject = (all: Iterable<[string, { projectId?: string | null }]>) =>
-      [...all].filter(([, of]) => of.projectId === projectId).map(([id]) => id);
-    const ids = [
-      ...new Set([agents, Object.entries(store.overrides()), Object.entries(store.waiting())].flatMap(ofProject)),
-    ];
+    // Its agents may be on accounts of their own, and may get the first one again at once.
+    const ids = agentsOf((id) => id === projectId);
     await Promise.all([
-      store.endMoves((id) => id === projectId),
+      store.keepMoves((id, move) => (id === projectId ? null : move)),
       store.forgetLeft(ids),
       ...ids.map((id) => store.setOverride(id, null)),
     ]);

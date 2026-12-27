@@ -144,7 +144,7 @@ the plugin's texts name *Check Again* for the next check, not a time.
 
 Off by default; *Switch to another account on its own*, under *At the limit* on the tab, switches it on for all accounts.
 An account with *Can be chosen automatically* off is never chosen, neither recommended nor switched to, and neither is
-one whose token ends within 7 days. Only the account you put first, for all or for a project, is taken in any case.
+one whose token ends within 7 days. The account you put first, for all or for a project, is where agents start, also with that off.
 
 - **No switching per request.** The plugin only chooses the account when an agent opens.
 - **Which account comes next:** the first one from the top of your order that has room, also where one further down would
@@ -168,8 +168,8 @@ one whose token ends within 7 days. Only the account you put first, for all or f
 - **The project stays:** when an account is at its limit, the whole project moves with the agent that stopped, and its
   agents get the new account from their next open on, also after a restart and also once the first account has room
   again. It moves on only when the new account is full too. Its row under *Projects* says where it is and since when, and
-  *Back to …* sends it back. Choosing another first account, changing the project's own order or taking the account it is
-  on out of the order ends the move too. Agents without a project share one place. Agents that stop together move their
+  *Back to …* sends it back. Choosing another first account, changing the project's own order, taking the account it is
+  on out of the order or no longer letting that one be chosen automatically ends the move too. Agents without a project share one place. Agents that stop together move their
   project once.
 - **Only a model at its limit:** when the account has room and only the agent's model is at its own limit there, that
   agent alone is moved, and keeps the new account until it is closed or that one is full too.

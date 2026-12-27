@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import {
   DAY,
@@ -8,6 +9,7 @@ import {
   keepLimitChecks,
   type ModelChecks,
   type Move,
+  type MadeUnder,
   type Override,
   type Place,
   type Reading,
@@ -333,23 +335,32 @@ export class ClaudeStore {
   }
 
   /**
-   * Forgets the moves `ends` names, by the project (null: of agents without one): those of projects, and those of single
-   * agents made under an order.
+   * Keeps each move as made under what `under` says of it by its project (null: of agents without one), or forgets it where
+   * that is null: the moves of projects, and those of single agents made under an order.
    */
-  async endMoves(ends: (projectId: string | null, move: Place) => boolean): Promise<void> {
-    const kept = this.places().filter(({ projectId, place }) => !ends(projectId, place));
-    const own = Object.entries(this.record.overrides).filter(([, { order, own, fixed, projectId, ...move }]) => {
-      if (order === undefined || projectId === undefined) return true;
-      return !ends(projectId, { ...move, order, own: own === true, fixed: fixed === true });
+  async keepMoves(under: (projectId: string | null, move: Place) => MadeUnder | null): Promise<void> {
+    const kept = <T extends object>(move: T, by: MadeUnder) => {
+      const { own, fixed } = by;
+      return { ...move, own, fixed, order: [...by.order] };
+    };
+    const places = this.places().flatMap(({ projectId, place }) => {
+      const by = under(projectId, place);
+      return by === null ? [] : [[projectId ?? NO_PROJECT, kept(place, by)] as const];
+    });
+    const overrides = Object.entries(this.record.overrides).flatMap(([id, override]) => {
+      const { order, own, fixed, projectId, account, from, at } = override;
+      if (order === undefined || projectId === undefined) return [[id, override] as const];
+      const by = under(projectId, { account, from, at, order, own: own === true, fixed: fixed === true });
+      return by === null ? [] : [[id, kept(override, by)] as const];
     });
     const writes: Promise<void>[] = [];
-    if (kept.length !== Object.keys(this.moved.places).length) {
-      const places = Object.fromEntries(kept.map(({ projectId, place }) => [projectId ?? NO_PROJECT, place]));
-      this.moved = { ...this.moved, places: places as Places["places"] };
+    const next = { places: Object.fromEntries(places), overrides: Object.fromEntries(overrides) };
+    if (!isDeepStrictEqual(next.places, this.moved.places)) {
+      this.moved = { ...this.moved, places: next.places };
       writes.push(this.savePlaces());
     }
-    if (own.length !== Object.keys(this.record.overrides).length) {
-      this.record = { ...this.record, overrides: Object.fromEntries(own) };
+    if (!isDeepStrictEqual(next.overrides, this.record.overrides)) {
+      this.record = { ...this.record, overrides: next.overrides };
       writes.push(this.save());
     }
     await Promise.all(writes);

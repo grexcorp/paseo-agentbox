@@ -2751,10 +2751,9 @@ test("C12: at every await of a decision about an agent, a settings change, a mes
         // Automatic switching off (and b the active account), the owner writing to the agent, archiving or closing it:
         // whatever is decided from then on moves nothing and leaves nothing waiting. A close or an archive takes its
         // move off, and so does another active account, which ends a move made under the one before.
-        const { override } = end.record;
-        const off = override === "null" && what !== "message";
-        const stays = override === atChange.record.override && what !== "archive" && what !== "reopened";
-        expect(off || stays, `${where}: a move recorded after the change`);
+        const taken = what === "archive" || what === "reopened" || what === "settings";
+        const moveThen = taken ? "null" : atChange.record.override;
+        expect(end.record.override === moveThen, `${where}: a move recorded after the change`);
         expect(end.record.continued <= end.sent, `${where}: a move recorded as gone on, the agent not told to`);
         // Nor does a notification say it goes on, when it was not told to before the change.
         if (!toldBefore)
@@ -3456,4 +3455,55 @@ test("with switching off, an agent still on the account its project left is told
   await run.stop();
   assert.equal(got, "b", "opening it again is enough");
   assert.match(body, /Second has room: close this agent and open it again/);
+});
+
+test("C7: an agent that waits while its project's new account may no longer be chosen by itself goes on once its own has room", async () => {
+  const run = start({ autoSwitch: true });
+  const { h } = run;
+  await h.rpc("agentbox.claude.check", {});
+  for (const id of ["agent-1", "agent-2"])
+    await h.runHook("agent.open.before", { request: claudeOpen({ agentId: id }) });
+  gateway.answers.a = usage(1, 0.7, 429, wallOf(run));
+  await h.runHook("agent.turn.after", failedTurn("agent-2"));
+  await moveRecorded(h);
+  const accounts = THREE.filter((x) => x.name !== "c").map((x) => (x.name === "b" ? { ...x, autoSelect: false } : x));
+  await changeSettings(run, { accounts });
+  await h.runHook("agent.turn.after", failedTurn("agent-1"));
+  const waited = (await h.rpc("agentbox.claude.status", {})).waiting.length;
+  const sent = h.sent.length;
+  for (let i = 0; i < 6; i++) {
+    run.clock.advance(60 * MINUTE);
+    gateway.answers.a = usage(0.1, 0.1, 200, wallOf(run));
+    gateway.answers.b = usage(0.1, 0.1, 200, wallOf(run));
+    await h.rpc("agentbox.claude.check", {});
+  }
+  await waitAsLongAgain(300, { atLeastMs: 500 });
+  const st = await h.rpc("agentbox.claude.status", {});
+  await run.stop();
+  assert.deepEqual(
+    { waited, waiting: st.waiting.length, sent: h.sent.length - sent },
+    { waited: 1, waiting: 0, sent: 1 },
+  );
+});
+
+test("C5: a waiting agent moved alone and closed does not go on within 30 minutes with the account it left", async () => {
+  const run = start({ autoSwitch: true });
+  const { h } = run;
+  await movedAlone(run);
+  run.clock.advance(5 * MINUTE);
+  gateway.answers.b = usage(1, 0.9, 429, wallOf(run));
+  delete gateway.modelAnswers[`a ${FABLE}`];
+  gateway.answers.a = usage(0.1, 0.1, 200, wallOf(run));
+  await h.runHook("agent.turn.after", failedTurn());
+  const waited = (await h.rpc("agentbox.claude.status", {})).waiting.length;
+  const sent = h.sent.length;
+  await h.runHook("agent.close.after", { agent: hookAgent("agent-1") });
+  await h.rpc("agentbox.claude.check", {});
+  await waitAsLongAgain(300, { atLeastMs: 500 });
+  const st = await h.rpc("agentbox.claude.status", {});
+  await run.stop();
+  assert.deepEqual(
+    { waited, waiting: st.waiting.length, sent: h.sent.length - sent },
+    { waited: 1, waiting: 1, sent: 0 },
+  );
 });

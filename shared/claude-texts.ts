@@ -144,7 +144,7 @@ const HINT_WAYS = {
   choose: "choose it under Settings, Claude accounts",
   /** Its project was moved off that account and stays where it is until someone puts it back. */
   back: "go back to it under Settings, Claude accounts",
-  /** The agent alone was moved off its project's account, and closing it ends that. */
+  /** Its next open gives it its project's account: it alone was moved off that, or its project moved without it. */
   reopen: "close this agent and open it again",
   /** A move from before there were orders outlives another choice, until the agent closes. */
   "choose and reopen": "choose it under Settings, Claude accounts, then close this agent and open it again",

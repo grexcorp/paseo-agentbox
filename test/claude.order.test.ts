@@ -4,6 +4,7 @@ import fc from "fast-check";
 import {
   accountAtOpen,
   accountNow,
+  carriedOver,
   decideSwitch,
   homeAccount,
   HOUR,
@@ -13,6 +14,7 @@ import {
   SWITCH_COOLDOWN_MS,
   type ModelChecks,
   type Move,
+  type Place,
   type Reading,
   type Standing,
 } from "../shared/claude-model";
@@ -69,6 +71,12 @@ const base = (s: ClaudeSettings, letters: string) => ({
   accounts: s.accounts,
   histories: histories(letters),
   now: NOW,
+});
+
+/** The settings with the account `name` never chosen by itself. */
+const neverBy = (s: ClaudeSettings, name: string): ClaudeSettings => ({
+  ...s,
+  accounts: s.accounts.map((a) => (a.name === name ? { ...a, autoSelect: false } : a)),
 });
 
 const standing = (s: ClaudeSettings, projectId: string | null = null, over: Partial<Standing> = {}): Standing => ({
@@ -154,27 +162,37 @@ test("C7: the account named as free first may be one the agent left in the last 
   assert.deepEqual(freeFirst(check(1, NOW + 6 * HOUR, at), full), { name: "b", at: NOW + 5 * HOUR });
 });
 
-test("C5: an agent goes to its project's account only where that may be chosen by itself, but to the one the user put first in any case", () => {
+test("C5: a project's move ends as its account may no longer be chosen by itself, so no agent follows it there; the account the user put first is taken in any case", () => {
   const s = settings("abc", { accountOrder: ["b", "c"] });
-  const never = (name: string, patch: object) => ({
-    ...s,
-    accounts: s.accounts.map((a) => (a.name === name ? { ...a, ...patch } : a)),
-  });
   const place = { account: "b", from: "a", at: NOW - HOUR, order: ["a", "b", "c"], own: false, fixed: false };
-  const ending = { tokenCreated: new Date(NOW - 362 * 24 * HOUR).toISOString().slice(0, 10) };
   const goesTo = (values: ClaudeSettings, from: string, checks: string, over: Partial<Standing>) => {
-    const base = { from, standing: standing(values, "p", over), autoSwitch: true, now: NOW };
-    const judged = { ...base, accounts: values.accounts, histories: histories(checks) };
+    const judged = { ...base(values, checks), standing: standing(values, "p", over), from };
     const decision = decideSwitch(judged);
     const moved = decision.kind === "switch" ? decision.move.account : decision.kind;
     return [moved, resumeAccount(judged)?.account ?? null];
   };
   assert.deepEqual(goesTo(s, "a", "Abc", { place }), ["b", "b"]);
-  for (const patch of [{ autoSelect: false }, ending]) {
-    assert.deepEqual(goesTo(never("b", patch), "a", "Abc", { place }), ["c", "c"], JSON.stringify(patch));
-    assert.deepEqual(goesTo(never("b", patch), "a", "AbC", { place }), ["all-full", null], "none may take it");
-  }
-  assert.deepEqual(goesTo(never("a", { autoSelect: false }), "b", "aBc", {}), ["a", "a"], "chosen by the user");
+  const never = neverBy(s, "b");
+  assert.deepEqual(goesTo(never, "a", "Abc", { place }), ["c", "c"]);
+  assert.deepEqual(goesTo(never, "a", "AbC", { place }), ["all-full", null], "none may take it");
+  assert.deepEqual(goesTo(never, "a", "abC", { place }), ["not-limited", "a"], "its own has room again");
+  assert.deepEqual(goesTo(neverBy(s, "a"), "b", "aBc", {}), ["a", "a"], "chosen by the user");
+});
+
+test("C7: the account named as free first may be the project's own, also where that is never chosen by itself", () => {
+  const s = neverBy(settings("ab"), "a");
+  const judged = { ...base(s, "AB"), standing: standing(s, "p"), from: "b" };
+  const checks = { a: [check(1, NOW + HOUR)], b: [check(1, NOW + 4 * HOUR)] };
+  const decision = decideSwitch({ ...judged, histories: checks });
+  assert.deepEqual(decision.kind === "all-full" && decision.firstFree, { name: "a", at: NOW + HOUR });
+  assert.equal(resumeAccount({ ...judged, histories: histories("aB") })?.account, "a");
+});
+
+test("C5: a waiting agent whose own move was taken off does not go on with its project's account within 30 minutes of leaving it", () => {
+  const s = settings("ab");
+  const after = (minutes: number) =>
+    resumeAccount({ ...base(s, "aB"), from: "b", standing: standing(s, "p", { left: { a: NOW - minutes * MINUTE } }) });
+  assert.deepEqual([after(10), after(30)?.account], [null, "a"]);
 });
 
 test("C7: with every account of the order full and another with room, the agent waits, and goes on with the first of the order that is free again", () => {
@@ -224,12 +242,20 @@ test("C11: a project's move outlives an account taken off the list, also the fir
       standing: standing(s, "p"),
       autoSwitch: true,
       accounts: s.accounts,
-      histories: histories([..."abc"].map((n) => (n === account ? n : n.toUpperCase())).join("")),
+      histories: histories([..."abcd"].map((n) => (n === account ? n : n.toUpperCase())).join("")),
       now: NOW,
     });
     assert.ok(move?.goes.with === "project");
-    const { place } = move.goes;
-    return (after: ClaudeSettings) => homeAccount(standing(after, "p", { place }), after.accounts);
+    // One change of the settings after the other, as the daemon applies them.
+    return (...changes: ClaudeSettings[]) => {
+      let place: Place | null = move.goes.with === "project" ? move.goes.place : null;
+      for (const s of changes) {
+        const under = place && carriedOver(place, accountOrder(s, "p"), s.accounts);
+        place = place && under && { ...place, ...under };
+      }
+      const last = changes.at(-1)!;
+      return homeAccount(standing(last, "p", { place }), last.accounts);
+    };
   };
   const all = settings("abc", { accountOrder: ["b", "c"] });
   const own = settings("abc", { projectAccounts: { p: "a" }, projectOrders: { p: ["b", "c"] } });
@@ -240,7 +266,16 @@ test("C11: a project's move outlives an account taken off the list, also the fir
     assert.equal(home(removeAccount(s, "b")), "c");
     assert.equal(home(removeAccount(s, "c")), "a");
   }
-  assert.equal(moved(all, "c")(useAccount(removeAccount(all, "a"), "c")), "c", "chosen");
+  // Also with changes before and after that end nothing: an order set or changed behind the first, the first added again.
+  const none = settings("abc");
+  const set = setAccountOrder(none, null, ["a", "b", "c"]).values;
+  assert.equal(moved(none, "c")(set, removeAccount(set, "a")), "c");
+  const other = setAccountOrder(all, null, ["a", "c", "b"]).values;
+  assert.equal(moved(all, "c")(other, removeAccount(other, "a")), "c");
+  const without = removeAccount(all, "a");
+  assert.equal(moved(all, "c")(without, addAccount(without, "a").values), "c");
+  const fixed = settings("bcda", { accountOrder: ["c", "d"], projectAccounts: { p: "a" } });
+  assert.equal(moved(fixed, "d")(removeAccount(fixed, "a")), "d", "its own account taken off the list");
   assert.equal(moved(all, "b")(useAccount(removeAccount(all, "a"), "c")), "c", "a choice after the removal ends it");
   // Its own account was the active one, so nothing but the project's choice changes.
   const same = settings("abc", { projectAccounts: { p: "a" } });
