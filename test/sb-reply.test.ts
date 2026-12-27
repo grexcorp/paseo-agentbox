@@ -379,13 +379,18 @@ test("the count comes before the send: a failed record write sends nothing, a fa
 });
 
 test("a reply gets the time Paseo needs to open its closed origin agent again, longer than any other call", async (t) => {
-  const { host, thread, reply } = await ready(t, {}, { limits: { paseoCallMs: 100, paseoCreateMs: 60_000 } });
+  const paseoCallMs = 100;
+  const { host, thread, reply } = await ready(t, {}, { limits: { paseoCallMs, paseoCreateMs: 60_000 } });
   const holder = await thread();
   // Paseo opens the agent before it queues the message and answers.
   const ref = host.paseo.agents.ref;
   host.paseo.agents.ref = (id: string) => ({
     ...ref(id),
-    send: async (...args) => (await settle(300), ref(id).send(...args)),
+    send: async (...args) => {
+      const began = performance.now();
+      await until(() => performance.now() > began + 3 * paseoCallMs, "longer than any other call may take");
+      return ref(id).send(...args);
+    },
   });
   assert.equal((await reply(holder)).status, 202);
   assert.equal(sendsInto(host, "agent-1").length, 1);

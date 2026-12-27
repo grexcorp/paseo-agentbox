@@ -172,7 +172,7 @@ test("a pair whose mode changed during a message's turn: the agent created under
 });
 
 test("stage 2 turned off before a queued reply's turn: the reply is not sent", async (t) => {
-  const { host, port, settings, post } = await ready(t, {}, { limits: { paseoCallMs: 500 } });
+  const { host, port, settings, post } = await ready(t, {}, { limits: { paseoCreateMs: 500 } });
   const opened = await post({ to: "Beta", text: "Can you check the invoice?" });
   assert.equal(opened?.status, 202);
   const holder = JSON.parse(opened!.body).thread as string;

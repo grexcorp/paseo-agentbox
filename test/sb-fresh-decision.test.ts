@@ -175,7 +175,7 @@ test("the rate limit lowered while a message's agent is created: no text is sent
 });
 
 test("a replying agent archived while its reply waits in its project's queue: the reply is not counted", async (t) => {
-  const { host, post } = await ready(t, {}, { limits: { paseoCallMs: 500 } });
+  const { host, post } = await ready(t, {}, { limits: { paseoCreateMs: 500 } });
   const opened = await post({ to: "Beta", text: "Can you check the invoice?" });
   const holder = JSON.parse(opened!.body).thread as string;
   // The first reply holds Beta's queue in its send.
