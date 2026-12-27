@@ -800,7 +800,7 @@ it, Agentbox turned off for example, each is refused in box mode, with the error
 A Paseo patched by an older version of the patch does not take the new one ("already patched"), and the starter
 refuses it, as its allocator's sha256 is no longer on the allowlist: install Paseo anew
 (`npm install -g @getpaseo/cli`), then patch it (step 2) or run `setup.sh on`. With box mode on,
-[`setup.sh update`](#box-mode-update) patches Paseo anew itself.
+[`setup.sh update`](#paseo-installed-anew) patches it.
 
 ## Box mode: Paseo's update button
 
@@ -1166,8 +1166,8 @@ above the plugin that the boxes' user had is not yours alone to change, naming i
 Every path must be absolute and of letters, digits and `. _ / @ + -` only, the old unit's name of letters, digits and
 `@ . _ : -`. **`on` checks first** and changes nothing
 when a check fails; it prints one sentence and exits 78. It refuses when the kernel lacks a feature box mode needs
-([Limits](limits.md#box-mode-what-the-kernel-must-offer)); when `systemctl`, `podman` or `node` is missing or the old
-unit is not there; when the old unit runs more than Paseo's daemon, naming the first other process: a process manager
+([Limits](limits.md#box-mode-what-the-kernel-must-offer)); when `systemctl`, `podman` or `node` is missing, the shell does
+not reach your systemd (`systemctl --user`, as after `sudo` or `su`), or the old unit is not there; when the old unit runs more than Paseo's daemon, naming the first other process: a process manager
 like pm2 with apps of its own (`on` would stop them with the daemon, and `off` start that unit as the daemon's), or a
 process that left the daemon, such as a tmux server started in one of its terminals, which you end (a process in the
 unit's cgroup counts as the daemon's when it, or a process above it in that cgroup, runs a file of Paseo's CLI or
@@ -1182,7 +1182,8 @@ through a second path such as a bind mount (it compares device and inode), or a 
 user namespace (`podman unshare`) cannot read a file or folder in `PASEO_HOME` (or pass a folder), or the namespace
 does not know its owner or group, naming it (`on` copies it whole, with every owner, only after the old unit stopped;
 the home of a built-in box, which is the box's user's, is no obstacle); when the file
-system of `~/.local/lib/paseo-box` has no room for a copy of `PASEO_HOME`; when the folder of `node` or of `paseo`, or one above it, is not root's or yours alone to write (they go on the
+system of `~/.local/lib/paseo-box` has no room for a copy of `PASEO_HOME`, or
+the one `PASEO_HOME` lies on, where that is another file system or mount: `off` needs it there; when the folder of `node` or of `paseo`, or one above it, is not root's or yours alone to write (they go on the
 daemon's `PATH`, and the plugin's program check would refuse every start: GitHub's runners keep `node` below `/opt`,
 which others may write); when the boxes' user cannot read `paseo`,
 `node`, Paseo's server or the `podman` the daemon finds, or
@@ -1312,9 +1313,12 @@ shared box `none` press *Set Up Again* instead.
 starts again at its next use) and removes those made in box mode, hands `PASEO_HOME` back to you (with what the daemon made there),
 puts Paseo's patched files back as they were before the patch, removes the CLI link and the copies (the terminal
 worker's too), and starts the old
-unit (enabled again if it was). The files go back only while all of them are as `on` or `update` patched them: after an update
+unit (enabled again if it was, also where its file was a link, which its `disable` took away). The files go back only while all of them are as `on` or `update` patched them: after an update
 of Paseo (patched anew by the update) `off` refuses and changes nothing, saying to install Paseo anew; a Paseo
-installed anew, not patched, keeps its files.
+installed anew, not patched, keeps its files. `off` refuses, before it changes anything, in a shell that does not reach
+your systemd (`systemctl --user`, as after `sudo` or `su`), and while the old unit's file is not there any more. While the
+[network guard](#box-mode-the-network-guard) is on, its script alone stays in `~/.local/lib/paseo-box/box-mode`, and
+`off` names the `sudo` command that ends the guard.
 
 **`off` trusts nothing the daemon wrote in `PASEO_HOME` while box mode was on.** The boxes' user could have changed
 anything there, a provider's command, a plugin's code, an agent's MCP servers, a schedule, and the old daemon would
@@ -1331,10 +1335,10 @@ rights first, in case the boxes' user closed one). Run again, it says box mode i
 data roots and the box homes stay as they are.
 
 **`off` cut off is run again.** After Ctrl+C, a kill or a crash at any step, run `off` again: it goes on, puts
-`PASEO_HOME` back whole and names the folder aside. When `PASEO_HOME` lies on another file system than
+`PASEO_HOME` back whole and names the folder aside. Until then `on` and `update` refuse and name `off`. When `PASEO_HOME` lies on another file system than
 `~/.local/lib/paseo-box`, `off` first copies it whole into a folder beside it (`<PASEO_HOME>-box-mode-back-<random>`)
 and then puts it in place by a rename. That takes as much free space there as `PASEO_HOME` had before box mode; without
-it `off` refuses with both sizes, before it changes anything, and box mode runs on. When the folder
+it `off` refuses with both sizes, before it changes anything, and box mode runs on; `on` looks for that space too. When the folder
 `PASEO_HOME` lies in is not there, `off` refuses. Cut off after `PASEO_HOME` was back, the next `off` keeps the copy it came
 from in `~/.local/lib/paseo-box/kept` and names it: delete it once you see that `PASEO_HOME` is complete.
 
@@ -1369,6 +1373,11 @@ as `BOX_MODE_FILES_VERSION`. A box mode whose starter hands on none, as one set 
 - **A step that fails,** the plugin's too, or a signal, puts the host's files, the units and Paseo back, and the old
   daemon runs. The plugin itself is Paseo's: it may have the new version already, the message says so, and the next
   `update` goes on from there. After a power loss the next `update` or `off` puts everything back first.
+- <a id="paseo-installed-anew"></a>**Paseo installed anew by hand** (`npm install -g @getpaseo/cli`) while box mode is on
+  is not patched, so the daemon does not start with it: run `update`. It fetches the same Paseo once more, patches that
+  and puts it in place, also when the daemon does not run and no newer version of the plugin is there. The plugin stays as
+  it is then. This needs npm's registry; without it, patch Paseo with the copy on the host
+  (`node ~/.local/lib/paseo-box/box-mode/apply-patch.mjs <Paseo's server folder>`) and start `paseo-box-daemon.service`.
 - When the network guard's script changed, `update` ends with the `sudo` command that loads it. When a new image comes
   with the version, the *Boxes* tab offers [*Update…*](#update-boxes).
 

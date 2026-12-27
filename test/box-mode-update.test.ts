@@ -277,6 +277,19 @@ function throughButton(m: Machine): string {
   return cli;
 }
 
+/**
+ * Has `m`'s user install Paseo anew by hand (`npm install -g @getpaseo/cli`): a newer one takes the place of the patched
+ * one, not patched and with the server in the CLI. Returns the server's folder.
+ */
+function reinstalled(m: Machine): string {
+  const cli = throughButton(m);
+  for (const old of [cli, m.server]) rmSync(old, { recursive: true });
+  cpSync(join(m.dir, "fresh-paseo", "lib", "node_modules", "@getpaseo", "cli"), cli, { recursive: true });
+  return join(cli, "node_modules", "@getpaseo", "server");
+}
+const patchedIn = (server: string) =>
+  PATCHED_FILES.map((file) => readFileSync(join(server, "dist", "server", file), "utf8"));
+
 /** The lanes run side by side, each with a host of its own; the cases of one follow each other. */
 test("setup B170: update", { concurrency: 4 }, async (t) => {
   const lanes = new Map<string, [string, () => Promise<void>][]>();
@@ -591,6 +604,59 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
       PATCHED_FILES.map((file) => readFileSync(join(server, "dist", "server", file), "utf8")),
       original,
     );
+  });
+
+  it("Paseo installed anew by hand, with nothing newer in npm: it is patched again, whether the daemon still runs or not, and on says how", async () => {
+    for (const down of [false, true]) {
+      const m = await checks.fresh();
+      publish(m, OLD);
+      note(m, "latest", OLD);
+      const server = reinstalled(m);
+      const original = patchedIn(server);
+      if (down) for (const name of ["daemon-down", "daemon-silent"]) note(m, name, "");
+      const on = await run(m, join(m.dir, "plugin", "box-mode", "setup.sh"), onArgs(m));
+      assert.equal(on.status, 0, on.stderr);
+      assert.match(
+        on.stdout,
+        /^Box mode is set up already \(.*\); nothing was changed\.\nPaseo was installed anew since and is not patched for box mode; run \S+\/box-mode\/setup\.sh update\.$/m,
+      );
+      const calls = m.calls().length;
+      if (down) {
+        const newer = await update(m, ["--version", NEW]);
+        assert.equal(newer.status, REFUSED);
+        assert.match(
+          newer.stderr,
+          /run update without --version first, which patches Paseo again; nothing was changed\.$/m,
+        );
+        assert.deepEqual(changes(m, calls), []);
+      }
+      const r = await update(m);
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stdout, /^Paseo is patched for box mode again: the daemon runs, /m);
+      assert.match(readFileSync(allocatorOf(server), "utf8"), /BOX-MODE PATCH/);
+      assert.deepEqual(hostVersion(m), [OLD, OLD]);
+      assert.deepEqual(lefts(m), []);
+      assert.equal(
+        m
+          .calls()
+          .slice(calls)
+          .some((call) => call.startsWith("paseo plugin update") && !call.includes("--check")),
+        false,
+      );
+      const off = await run(m, libSetup(m), ["off"]);
+      assert.equal(off.status, 0, off.stderr);
+      assert.deepEqual(patchedIn(server), original);
+    }
+  });
+
+  it("Paseo installed anew by hand, with a newer version in npm: one update brings that and the patch", async () => {
+    const m = await checks.fresh();
+    const server = reinstalled(m);
+    const r = await update(m);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(readFileSync(allocatorOf(server), "utf8"), /BOX-MODE PATCH/);
+    assert.deepEqual(hostVersion(m), [NEW, NEW]);
+    assert.equal(read(m, "plugin-version"), NEW);
   });
 
   it("Paseo's update button pressed while update checks: the newer Paseo stays, and the old version is back", async () => {

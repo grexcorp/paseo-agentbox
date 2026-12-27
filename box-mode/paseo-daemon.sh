@@ -252,7 +252,10 @@ allocator=$server/dist/server/server/workspace-service-port-allocator.js
 [ -f "$allocator" ] || refuse "Box mode: the Paseo at $paseo has no port allocator; nothing was started."
 sum=$(sha256sum <"$allocator" | cut -d' ' -f1)
 if ! grep -qx -- "$sum" "$here/allocator-sha256.txt"; then
-  refuse "Box mode: the Paseo at $paseo is not patched for box mode (its port allocator $sum is not in allocator-sha256.txt); nothing was started."
+  # Set up by setup.sh, which patches it again.
+  todo=
+  [ ! -f "$here/../state/setup.env" ] || todo=" Run $here/setup.sh update."
+  refuse "Box mode: the Paseo at $paseo is not patched for box mode (its port allocator $sum is not in allocator-sha256.txt); nothing was started.$todo"
 fi
 # The check holds only while the daemon cannot change that install: Paseo's own update button runs npm as the daemon
 # and would put the unpatched files back for the next worker, and a file the patch does not change could undo what it

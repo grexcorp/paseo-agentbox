@@ -90,12 +90,27 @@ exec "$@"
     `#!/bin/sh
 printf 'systemctl %s\\n' "$*" >> '${log}'
 [ "$*" = 'is-active --quiet paseo-box-net-guard.service' ] && { [ ! -e '${join(dir, "net-guard-off")}' ]; exit; }
+# A shell without the user's systemd: no call reaches it.
+[ ! -e '${join(dir, "no-bus")}' ] || { echo 'Failed to connect to bus: No medium found' >&2; exit 1; }
+# The old unit's file as systemd has it once the test names its place in old-unit-file: without it nothing finds the
+# unit, and disable takes away a link to it.
+if [ -e '${join(dir, "old-unit-file")}' ]; then
+  file=$(cat '${join(dir, "old-unit-file")}')
+  case "$2 $*" in
+    'disable '*'${OLD_UNIT}'*) [ ! -L "$file" ] || rm -- "$file" ;;
+    'cat '*'${OLD_UNIT}'* | 'enable '*'${OLD_UNIT}'* | 'start '*'${OLD_UNIT}'*)
+      [ -e "$file" ] || { echo "Unit ${OLD_UNIT} does not exist." >&2; exit 1; } ;;
+  esac
+fi
 case "$2" in
   cat) [ "$3" = '${OLD_UNIT}' ] ;;
   is-enabled) [ ! -e '${join(dir, "old-not-enabled")}' ] ;;
   show) [ "$3 $4" != '${OLD_UNIT} --property=ControlGroup' ] || [ ! -e '${join(dir, "old-cgroup")}' ] || cat '${join(dir, "old-cgroup")}' ;;
-  is-active) [ ! -e '${join(dir, "daemon-fails")}' ] ;;
-  enable) case "$*" in *'${OLD_UNIT}'*) [ ! -e '${join(dir, "old-fails")}' ] ;; esac ;;
+  is-active) [ ! -e '${join(dir, "daemon-fails")}' ] && [ ! -e '${join(dir, "daemon-down")}' ] ;;
+  enable)
+    # A daemon that does not run (daemon-down) does once box mode's units are started.
+    case "$*" in *paseo-box-daemon.service*) rm -f -- '${join(dir, "daemon-down")}' ;; esac
+    case "$*" in *'${OLD_UNIT}'*) [ ! -e '${join(dir, "old-fails")}' ] ;; esac ;;
   *) exit 0 ;;
 esac
 `,
