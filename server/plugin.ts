@@ -464,6 +464,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     paseo: () => stop.paseoSeen,
     waiting: () => manager.agentsToReopen(),
     forget: (agentId) => manager.untrackAgent(agentId),
+    hasOlder: (agentId) => manager.agentHasOlder(agentId),
     starts: agentStarts,
     ready: (projectId) => underStartLimit((lease) => manager.ready(projectId, lease)),
     now,
@@ -858,7 +859,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // The three launch hooks: each start prepared in one order by `launches` (server/launches.ts).
   host.addHook(
     "agent.open.before",
-    ({ request }, { paseo, deadline }) => launches.prepare("agent.open.before", request, paseo, deadline),
+    async ({ request }, { paseo, deadline }) => {
+      const opened = await launches.prepare("agent.open.before", request, paseo, deadline);
+      if (request.reason === "refresh" && request.purpose !== "history") reopener.watch(request.agentId);
+      return opened;
+    },
     { budgetMs: LAUNCH_SHARE_MS, boundMs: Math.max(hookBudget, OPEN_ACCOUNT_MS), closedWhenStopped },
   );
   host.addHook(

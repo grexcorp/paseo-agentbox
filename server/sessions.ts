@@ -161,6 +161,8 @@ export const ASK_IN_USE_MS = 5 * 60_000;
 export const REFUSED_AGAIN_MS = 60 * 60_000;
 const REFUSED_BY_PROXY = "the proxy refused the session";
 const EXPIRED = "the session expired";
+/** In place of the ID of a session from before the plugin was loaded, which is not known any more: it ended with the stop. */
+const OLDER = "older";
 const REFUSES_ALL = logLine`The proxy refuses this project's sessions, new ones too. Check in Infisical that the proxy belongs to the Agent Vault project set here`;
 /** 4xx answers that say a gateway or server stopped waiting, not that Infisical refused. */
 const GATEWAY_GAVE_UP = new Set([408, 499]);
@@ -629,6 +631,23 @@ export class SessionManager {
       if (by !== undefined) sessions?.delete(by);
       if (by === undefined || sessions?.size === 0) agents.delete(agentId);
     }
+  }
+
+  /**
+   * Records that the agent, opened since the plugin was loaded, goes on with its process from before and so with a
+   * session that ended. Paseo opens it anew by itself once nothing holds it back, so nothing here does. False for an
+   * agent its open gave no session: it needs none.
+   */
+  agentHasOlder(agentId: string): boolean {
+    for (const state of this.projects.values()) {
+      const sessions = state.agents.get(agentId);
+      if (!sessions?.has(null)) continue;
+      sessions.set(null, OLDER);
+      const reason = "the plugin was started again while something ran in the background";
+      state.ended.set(OLDER, { reason, byHand: true });
+      return true;
+    }
+    return false;
   }
 
   trackTerminal(projectId: string, sessionId: string): void {

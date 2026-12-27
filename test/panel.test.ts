@@ -158,6 +158,7 @@ test("the panel says first what has to be done, then the session, then what is w
   assert.deepEqual(opens("conflict"), [conflict], "which ones, and why");
   assert.deepEqual(opens("restart"), [
     "Why: the session expired.",
+    "Reopening also ends what runs in the background.",
     "1 terminal started with a session that has ended.",
     "Close the terminals that are still open and open them again.",
   ]);

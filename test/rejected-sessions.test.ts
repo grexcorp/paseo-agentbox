@@ -11,7 +11,7 @@ import { timeoutSignal } from "../server/lifetime";
 import { createPlugin, type PluginDeps } from "../server/plugin";
 import { askProxy } from "../server/proxy-session";
 import { ASK_AT_START_MS, ASK_IN_USE_MS, REFUSED_AGAIN_MS } from "../server/sessions";
-import { REOPEN_AGAIN_MS, REOPEN_SOON_MS } from "../server/agent-reopen";
+import { OLDER_LOOK_MS, REOPEN_AGAIN_MS, REOPEN_SOON_MS } from "../server/agent-reopen";
 import { workspace, type FakeAgent } from "./fake-host";
 import {
   agentProcess,
@@ -54,15 +54,24 @@ function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   const { clock, advance } = manualClock({ wall: Date.now() });
   const logs: string[] = [];
-  const stop = createPlugin(h.server, {
-    hostId: "testhost-1234",
-    daemonEnv: builtInEnv(),
-    log: boundChecked((m) => logs.push(m)),
-    pruneIntervalMs: 24 * 3_600_000,
-    dataDir: join(h.dir, "data"),
-    time: clock,
-    ...extra,
-  });
+  const daemonEnv = builtInEnv();
+  const load = () =>
+    createPlugin(h.server, {
+      hostId: "testhost-1234",
+      daemonEnv,
+      log: boundChecked((m) => logs.push(m)),
+      pruneIntervalMs: 24 * 3_600_000,
+      dataDir: join(h.dir, "data"),
+      time: clock,
+      ...extra,
+    });
+  let loaded = load();
+  const stop = () => stopOnManualClock(loaded, advance);
+  /** Loads the plugin again, as an update of it does. */
+  const loadAgain = async () => {
+    await stop();
+    loaded = load();
+  };
   const opened = (agentId: string, over: Record<string, unknown> = {}) =>
     h.runHook("agent.open.before", { request: openRequest({ agentId, cwd: "/projects/prj-a", ...over }) });
   const open = async (agentId = "a1", over: Record<string, unknown> = {}) =>
@@ -88,7 +97,7 @@ function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
     advance(UPKEEP_MS - (clock.now() % UPKEEP_MS));
     await new Promise((resolve) => setImmediate(resolve));
   };
-  return { h, logs, advance, open, run, agent, looks, round, soon, stop: () => stopOnManualClock(stop, advance) };
+  return { h, logs, advance, open, run, agent, looks, round, soon, loadAgain, stop };
 }
 
 const token = (env: Record<string, string>): string => {
@@ -371,6 +380,67 @@ test("S11: Revoke in the panel also holds for an agent whose session had ended b
   assert.equal(looks(), looked, "no round looks at it");
   const { restartNeeded } = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.deepEqual([restartNeeded?.agents, restartNeeded?.waiting], [2, 0]);
+  await stop();
+});
+
+test("S11: a chat that goes on with its process from before the plugin was loaded again counts as one that needs a restart, until it has another", async () => {
+  const { advance, agent, h, loadAgain, open, run, stop } = start();
+  const restart = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded;
+  /** Lets the next look at the chat come and end. */
+  const look = async () => {
+    const before = looksAt("a1");
+    advance(OLDER_LOOK_MS);
+    await until(() => looksAt("a1") > before, "the chat is looked at");
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const looksAt = (id: string) => h.calls.filter((c) => c.op === "agent.refresh" && c.id === id).length;
+  await run("a1");
+  await loadAgain();
+  // Before the chat's next message Paseo asks for its variables again; with something in its background it keeps the
+  // process all the same.
+  agent().backgroundWork = { count: 1 };
+  const next = token(await open("a1", { reason: "refresh" }));
+  assert.equal(await restart(), null, "not known yet: Paseo may be starting another process");
+  await look();
+  const reason = "the plugin was started again while something ran in the background";
+  assert.deepEqual(await restart(), { agents: 1, waiting: 0, terminals: 0, reason });
+  assert.equal(session(next).revokedAt, null, "the project's session is fine");
+  assert.deepEqual(h.reloaded, [], "nothing is ended by itself");
+  // Only a reload reaches a process the plugin does not know. It ends what ran in the background.
+  h.processes.get("a1")!.ends.push(async () => void delete agent().backgroundWork);
+  assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a" }), { reloaded: 1, failed: 0 });
+  assert.deepEqual(h.reloaded, ["a1"]);
+  assert.equal(await restart(), null);
+  await stop();
+});
+
+test("S11: no chat counts as one with an older process whose process asked, or that nothing shows to have one", async () => {
+  const { advance, agent, h, loadAgain, open, run, stop } = start();
+  const restart = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded;
+  const looks = () => h.calls.filter((c) => c.op === "agent.refresh").length;
+  const look = async () => {
+    const before = looks();
+    advance(OLDER_LOOK_MS);
+    await until(() => looks() > before, "the chat is looked at");
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  await run("a1");
+  await loadAgain();
+  // At rest Paseo reopens it, or someone reloaded it: its next process starts with its next message, however late.
+  agent().backgroundWork = { count: 1, heartbeatCount: 1 };
+  await open("a1", { reason: "refresh" });
+  await look();
+  agent().running = true;
+  await look();
+  assert.equal(await restart(), null, "its process may still be on its way to its question");
+  // It asks: from here on the plugin knows it, whatever it starts.
+  await run("a1", { reason: "refresh" });
+  agent().backgroundWork = { count: 3 };
+  const before = looks();
+  advance(3 * OLDER_LOOK_MS);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(looks(), before, "and looks no more");
+  assert.equal(await restart(), null);
   await stop();
 });
 

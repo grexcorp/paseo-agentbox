@@ -17,14 +17,18 @@
 - <a id="paseos-reload"></a>Paseo's reload of a chat (its menu, or `paseo agent reload`) reads the whole conversation
   before it answers. With Paseo 0.22.4 and Claude we measured 1 second for 40 MB, 3 for 120 MB, and 18 to 57 for 420 MB,
   more on a busy computer; the CLI gives up after 60 seconds, while the reload goes on. So the plugin never reloads a
-  Claude chat to give it another session ([How an agent changes over](reference.md#what-it-does)).
+  Claude chat by itself to give it another session ([How an agent changes over](reference.md#what-it-does)).
 - The starts of an agent's process ask the plugin over a socket in its data folder. Linux takes no socket path over 107
   bytes, and the plugin needs 9 of them for a moment: with a path of that folder longer than 86 bytes chats keep the session they were opened with, the log says so, and Paseo's
   reload gives them another.
 - An agent's instructions name the services it had when its chat was opened. When they change, `AGENTBOX_SERVICES` in its
   environment names those of its process.
-- A plugin reload or daemon restart ends all sessions. Paseo then reopens running agents before their next
-  prompt with a new session; a running step is not interrupted.
+- A plugin reload (also an update) or daemon restart ends all sessions. Paseo then reopens a chat before its next
+  message with a new session; a running step is not interrupted. While something the chat started still runs in the
+  background, such as a server or a subagent, Paseo doesn't reopen it, as that would end it too: the chat goes on
+  without access, and gets it back with the first message after that has ended. From its next message on, *Agentbox* in the workspace
+  shows *Restart needed* for it, but not while only a subagent runs. *Reopen Agents* there doesn't wait: Paseo then
+  reloads the chat (above), which ends what runs in the background.
 - The plugin sets `http.<address>.sslCAInfo` for Git, not `http.proxySSLCAInfo`. An `https://` proxy therefore
   needs a certificate the agent's system already trusts.
 - The host ID is the machine name plus a hash of the Paseo home's path. Two daemons on machines with the same

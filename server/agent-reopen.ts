@@ -2,7 +2,8 @@
 // started with, so it has to end: at rest, as all that runs in it ends too. Claude's process is ended alone, as Paseo
 // starts the next with the chat's next message and that one asks for its session (server/agent-starts.ts). Paseo's
 // reload, which reads the whole conversation anew and so keeps a long chat closed for a minute or more, is left to the
-// other providers, whose process Paseo does not start again.
+// other providers, whose process Paseo does not start again. It also finds the chats that go on with a process from before
+// the plugin was loaded, which no other part of the plugin knows of (`watch`).
 
 import type { AgentStarts } from "./agent-starts";
 import type { Registration } from "./lifetime";
@@ -19,6 +20,8 @@ const CHANGE_MS = 60_000;
 export const REOPEN_AGAIN_MS = 5 * 60_000;
 /** From a session's end, or a turn's, to the look at its agents: Paseo settles the turn, and changes come together. */
 export const REOPEN_SOON_MS = 1_000;
+/** From Paseo's question for a chat it has open to the look whether its process stayed, and from each to the next. */
+export const OLDER_LOOK_MS = 20_000;
 
 type AgentSnapshot = NonNullable<Awaited<ReturnType<ReturnType<PaseoCalls["agents"]["ref"]>["refresh"]>>>["agent"];
 
@@ -29,15 +32,19 @@ type AgentSnapshot = NonNullable<Awaited<ReturnType<ReturnType<PaseoCalls["agent
  * nothing would tell of them. Paseo's own look after idle agents, which knows them, ends its process after an hour.
  */
 export function busy(agent: AgentSnapshot): boolean {
-  const { backgroundWork: work } = agent;
   return (
     agent.background === true ||
     (agent.status !== "idle" && agent.status !== "error") ||
     Boolean(agent.activeTurn) ||
     agent.nextTurnPending === true ||
     agent.pendingPermissions.length > 0 ||
-    (work !== undefined && work.count > (work.heartbeatCount ?? 0))
+    worksInBackground(agent)
   );
+}
+
+/** Whether something the agent's process started runs in the background. */
+function worksInBackground({ backgroundWork: work }: AgentSnapshot): boolean {
+  return work !== undefined && work.count > (work.heartbeatCount ?? 0);
 }
 
 /**
@@ -54,7 +61,9 @@ export interface AgentReopenerOptions {
   waiting: () => AgentToReopen[];
   /** Forgets the session of an agent that has no process, or that Paseo no longer has open. */
   forget: (agentId: string) => void;
-  starts: Pick<AgentStarts, "way" | "end">;
+  /** Notes that the agent's process has a session from before the plugin was loaded; false when it needs none now. */
+  hasOlder: (agentId: string) => boolean;
+  starts: Pick<AgentStarts, "way" | "end" | "silent" | "keepsOlder">;
   /** Makes sure the project has a session to give its agents, or none assigned any more. */
   ready: (projectId: string) => Promise<void>;
   now: () => number;
@@ -68,6 +77,8 @@ export class AgentReopener {
   private planned = false;
   /** Until when a project or an agent is left alone after a failure. */
   private readonly notBefore = new Map<string, number>();
+  /** The agents whose process may have stayed (`watch`), each with what cancels its next look. */
+  private readonly watched = new Map<string, () => void>();
 
   constructor(private readonly options: AgentReopenerOptions) {}
 
@@ -80,6 +91,36 @@ export class AgentReopener {
       this.planned = false;
       this.run();
     });
+  }
+
+  /**
+   * Paseo asked for the variables of a chat it has open. After the plugin was loaded again it does so before the chat's
+   * next message, and starts another process with them, but not while something runs in the background: then the chat
+   * goes on with its old one, whose session ended with the plugin's stop, and which the plugin knows nothing of. The
+   * proof is background work of an agent no process of which has asked: a new process has none before its question.
+   */
+  watch(agentId: string): void {
+    const { lifetime } = this.options;
+    this.watched.get(agentId)?.();
+    const cancel = lifetime.later(OLDER_LOOK_MS, () => {
+      this.watched.delete(agentId);
+      lifetime.background(() => this.look(agentId));
+    });
+    this.watched.set(agentId, cancel);
+  }
+
+  private async look(agentId: string): Promise<void> {
+    const { hasOlder, lifetime, starts } = this.options;
+    const paseo = this.options.paseo();
+    if (!paseo || !starts.silent(agentId)) return;
+    const read = await lifetime
+      .within(LOOK_MS, paseo.agents.ref(agentId).refresh(), { resolve: "late" as const })
+      .catch(() => "failed" as const);
+    if (!read || !starts.silent(agentId)) return;
+    if (typeof read === "string" || !worksInBackground(read.agent)) {
+      // Asked about again meanwhile, it has its next look.
+      if (!this.watched.has(agentId)) this.watch(agentId);
+    } else if (hasOlder(agentId)) starts.keepsOlder(agentId);
   }
 
   /**

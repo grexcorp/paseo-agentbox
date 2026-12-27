@@ -71,6 +71,10 @@ interface Held {
   ticket: string;
   /** The connections of the agent's processes that run: one, or more where its provider starts others beside it. */
   running: Set<Socket>;
+  /** A process has asked since the agent's last open: so one from before it is gone. */
+  asked: boolean;
+  /** Its process is from before the plugin was loaded, and only Paseo's reload of the chat ends it (`keepsOlder`). */
+  older: boolean;
 }
 
 export interface AgentStartsOptions {
@@ -105,10 +109,10 @@ export class AgentStarts {
     const at = await (this.listening ??= this.listen());
     if (at === null) return null;
     let held = this.agents.get(start.agentId);
-    if (held) held.start = start;
+    if (held) Object.assign(held, { start, asked: false, older: false });
     else {
       const ticket = createHmac("sha256", at.key).update(start.agentId).digest("hex");
-      held = { start, ticket, running: new Set() };
+      held = { start, ticket, running: new Set(), asked: false, older: false };
       this.agents.set(start.agentId, held);
       this.tickets.set(ticket, held);
     }
@@ -129,9 +133,21 @@ export class AgentStarts {
    */
   way(agentId: string): "asks" | "end" | "reload" {
     const held = this.agents.get(agentId);
-    if (!held) return "reload";
+    if (!held || held.older) return "reload";
     if (held.running.size === 0) return "asks";
     return held.start.startsAgain ? "end" : "reload";
+  }
+
+  /** Whether no process of the agent is known, nor any has asked since its last open: one may run that never will. */
+  silent(agentId: string): boolean {
+    const held = this.agents.get(agentId);
+    return held !== undefined && !held.asked && held.running.size === 0;
+  }
+
+  /** The agent goes on with a process from before the plugin was loaded, until another asks or the agent is opened anew. */
+  keepsOlder(agentId: string): void {
+    const held = this.agents.get(agentId);
+    if (held) held.older = true;
   }
 
   /** Ends the agent's process in its box and resolves once it and its starter are gone. */
@@ -218,6 +234,7 @@ export class AgentStarts {
       }
       held = this.tickets.get(ticket);
       const of = held;
+      if (of) Object.assign(of, { asked: true, older: false });
       const since = this.lifetime.time.now();
       this.lifetime.background(async () => {
         const answer = of ? await this.answer(of.start, by) : { refused: UNKNOWN_START };

@@ -775,7 +775,7 @@ export function panelRows(
   if (read.restartNeeded) {
     const { agents, waiting, terminals, reason } = read.restartNeeded;
     const ended = `${count(terminals, "terminal")} started with a session that has ended`;
-    // After *Revoke* the agents stay without access until someone reopens them.
+    // After *Revoke* the agents stay without access until someone reopens them, and so do chats with an older process.
     const byThemselves = agents > 0 && waiting === agents;
     const without = `${count(agents, "agent")} ${agents === 1 ? "has" : "have"} no access.`;
     rows.push({
@@ -794,7 +794,9 @@ export function panelRows(
         `Why: ${reason}.`,
         ...(byThemselves
           ? ["Reopen Agents doesn't wait: it interrupts a running step and ends what runs in the background."]
-          : []),
+          : agents > 0
+            ? ["Reopening also ends what runs in the background."]
+            : []),
         ...(agents > 0 && terminals > 0 ? [`${ended}.`] : []),
         ...(terminals > 0 ? ["Close the terminals that are still open and open them again."] : []),
       ],
