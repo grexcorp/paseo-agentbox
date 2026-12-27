@@ -47,6 +47,20 @@ The order of all open tickets across features stands in `.scratch/plan.md`; the 
   ticket at a time, also when the tickets touch different sections of it (owner, 2026-12-18).
 - Each ticket names the large shared files it changes in a `Große Dateien:` line (`keine` when it changes none).
 
+## When a step goes wrong
+
+A ticket whose work takes several steps, or waits for an answer from outside (Podman, Paseo, Infisical, a file, another
+app), has a section `## Wenn es schiefgeht` with one row per step, filled in before the first code:
+
+| Schritt | bricht danach ab | schlägt fehl | keine oder späte Antwort | zweite Aktion zugleich |
+| --- | --- | --- | --- | --- |
+
+Each cell says what the next run finds and what the user then sees and can do, or why the case cannot happen. "Unknown"
+is an answer of its own, never "no", "done" or "empty". A cell that names a user's way out gets a test.
+
+A ticket that decides what may leave a process, run on the host or be reached from a box lists what is allowed;
+everything else is refused.
+
 ## Backlog
 
 An open point that belongs to no feature (a review finding left unfixed that is a blocker or a fix by

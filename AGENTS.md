@@ -5,8 +5,8 @@ Paseo plugin "Agentbox".
 ## Read first
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): the commands (top of the file), upstream watch, releasing, UI design and texts,
-  and the known bug classes (one line per class, linking its file in [docs/classes/](docs/classes/)). Before a bug
-  fix, `grep '^# ' docs/classes/*.md` lists the classes; read the one that matches.
+  and the known bug classes (one line per class, linking its file in [docs/classes/](docs/classes/)). Before you
+  build or fix something, `grep '^# ' docs/classes/*.md` lists the classes; read each one the change can meet.
 - Before any change of a screen or its texts: "UI design" and "UI texts" in [CONTRIBUTING.md](CONTRIBUTING.md), then
   the Look invariants (L1 onward), which check them. A new rule of the look is written in both, in the pull request that
   brings it.
@@ -32,6 +32,8 @@ Paseo plugin "Agentbox".
 - The extra files in the root (`paseo-plugin.json`, `index.client.tsx`, `index.server.ts`, `OVERVIEW.md`) stay
   there: Paseo's plugin format wants them there. `CHANGELOG.md` stays there too: each release adds a section to it
   (CONTRIBUTING.md, "Releasing").
+- The stand-ins for Podman, systemd and Paseo pass what a real host refuses. After a block of work on boxes or box mode,
+  before more is built on it, ask the owner to try it on a real host, with a short list of what to do there.
 - No `dev` script: the plugin runs only inside the Paseo daemon and app, there is no server of its own to start.
   `npm run smoke` runs the server bundle with Paseo's loader against the fake Infisical.
 - Releasing stays a section of CONTRIBUTING.md, not a repo skill: three steps, read by maintainers too.
@@ -61,6 +63,9 @@ Paseo plugin "Agentbox".
 - One orchestrator, the IT manager, starts up to five ticket chats at once; parallel work means these chats, nothing
   else. No other chat coordinates building agents.
 - Each ticket chat builds its ticket itself, in its own fresh context (the way `/mattpocock-skills:implement` does).
+- Before the first code, fill in the table "Wenn es schiefgeht"
+  ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md), "When a step goes wrong"): in the ticket, or in
+  `tmp/<topic>/` for a wish without one.
 - Subagents run only for reviews in a fresh context, never to build. They start through the Agent tool; the Workflow
   tool is not used.
 - After building, a ticket chat starts both reviews at once, in parallel and in a fresh context: the built-in
@@ -88,7 +93,6 @@ Paseo plugin "Agentbox".
 - Ask the owner only through the question tool, never as plain text at the end of a turn: Paseo shows such a chat as
   finished, not as waiting.
 - Commit at every green intermediate state.
-- Near 150k context, write a handover note into `tmp/<ticket>/` and stop; a fresh chat continues from it.
 
 ## Agent skills
 
