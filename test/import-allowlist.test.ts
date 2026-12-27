@@ -700,6 +700,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "heldChange",
       "withDeviceValue",
     ],
+    "client/read-again.ts": ["STAYS_UNREAD"],
     "client/resources-view.ts": ["HostRead", "ShownHost", "resourcesPace", "withAnswer"],
     "client/sb-job-reads.ts": ["JobRead", "useJobStatus"],
     "client/sb-messages-view.ts": ["MessagesReads", "listenerPollMs", "serviceNames"],
@@ -793,7 +794,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "Settings",
       "sameProjectAllowed",
     ],
-    "client/hosts.ts": ["resourcesOf"],
+    "client/hosts.ts": ["inTime", "resourcesOf"],
   },
   screens: {
     "@getpaseo/plugin": ["PluginTheme"],

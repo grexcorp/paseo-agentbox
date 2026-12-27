@@ -49,15 +49,22 @@ export function readAgainHead({ disabled, hint, press }: Omit<ReadAgainView, "la
   return { label: LABEL, said, icon: "RotateCw", busy: reading, onPress: press };
 }
 
+/**
+ * The `meta` of a query that was never answered and whose screen goes on saying that it can't be read while it is read once
+ * more; any other says then that it is read, as its screen does.
+ */
+export const STAYS_UNREAD = { staysUnread: true } as const;
+
 /** The state of each shown query under `keys`, with the service list's answer for the one that holds it. */
 function shownReads(client: QueryClient, keys: readonly QueryKey[]) {
   return keys.flatMap((queryKey) =>
     client
       .getQueryCache()
       .findAll({ queryKey, type: "active" })
-      .map(({ state }) => ({
-        // One never answered stands as pending again while it is read once more: that it failed before is still so.
-        failed: state.status === "error" || (state.dataUpdatedAt === 0 && state.errorUpdateCount > 0),
+      .map(({ state, meta }) => ({
+        failed:
+          state.status === "error" ||
+          (meta?.staysUnread === true && state.dataUpdatedAt === 0 && state.errorUpdateCount > 0),
         answeredAt: state.dataUpdatedAt,
         catalog: queryKey === CATALOG_KEY ? (state.data as CatalogResult | undefined) : undefined,
       })),

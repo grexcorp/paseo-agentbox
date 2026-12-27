@@ -13,6 +13,7 @@ import {
   readAgainView,
   readCatalogAnew,
   readFailed,
+  STAYS_UNREAD,
 } from "../client/read-again";
 import { askAgainMs } from "../client/service-list";
 import type { CatalogResult } from "../shared/rpc";
@@ -125,6 +126,33 @@ test("Check Again is done once every answer is there, also one that failed, and 
   token.close();
   status.close();
   client.clear();
+});
+
+test("a query that failed and was never answered says that it is read while it is read once more, as its screen does, but where the screen goes on saying that it can't be", async () => {
+  for (const [meta, still] of [
+    [undefined, false],
+    [STAYS_UNREAD, true],
+  ] as const) {
+    const client = new QueryClient();
+    let fail = (_: Error) => {};
+    const queryKey = ["a"];
+    const observer = new QueryObserver(client, {
+      queryKey,
+      retry: false,
+      queryFn: () => new Promise<string>((_, reject) => (fail = reject)),
+      ...(meta ? { meta } : {}),
+    });
+    const close = observer.subscribe(() => undefined);
+    fail(new Error("no answer"));
+    await until(() => observer.getCurrentResult().isError, "the first read failed");
+    assert.equal(readFailed(client, [queryKey]), true);
+    const again = observer.refetch();
+    assert.equal(readFailed(client, [queryKey]), still);
+    fail(new Error("no answer"));
+    await again;
+    close();
+    client.clear();
+  }
 });
 
 test("the time said follows every answer, also the first one and one that brings the same as before", async () => {

@@ -19,11 +19,11 @@ interface Voice {
   openBoxes(): void;
 }
 
-/** How long another host may take to answer; the screen says then that it can't be read, and asks again. */
+/** How long a host may take to answer; the screen says then that it can't be read, and asks again. */
 const ANSWER_MS = 10_000;
 
 /** What `ask` answers; throws what it throws, or when it takes too long. */
-async function inTime<T>(ask: () => Promise<T>): Promise<T> {
+export async function inTime<T>(ask: () => Promise<T>): Promise<T> {
   let end: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, fail) => {
     end = setTimeout(() => fail(new Error("no answer in time")), ANSWER_MS);

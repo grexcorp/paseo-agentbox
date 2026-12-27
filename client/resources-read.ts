@@ -2,8 +2,9 @@ import { useQueries, useQueryClient, type QueryClient, type QueryObserverResult 
 import { useRpc } from "@getpaseo/plugin/client";
 import type { Resources } from "../shared/resources";
 import { resourcesRpc } from "../shared/rpc";
-import { resourcesOf } from "./hosts";
+import { inTime, resourcesOf } from "./hosts";
 import { resourcesKey } from "./keys";
+import { STAYS_UNREAD } from "./read-again";
 import { resourcesPace, withAnswer, type HostRead, type ShownHost } from "./resources-view";
 
 /** `before`: what was measured before the app lost the connection, for the bars once it is back. */
@@ -38,6 +39,7 @@ export function hostQuery(
     refetchIntervalInBackground: false,
     // The next read is the retry, and one that failed is said at once.
     retry: false,
+    meta: STAYS_UNREAD,
     // Gone with the screen, or with the choice of another host.
     gcTime: 0,
   };
@@ -64,7 +66,7 @@ export function useResources(hosts: readonly ShownHost[], seen: boolean): readon
   const queryClient = useQueryClient();
   return useQueries({
     queries: hosts.map((host) =>
-      hostQuery(queryClient, host, seen, () => (host.own ? getResources({}) : resourcesOf(host.id))),
+      hostQuery(queryClient, host, seen, () => (host.own ? inTime(() => getResources({})) : resourcesOf(host.id))),
     ),
   }).map(hostRead);
 }

@@ -47,7 +47,7 @@ function shownHost(client: QueryClient) {
       await until(() => !observer.getCurrentResult().isFetching, "the read before has ended");
       observer.setOptions({ ...options(), refetchInterval: false });
       const reading = observer.refetch();
-      const during = now();
+      const during = { ...now(), unread: readFailed(client, [query.queryKey]) };
       await reading;
       return { during, after: now() };
     },
@@ -63,12 +63,12 @@ test("B50: a host that stays silent goes on saying that it can't be read, also w
   t.after(host.close);
   const { queryKey } = hostQuery(client, { id: "srv-b", link: "on" }, true, async () => "missing");
   for (const failure of ["no answer in time", "no answer in time"]) {
-    const { after } = await host.read(new Error(failure));
+    const { during, after } = await host.read(new Error(failure));
+    assert.deepEqual([during.line, during.unread], [UNREAD, true], "asked again, it is no first read");
     assert.deepEqual([after.line, after.first], [UNREAD, false]);
     assert.deepEqual([oldestRead(client, [queryKey]), readFailed(client, [queryKey])], [null, true]);
   }
-  const { during, after } = await host.read(numbers(1_000));
-  assert.deepEqual([during.line, during.first], [UNREAD, false], "asked again, it is no first read");
+  const { after } = await host.read(numbers(1_000));
   assert.deepEqual([after.line, after.read.answers.length], [null, 1]);
   assert.equal(readFailed(client, [queryKey]), false);
 });
