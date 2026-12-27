@@ -1674,7 +1674,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   and starts nothing but the box's own `/usr/bin/tar` with fixed words (`pack`), which gets the names on its input.
   The request comes on its input with its length in front; the answer is one line of JSON. It ends by itself
   `PROGRAM_MS` after the request, however long Podman took to start it, Podman's run after `RUN_MS`, both within the time Paseo gives
-  a call. Nothing of a call goes on after its answer: a deletion has only a few calls (`AT_ONCE`) under way at any time, as those
+  a call; a request that does not come whole ends it as long after its start. Nothing of a call goes on after its answer: a deletion has only a few calls (`AT_ONCE`) under way at any time, as those
   that were begun still happen when the program ends. Each call is a run of its own, so a
   long transfer holds the box for no more than one part at a time (B32).
 - **Many entries go in calls of a set time.** A call deletes or moves entries of one folder in turn (`agentbox.files.entries`),
@@ -1689,7 +1689,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   else runs nothing, whether Paseo checked the input or not.
 - **No link is followed:** the folder a request names is its own real path, and a file is opened with `O_NOFOLLOW`
   and read only when it is a plain file. Rename, move and delete work on the link itself, a deleted folder's links go
-  without what they point to, and an archive holds a link as a link.
+  without what they point to, also one that takes a folder's place while it is deleted (each is held open and reached through that), and an archive holds a link as a link.
 - **Nothing takes another's place unasked.** A rename, a move, an archive and a new folder never replace anything: a file takes its
   name by a hard link, which fails where something is, and only where the kernel or the file system allows none it looks and then
   renames. What can't leave its folder is not left in both. A folder never goes into itself, and nothing leaves its place. An archive goes the way of an upload, which goes, part
@@ -1722,6 +1722,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: several entries are deleted or moved in one request, each on its own: what can't be stays and is named, and nothing takes another's place"
   - "B43: an entry that can't leave its folder is not left in both, and a folder that can't go whole is told apart from one that stayed"
   - "B43: a deletion whose time is over goes on with no more than the few calls under way, which the program's end waits for"
+  - "B43: a deletion never goes through a link that takes the place of a folder it is in"
   - "B43: a request that reaches the box when its time is over does nothing, and one that is late has only what is left"
   - "B43: a request for many entries that takes too long at one of them says how far it came, so the next begins with that one"
   - "B43: a request for many entries begins with none of them once its time is over, and says how far it came"

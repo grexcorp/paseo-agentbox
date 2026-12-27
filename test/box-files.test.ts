@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   symlinkSync,
   truncateSync,
   unlinkSync,
@@ -66,7 +67,8 @@ function program(raw: Buffer, limitMs = 15_000, holdOpen = false): Promise<strin
 }
 
 const framed = (request: object, data: Buffer = Buffer.alloc(0)) => {
-  const json = Buffer.from(JSON.stringify({ until: Date.now() + 15_000, ...request }), "utf8");
+  // Its end is far off but in the tests of it, so a slow start of the program takes none of its time.
+  const json = Buffer.from(JSON.stringify({ until: Date.now() + 3_600_000, ...request }), "utf8");
   return Buffer.concat([Buffer.from(`${json.length} ${data.length}\n`), json, data]);
 };
 
@@ -405,6 +407,21 @@ test("B43: a deletion whose time is over goes on with no more than the few calls
   await until(() => !existsSync(big), "the program, which goes on here, is done with it");
 });
 
+test("B43: a deletion never goes through a link that takes the place of a folder it is in", async () => {
+  const root = tempDir("av-files-");
+  const [big, shared] = [join(root, "p", "big"), join(root, "shared")];
+  for (const dir of [big, shared]) {
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 2_000; i++) writeFileSync(join(dir, `${i}`), "");
+  }
+  const answered = programIn(root).remove(["p"], "folder");
+  await until(() => readdirSync(big).length < 2_000, "the deletion is in the folder", { everyMs: 1 });
+  renameSync(big, join(root, "away"));
+  symlinkSync(shared, big);
+  await answered;
+  assert.equal(readdirSync(shared).length, 2_000);
+});
+
 test("B43: a request that reaches the box when its time is over does nothing, and one that is late has only what is left", async () => {
   const root = tempDir("av-files-");
   writeFileSync(join(root, "a"), "");
@@ -429,6 +446,11 @@ test("B43: a request that reaches the box when its time is over does nothing, an
   // Podman was long to start the program: the entry the app was told nothing of is still there.
   const raw = framed({ root, home: false, does: "remove", path: [], entries: [{ name: "a", kind: "file" }], until: 1 });
   assert.deepEqual(JSON.parse(await program(raw)), no("late"));
+  assert.deepEqual(readdirSync(root), ["a"]);
+  // Too little of it is left for an archive, which would have to be taken away again.
+  const files = programIn(root);
+  const packed = await files.entries("pack", [], { a: "file" }, { as: "a.tar.gz", until: Date.now() + 3_000 });
+  assert.deepEqual(packed, no("late"));
   assert.deepEqual(readdirSync(root), ["a"]);
 });
 

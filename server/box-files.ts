@@ -23,6 +23,7 @@ import {
   podmanBoxContainersArgv,
   podmanFilesArgv,
 } from "./podman-boxes";
+import { wallMs } from "./time";
 
 /*
  * The Files screen's part of the boxes (B43): lists, reads, writes and changes the files of one box. All of it happens
@@ -160,7 +161,7 @@ export class BoxFiles {
     if (root === null) return refused("noBox");
     this.options.used(box);
     // The box has the host's clock.
-    const until = Date.now() + PROGRAM_MS;
+    const until = wallMs() + PROGRAM_MS;
     const json = Buffer.from(JSON.stringify({ ...request, root, home: place === "home", until }), "utf8");
     const input = Buffer.concat([Buffer.from(`${json.length} ${data.length}\n`, "latin1"), json, data]);
     const limits: RunLimits = { timeoutMs: RUN_MS, maxBytes: ANSWER_BYTES, whenOver: "fail", stderr: false };

@@ -238,8 +238,24 @@ async function each(entries, { now, far }, one) {
   return far;
 }
 
-const SLASH = Buffer.from("/");
 const NOT_EMPTY = new Set(["ENOTEMPTY", "EEXIST"]);
+
+/**
+ * The folder at `path`, held open, and its entries with their names as they are, also those that are no text. Never one
+ * behind a link: its entries are reached through what is open (`in`), so it does not matter what stands at `path` later.
+ */
+async function openFolder(path) {
+  const handle = await open(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  const itself = `/proc/self/fd/${handle.fd}`;
+  try {
+    const entries = await readdir(itself, { withFileTypes: true, encoding: "buffer" });
+    return { entries, in: (name) => Buffer.concat([Buffer.from(`${itself}/`), name]), close: () => handle.close() };
+  } catch (error) {
+    await handle.close();
+    // One of its entries went while it was read, not the folder.
+    throw error?.code === "ENOENT" ? new Refusal("changed") : error;
+  }
+}
 
 /**
  * Removes the folder `folder` with all in it, a link itself, and goes on past what can't go. Answers whether all of it went.
@@ -250,7 +266,7 @@ async function removeFolder(folder) {
   let whole = true;
   let free = AT_ONCE;
   const waiting = [];
-  // The last to come goes first, so a folder that was read is finished before more are.
+  // The last to come goes first, so a folder that was read is finished before more are, and few are held open.
   const inTurn = async (call) => {
     if (free > 0) free--;
     else await new Promise((go) => waiting.push(go));
@@ -264,26 +280,25 @@ async function removeFolder(folder) {
       else free++;
     }
   };
-  const gone = async (at) => {
-    // Its names as they are, also those that are no text.
-    const read = () => readdir(at, { withFileTypes: true, encoding: "buffer" });
-    // An empty folder goes at once. Only one that is not empty is read, so no link that took its place meanwhile.
-    const held = await inTurn(() =>
-      rmdir(at).then(
+  const gone = async (path) => {
+    // An empty folder goes at once.
+    const opened = await inTurn(() =>
+      rmdir(path).then(
         () => null,
-        (error) => (NOT_EMPTY.has(error?.code) ? read() : Promise.reject(error)),
+        (error) => (NOT_EMPTY.has(error?.code) ? openFolder(path) : Promise.reject(error)),
       ),
     );
-    if (held === null) return;
+    if (opened === null) return;
     await Promise.all(
-      held.map((entry) => {
-        const inIt = Buffer.concat([at, SLASH, entry.name]);
+      opened.entries.map((entry) => {
+        const inIt = opened.in(entry.name);
         return entry.isDirectory() ? gone(inIt) : inTurn(() => unlink(inIt));
       }),
     );
-    await inTurn(() => rmdir(at));
+    await inTurn(opened.close);
+    await inTurn(() => rmdir(path));
   };
-  await gone(Buffer.from(folder));
+  await gone(folder);
   return whole;
 }
 
@@ -332,6 +347,7 @@ function whyNoTar(code, signal, said) {
  * `tar`, with fixed words, does it: the names go in on its input, and it packs a link as a link.
  */
 async function pack({ folder, entries, as, start, limitMs }) {
+  if (limitMs <= AFTER_TAR_MS) throw new Refusal("late");
   if ((await lstat(`${folder}/${as}`).catch(() => null)) !== null) throw new Refusal("exists");
   const beside = `${folder}/.agentbox-upload-${randomBytes(8).toString("hex")}`;
   const handle = await open(beside, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o666);
@@ -341,7 +357,7 @@ async function pack({ folder, entries, as, start, limitMs }) {
         cwd: folder,
         env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
         stdio: ["pipe", handle.fd, "pipe"],
-        timeout: Math.max(1, limitMs - AFTER_TAR_MS),
+        timeout: limitMs - AFTER_TAR_MS,
         killSignal: "SIGKILL",
       });
       let said = "";
