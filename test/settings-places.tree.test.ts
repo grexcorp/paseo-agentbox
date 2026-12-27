@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import type { z } from "zod";
+import { z } from "zod";
 import { boxGroupsSchema } from "../shared/box-groups";
 import { boxSettingsSchema } from "../shared/box-settings";
 import { claudeSettingsSchema } from "../shared/claude-settings";
@@ -89,13 +89,10 @@ const isSchema = (value: unknown): value is z.ZodType => typeof value === "objec
 
 /** The settings `schema` holds, those inside a list, a record or an object too, as `list.name`. */
 function settingsIn(schema: z.ZodType, at = ""): string[] {
-  const { shape, ...parts } = schema._zod.def as { shape?: Record<string, z.ZodType> } & Record<string, unknown>;
-  const own = Object.entries(shape ?? {}).flatMap(([name, value]) => [
-    `${at}${name}`,
-    ...settingsIn(value, `${at}${name}.`),
-  ]);
-  const inside = Object.values(parts).flat().filter(isSchema);
-  return [...new Set([...own, ...inside.flatMap((part) => settingsIn(part, at))])];
+  const shape: Record<string, z.ZodType> = schema instanceof z.ZodObject ? schema.shape : {};
+  const own = Object.entries(shape).flatMap(([name, value]) => [`${at}${name}`, ...settingsIn(value, `${at}${name}.`)]);
+  const inside: unknown[] = Object.values(schema._zod.def).flat();
+  return [...new Set([...own, ...inside.filter(isSchema).flatMap((part) => settingsIn(part, at))])];
 }
 
 /** The settings the first column of the section's table names, each in a row that says what goes there. */
