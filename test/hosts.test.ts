@@ -43,10 +43,14 @@ test("B50: a host is asked through the plugin the app runs for it, and no other 
   const [a, b] = [host("srv-a"), host("srv-b", { ...NUMBERS, at: 3_000 })];
   const ends = [a, b].map(({ speak }) => speak());
   t.after(() => ends.forEach((end) => end()));
-  assert.deepEqual([a.seen, b.seen], [[], []], "nothing is asked before somebody looks");
+  assert.deepEqual(
+    [a.seen, b.seen],
+    [["id"], ["id"]],
+    "each says once who it is; nothing else is asked before somebody looks",
+  );
   assert.deepEqual(await resourcesOf("srv-b"), { ...NUMBERS, at: 3_000 });
   assert.deepEqual(await resourcesOf("srv-b"), { ...NUMBERS, at: 3_000 });
-  assert.deepEqual([a.seen, b.seen], [["id"], ["id", ASKED, ASKED]], "each says once who it is");
+  assert.deepEqual([a.seen, b.seen], [["id"], ["id", ASKED, ASKED]]);
   await openBoxesOf("srv-b");
   assert.deepEqual([a.seen, b.seen.slice(3)], [["id"], ["open boxes"]]);
 });
@@ -92,21 +96,40 @@ test("B50: a host that does not say who it is keeps no other waiting, and is ask
   assert.deepEqual(await resourcesOf("srv-late"), NUMBERS);
 });
 
-test("B50: a host that says nothing, neither who it is nor its numbers, can't be read after 10 seconds, also where the plugin asked for isn't there", async (t) => {
+test("B50: a host that says nothing, neither who it is nor its numbers, can't be read after 10 seconds, and is asked anew", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  /** Lets what waits for nothing go on. */
+  const settled = () => new Promise(setImmediate);
   const [silent, b] = [host("srv-silent"), host("srv-b")];
   silent.state.names = () => new Promise(() => {});
   t.after(silent.speak());
   t.after(b.speak());
-  const asked = resourcesOf("srv-none");
-  t.mock.timers.tick(9_999);
+  // Also where the plugin asked for isn't there: the silent one may be it.
+  const asked = assert.rejects(resourcesOf("srv-none"), /no answer in time/);
   assert.deepEqual(await resourcesOf("srv-b"), NUMBERS, "one that is there waits for nobody");
-  t.mock.timers.tick(1);
-  await assert.rejects(asked, /no answer in time/);
-  b.client.rpc = () => new Promise<never>(() => {});
-  const numbers = resourcesOf("srv-b");
   t.mock.timers.tick(10_000);
-  await assert.rejects(numbers, /no answer in time/);
+  await asked;
+  silent.state.names = async () => "srv-silent";
+  assert.deepEqual(await resourcesOf("srv-silent"), NUMBERS);
+  assert.equal(await resourcesOf("srv-none"), "missing");
+  b.client.rpc = () => new Promise<never>(() => {});
+  const numbers = assert.rejects(resourcesOf("srv-b"), /no answer in time/);
+  await settled();
+  t.mock.timers.tick(10_000);
+  await numbers;
+});
+
+test("B50: a host whose connection dropped keeps no other from being told what it is, as it said who it is at its start", async (t) => {
+  const [gone, thrown] = [host("srv-gone"), host("srv-thrown")];
+  t.after(gone.speak());
+  gone.state.names = () => Promise.reject(new Error("offline"));
+  assert.equal(await resourcesOf("srv-without"), "missing");
+  // Asking may throw at once, where the app holds nothing for the host.
+  thrown.client.paseo.hosts.list = () => {
+    throw new Error("no client");
+  };
+  t.after(thrown.speak());
+  await assert.rejects(resourcesOf("srv-without"), /no client/);
 });
 
 test("B50: after the plugin was loaded anew for a host the one of before is asked no more, also when its end comes later", async (t) => {

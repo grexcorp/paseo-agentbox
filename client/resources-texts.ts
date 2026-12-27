@@ -42,7 +42,7 @@ export const RESOURCES_TEXTS = {
      * The app runs no plugin for that host that can be asked: not installed or turned off there, not allowed in this app,
      * of a version that can't be asked from another host yet, or only just starting.
      */
-    missing: "Agentbox can't be asked there: it may be off, older or not allowed in this app",
+    missing: "Agentbox may be missing there, off, older or not allowed in this app",
     version: "Another version of Agentbox runs there; update the older one",
   },
   /** For a screen reader, after a figure: what its bars show. */

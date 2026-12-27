@@ -113,12 +113,12 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   daemon over a Unix socket, so without `HOME` it fails for a uid without a passwd entry; in box mode `HOME` is
   `/nonexistent`, which it only needs as a text. A CLI that reads or writes a file in the home folder for these
   commands is a finding.
-- **Paseo, several hosts on one screen** (`client/hosts.ts`, `client/resources-read.ts`; invariant B50): the app runs a
+- **Paseo, several hosts on one screen** (`client/hosts.ts`, `client/host-projects.ts`; invariant B50): the app runs a
   plugin's client bundle once for each connected host, all in one JavaScript realm (`packages/app/src/plugins/evaluate.ts`,
   as of 0.22.4), and each run gets the calls of its own host alone, so the runs find each other at one symbol of
   `globalThis`; `useHosts` with its states, `getPaseoClient(id).projects.list()` for another host's project names, and
   `client.paseo.hosts.list()`, whose `self` tells a run its host. Were the runs kept apart, every other host would read
-  *Agentbox isn't on there, or is an older version*; should Paseo give a plugin its own calls on another host, they
+  *Agentbox may be missing there…*; should Paseo give a plugin its own calls on another host, they
   replace the symbol.
 - **Paseo, box overview and actions** (`server/box-command.ts`, `server/box-source.ts`, `server/box-actions.ts`,
   `client/boxes-screen.tsx`): the daemon's environment as the plugin server's `process.env`

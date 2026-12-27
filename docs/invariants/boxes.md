@@ -3,7 +3,7 @@
 Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`,
 `server/box-memory.ts`, `server/box-cgroup.ts`, `shared/box-memory.ts`, `server/box-idle.ts`, `shared/box-idle.ts`, `server/program-check.ts`,
 `server/box-ports.ts`, `shared/box-ports.ts`, `client/box-ports-view.ts`, `client/box-ports-read.ts`,
-`server/box-resources.ts`, `shared/resources.ts`, `client/resources-view.ts`, `client/resources-read.ts`, `client/resources-picture.tsx`, `client/resources-screen.tsx`, `client/resources-texts.ts`, `client/use-figure.tsx`
+`server/box-resources.ts`, `shared/resources.ts`, `client/resources-view.ts`, `client/resources-read.ts`, `client/resources-picture.tsx`, `client/resources-screen.tsx`, `client/resources-texts.ts`, `client/use-figure.tsx`, `client/hosts.ts`, `client/host-projects.ts`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
 image's build and a start's preparation. Behind it the box overview and the box actions run Podman, the built-in way
@@ -2091,8 +2091,9 @@ The opened row of a running box says for each preview address what listens at it
 With several hosts in the app the *Resources* screen shows every one of them, or one that is chosen, and the app asks each host itself: the plugin tells no host of another.
 
 - **Which.** At the top stands the choice of *All hosts*, as it is at first, or one of them; with one host in the app there is no choice. This one comes first, then those the app is connected with, then the others, each by name. When a chosen host is taken out of the app, all are shown again.
-- **How it is asked.** Paseo gives the plugin of a host only that host's calls. The app runs the plugin once for each connected host, in one JavaScript realm, and each says there how its host is asked (`client/hosts.ts`). It is asked nothing until a screen shows it, and as in B45 only while the screen is seen.
-- **Without a picture.** A host the app is not connected with says so and is asked nothing, this one too, also when it was measured before. One for which the app runs no plugin that can be asked says that it may be off there, older or not allowed in this app, and one whose answer has another form that another version runs there. An answer that has more than this version knows is read.
+- **How it is asked.** Paseo gives the plugin of a host only that host's calls. The app runs the plugin once for each connected host, in one JavaScript realm, and each says there how its host is asked (`client/hosts.ts`). That one asks for the host's ID at its start and for nothing else until a screen shows it, and as in B45 only while the screen is seen.
+- **Without a picture.** A host the app is not connected with says so and is asked nothing, this one too, also when it was measured before; once it is back its bars go on, with the gap.
+  One for which the app runs no plugin that can be asked says that it may be missing there, off, older or not allowed in this app, and one whose answer has another form that another version runs there. An answer that has more than this version knows is read.
   One that can't be read, or doesn't say who it is, keeps no other waiting. Either is given up after 10 seconds and asked again; while one has not said who it is, no other is said to have no plugin.
 - **Names.** Another host's boxes have its projects' titles, as Paseo lists them there, and the plain mark of a box. A press on one opens the *Boxes* tab of its host.
 
@@ -2102,7 +2103,11 @@ With several hosts in the app the *Resources* screen shows every one of them, or
   not there, was taken away or answers in another version's form says which; an error is one", "B50: a host that does not
   say who it is keeps no other waiting, and is asked again after an error", "B50: after the plugin was loaded anew for a
   host the one of before is asked no more, also when its end comes later", "B50: a host that says nothing, neither who it is
-  nor its numbers, can't be read after 10 seconds, also where the plugin asked for isn't there" (`test/hosts.test.ts`)
+  nor its numbers, can't be read after 10 seconds, and is asked anew", "B50: a host whose connection dropped keeps no other from
+  being told what it is, as it said who it is at its start" (`test/hosts.test.ts`)
+- "B50: a host that stays silent goes on saying that it can't be read, also while it is asked again, and the head says that
+  not everything was", "B50: a host the app lost is asked nothing and holds no numbers that would look like now's; once it is
+  back its bars go on" (`test/resources-read.test.ts`)
 - "B50: with one host in the app there is nothing to choose; with more all are shown, this one first, then the connected
   ones, each by name", "B50: a host without a picture says why: not connected, no plugin that can be asked, another
   version, or numbers that can't be read" (`test/resources.view.test.ts`)

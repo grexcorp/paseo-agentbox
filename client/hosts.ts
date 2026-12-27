@@ -22,6 +22,15 @@ interface Voice {
 /** How long another host may take to answer; the screen says then that it can't be read, and asks again. */
 const ANSWER_MS = 10_000;
 
+/** What `ask` answers; throws what it throws, or when it takes too long. */
+async function inTime<T>(ask: () => Promise<T>): Promise<T> {
+  let end: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, fail) => {
+    end = setTimeout(() => fail(new Error("no answer in time")), ANSWER_MS);
+  });
+  return Promise.race([ask(), late]).finally(() => clearTimeout(end));
+}
+
 const PLACE = Symbol.for("paseo-agentbox.hosts");
 const voices = (): Set<Voice> => ((globalThis as { [PLACE]?: Set<Voice> })[PLACE] ??= new Set());
 
@@ -31,21 +40,20 @@ const voices = (): Set<Voice> => ((globalThis as { [PLACE]?: Set<Voice> })[PLACE
  */
 export function speakForHost(client: Pick<PluginClientContext, "rpc" | "paseo">, openBoxes: () => void): () => void {
   let id: Promise<string> | null = null;
-  // Asked once somebody wants to know, and again after an error: Paseo tells a plugin its host only on its surfaces.
+  // Asked again after an error: Paseo tells a plugin its host only on its surfaces.
   const ask = () =>
-    client.paseo.hosts.list().then(
-      ({ self }) => self.serverId,
-      (error: unknown) => {
-        id = null;
-        throw error;
-      },
-    );
+    inTime(async () => (await client.paseo.hosts.list()).self.serverId).catch((error: unknown) => {
+      id = null;
+      throw error;
+    });
   const voice: Voice = {
     id: () => (id ??= ask()),
     resources: () => client.rpc(resourcesRpc, {}),
     openBoxes,
   };
   voices().add(voice);
+  // Asked at once, while the app is connected with it: one that says it only later might be any host by then.
+  voice.id().catch(() => undefined);
   return () => void voices().delete(voice);
 }
 
@@ -75,17 +83,10 @@ async function voiceOf(id: string): Promise<Voice | null> {
  * `version` when its answer is another version's. Throws what asking threw, or when the answer takes too long.
  */
 export async function resourcesOf(id: string): Promise<Resources | "missing" | "version"> {
-  let end: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, fail) => {
-    end = setTimeout(() => fail(new Error("no answer in time")), ANSWER_MS);
-  });
-  const asked = async () => {
-    const voice = await voiceOf(id);
-    if (voice === null) return "missing";
-    const answer = resourcesRpc.output.safeParse(await voice.resources());
-    return answer.success ? answer.data : "version";
-  };
-  return Promise.race([asked(), late]).finally(() => clearTimeout(end));
+  const voice = await voiceOf(id);
+  if (voice === null) return "missing";
+  const answer = resourcesRpc.output.safeParse(await inTime(() => voice.resources()));
+  return answer.success ? answer.data : "version";
 }
 
 /** Opens the Boxes tab of the host `id`; does nothing when the plugin is gone there. */

@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useHosts, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { useProjectsOf } from "./host-projects";
 import { openBoxesOf } from "./hosts";
 import { RESOURCES_KEY } from "./keys";
 import { List, Section } from "./list";
 import { useNav } from "./nav";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { ResourcesPicture } from "./resources-picture";
-import { useProjectsOf, useResources } from "./resources-read";
+import { useResources } from "./resources-read";
 import { RESOURCES_TEXTS } from "./resources-texts";
 import {
   BAR_MS,

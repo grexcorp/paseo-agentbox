@@ -409,6 +409,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "connections-sheet-reads.ts",
     "connections-state.ts",
     "dialog-write.ts",
+    "host-projects.ts",
     "hosts.ts",
     "keys.ts",
     "known.ts",
@@ -649,6 +650,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "QueryKey",
       "UseQueryResult",
       "notifyManager",
+      "QueryObserverResult",
       "useQueries",
       "useQuery",
       "useQueryClient",
@@ -1157,6 +1159,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "toDraft",
       "withEdit",
     ],
+    "client/host-projects.ts": ["useProjectsOf"],
     "client/hosts.ts": ["openBoxesOf"],
     "client/keys.ts": [
       "BOXES_KEY",
@@ -1224,7 +1227,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/remove-row.tsx": ["RemoveDialog", "RemoveRow"],
     "client/removed-projects.ts": ["goneProjects", "removedProjectsView"],
     "client/resources-picture.tsx": ["ResourcesPicture"],
-    "client/resources-read.ts": ["useProjectsOf", "useResources"],
+    "client/resources-read.ts": ["useResources"],
     "client/resources-texts.ts": ["RESOURCES_TEXTS"],
     "client/resources-view.ts": [
       "ALL_HOSTS",

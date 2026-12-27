@@ -56,7 +56,8 @@ function shownReads(client: QueryClient, keys: readonly QueryKey[]) {
       .getQueryCache()
       .findAll({ queryKey, type: "active" })
       .map(({ state }) => ({
-        failed: state.status === "error",
+        // One never answered stands as pending again while it is read once more: that it failed before is still so.
+        failed: state.status === "error" || (state.dataUpdatedAt === 0 && state.errorUpdateCount > 0),
         answeredAt: state.dataUpdatedAt,
         catalog: queryKey === CATALOG_KEY ? (state.data as CatalogResult | undefined) : undefined,
       })),

@@ -421,7 +421,7 @@ test("B50: a host without a picture says why: not connected, no plugin that can 
     [
       "on",
       { none: "missing" },
-      { text: "Agentbox can't be asked there: it may be off, older or not allowed in this app" },
+      { text: "Agentbox may be missing there, off, older or not allowed in this app" },
       false,
     ],
     ["on", { none: "version" }, { look: "Another version of Agentbox runs there; update the older one" }, false],
