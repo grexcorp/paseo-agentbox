@@ -307,28 +307,29 @@ test("a folder that is a link only while the files in it are opened leads to not
   mkdirSync(folder);
   writeFileSync(join(folder, "client-id"), CLIENT_ID);
   writeFileSync(join(folder, "client-secret"), "f".repeat(64));
-  // Each open meets the link, one after the other, and whoever looks at the path afterwards the folder.
+  // Both files are opened through one link, and neither open answers before the folder is back: whoever looks at the path
+  // afterwards never meets the link.
   const original = fsp.open;
-  let turn = Promise.resolve();
   let swaps = 0;
-  const swapping = (...args: Parameters<typeof original>) => {
+  let pair: { opened: number; back: PromiseWithResolvers<void> } | null = null;
+  const swapping = async (...args: Parameters<typeof original>) => {
     if (!String(args[0]).startsWith(folder)) return original(...args);
-    const opened = turn.then(async () => {
+    if (pair === null) {
       renameSync(folder, `${folder}-aside`);
       symlinkSync(dir, folder);
-      try {
-        return await original(...args);
-      } finally {
-        rmSync(folder);
-        renameSync(`${folder}-aside`, folder);
-        swaps++;
-      }
-    });
-    turn = opened.then(
-      () => undefined,
-      () => undefined,
-    );
-    return opened;
+      pair = { opened: 0, back: Promise.withResolvers<void>() };
+    }
+    const mine = pair;
+    const handle = await original(...args);
+    if (++mine.opened === 2) {
+      rmSync(folder);
+      renameSync(`${folder}-aside`, folder);
+      pair = null;
+      swaps++;
+      mine.back.resolve();
+    }
+    await mine.back.promise;
+    return handle;
   };
   (fsp as { open: unknown }).open = swapping;
   syncBuiltinESMExports();
@@ -341,7 +342,7 @@ test("a folder that is a link only while the files in it are opened leads to not
     clientIdFile: join(folder, "client-id"),
     clientSecretFile: join(folder, "client-secret"),
   });
-  await until(() => swaps >= 2, "both files are opened through the link");
+  await until(() => swaps > 0, "both files are opened through the link");
   await reads(h, /lies in the plugin's data folder/);
   assert.deepEqual(sent, []);
 });

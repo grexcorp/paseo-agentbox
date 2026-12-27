@@ -111,9 +111,9 @@ together; store them again" in the catalog, the status and the connection test, 
 pair has a file missing and cannot log in. A pair without a fingerprint is refused the same way: a save writes it first
 and a deletion removes it last, so the plugin never leaves such a pair: only a data folder changed by hand holds one.
 What a save cut off there left beside the files, the client secret in it, goes with the next save and with a deletion.
-Each file is written beside its place and is on the disk whole before it takes its name (`DataFolder.write`).
 The same holds for the proxy CA and its record: a CA file its record does not describe is not used after a restart, unless the record names it as the CA before the changed one.
 Then only the changed CA's file did not land: launches keep the one they had, and the changed one is fetched again at once and told as changed; a launch meanwhile waits for that fetch as for a first one.
+Each file, of a pair or alone, is written beside its place and is on the disk whole before it takes its name (`server/data-dir.ts`).
 
 **Test:**
 

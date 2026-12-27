@@ -278,8 +278,13 @@ test("a proxy that sends the request for its CA elsewhere hands out none", async
     asked.push(req.url ?? "");
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ certificate: CA_B }));
   });
-  const proxy = await at((req, res) => res.writeHead(307, { location: `${other}${req.url}` }).end());
+  let sentOn = 0;
+  const proxy = await at((req, res) => {
+    sentOn++;
+    res.writeHead(307, { location: `${other}${req.url}` }).end();
+  });
   await assert.rejects(fetchProxyCa(proxy));
+  assert.equal(sentOn, 1);
   assert.deepEqual(asked, []);
 });
 

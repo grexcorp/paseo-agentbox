@@ -52,6 +52,7 @@ beforeEach(() => {
   mock.calls = [];
   mock.delays = {};
   mock.failAll = null;
+  mock.failNext = null;
   mock.sessionError = null;
   mock.atSession = null;
   mock.loginEcho = false;
