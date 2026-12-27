@@ -619,8 +619,8 @@ export async function countReply(
  * Sends a counted reply into the thread's origin agent, through Paseo's queue for non-agent senders, which waits for
  * the running turn to end and never touches an open permission. An origin agent archived or gone meanwhile gets
  * nothing: the reply is dropped (`dropped` says why). Paseo answers only once it has opened an agent whose process it had
- * ended, so the send gets the time a create gets. One without an answer by then may still arrive, which is no refusal:
- * `send-unclear` tells the replying agent not to send it again.
+ * ended, so the send gets the time a create gets. One without an answer by then, or whose connection to Paseo was lost
+ * meanwhile, may still arrive, which is no refusal: `send-unclear` tells the replying agent not to send it again.
  */
 export async function sendReply(
   ctx: RequestContext,

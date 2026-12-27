@@ -172,7 +172,8 @@ async function message(
  * origin agent. Runs inside the sending project's queue: the record is read there, and only a holder placed in the
  * record's target project gets past its decision, so every reply on one thread runs in that one project's queue, one
  * after another. `done` marks the holder's work done once the reply was sent, dropped, or not confirmed (the agent is told
- * not to send it again): an answer Paseo refused reached nobody, and its agent has to stay open to give it again.
+ * not to send it again): an answer Paseo refused reached nobody, and its agent has to stay open, to give it again or, with
+ * no reply left, for the user to read.
  */
 async function reply(ctx: RequestContext, subject: RequestSubject, text: string, done: boolean): Promise<Answered> {
   const counted = await countReply(ctx);

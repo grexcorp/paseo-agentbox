@@ -667,7 +667,7 @@ export const detailText = {
   /** A discarded message agent whose thread record could not be removed before its archive. */
   recordNotRemoved: (agentId: string, error: unknown) =>
     logLine`thread record of agent ${outside(agentId)} not removed: ${failureOf(error)}`,
-  /** A last reply that went out but whose mark could not be written: it holds until the plugin starts again. */
+  /** A last reply sent, dropped or not confirmed, whose mark could not be written: it holds until the plugin starts again. */
   notMarkedDone: (error: unknown) => logLine`the end of the work not noted in the count: ${failureOf(error)}`,
   /** A reply whose origin agent is archived or gone: counted, answered 202, not sent. */
   discarded: (agentId: string, why: "archived" | "unknown") =>

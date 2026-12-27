@@ -57,7 +57,8 @@ or gone origin agent is counted and dropped.
 Its send gets the time a create gets (`paseoCreateMs`), as Paseo opens a closed origin agent before it answers.
 One without an answer by then, or whose connection to Paseo is lost meanwhile (`mayHaveWorked`), may still arrive, so it
 is not answered as refused (`send-unclear`, 504).
-A reply's `done` counts unless the reply was refused: then the agent stays open, to say it again.
+A reply's `done` counts unless the reply was refused: then the agent stays open, unless an earlier reply said it, and can
+say it again while it has replies left.
 
 **Test:**
 

@@ -230,7 +230,8 @@ A request needs the service token (`Authorization: Bearer …`, added by Agent V
 With *Archive when done* on for a route (off by default), the message tells the started agent to add `"done": true`
 to its last reply; once it has, its next completed turn archives it, so its process ends and it no longer keeps the
 target project's container busy. An agent that never says it is done stays open, and so does one whose turn failed
-or was canceled, or whose reply with `"done": true` was refused (one answered `504` counts, as it is not sent again).
+or was canceled, whose status is an error at the turn's end, or whose only reply with `"done": true` was refused (one
+answered `504` counts, as it is not sent again).
 This is decided when the turn ends, on the agent and the settings as they are then. An archived
 agent stays readable; opened again, it may still reply within the thread's limits.
 
