@@ -194,10 +194,35 @@ export function podmanProcessesArgv(name: string): PodmanArgv {
 }
 
 /**
+ * The program that reads what listens in a box, with its words. None holds a space: Podman's list of a box's programs
+ * joins the words with spaces, in box mode with one where there were several (`onlyIdles`).
+ */
+const PORTS_LOOK = [
+  "grep",
+  "-hs",
+  "-e",
+  "local_address",
+  "-e",
+  "[[:space:]]0A[[:space:]]",
+  "/proc/net/tcp",
+  "/proc/net/tcp6",
+];
+
+/**
+ * Reads what listens in the box from the kernel's lists of its sockets, as the box's user (`portsFrom` in
+ * `server/box-ports.ts`): the lines of those that listen (state `0A`), and each list's head, which tells an empty list
+ * from none. Pure.
+ */
+export function podmanPortsArgv(name: string): PodmanArgv {
+  return podman(["exec", `--user=${BOX_USER}`, "--workdir=/", containerName(name), ...PORTS_LOOK]);
+}
+
+/**
  * Whether the output of `podmanProcessesArgv` names nothing but what a box runs by itself: its first process, the
  * command that one names as given to it (`--init`: `<init> -- <entrypoint> <command>`, of which the node image's
  * entrypoint becomes the command; an own Containerfile may set another), and `sleep infinity`, the image's
- * (`BOX_CONTAINERFILE`). False for anything else, also a list that is none. Pure.
+ * (`BOX_CONTAINERFILE`). The plugin's own look at what listens there (`podmanPortsArgv`) is nothing either: it ends at
+ * once, and an open row in the app starts one every few seconds. False for anything else, also a list that is none. Pure.
  */
 export function onlyIdles(stdout: string): boolean {
   const [, ...lines] = stdout.trimEnd().split("\n");
@@ -205,7 +230,10 @@ export function onlyIdles(stdout: string): boolean {
   const first = entries.find((entry) => entry?.[1] === "1")?.[2] ?? "";
   // From its " -- " on, so only whole words given to it count.
   const given = first.slice(first.indexOf(" -- ") + 3);
-  const idle = (words: string) => words === "sleep infinity" || (first.includes(" -- ") && given.endsWith(` ${words}`));
+  const idle = (words: string) =>
+    words === "sleep infinity" ||
+    words === PORTS_LOOK.join(" ") ||
+    (first.includes(" -- ") && given.endsWith(` ${words}`));
   return entries.length > 0 && entries.every((entry) => entry !== null && (entry[1] === "1" || idle(entry[2] ?? "")));
 }
 

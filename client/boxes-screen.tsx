@@ -39,6 +39,7 @@ import {
 import { boxSent, useBoxList } from "./box-list";
 import { withKeepRunning } from "./box-idle-view";
 import { MemoryModal } from "./box-memory";
+import { useServers } from "./box-ports-read";
 import { BoxSettingsSection, useBoxSettings } from "./box-settings";
 import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import {
@@ -74,6 +75,7 @@ import {
 import { useClaudeStatus } from "./claude-screen";
 import { collapsedIn, setCollapsed } from "./collapsed";
 import { mutedTextColor } from "./colors";
+import { useCopy } from "./copy";
 import { useDialogWrite } from "./dialog-write";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY, statusKey } from "./keys";
 import { loaded } from "./known";
@@ -202,6 +204,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
   const folded = useDeviceSetting("collapsedGroups");
   const toast = useToast();
+  const copy = useCopy();
   const nav = useNav();
   const claudeStatus = useClaudeStatus();
   const { projects, refs } = useTabProjects(host.id);
@@ -376,6 +379,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     if (does.kind === "ask") return void ask(does.input);
     if (does.kind === "readGroups") return void readGroups();
     if (does.kind === "preview") return void showPreview(does.name, does.link);
+    if (does.kind === "copy") return copy(does.text, BOX_TEXTS.servers.copied, BOX_TEXTS.servers.notCopied);
     if (does.kind === "files") return nav.openFiles(does.name);
     if (does.kind === "snapshots") return nav.openSnapshots(does.name);
     if (does.kind === "keepRunning") return void changeSettings(withKeepRunning(does.name, does.keep));
@@ -583,8 +587,12 @@ interface Shared {
   now: number;
 }
 
-/** An opened row: its facts, for a project with its services and its Claude account, then what can be done with the box. */
-function Opened({ row, actions, ...shared }: Shared & { row: BoxRow; actions: readonly RowAction[] }) {
+/**
+ * An opened row: its facts, with what listens at a running box's previews, for a project with its services and its
+ * Claude account, then what can be done with the box.
+ */
+function Opened({ row: closed, actions, ...shared }: Shared & { row: BoxRow; actions: readonly RowAction[] }) {
+  const row = useServers(closed);
   return (
     <RowMore actions={actions} theme={shared.theme}>
       {row.projectId !== null ? (

@@ -372,6 +372,10 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     The container carries the port as the label `paseo-agentbox.preview-port`, and the tab shows `<base>:<port>/`
     as the box's preview address and opens it while the box runs; it opens no other `http` address than
     those of its boxes' previews ([Security](security.md)).
+    While the box runs, its opened row also says what listens at that port in the box (*Server*). The preview surely
+    shows a server that listens on the box's preview port on every address (`0.0.0.0`); one that listens there on the
+    box's `127.0.0.1` alone it may not reach, and the row calls that *Listens on localhost only*. Where nothing listens
+    at the first address, the row names the other ports on which something does (invariant B49).
   - **More previews.** With [*Preview addresses per box*](reference.md#the-boxes-setting) a box gets more than one
     address, to have several pages open at once. The daemon checks the number and reads it when it makes a container: at
     *Create Box*, at *Set Up Again* and at the start of a box that is missing. The first address stays `PREVIEW_URL`;
@@ -382,6 +386,22 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     older box. Where another program holds one of them, a new box gets other ports, while a box that has its port can't
     be made, with that port named; at *Set Up Again* it then stays as it was, with the previews it had (invariants B30
     and B39).
+  - **Previews over Tailscale.** To open previews on your phone or another computer in your tailnet, set
+    `AGENTBOX_PREVIEW_BASE` to `https://` and the host's full name there, such as `https://server-a.example.ts.net`, and
+    restart the daemon, which reads it at its start. Each box's opened row then has *Copy for Tailscale*, which copies
+    one [`tailscale serve`](https://tailscale.com/docs/reference/tailscale-cli/serve) for each of the box's addresses:
+
+    ```sh
+    tailscale serve --bg --https=27500 http://127.0.0.1:27500
+    ```
+
+    Run it in a terminal on the host, with `sudo` in front of each `tailscale` where your user is not Tailscale's
+    operator. In a tailnet not set up for HTTPS yet, it says where you turn that on; run it again if the preview doesn't
+    open afterwards. A box made before the change opens at the new address too, but names the old one in its own
+    `PREVIEW_URL` until *Set Up Again…*. A development server may refuse a host name it doesn't know: allow the name in
+    its settings. The plugin never runs the command, as it opens no port to the outside by itself. From then on who may reach
+    the host in your tailnet can open the preview, also after a restart of the host; `tailscale serve --https=27500 off`
+    ends it. After *Delete Box* with its chats a new box can get the same port, so end it then too.
   - **Memory.** A box may use up to 6 GB of memory, and as much swap again where the host has some, or what
     [*Memory per box*](reference.md#the-boxes-setting) or its own *Memory…* says; what such a limit is and is not stands
     in [Limits](limits.md). A box that runs gets a new number within seconds, without a restart. One that uses more than

@@ -7,6 +7,8 @@ export const STATUS_KEY = ["agentbox", "status"];
 export const statusKey = (projectId: string) => [...STATUS_KEY, projectId];
 export const CLAUDE_STATUS_KEY = ["agentbox", "claude-status"];
 export const BOXES_KEY = ["agentbox", "boxes"];
+/** What listens in a box, for its opened row in the Boxes tab. */
+export const boxPortsKey = (box: string | null) => ["agentbox", "box-ports", box];
 /** What the hosts and their running boxes use, for the Resources screen; `resourcesKey` is one host's. */
 export const RESOURCES_KEY = ["agentbox", "resources"];
 export const resourcesKey = (host: string) => [...RESOURCES_KEY, host];

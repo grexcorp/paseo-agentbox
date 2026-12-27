@@ -349,10 +349,10 @@ At the row's right end stands at most one button, for what comes next: *Create B
 for a stopped box, *Preview ↗* for one that runs and has a preview address, *Restart* for one that runs without a network, *Force Stop…* or *Force Restart…* where that action just found the box in use.
 
 A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
-project's, how to get the update, what it waits for, and when and why the last one failed, each preview address, that the box has another number of them than set now, how much memory the box may use, how many programs Linux ended as memory ran out since the box started, when it is stopped as [idle](setup.md#idle-boxes) or was, the state
+project's, how to get the update, what it waits for, and when and why the last one failed, each preview address and, while the box runs, what listens at its port there (*Server*, looked at anew every 10 seconds while the row stands open), that the box has another number of addresses than set now, how much memory the box may use, how many programs Linux ended as memory ran out since the box started, when it is stopped as [idle](setup.md#idle-boxes) or was, the state
 as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
 Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
-↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Files* for a box that runs
+↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Copy for Tailscale* where the preview base is a name in your tailnet ([Setup](setup.md#built-in-boxes)), *Files* for a box that runs
 ([The files of a box](#the-files-of-a-box)), *Snapshots* ([The snapshots of a box](#the-snapshots-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
 row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…* and *Delete
 Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
@@ -466,6 +466,9 @@ instead, never a clear.
 - `agentbox.setup.box-mode`, no input: starts [box mode's setup](setup.md#box-mode-set-up-from-the-app), or answers
   `{ ok: false, reason }` with `unavailable` or `failed`.
 
+- `agentbox.boxes.ports`, input `{ name }` and no other key: the ports something listens on in this running box, each with
+  whether only the box itself reaches it (`inside`), read anew for each call; null when the box can't be asked (invariant
+  B49).
 - `agentbox.resources`, no input: what the host and each running box use now, in numbers that only mean something
   beside those of another answer where they count up (every field: `shared/resources.ts`).
 

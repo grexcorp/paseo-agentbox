@@ -45,7 +45,7 @@ import {
 } from "../shared/box-actions";
 import { BOX_NAME_PATTERN, previewsOf } from "../shared/boxes";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
-import { boxActionRpc, boxesRpc, boxUpdateRpc, resourcesRpc } from "../shared/rpc";
+import { boxActionRpc, boxesRpc, boxPortsRpc, boxUpdateRpc, resourcesRpc } from "../shared/rpc";
 import { snapshotsDoRpc, snapshotsRpc } from "../shared/box-snapshots";
 import { refusalOf } from "../client/boxes-view";
 import {
@@ -1179,6 +1179,51 @@ test("B45: through the plugin, what the host and the running boxes use comes fro
     [],
   );
   assert.equal(resourcesRpc.input.safeParse({ name: "web" }).success, false, "it takes no input");
+  await stop();
+});
+
+test("B49: through the plugin, what listens in a box is read in it with the same words but for its name, and only when an app asks", async () => {
+  const dir = runDir();
+  writeFileSync(join(dir, "podman-ps.json"), JSON.stringify([container("web")]));
+  writeFileSync(
+    join(dir, "podman-ports"),
+    `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000:6B6C 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1 0 100 0 0 10 0
+   1: 0100007F:1435 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 2 1 0 100 0 0 10 0
+`,
+  );
+  const { h, stop, logs } = startPlugin(env(dir));
+  await h.rpc("agentbox.boxes", {});
+  const inBoxes = () => podmanRuns(dir).flatMap(({ argv }) => (argv[0] === "exec" ? [argv] : []));
+  assert.deepEqual(inBoxes(), [], "the list alone looks into no box");
+  assert.deepEqual(boxPortsRpc.output.parse(await h.rpc("agentbox.boxes.ports", { name: "web" })), {
+    ports: [
+      { port: 27500, inside: false },
+      { port: 5173, inside: true },
+    ],
+  });
+  const lists = ["/proc/net/tcp", "/proc/net/tcp6"];
+  assert.deepEqual(inBoxes(), [
+    [
+      "exec",
+      "--user=1000:1000",
+      "--workdir=/",
+      containerName("web"),
+      "grep",
+      "-hs",
+      "-e",
+      "local_address",
+      "-e",
+      "[[:space:]]0A[[:space:]]",
+      ...lists,
+    ],
+  ]);
+  for (const name of ["Web", "../web", "web x", "--all", ""])
+    assert.equal(boxPortsRpc.input.safeParse({ name }).success, false, name);
+  assert.deepEqual(
+    logs.filter((line) => line.includes("listens")),
+    [],
+  );
   await stop();
 });
 

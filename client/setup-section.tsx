@@ -1,7 +1,8 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl } from "@getpaseo/plugin/client";
-import { copyText, useToast } from "@getpaseo/plugin/client/ui";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { BOX_TEXTS } from "./boxes-texts";
+import { useCopy } from "./copy";
 import { List, RowMore, Section, type ListRow, type RowAction, type RowNote } from "./list";
 import { useNav } from "./nav";
 import type { ReadAgainView } from "./read-again";
@@ -35,11 +36,7 @@ export function SetupSection({
   const toast = useToast();
   const words = BOX_TEXTS.setup;
   const { report, rest } = view;
-  const copy = (text: string, copied: string, notCopied: string) =>
-    void copyText(text).then(
-      () => toast.show(copied),
-      () => toast.error(notCopied),
-    );
+  const copy = useCopy();
   const press = (does: SetupDoes) => {
     if (does.kind === "docs")
       return void openDocs(does.link, openExternalUrl)?.catch(() => toast.error(words.pageFailed));

@@ -4,6 +4,7 @@ import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box
 import { boxImageSchema } from "./box-image";
 import { idleStoppedSchema } from "./box-idle";
 import { boxMemoryViewSchema } from "./box-memory";
+import { boxPortsSchema } from "./box-ports";
 import { boxUpdateAnswerSchema, boxUpdateInputSchema, boxUpdatesSchema, boxWeeklySchema } from "./box-updates";
 import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
 import { cappedArray } from "./capped";
@@ -359,6 +360,16 @@ export const resourcesRpc = defineRpc({
   name: "agentbox.resources",
   input: z.object({}).strict(),
   output: resourcesSchema,
+});
+
+/**
+ * What listens in the box `name` right now (`shared/box-ports.ts`), for its opened row, which asks while it is open. Only
+ * reads. Never an error: `ports` is null for a box that can't be asked.
+ */
+export const boxPortsRpc = defineRpc({
+  name: "agentbox.boxes.ports",
+  input: z.object({ name: z.string().regex(BOX_NAME_PATTERN) }).strict(),
+  output: boxPortsSchema,
 });
 
 /**

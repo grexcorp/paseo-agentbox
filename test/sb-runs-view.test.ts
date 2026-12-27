@@ -1058,7 +1058,13 @@ test("what became of a write stands in the row it was asked for in: each write n
   assert.deepEqual(first("write"), ["key", "run.id", "look.key", "run.id", "row.id"]);
   assert.deepEqual([keyOf("runRow"), keyOf("goneRow")], [["run.id"], ["look.key"]]);
   assert.deepEqual(first("answered"), ["entry.run === null ? goneRow(entry.look, shared) : runRow(entry, shared)"]);
-  assert.deepEqual([first("toast.show"), first("toast.error")], [["RUNS_TEXTS.copied"], ["RUNS_TEXTS.notCopied"]]);
+  // The one toast is the copy's own (client/copy.ts): the screen has none of its own.
+  const copied = calls
+    .filter((call) => printed(call.expression) === "copyText")
+    .map((call) => call.arguments.map(printed));
+  assert.deepEqual(copied, [["RUNS_TEXTS.sentence", "RUNS_TEXTS.copied", "RUNS_TEXTS.notCopied"]]);
+  assert.deepEqual([first("toast.show"), first("toast.error")], [[], []]);
+  assert.equal(nodes.filter((node) => ts.isIdentifier(node) && node.text === "useToast").length, 0);
 });
 
 test("no line starts with a middle dot where it breaks: each dot is held to the words before it, in the heads, the rows and the facts of Scheduled runs and in the heads and rows of the threads", () => {

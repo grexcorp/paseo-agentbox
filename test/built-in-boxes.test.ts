@@ -62,6 +62,7 @@ import {
   onlyIdles,
   podmanBoxContainersArgv,
   podmanEndProgramsArgv,
+  podmanPortsArgv,
   PROGRAMS_END_MS,
   GIT_IDENTITY_SCRIPT,
   pastaTooOld,
@@ -1246,6 +1247,9 @@ test("B32: only a box's first process and its sleep are nothing that runs in it"
     // The node image's entrypoint stands before it and becomes the command.
     ["PID COMMAND\n1 /run/podman-init -- docker-entrypoint.sh tail -f /dev/null\n2 tail -f /dev/null\n", true],
     ["PID COMMAND\n1 /run/podman-init -- docker-entrypoint.sh tail -f /dev/null\n7 node x.js\n", false],
+    // The plugin's own look at what listens in the box, but no other `grep`.
+    [`${head}2           sleep infinity\n31          ${podmanPortsArgv("web").slice(4).join(" ")}\n`, true],
+    [`${head}2           sleep infinity\n31          grep -hs -e x /proc/net/tcp /proc/net/tcp6\n`, false],
     ["PID         COMMAND\n", false],
     ["", false],
   ] as const)
