@@ -497,8 +497,7 @@ test("B49: only where the preview base is a name in a tailnet does an opened row
   };
   const tailnet = "https://server-a.example.ts.net";
   const serve = (port: number) => `tailscale serve --bg --https=${port} http://127.0.0.1:${port}`;
-  const command = (r: BoxRow) =>
-    r.buttons.filter(({ label }) => label === "Copy Tailscale Command").map(({ act }) => act);
+  const command = (r: BoxRow) => r.buttons.filter(({ label }) => label === "Copy for Tailscale").map(({ act }) => act);
   assert.deepEqual(command(shop(tailnet)), [{ kind: "copy", text: serve(27500) }]);
   assert.deepEqual(
     command(shop(tailnet, { state: "exited", morePreviews: [`${tailnet}:27100/`, `${tailnet}:27101/`] })),

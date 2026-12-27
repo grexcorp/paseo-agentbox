@@ -210,7 +210,7 @@ export const BOX_TEXTS = {
     reading: "Checking…",
     unread: "Couldn't be checked",
     /** On a host whose preview base is its name in a tailnet: copies what makes the addresses answer there. */
-    tailscale: "Copy Tailscale Command",
+    tailscale: "Copy for Tailscale",
     tailscaleServe: (port: number) => `tailscale serve --bg --https=${port} http://127.0.0.1:${port}`,
     copied: "Command copied. Run it in a terminal on the computer Paseo runs on.",
     notCopied: "The command couldn't be copied.",

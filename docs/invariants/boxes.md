@@ -2066,7 +2066,7 @@ The opened row of a running box says for each preview address what listens at it
   The ports a preview can have come first, of all together at most 100 (`PORTS_MAX`). A port from 32768 on that only the box itself reaches is left out: Linux hands those out by itself.
   Whatever a box prints there, only the kernel's form counts, and what is no such list says nothing: *Couldn't be checked*. The log says why once for each box, until its list could be read again.
 - **Said.** *Listens on port …*, *Listens on localhost only …*, or *None on port … yet*. Where nothing listens at the first address, up to three other ports are named, those reached from outside first, as a server on another port is the usual reason.
-- **Tailscale.** Only where the preview base (B34) is `https://` and a name that ends in `.ts.net`, the row has *Copy Tailscale Command*: `tailscale serve` for the box's own ports. The plugin never runs it.
+- **Tailscale.** Only where the preview base (B34) is `https://` and a name that ends in `.ts.net`, the row has *Copy for Tailscale*: `tailscale serve` for the box's own ports. The plugin never runs it.
 
 **Test:**
 

@@ -388,7 +388,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     and B39).
   - **Previews over Tailscale.** To open previews on your phone or another computer in your tailnet, set
     `AGENTBOX_PREVIEW_BASE` to `https://` and the host's full name there, such as `https://server-a.example.ts.net`, and
-    restart the daemon, which reads it at its start. Each box's opened row then has *Copy Tailscale Command*, which copies
+    restart the daemon, which reads it at its start. Each box's opened row then has *Copy for Tailscale*, which copies
     one [`tailscale serve`](https://tailscale.com/docs/reference/tailscale-cli/serve) for each of the box's addresses:
 
     ```sh
