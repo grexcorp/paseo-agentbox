@@ -6,7 +6,10 @@
 // request.
 import { spawnSync } from "node:child_process";
 
-/** The exit codes: it went well; it did not; GitHub cannot be asked; still open when the time was up. */
+/**
+ * The exit codes: it went well; it did not; the command does not fit (no such pull request, another commit checked
+ * out); GitHub cannot be asked; still open when the time was up.
+ */
 export const CODES = { good: 0, bad: 1, usage: 2, noAnswer: 3, timeUp: 4 };
 
 const EVERY_MS = 60_000;
@@ -22,64 +25,85 @@ const QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner
     statusCheckRollup{contexts(first:100){nodes{... on CheckRun{name conclusion} ... on StatusContext{context state}}}}
   }}}}}}`;
 
-/** How the checks of `head` stand: null while they run or GitHub does not show that commit yet. */
-export function ciEnd(pr, head) {
+const short = (oid) => oid.slice(0, 7);
+const conflict = { code: CODES.bad, text: "it has a conflict with main", looks: 2 };
+
+/**
+ * How the checks of `head` stand: null while they run. `seen`: whether an earlier look showed the pull request at
+ * `head`; until then GitHub may still show the commit before the push. `looks` of an end, here and in `mergeEnd`: how
+ * many looks in a row must give it before it counts, for what GitHub also shows for a moment on the way.
+ */
+export function ciEnd(pr, head, seen = true) {
   const commit = pr.commits.nodes[0]?.commit;
-  if (pr.headRefOid !== head || commit?.oid !== head) return null;
+  if (pr.headRefOid !== head || commit?.oid !== head) {
+    const text = `it is at ${short(pr.headRefOid)}, checked out beside this script is ${short(head)}`;
+    return { code: CODES.usage, text, looks: seen || pr.state !== "OPEN" ? 1 : 4 };
+  }
   // A suite without a workflow run belongs to an app that may never report.
   const runs = commit.checkSuites.nodes.filter((suite) => suite.workflowRun);
-  if (runs.length === 0 || runs.some((suite) => suite.status !== "COMPLETED")) return null;
+  // GitHub starts no run for a pull request with a conflict.
+  if (runs.length === 0) return pr.mergeStateStatus === "DIRTY" ? conflict : null;
+  if (runs.some((suite) => suite.status !== "COMPLETED")) return null;
   const checks = commit.statusCheckRollup?.contexts.nodes ?? [];
   const red = checks.filter((check) => FAILED.has(check.conclusion ?? check.state)).map((c) => c.name ?? c.context);
   const where = runs.map((suite) => suite.workflowRun.url).join(" ");
   if (checks.length === 0) return { code: CODES.bad, text: `no check ran: ${where}` };
   if (red.length > 0) return { code: CODES.bad, text: `red: ${red.join(", ")}: ${where}` };
-  return { code: CODES.good, text: `green: ${checks.length} checks of ${head.slice(0, 7)}` };
+  return { code: CODES.good, text: `green: ${checks.length} checks of ${short(head)}` };
 }
 
-/**
- * How the merge ended: null while the pull request is in the queue or waits for its checks to enter it, `"out"` when
- * it is in neither (just merged, not in yet, or dropped: the next look tells).
- */
+/** How the merge ended: null while the pull request is in the queue or waits for its checks to enter it. */
 export function mergeEnd(pr) {
   if (pr.state === "MERGED") return { code: CODES.good, text: "merged" };
   if (pr.state === "CLOSED") return { code: CODES.bad, text: "closed without a merge" };
   if (pr.isInMergeQueue) return null;
-  if (!pr.autoMergeRequest) return "out";
-  const ci = ciEnd(pr, pr.headRefOid);
-  return ci?.code === CODES.bad ? ci : null;
+  if (pr.mergeStateStatus === "DIRTY") return conflict;
+  if (pr.autoMergeRequest) {
+    const ci = ciEnd(pr, pr.headRefOid);
+    return ci?.code === CODES.bad ? ci : null;
+  }
+  // Just merged, not in the queue yet, or dropped from it: the next look tells.
+  return { code: CODES.bad, text: "not in the merge queue and not merged", looks: 2, dropped: true };
 }
+
+/** What `ask` throws when GitHub did answer, and asking again would change nothing. */
+export class NoPullRequest extends Error {}
 
 /** Asks with `ask` until `what` ("ci" or "merge") has ended: its code and one line. */
 export async function wait({ what, head, ask, sleep, now }) {
   const start = now();
   let lost = 0;
-  let out = 0;
+  let seen = false;
+  let last = null;
+  let looks = 0;
   for (;;) {
     let pr;
     try {
       pr = await ask();
       lost = 0;
     } catch (error) {
+      if (error instanceof NoPullRequest) return { code: CODES.usage, text: error.message };
       if (++lost >= LOST) return { code: CODES.noAnswer, text: `GitHub cannot be asked: ${error.message}` };
     }
     if (pr) {
-      const end = what === "ci" && pr.state === "OPEN" ? ciEnd(pr, head) : mergeEnd(pr);
-      out = end === "out" ? out + 1 : 0;
-      if (out > 1) {
-        const why = pr.mergeStateStatus === "DIRTY" ? "it has a conflict with main" : "see the queue's last run";
-        return { code: CODES.bad, text: `not in the merge queue and not merged: ${why}`, dropped: true };
-      }
-      if (end && end !== "out") return end;
+      const end = what === "ci" ? ciEnd(pr, head, seen) : mergeEnd(pr);
+      seen ||= pr.headRefOid === head;
+      looks = end && end.text === last ? looks + 1 : 1;
+      last = end?.text ?? null;
+      if (end && looks >= (end.looks ?? 1)) return end;
     }
     if (now() - start >= LIMIT_MS) return { code: CODES.timeUp, text: "still open when the time was up" };
     await sleep(EVERY_MS);
   }
 }
 
-/** The stdout of a program that ended well; throws with what it said else. */
+/** The stdout of a program that ended well, run in this script's checkout; throws with what it said else. */
 function output(program, args) {
-  const { status, error, stdout, stderr } = spawnSync(program, args, { encoding: "utf8", timeout: 60_000 });
+  const { status, error, stdout, stderr } = spawnSync(program, args, {
+    cwd: import.meta.dirname,
+    encoding: "utf8",
+    timeout: 60_000,
+  });
   if (error) throw error;
   if (status !== 0) throw new Error(stderr.trim() || `${program} exited with ${status}`);
   return stdout;
@@ -87,9 +111,12 @@ function output(program, args) {
 
 function askGitHub(number) {
   const args = ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}", "-F", `number=${number}`];
-  const pr = JSON.parse(output("gh", [...args, "-f", `query=${QUERY}`])).data.repository.pullRequest;
-  if (!pr) throw new Error(`no pull request ${number}`);
-  return pr;
+  try {
+    return JSON.parse(output("gh", [...args, "-f", `query=${QUERY}`])).data.repository.pullRequest;
+  } catch (error) {
+    if (/Could not resolve to a PullRequest/.test(error.message)) throw new NoPullRequest("no such pull request");
+    throw error;
+  }
 }
 
 /** The queue's last run of the pull request, as one line. */
@@ -105,14 +132,20 @@ if (import.meta.main) {
     console.error("usage: node scripts/wait-pr.mjs ci|merge <pull request number>");
     process.exit(CODES.usage);
   }
-  const { code, text, dropped } = await wait({
-    what,
-    head: output("git", ["rev-parse", "HEAD"]).trim(),
-    ask: () => askGitHub(number),
-    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
-    now: Date.now,
-  });
-  console.log(`#${number} ${text}`);
-  if (dropped) console.log(lastQueueRun(number));
-  process.exitCode = code;
+  // Set first, so an error on the way never ends as "red": Node's own code for it is 1.
+  process.exitCode = CODES.noAnswer;
+  try {
+    const { code, text, dropped } = await wait({
+      what,
+      head: what === "ci" ? output("git", ["rev-parse", "HEAD"]).trim() : "",
+      ask: () => askGitHub(number),
+      sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+      now: Date.now,
+    });
+    process.exitCode = code;
+    console.log(`#${number} ${text}`);
+    if (dropped) console.log(lastQueueRun(number));
+  } catch (error) {
+    console.error(error.message);
+  }
 }

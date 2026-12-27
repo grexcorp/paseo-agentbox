@@ -23,10 +23,12 @@ export interface PullRequest {
 export interface End {
   code: number;
   text: string;
+  looks?: number;
   dropped?: boolean;
 }
-export function ciEnd(pr: PullRequest, head: string): End | null;
-export function mergeEnd(pr: PullRequest): End | "out" | null;
+export class NoPullRequest extends Error {}
+export function ciEnd(pr: PullRequest, head: string, seen?: boolean): End | null;
+export function mergeEnd(pr: PullRequest): End | null;
 export function wait(options: {
   what: "ci" | "merge";
   head: string;

@@ -2,7 +2,7 @@
 // that every wait ends.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CODES, wait, type PullRequest } from "../scripts/wait-pr.mjs";
+import { CODES, NoPullRequest, wait, type PullRequest } from "../scripts/wait-pr.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -99,6 +99,36 @@ test("a pull request the queue dropped, one closed, and one whose checks are red
   const auto = { autoMergeRequest: { enabledAt: "2026-01-01T00:00:00Z" } };
   const red = await waitOn("merge", [open("IN_PROGRESS", [GREEN], auto), open("COMPLETED", [RED], auto)]);
   assert.match(red.text, /^red: test-costs/);
+});
+
+test("the checks of another commit than the one checked out are never the answer: a merged pull request, one that never gets the commit, one pushed to meanwhile", async () => {
+  const merged = await waitOn("ci", [open("COMPLETED", [GREEN], { state: "MERGED" }, OLD)]);
+  assert.deepEqual([merged.code, merged.asked], [CODES.usage, 1]);
+  assert.match(merged.text, /at bbbbbbb, .* aaaaaaa/);
+  const never = await waitOn("ci", [open("COMPLETED", [GREEN], {}, OLD)]);
+  assert.deepEqual([never.code, never.asked], [CODES.usage, 4]);
+  const pushed = await waitOn("ci", [open("IN_PROGRESS", [RUNNING]), open("COMPLETED", [GREEN], {}, OLD)]);
+  assert.deepEqual([pushed.code, pushed.asked], [CODES.usage, 2]);
+  assert.equal((await waitOn("ci", [open("COMPLETED", [GREEN], { state: "MERGED" })])).code, CODES.good);
+});
+
+test("a conflict with main ends both waits, as no run starts and no merge follows, but not at the first look", async () => {
+  const auto = { autoMergeRequest: { enabledAt: "2026-01-01T00:00:00Z" } };
+  const dirty = { mergeStateStatus: "DIRTY" };
+  for (const end of [
+    await waitOn("ci", [open(null, [], dirty)]),
+    await waitOn("merge", [open("COMPLETED", [GREEN], { ...auto, ...dirty })]),
+  ]) {
+    assert.deepEqual([end.code, end.asked], [CODES.bad, 2]);
+    assert.match(end.text, /conflict with main/);
+  }
+  const passing = await waitOn("ci", [open(null, [], dirty), open("COMPLETED", [GREEN])]);
+  assert.equal(passing.code, CODES.good);
+});
+
+test("a number without a pull request ends the wait at once", async () => {
+  const end = await waitOn("ci", [new NoPullRequest("no such pull request")]);
+  assert.deepEqual([end.code, end.asked], [CODES.usage, 1]);
 });
 
 test("a lost connection does not end the wait, GitHub out of reach for good and a run that never ends do", async () => {
