@@ -38,11 +38,14 @@ check made there: so a start can tell the checks of another address on disk, als
 
 A move whose agent cannot be opened again or told to go on is still logged, as not continued; the record holds no text
 of the agent.
+A project's name is kept with its first 200 characters (`PROJECT_NAME_KEPT`), its ID with up to 4096, as long as a path
+can be: so a long name leaves the tab readable, and a long ID keeps a waiting agent across a restart.
 No text of an agent is kept or shown, neither its error text nor a prompt.
 
 **Test:**
 
 - "C2: an agent that cannot be opened again or told to go on is listed as not continued; the record holds no text of it"
+- "a project's long name or ID keeps the tab readable after a move, and its waiting agent across a restart"
 
 ### C3
 
@@ -76,14 +79,24 @@ room for one that *Needs a look*: one rule decides both (`hasRoom` in `shared/cl
 ### C5
 
 An agent is moved only with automatic switching on, only off an account at its limit, at most once in 30 minutes, and
-never to the account it is on. It is moved, and a new agent is given an account, in the recommendation's order (C4):
-an account with room before one running low.
+never to the account it is on. Without an account to move to it waits (C7), also within the 30 minutes; a waiting agent
+goes on with another account than its own only after them, by a look every ten minutes.
+Before that is decided, and before an agent opens on an account at its limit, each account it may get whose last check is
+over nine minutes old is checked, general and with its model.
+It is moved, and a new agent is given an account, in the recommendation's order (C4): an account with room before one
+running low.
 
 **Test:**
 
 - "C5: a switch only with automatic switching on, only off a full account, at most once per cooldown, never to the same
   account"
 - "C5: a failed turn at the limit moves the agent, opens it again and tells it to go on; not again within the cooldown"
+- "C5: a waiting agent moved in the last 30 minutes goes on with its own account, and with another only after them"
+  (`test/claude.model.test.ts`)
+- "C5: a waiting agent moved in the last 30 minutes is not moved to another account with room; it is once they are over,
+  also with the timed checks off"
+- "with the timed checks off, an account checked long ago is checked again before an agent at its limit is left waiting,
+  or opens on a full account"
 - "a switch passes over no account with room for one running low"
 - "an open passes over no account with room for one running low"
 
@@ -117,14 +130,21 @@ someone writing to it, also in the log (as Paseo 0.21.6 runs agent.turn.before f
 `turn-before-send-answers`; a hook that comes only after finds no wait left to end and says nothing).
 Writing to it (also while the failed turn is still handled) or archiving it ends the wait, also before the plugin has
 read its files after a start (`endWait` waits for that read, which would otherwise put the wait back).
+Of what happened while the plugin was off no hook tells, so before an agent goes on Paseo's snapshot of it is read
+(`endedUnseen`): archived, no longer there, or with a user's message since the wait began, it is taken off the list;
+unread, it goes on waiting until the next look, ten minutes later at most.
 A write of the waiting list that failed is made again every few seconds (`WAITING_AGAIN_MS`) until one works, and once
 more at the plugin's stop (`ClaudeStore.idle`), so the next start does not tell an agent again that was told already.
-One gap stays: when the process ends before a write works again, within those seconds or on a disk that is still full, that agent gets `Continue.` once more.
+One gap stays: when the process ends before a write works again, within those seconds or on a disk that is still full,
+that agent gets `Continue.` once more, unless Paseo recorded the first one by then.
 
 **Test:**
 
 - "C7: an agent left waiting with every account full goes on once an account has room, also after a restart"
 - "C7: after a restart, a waiting agent goes on at the first hook of any kind, not only an agent's"
+- "C7: an agent whose accounts are all full within 30 minutes of its move waits, and goes on after a reset"
+- "C7: a waiting agent archived, deleted or written to while the plugin was off is not opened again nor told to go on; one
+  Paseo can't read then goes on waiting"
 - "C7: a waiting agent goes on also when the checks no longer say until when the accounts are at their limit, as after a
   change of the gateway address, with the timed checks off"
 - "C7: with the timed checks off no round is made for an account a waiting agent can't get, nor while the checks say until
@@ -159,8 +179,9 @@ One gap stays: when the process ends before a write works again, within those se
 
 ### C8
 
-A limit ends with the reset that was ahead when the check found it; a check whose limit has ended says nothing until the
-account is checked again: 30 seconds after the reset, in the next round, or before an agent opens on it.
+A limit ends with the reset that was ahead when the check found it, or ten minutes after the check when the refusing
+window's reset was past by then (the host's clock runs ahead), never with another window's reset; a check whose limit has
+ended says nothing until the account is checked again: 30 seconds after the reset, in the next round, or before an agent opens on it.
 A check that failed (no answer, an error other than a refusal) neither ends nor hides a limit found before it, however
 many follow: one rule for the general checks and those with an agent's model (`limitChecks` in
 `shared/claude-model.ts`), and the checks kept, general or with a model, always hold the newest one that told the limit
@@ -188,6 +209,8 @@ For a model, once its limit has ended, the account has no room for that model un
 - "C8: an account at its limit whose newest check failed long ago shows the limit alone, as without the limit"
   (`test/claude.view.test.ts`)
 - "C8: a refusal ends with the reset that was ahead at the check, not with a later one"
+- "a refusal whose reset is past by this host's clock holds for ten minutes, whatever other windows' resets are ahead:
+  the account has no room" (`test/claude.model.test.ts`)
 - "C8: a limit that ended since the last check is no longer known: the account counts as unchecked until checked again"
 - "C8: a full account is checked again just after its reset, and a waiting agent goes on then"
 - "C8: an agent opening after its account's reset, before the next round, gets a fresh check first"
@@ -264,9 +287,16 @@ every round checks every account, also one at its limit, and with the model of e
 restart.
 A close or an archive of the agent ends its move, also one that comes after a restart before the plugin has read its
 files (the move is taken off once that read is over, which would otherwise put it back).
+While it holds it outlives another account chosen in the settings, so with switching off the notification at the limit
+says to close the agent and open it again, which ends it; and an open that moves the agent on names the account it
+leaves, not the project's.
 
 **Test:**
 
+- "a moved agent at the limit with switching off is told a way that reaches it: its move outlives another account chosen
+  under Settings"
+- "a moved agent that opens while its new account is full: the notification, the list and the log name the account it
+  leaves"
 - "C11: a move ends once the account it left has room again by a check, not only at the reset it named"
 - "C11: a full account is checked in every round, and a move ends once the account left has room again"
 - "C11: after a restart, a move made at a model's own limit ends once a round's check with that model finds room on the
