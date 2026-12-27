@@ -120,7 +120,9 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
   await until(() => existsSync(socket), "the Podman service's socket", { timeoutMs: 30_000, everyMs: 100 });
   const env = { ...process.env, CONTAINER_HOST: `unix://${socket}` };
   const remote = (request: object, part: Buffer = Buffer.alloc(0)) => {
-    const json = Buffer.from(JSON.stringify({ root: project, home: false, path: ["remote"], ...request }));
+    // As the plugin's own requests are: with the time its answer is waited for.
+    const always = { root: project, home: false, path: ["remote"], until: Date.now() + 15_000 };
+    const json = Buffer.from(JSON.stringify({ ...always, ...request }));
     const input = Buffer.concat([Buffer.from(`${json.length} ${part.length}\n`), json, part]);
     const limits = { env, input, timeout: 60_000, maxBuffer: 1 << 24 };
     const r = spawnSync("podman", [...podmanFilesArgv(NAME, 15_000)], limits);
