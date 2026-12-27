@@ -657,7 +657,7 @@ list is asked for again until Infisical has answered, also while the one from be
 answer, `useCatalog` in `client/service-list.ts`); a read that failed just before is that answer, so the asking ends.
 A list read with other settings than those saved now counts as none there (`listFor`; the plugin's answer names them, `readWith`),
 as after a save in another open app, of which this one hears only by the settings: it says neither *Connected* nor which
-address failed, but *Checking*, and is asked for again until it was read with those. A screen that shows or offers its
+address failed, but *Checking* (or what those saved now lack), and is asked for again until it was read with those. A screen that shows or offers its
 services (Messages, Connections, the projects on the Agent Vault tab, a workspace's panel) counts it as still being read
 then (`useServices` in `client/services.ts`). On the Overview, settings that can't be read are not told as missing: the Agent Vault row
 says so when the plugin started with them (one that runs goes on with

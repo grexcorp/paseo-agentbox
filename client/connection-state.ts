@@ -437,13 +437,14 @@ function areSaved(some: Readonly<Record<string, unknown>>, settings: Settings): 
 }
 
 /**
- * The service list as it holds for `settings`, the settings saved now: none once the plugin read it with others or had
- * nothing to read it with, while those saved now lack nothing. So it is right after a save, also one in another app,
- * which this one hears of only by the settings; `useCatalog` asks until the plugin read it with those.
+ * The service list as it holds for `settings`, the settings saved now: none once the plugin read it with others, or says
+ * that something is missing while nothing is in those saved now, or the other way round. So it is right after a save, also
+ * one in another app, which this one hears of only by the settings; `useCatalog` asks until the plugin read it with those.
  */
 export function listFor(cat: CatalogResult | undefined, settings: Settings | null): CatalogResult | undefined {
-  if (cat === undefined || settings === null || connectionProblems(settings).length > 0) return cat;
-  return cat.configProblems.length === 0 && areSaved(cat.readWith ?? {}, settings) ? cat : undefined;
+  if (cat === undefined || settings === null) return cat;
+  const lacks = connectionProblems(settings).length > 0;
+  return cat.configProblems.length > 0 === lacks && areSaved(cat.readWith ?? {}, settings) ? cat : undefined;
 }
 
 /** Whether the last test, as it holds for `settings`, failed. */

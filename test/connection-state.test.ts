@@ -266,8 +266,20 @@ test("L25: after a save in another app, a service list the plugin read with the 
     assert.deepEqual(listNow({ state: "read", value: cat }, saved), { state: "read", value: cat });
   }
   for (const cat of [{ state: "reading" }, { state: "failed" }] as const) assert.deepEqual(listNow(cat, moved), cat);
-  // Something is missing in what is saved now: the tab asks for it, and no list helps.
-  assert.equal(askAgainMs(connected, { ...SET_UP, proxyUrl: "" }), false);
+  // Something is missing in what is saved now: the tab asks for it whatever the list says. The list from before counts as
+  // none there too, until the plugin's own says that something is missing.
+  const noProxy: Settings = { ...SET_UP, proxyUrl: "" };
+  const wrongGit: Settings = { ...SET_UP, gitUrls: ["ftp://git.example/"] };
+  for (const [before, saved, since] of [
+    [connected, noProxy, nothingSetUp],
+    [connected, wrongGit, gitWrong],
+  ] as const) {
+    assert.equal(connectionState(before, null, null, saved).label, "Not set up yet");
+    assert.equal(typeof askAgainMs(before, saved), "number");
+    assert.deepEqual(listNow({ state: "read", value: before }, saved), { state: "reading" });
+    assert.equal(askAgainMs(since, saved), false);
+    assert.deepEqual(listNow({ state: "read", value: since }, saved), { state: "read", value: since });
+  }
   // A screen that has not read the saved settings goes by the list's own word.
   assert.equal(connectionState(connected, null, null, null).label, "Connected");
   assert.equal(askAgainMs(connected, null), false);
