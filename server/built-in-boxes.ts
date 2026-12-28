@@ -2000,11 +2000,14 @@ export class BuiltInBoxes {
    */
   private async oneContainer(name: string, swap: BoxSwap, left: Deadline): Promise<Left | BoxOutcome> {
     const { command, data, log } = this.options;
-    let goes: "box" | "both" | BoxOutcome = "both";
+    let goes: "box" | "both" = "both";
     if (swap.deletes && (await creationMark(boxStateFolder(data, name))) !== "none") {
       // Podman may still be at it, without the plugin that asked for it: a container it is about to remove is none to keep.
-      goes = await this.whatGoes(name, left);
-      const rm = typeof goes === "string" ? await this.step("rm", podmanRmArgv(name, goes), left) : goes;
+      const told = await this.whatGoes(name, left);
+      // Without an answer nothing was removed, nor refused: the deletion stays one to end.
+      if (typeof told !== "string") return told;
+      goes = told;
+      const rm = await this.step("rm", podmanRmArgv(name, goes), left);
       if (rm !== null && rm.kind !== "refused") return rm;
     }
     const now = await this.containers(name, left);

@@ -879,6 +879,42 @@ for (const boxMode of [false, true]) {
       }
   });
 
+  test(`B33${mode}: a Delete Box cut off stays one to end while Podman does not say what lies put aside`, async () => {
+    for (const race of [false, true]) {
+      const w = world();
+      await besideItself(w, boxMode);
+      const p = w.start(boxMode);
+      const cuts = await stepsOf(w, async () => {
+        assert.equal((await p.act({ action: "rm" })).state, "done", p.logs.join("\n"));
+      });
+      p.end();
+      const cut = cuts.find(({ under }) => under?.[0] === "rm");
+      assert.ok(cut, "the note and the mark written, the containers not removed yet");
+      putBack(w.root, cut.host);
+      const q = w.start(boxMode);
+      if (race) {
+        // The rm the earlier plugin asked for is still at it: the one put aside goes between the two looks.
+        const { podman } = q.boxes.command;
+        q.boxes.command.podman = async (argv, limits) => {
+          const result = await podman(argv, limits);
+          if (argv[0] === "container" && argv[1] === "exists") q.podman(["rm", "--force", asideName(BOX)]);
+          return result;
+        };
+      } else fs.writeFileSync(join(w.run, "podman-fail"), "container\n");
+      await q.begin();
+      assert.ok(whose(w).some(([name]) => name === containerName(BOX)));
+      assert.ok(fs.existsSync(join(w.state, SWAP_FILE)), "the note");
+      assert.notEqual(await creationMark(w.state), "none", "the mark");
+      assert.match(q.logs.join("\n"), /its Set Up Again or Delete Box could not be ended yet/);
+      q.end();
+      fs.rmSync(join(w.run, "podman-fail"), { force: true });
+      const r = w.start(boxMode);
+      await r.begin();
+      assert.deepEqual(w.containers(), []);
+      r.end();
+    }
+  });
+
   test(`B30 B33${mode}: while Podman does not say what a container put aside mounts, Set Up Again and Delete Box remove nothing and end with that`, async () => {
     for (const request of [{ action: "renew" }, { action: "rm" }, { action: "rm", data: true }]) {
       const w = world();
