@@ -265,7 +265,7 @@ function pageProblems(override: ReadonlyMap<string, string> = new Map()): string
     if (file === SHEET_READS && !onlySchedulesReload(source)) problems.push(`${file} reloads: more than its key`);
   }
   for (const { file, write, inside } of writesIn(graph, SETTINGS_WRITERS))
-    if (inside === null || !WRITING[file]?.includes(inside))
+    if (inside === null || !WRITING[file]?.includes(inside) || (file === SHEET && write !== "useSettingsUpdater("))
       problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
   for (const place of graph.has(SHEET) ? updaterPlaces(graph.get(SHEET)!) : [])
     if (!UPDATERS.includes(place)) problems.push(`${SHEET} uses an updater: ${place}`);
@@ -348,6 +348,15 @@ test("N7: the check of what the page may do fails on a request, a reload or a wr
     [SHEET, again("invalidateQueries"), `${SHEET} reloads: invalidateQueries`],
     [SHEET, after('export const go = () => openExternalUrl("https://example.com");'), `${SHEET}: \\bopenExternalUrl`],
     [SHEET, other, `${SHEET} writes settings in useOther`],
+    // Also in the one function that holds the documents and their updaters.
+    [
+      SHEET,
+      instead(
+        "const updateMessages = useSettingsUpdater<MessagesSettings>(messages);",
+        "const updateMessages = useSettingsUpdater<MessagesSettings>(messages);\n  const direct = () => messages.save({} as never, null);\n  const { reset } = vault;",
+      ),
+      `${SHEET} writes settings in ProjectSheet: `,
+    ],
   );
   finds([PAGE, after("export const useIt = () => useRpc(statusRpc);"), `${PAGE} requests statusRpc`]);
   // The sheet reads' one reload: a second one beside it, and one of another key.
