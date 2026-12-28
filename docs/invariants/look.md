@@ -1,6 +1,6 @@
 # Look
 
-Code: `client/visuals.tsx`, `client/list.tsx`, `client/ui-texts.ts`, `client/shapes.ts`, `client/colors.ts`, `client/edges.ts`, `client/tab-projects.ts`, `client/type-scale.ts`, `client/words.tsx`, `client/motion.ts`, `client/soft.tsx`
+Code: `client/visuals.tsx`, `client/list.tsx`, `client/ui-texts.ts`, `client/shapes.ts`, `client/colors.ts`, `client/edges.ts`, `client/tab-projects.ts`, `client/type-scale.ts`, `client/words.tsx`, `client/motion.ts`, `client/soft.tsx`, `client/paseo-rows.tsx`, `client/settings-tabs.tsx`
 
 One thing looks one way in every tab: the shared pieces of `client/visuals.tsx` and the one list of `client/list.tsx`
 (L26) draw it, the numbers they share live in `client/shapes.ts`, the label casing in `client/ui-texts.ts`, the lines in `client/colors.ts` and the text sizes in
@@ -89,7 +89,9 @@ the middle take their edge from the edges block (`cardEdge`, `openEdge` in `clie
 No radius in `client/` is written by hand: a small shape (a dot, a mark, a radio, a meter's track, a chip, a text field)
 takes its radius by name from `SMALL_RADIUS`; a shape that grows with the text (an account's mark, a
 radio's ring) takes the type scale's `px` of its named radius.
-The check follows a radius by the declaration it stands for, with the type checker (`CARD_RADIUS`, `SMALL_RADIUS.*`,
+The track pills stand on (`Segments`) has half of one line of it as its radius (`PILL_TRACK`, 16 px at scale 1), so it is
+round around one line and does not cut into its pills where it breaks into several.
+The check follows a radius by the declaration it stands for, with the type checker (`CARD_RADIUS`, `SMALL_RADIUS.*`, `PILL_TRACK`,
 9999, and `TypeScale.px` of one of them), through import names, consts, shorthands and props, never by its text. It
 stays beside the allowlist: an import list cannot refuse a radius written as a number.
 
@@ -358,7 +360,8 @@ client file, or from what `require()` or `import()` returns, as a member or dest
 set from it, or in the callback of `import().then`). A value handed on under a name of its own (`const P = Path`) is
 counted at the file that imports it. No group may use `react-native-svg` or an intrinsic element (`<svg>`,
 `<path>`): the client draws with plain views. A name can have one home inside its group: `Animated` only in
-`client/soft.tsx` (L11), so no screen and no other building block starts a move; React Native's `Easing` is listed for
+`client/soft.tsx` (L11), so no screen and no other building block starts a move; Paseo's settings rows only in
+`client/paseo-rows.tsx` (L29); React's `Component` only in `client/settings-tabs.tsx` (L30); React Native's `Easing` is listed for
 no group. The lists hold today's imports; narrowing them is how a screen loses a raw value. Screens reach no radius and
 no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `cardLineColor`, `faintLineColor`,
 `openCardEdge`, `themeLineColor` or `strongerColors`, only the edges block without its `cardDivider`, `quietTextColor`
@@ -423,9 +426,8 @@ are the list's `PlaceList`. No `Text` takes a press: what opens outside Paseo be
 page that says how a step is done) is a button too, with ↗ after its word and read as a link (`outside`); what only
 tells more is *Learn More* (L19). No `Pressable` outside `client/visuals.tsx` and `client/list.tsx` takes
 the role *button* or *switch* (or a role the check cannot read): a button is `Button`, a switch `Toggle`, and what
-opens something a row or a section's head of the list (L26). Paseo's own `SettingsAction` stands only in a card that holds none of the
-plugin's buttons (the bundle picker), since it draws its button with an edge and the plugin's are filled; everywhere else a
-row of Paseo's takes a `Button`. One whole row that opens what it names is named and keeps the button role for a
+opens something a row or a section's head of the list (L26). Paseo's own `SettingsAction` stands nowhere (L29), since it
+draws its button with an edge and the plugin's are filled: a row of Paseo's takes a `Button`. One whole row that opens what it names is named and keeps the button role for a
 screen reader: a line of Connections' list (`Line` in `client/connections-picks.tsx`, its least height from
 `usePressHeight`). Every button is at least as high as Paseo's own at its size (`BUTTON_HEIGHT` in `client/shapes.ts`):
 *normal* 44 touch-sized and 32 pointer-sized, as Paseo's `SettingsAction`, *small* 32 and 28, sized as Paseo sizes its
@@ -465,8 +467,8 @@ the second press of a double click must not answer the question.
 
 A choice among a few is drawn by a block, never by a screen: a row of segments is `Segments` (Paseo's segmented control: the chosen one a light
 pill on the grey track). A choice in a whole settings row is Paseo's own `SettingsSelect` (a project's sheet,
-Messages, Claude accounts); `Segments` stands only where none fits, above the list of the Connections page and above the
-hosts of the Resources screen, since Paseo hands plugins no bare segmented control. Their colours come from `selectionColors` and `segmentTrack`
+Messages, Claude accounts); `Segments` stands only where none fits: as the tabs of the settings page (L30), above the list
+of the Connections page and above the hosts of the Resources screen, since Paseo hands plugins no bare segmented control. Their colours come from `selectionColors` and `segmentTrack`
 (`client/colors.ts`), their
 words read at 4.5:1. No `Pressable` outside `client/visuals.tsx` takes the theme's text colour or accent as its fill or
 edge, however the colour is reached (read with the type checker, as the card line check of L7).
@@ -539,7 +541,7 @@ Every text of the client writes "…", never three dots, and its plurals out ("3
 
 ### L18
 
-No settings tab and no screen draws a page title: Paseo names the tab and writes a screen's title over it (the threads
+No settings tab and no screen draws a page title: the bar of tabs names the tab (L30), and Paseo writes a screen's title over it (the threads
 screen's, in its main window). A sentence that says what the tab or the screen is for is the first sentence of its first
 card (Messages while it is a form), or of the card behind the info sign of its first section (Messages, Scheduled runs,
 the threads screen, Resources). No text of the client outside `client/visuals.tsx` is at the title size (`"title"` where a text
@@ -598,7 +600,7 @@ is drawn.
 
 Every action of the client (a `Button`) stands in a card: an `AttentionCard`, a `List` with what its rows open
 (`RowMore`), a More panel's `Facts`, the `SummaryLine` (a line of its own above the cards), a `Dialog`,
-Paseo's `SettingsCard`, or a view framed by `cardEdge` or `openEdge` (`client/edges.ts`). The check follows an action's
+or a view framed by `cardEdge` or `openEdge` (`client/edges.ts`). The check follows an action's
 place through the code: up its JSX parents, through a const that holds it, through the function it stands in to each
 place that function is drawn, and into a component it is handed to as a prop or as children, to where that component
 draws it. What a press does for a whole section of lists stands in that section's head, which is no `Button` (L26).
@@ -734,6 +736,10 @@ What there is to explain about a section stands behind an info sign after its ti
 open where there is nothing else to show yet (the steps to a first schedule).
 A row may have a switch in its button's place (`RowSwitch`): the word for all of them stands once over their column
 (`over`), and a screen reader reads each with its full name.
+A row may end with a cross (`RowCross`), before its chevron, where a press takes away at once what the row stands for and
+the page offers *Undo* for it: always there, never only under the pointer, so it works by touch and by keyboard, and read
+aloud in full (*Take stripe from web-shop*). What a finger hits of it makes no row higher; while it takes no press it is
+not disabled, so the keyboard's focus stays on it.
 Where several rows are marked for one press (`RowTick`), each is one checkbox, pressed over its whole line, with the
 tick (`TickBox`) at its end in the chevron's place, so its mark and texts stay where they are. How many are marked and
 what can be done with them stands in one row above them.
@@ -754,7 +760,8 @@ out.
   pill, its button and its chevron, and one main button at most, that of the row the list names", "L26: a list's switch
   stands at the row's end with its full name read aloud, its word once over the column and never read; an explanation
   stands behind the info sign after a section's title", "L26: a row that is marked for what is done with several is one
-  checkbox, its tick at the row's end where a chevron stands else", "L26: the distance check
+  checkbox, its tick at the row's end where a chevron stands else", "L26: a row's cross stands before the chevron, says in
+  full what goes, is as big as a finger needs, and keeps the keyboard's focus while it takes no press", "L26: the distance check
   finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
   pass", "L26: a screen takes its distances from SPACE and writes none of its own",
   "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it",
@@ -845,3 +852,59 @@ Infisical doesn't answer), and what is only worth doing or turned off.
   but what is open beside it", "F23: while it is read, or a read fails, the overview names no false next step", "F23: the
   overview shows its next step above all else as a list's one main button, which leads where it is done, then its tabs in
   one section"
+
+### L29
+
+Every row of Paseo (`SettingsRow`, `SettingsSelect`, `SettingsSwitch`, `SettingsInput`) stands in a card of the plugin with
+the padding of its other rows (`ROW_PADDING`, 16 px at each side), in every tab, in the project's sheet and in every
+dialog, whatever Paseo draws around the page. Paseo gives its rows that padding, but pulls them out by as much where a
+card of its own holds others, as the card it draws for each of several hosts does: in a card of the plugin their text then lay
+on the card's edge.
+`client/paseo-rows.tsx` is the one place that takes these rows from Paseo (the import allowlist, L12), under the same names.
+Each measures the room one of Paseo's rows has where it stands (`missingPadding` in `client/shapes.ts`) before it is seen,
+and gets what is missing, so neither Paseo's version nor the number of hosts is asked.
+The cards and the sections around them are the plugin's own (`AttentionCard`, `Section`): Paseo's `SettingsCard`, `SettingsSection` and
+`SettingsAction` are listed for no group.
+
+**Test:**
+
+- In `test/paseo-rows.test.ts`: "L29: a row of Paseo gets what its place lacks of a card's padding: nothing where
+  Paseo gives it all, all of it where Paseo pulls the row out to its own card's edge, the rest in between", "L29: the
+  padding is measured before the row is seen, and once more when its place changes its size, so a row first drawn
+  hidden is right too", "L29: every row of Paseo the plugin has is drawn inside the piece that measures, which takes
+  it before the first paint, and its own measure is neither seen, read nor pressed"
+- In `test/import-allowlist.test.ts`: "L29: the import allowlist gives Paseo's settings rows to client/paseo-rows.tsx
+  alone, and its cards and sections to no file: a screen or another building block that takes one is refused, in every
+  form"
+
+### L30
+
+The plugin registers one settings page with Paseo (`SETTINGS_PAGE` in `client/nav.tsx`), under the ID the first tab always
+had, and draws the bar of its tabs itself (`client/settings-tabs.tsx`, the `Segments` of L14): Paseo's own bar, which it
+draws from the second page on, cuts off the tabs that don't fit. Every tab is in sight at any width: where the bar
+doesn't fit one line, it breaks into more. It keeps clear of what stands above and below it.
+Every way to a tab (`openTab`, the panel, a tapped push, the Connections page) chooses the tab and opens that page, also
+when the page is open already. The chosen tab is kept for each host as long as the app runs; the first is the *Overview*.
+A line that leads from one tab to another changes the page it stands on and never opens it once more: every page of a
+host draws its one chosen tab, so going back from a second one would show the same tab again. On the web the bar comes
+into sight again where it was not, and the focus goes to the tab's part; in the phone app, where a view can't be scrolled so, the page stays where it is.
+A line there to the Connections page opens that.
+A tab that fails while it is drawn takes neither the bar nor another tab with it: its part alone says so, with *Try Again*.
+The bar is a tab list to a screen reader and what stands under it the chosen tab's part. On the web the Tab key reaches the
+chosen tab, the arrow keys go to the next and the one before, around at the ends, and Home and End to the first and the
+last. A tab is as wide chosen as not, so choosing one moves none.
+
+**Test:**
+
+- In `test/settings-tabs.test.ts`: "L30: the plugin registers one settings page, under the ID the first tab always
+  had, so Paseo draws no tab bar of its own and a link to it still opens", "L30: every way to a tab opens the one page
+  with that tab, also when the page is open already, and each host keeps its own; the first tab is the Overview",
+  "L30: the entry hands every way to a tab to the one that knows the tab: the panel, the push and the page itself",
+  "L30: the page shows every tab by its title, the chosen one's screen under it, read as that tab's part; a press
+  chooses another", "L30: a line that leads to another tab changes the page it stands on and never opens it once more;
+  where a page can be scrolled so, its bar comes into sight and the focus goes to the tab's part", "L30: a tab that
+  fails while it is drawn leaves the bar in place: its part alone says so with a way to try again, and another tab, or
+  this one tried again, is drawn anew", "L30: the arrow keys go from tab
+  to tab and around, Home and End to the first and the last; every other key, and a key with another held, is left to
+  the app", "L30: every tab is in sight at any width: a row of segments breaks into lines, and a segment is as wide
+  chosen as not, so choosing one moves none"

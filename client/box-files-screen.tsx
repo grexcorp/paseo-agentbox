@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { ScrollView, SettingsRow } from "@getpaseo/plugin/client/ui";
+import { ScrollView } from "@getpaseo/plugin/client/ui";
 import {
   fileChangeRpc,
   fileEntriesRpc,
@@ -18,6 +18,7 @@ import {
   pickFiles,
   saveFile,
   uploadEach,
+  type EachEnded,
   type Marked,
   type PickedFile,
   type TransferCalls,
@@ -39,6 +40,7 @@ import {
   markedDownload,
   nameRefusal,
   namesText,
+  packText,
   pathText,
   placesView,
   REFUSAL_TEXTS,
@@ -57,6 +59,7 @@ import { useDialogWrite } from "./dialog-write";
 import { BOX_FILES_KEY, boxFolderKey, boxPlacesKey } from "./keys";
 import { List, RowMore, Section, type ListRow, type RowAction, type RowLine, type RowNote } from "./list";
 import { useNav } from "./nav";
+import { SettingsRow } from "./paseo-rows";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { known } from "./sb-route-reads";
 import { DIALOG_NAMES, SPACE } from "./shapes";
@@ -102,9 +105,9 @@ interface Moving extends Pressed {
   percent: number;
 }
 
-/** What became of the last of these, until it is dismissed or the next one begins. */
 type Said = Pick<RowNote, "tone" | "text">;
-type Outcome = Pressed & Said;
+/** What became of a press, until it is dismissed or the next of its `key` says something. */
+type Outcome = Pressed & Said & { key: string };
 
 type FilesDialog =
   | { kind: "newFolder"; at: At }
@@ -123,7 +126,11 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   standing.current = at;
   const [dialog, setDialog] = useState<FilesDialog | null>(null);
   const [moving, setMoving] = useState<Moving | null>(null);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  // An archive has a key of its own, as its answer may come while one of those that run one at a time does.
+  const MOVED = "moved";
+  const [outcomes, setOutcomes] = useState<readonly Outcome[]>([]);
+  const setOutcome = (key: string, said: (Pressed & Said) | null) =>
+    setOutcomes((now) => [...now.filter((one) => one.key !== key), ...(said === null ? [] : [{ ...said, key }])]);
   // The names marked in the folder shown, null while nothing is to be marked; and what is on its way to another folder.
   const [marks, setMarks] = useState<ReadonlySet<string> | null>(null);
   const [carried, setCarried] = useState<Carried | null>(null);
@@ -171,7 +178,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     if (runs.current) return;
     runs.current = true;
     given.current = false;
-    setOutcome(null);
+    setOutcome(MOVED, null);
     let said: Awaited<ReturnType<typeof run>>;
     try {
       said = await run();
@@ -180,7 +187,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     }
     runs.current = false;
     setMoving(null);
-    setOutcome(said === null ? null : { ...pressed, ...said });
+    setOutcome(MOVED, said === null ? null : { ...pressed, ...said });
     void readFiles();
   };
   const uploadAll = (to: At, picked: readonly PickedFile[], replacing: readonly string[]) => {
@@ -231,9 +238,16 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   ];
   const goTo = (to: At | null) => {
     // Read where it stood; elsewhere it stays until it is dismissed.
-    if (outcome !== null && isSame(at, outcome.folder)) setOutcome(null);
+    setOutcomes((now) => now.filter(({ folder }) => !isSame(at, folder)));
     setMarks(null);
     setAt(to);
+  };
+  /** Those of `entries` that are in the folder `from` no more, with what was told of folders in them. */
+  const goneFrom = (from: At, entries: readonly Marked[], ended: EachEnded) => {
+    const stayed = new Set(ended.stayed.map(({ name }) => name));
+    const gone = entries.slice(0, ended.did).filter(({ name }) => !stayed.has(name));
+    setOutcomes((now) => now.filter(({ folder }) => !gone.some(({ name }) => isWithin(folder, into(from, name)))));
+    return gone;
   };
   const removeAll = (from: At, entries: readonly Marked[]) => {
     const alone = entries.length === 1 ? into(from, entries[0]!.name) : null;
@@ -249,8 +263,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
         going(here, doingText("remove", entries), FILES_TEXTS.deleting),
       );
       setMarks(null);
-      const stayed = new Set(ended.stayed.map(({ name }) => name));
-      const gone = entries.slice(0, ended.did).filter(({ name }) => !stayed.has(name));
+      const gone = goneFrom(from, entries, ended);
       if (gone.some(({ name }) => isWithin(standing.current, into(from, name)))) setAt(from);
       // What is gone has no row to say it in.
       return { ...eachText("remove", entries, ended), ...(gone.length > 0 ? { folder: from, on: null } : {}) };
@@ -266,6 +279,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
         going(here, doingText("move", entries), ""),
       );
       setCarried(null);
+      goneFrom(from, entries, ended);
       return eachText("move", entries, ended);
     });
   };
@@ -275,8 +289,8 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     setMarks(now);
   };
   const cancel: RowAction = { label: FILES_TEXTS.cancel, onPress: () => (given.current = true) };
-  const outcomeNotes: RowNote[] =
-    outcome === null ? [] : [{ key: "outcome", ...outcome, onDismiss: () => setOutcome(null) }];
+  const notesOf = (told: readonly Outcome[]): RowNote[] =>
+    told.map(({ key, tone, text }) => ({ key, tone, text, onDismiss: () => setOutcome(key, null) }));
   const entryRow = ({ key, icon, title, text, target, opens, downloads }: EntryRow): ListRow => {
     const name = target.at.path.at(-1)!;
     const thing = { key, lead: { icon }, title };
@@ -284,7 +298,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     const mine = moving !== null && isSame(target.at, moving.on) ? moving : null;
     const share = mine === null || mine.percent === 0 ? null : FILES_TEXTS.progress(mine.percent);
     const line: RowLine = mine === null ? { text } : { state: { word: mine.now, dot: "busy" }, text: share };
-    const notes = outcome !== null && isSame(target.at, outcome.on) ? outcomeNotes : [];
+    const notes = notesOf(outcomes.filter(({ on }) => isSame(target.at, on)));
     const row = { ...thing, line, action: mine === null ? null : cancel, notes };
     if (opens) return { ...row, go: () => goTo(target.at) };
     const save: RowAction = {
@@ -313,7 +327,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   const chosen = entries.map(({ target }) => markedAt(target)).filter(({ name }) => marks?.has(name) === true);
   /** Whether the row of the entry `on` shows here, so what was pressed in it stands there. */
   const inRow = (on: At | null) => marks === null && entries.some(({ target }) => isSame(target.at, on));
-  const hereNotes = outcome !== null && isSame(at, outcome.folder) && !inRow(outcome.on) ? outcomeNotes : [];
+  const hereNotes = notesOf(outcomes.filter(({ folder, on }) => isSame(at, folder) && !inRow(on)));
   const hereRow = (here: At): ListRow => ({
     key: "here",
     lead: { icon: "FolderOpen" },
@@ -403,14 +417,14 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
       ),
     };
   };
-  /** What became of a press in a folder that isn't shown now, in that folder's row, which leads there. */
-  const elsewhereRow = ({ folder }: Outcome): ListRow => {
+  /** What became of presses in a folder that isn't shown now, in that folder's row, which leads there. */
+  const elsewhereRow = (folder: At): ListRow => {
     const row = {
-      key: "elsewhere",
+      key: `elsewhere:${JSON.stringify(folder)}`,
       lead: { icon: "FolderOpen" },
       title: folderName(folder),
       line: { text: pathText(folder) },
-      notes: outcomeNotes,
+      notes: notesOf(outcomes.filter((one) => isSame(one.folder, folder))),
     };
     return isSame(at, folder) ? row : { ...row, go: () => goTo(folder) };
   };
@@ -425,10 +439,15 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   };
   const view = placesShown ?? folder!;
   const isRead = at !== null && folder?.state === "read";
+  /** The folders something is told of that isn't shown in the one that is, each once. */
+  const elsewhere = outcomes
+    .map(({ folder }) => folder)
+    .filter((folder, i, all) => all.findIndex((one) => isSame(one, folder)) === i)
+    .filter((folder) => !(isRead && isSame(at, folder)));
   const rows: ListRow[] = [
     ...(at === null ? [] : [upRow(at)]),
     ...(isRead ? [marks === null ? hereRow(at) : marksRow(at, chosen)] : []),
-    ...(outcome === null || (isRead && isSame(at, outcome.folder)) ? [] : [elsewhereRow(outcome)]),
+    ...elsewhere.map(elsewhereRow),
     ...(carried === null || moving !== null ? [] : [carriedRow(carried)]),
     ...(moving === null || inRow(moving.on) ? [] : [movingRow(moving)]),
     ...(placesShown?.state === "read"
@@ -444,13 +463,25 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     ...(view.state === "read" ? view.said.map(saidRow) : []),
   ];
   const close = () => setDialog(null);
-  /** Sends a change; its refusal's words, or null once it is done and the list is read again. */
-  const send = async (request: Parameters<typeof change>[0]): Promise<string | null> => {
+  type Changed = Extract<Awaited<ReturnType<typeof change>>, { ok: true }>;
+  /** Sends a change; its refusal's words, or null once it is done and the list is read again. `done` gets the answer. */
+  const send = async (
+    request: Parameters<typeof change>[0],
+    done?: (answer: Changed) => void,
+  ): Promise<string | null> => {
     const answer = await change(request).catch(() => null);
     void readFiles();
     if (answer === null) return FILES_TEXTS.unread;
-    return answer.ok ? null : REFUSAL_TEXTS[answer.why];
+    if (!answer.ok) return REFUSAL_TEXTS[answer.why];
+    done?.(answer);
+    return null;
   };
+  /** Packs `entries` of the folder `at`; what the archive lacks stands under that folder's row. */
+  const pack = (at: At, entries: Marked[], as: string) =>
+    send({ does: "pack", ...entryAt(at), entries, as }, ({ notWhole }) => {
+      const said = packText(as, notWhole);
+      setOutcome(`packed:${JSON.stringify(into(at, as))}`, said === null ? null : { folder: at, on: null, ...said });
+    });
   /** Whether the screen stands in what `target` names, so it has to follow it. */
   const inside = (target: Target) => at !== null && at.path.length === target.at.path.length;
 
@@ -516,7 +547,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
           name={archiveName(dialog.entries, dialog.at)}
           theme={theme}
           close={close}
-          send={(as) => send({ does: "pack", ...entryAt(dialog.at), entries: dialog.entries, as })}
+          send={(as) => pack(dialog.at, dialog.entries, as)}
           then={() => setMarks(null)}
         />
       ) : null}

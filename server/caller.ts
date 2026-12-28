@@ -1,7 +1,7 @@
 // Who made a call of Paseo's, as Paseo says it: the one reader of the `account` and `origin` it hands every handler
-// (`PluginStop.host` in server/stop.ts gives them on). Paseo 0.22.4 hands neither, and a later one stands `{}` and the
-// account `system` in where it knows no caller (`toDaemonCaller` in `packages/server/src/server/authorization`, read in
-// 0.22.5-nightly.20261227.1). Each of these, and any form this file does not know, is "unknown": never "from the app".
+// (`PluginStop.host` in server/stop.ts gives them on). Paseo stands `{}` and the account `system` in where it knows no
+// caller (`toDaemonCaller` in `packages/server/src/server/authorization`, 0.23.0). Each of these, and any form this
+// file does not know, is "unknown": never "from the app".
 import { z } from "zod";
 
 const accountSchema = z.object({
@@ -32,7 +32,7 @@ export interface Caller {
 /** The account Paseo stands in for a caller it does not know. */
 const NOBODY = "system";
 
-/** The caller a handler's `context` names. The SDK's types of 0.22.4 have neither field, so both are read as given. */
+/** The caller a handler's `context` names. Both are read as given, whatever the SDK's types say. */
 export function callerOf(context: object): Caller {
   const given = context as { account?: unknown; origin?: unknown };
   const account = accountSchema.safeParse(given.account);

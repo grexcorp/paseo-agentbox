@@ -168,6 +168,26 @@ const untrustedFork = {
   },
 };
 
+test("P8: Paseo lets no account without daemon.manage call the plugin: no RPC or subscription asks for less", async () => {
+  const { h, stop } = start();
+  const all = ["daemon.read", "workspace.read", "workspace.write", "workspace.manage", "access.manage"];
+  h.callsComeFrom({
+    account: { id: "guest", service: false, label: "Guest", permissions: all, metadata: {} },
+    origin: { sessionId: "session-1", transport: "direct" },
+  });
+  const refused = /^Session is not authorized for plugin RPC agentbox\./;
+  assert.ok(h.rpcNames().length > 40, "every RPC is there");
+  for (const name of h.rpcNames())
+    await assert.rejects(h.rpc(name, {}), (error: Error) => refused.test(error.message), name);
+  for (const name of h.subscriptionNames())
+    assert.throws(
+      () => h.subscribe(name, {}),
+      (error: Error) => refused.test(error.message),
+      name,
+    );
+  await stop();
+});
+
 test("P1: after a stop, every RPC answers that the plugin stopped and starts no work", async () => {
   const { h, stop, probes, boxDir } = start();
   await settle(200);

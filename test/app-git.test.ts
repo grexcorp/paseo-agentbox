@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 
 const BACKGROUND = "fetch --dry-run --porcelain --prune --no-recurse-submodules origin".split(" ");
-const PUSH = ["push", "-u", "origin", "HEAD:refs/heads/main"];
+const PUSH = ["push", "-u", "origin", "refs/heads/main"];
 
 type RunEnd = Awaited<ReturnType<WrappedRunner>>;
 
@@ -115,7 +115,6 @@ async function boxMode(
     auto = { end: {} } as Parameters<typeof runner>[0],
     real = false,
     netGuard = true,
-    ownClient = false,
   } = {},
 ) {
   const root = realpathSync(tempDir("av-git-"));
@@ -141,7 +140,6 @@ async function boxMode(
   h.projects.set("prj-a", { projectId: "prj-a", name: "Alpha", rootPath: project });
   h.projects.set("prj-b", { projectId: "prj-b", name: "Beta", rootPath: at("projects", "b") });
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: project }));
-  if (ownClient) h.giveOwnClient();
   const data = join(h.dir, "data");
   const setState = (now: string) =>
     writeFileSync(
@@ -292,7 +290,12 @@ test("the app's git: past its time limit, below Paseo's 120 s, git ends and a cl
 test("the app's git: a click that cannot run says why, and nothing starts", async (t) => {
   await t.test("another form", async (t) => {
     const m = await boxMode(t);
-    for (const args of [["clone", "x"], ["pull", "--rebase"], ["ls-remote"], ["push", "--force", "origin", "main"]])
+    for (const args of [
+      ["clone", "x"],
+      ["pull", "--rebase=merges"],
+      ["ls-remote"],
+      ["push", "--force", "origin", "main"],
+    ])
       assert.deepEqual(await m.click(args), said(APP_GIT_REFUSED.form));
     for (const line of ["", "{}", "[]", "null", '{"cwd":"a","args":["pull"]}', '{"cwd":"/a","args":[1]}'])
       assert.deepEqual(await m.open(line).answer, said(APP_GIT_REFUSED.form), line);
@@ -353,8 +356,8 @@ test("the app's git: after a restart of the plugin, a click and the background f
   await revoked();
 });
 
-test("the app's git: with a client of the plugin's own, a click runs a minute after a restart with no app connected", async (t) => {
-  const m = await boxMode(t, { seen: false, ownClient: true });
+test("the app's git: a click runs a minute after a restart with no app connected", async (t) => {
+  const m = await boxMode(t, { seen: false });
   assert.deepEqual(await m.click(), said(APP_GIT_REFUSED.starting));
   m.manual.advance(OWN_CLIENT_AFTER_MS);
   assert.equal((await m.click()).code, 0);
@@ -622,6 +625,18 @@ test("the background fetch runs for real at most every 15 minutes, in between em
   assert.equal(mock.sessions.length, 4);
 });
 
+test("the background fetch of each remote has a pace of its own, and one the repository doesn't have is not fetched", async (t) => {
+  const m = await boxMode(t);
+  git(m.project, "remote", "add", "fork", "https://git.example.com/fork.git");
+  const from = (remote: string) => m.click([...BACKGROUND.slice(0, -1), remote]);
+  for (const remote of ["origin", "fork", "gone", "origin", "fork"])
+    assert.deepEqual(await from(remote), { code: 0, stdout: "", stderr: "" });
+  assert.deepEqual(
+    m.runs.map(({ spec }) => spec.argv.at(-1)),
+    ["origin", "fork"],
+  );
+});
+
 test("B48: only the background fetch runs in the box as one of Paseo's own, which keeps no idle box from its stop; a pull or push is a use, and in a box that is being stopped nothing is fetched", async (t) => {
   const m = await boxMode(t);
   const { fetch } = Boxes.prototype;
@@ -736,7 +751,7 @@ test("git commands that come at the same time share the look through all project
   const { mounted } = Boxes.prototype;
   const looks = t.mock.method(Boxes.prototype, "mounted");
   // The first look goes on until all calls are there.
-  const arrived = t.mock.method(BoxCommand.prototype, "repoWithOrigin");
+  const arrived = t.mock.method(BoxCommand.prototype, "repoWithRemote");
   let goOn = () => {};
   const first = new Promise<void>((resolve) => (goOn = resolve));
   looks.mock.mockImplementationOnce(async function (this: Boxes, projects) {

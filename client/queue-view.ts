@@ -183,17 +183,17 @@ export const unreadIn = ({ cause, measuredAt, allKnown }: QueueStatus): boolean 
 
 /** The steps to be done in another tab before anything can start, and the tab each is done in. */
 export function firstSteps({ first }: Pick<QueueStatus, "first">) {
-  const steps = first.flatMap((step) =>
-    step === "paseo"
-      ? []
-      : [{ ...T.first[step], key: step, tab: step === "gateway" ? ("claude" as const) : ("boxes" as const) }],
-  );
+  const steps = first.map((step) => ({
+    ...T.first[step],
+    key: step,
+    tab: step === "gateway" ? ("claude" as const) : ("boxes" as const),
+  }));
   return { steps, title: T.first.title(steps.length), doFirst: T.first.doFirst(steps.length) };
 }
 
 /** Whether the daemon refuses every change now, so nothing that changes the queue can be pressed. */
 export const locked = ({ first }: Pick<QueueStatus, "first">): boolean =>
-  first.some((step) => step === "boxMode" || step === "paseo" || step === "setup");
+  first.some((step) => step === "boxMode" || step === "setup");
 
 /** Whether the tab leads through setting the queue up instead of showing it as turned off. */
 export const setsUp = ({ state, missing, settings, entries, closed }: QueueStatus): boolean =>
@@ -724,7 +724,6 @@ export function queuePart(answer: Known<QueueRead>): OverviewPart {
   if (answer.state === "failed") return { line: O.unread, tone: "danger", pill: "Not working" };
   const status = answer.value;
   const { state, entries, settings } = status;
-  if (status.first.includes("paseo")) return { line: T.needsPaseo, tone: "muted", pill: "Off" };
   if (settings.is === "read" ? setsUp(status) : state === "notHere")
     return { line: O.notSetUp, tone: "muted", pill: "Not set up" };
   switch (state) {

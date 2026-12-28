@@ -33,14 +33,14 @@ import { tempDir } from "../temp-dir";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /** The Paseo the stand-in registry names as `latest`; it patches to a listed allocator. */
-const TO = "0.22.4";
+const TO = "0.23.0";
 /**
  * The number of the Paseo installed first: TO's own code under the number of the release before it (`renumber`), as no
- * other Paseo serves. No release before TO has the port hook; from a nightly Paseo's button asks npm for `nightly`,
- * which the updater never takes, and the nightlies with the hook keep their workspaces in a database TO cannot read.
+ * other Paseo serves. The plugin runs on no release before TO, and from a nightly Paseo's button asks npm for `nightly`,
+ * which the updater never takes.
  * The update itself is real: the updater downloads TO from npm as it is, patches it and swaps it in.
  */
-const FROM = "0.22.3";
+const FROM = "0.22.4";
 const NAME = "pnup";
 const REGISTRY = "https://registry.npmjs.org/";
 const npm = join(dirname(process.execPath), "npm");
@@ -279,9 +279,9 @@ test("box mode update: the updater takes nothing but a version from the boxes' u
       "Paseo 0.22.2-nightly.20261219.1 is a nightly, which this updater does not take",
     ],
     ["install 0.18.0", `Paseo 0.18.0 is older than ${FLOOR}, the oldest box mode fits`],
-    // The newest release without the port hook. No release lies between FLOOR and TO, so none meets the refusal of a
+    // The newest release the plugin does not run on. No release lies between FLOOR and TO, so none meets the refusal of a
     // downgrade here: test/box-mode-updater.test.ts holds it.
-    ["install 0.22.3", `Paseo 0.22.3 is older than ${FLOOR}, the oldest box mode fits`],
+    ["install 0.22.4", `Paseo 0.22.4 is older than ${FLOOR}, the oldest box mode fits`],
     ["install 99.0.0", "the registry names no Paseo 99.0.0 ("],
     [`install ${"9".repeat(200)}`, "a request is longer than 64 bytes"],
     ["rm -rf /", notARequest],

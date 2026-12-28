@@ -112,7 +112,7 @@ function codeFiles(dir) {
 }
 
 /**
- * Paseo's terminal hook, the whole function, as 0.21.6 to 0.22.4 have it. Only where @ARGS@ stands may Paseo append
+ * Paseo's terminal hook, the whole function, as 0.21.6 to 0.23.0 have it. Only where @ARGS@ stands may Paseo append
  * arguments to the hook's call (0.22.3 hands it `origin?.caller`), and only names and their properties: no call, no
  * `await`, nothing that could start a terminal before the hook answers.
  */
@@ -188,7 +188,7 @@ function fitFile(text, { around, file }) {
     return undefined;
   return fit;
 }
-/** Paseo's `applyLaunchWrap`, whole, as 0.21.6 to 0.22.4 have it: the patch relies on it putting the wrap first. */
+/** Paseo's `applyLaunchWrap`, whole, as 0.21.6 to 0.23.0 have it: the patch relies on it putting the wrap first. */
 const LAUNCH_WRAP = `export function applyLaunchWrap(launch, wrap) {
     if (!wrap)
         return launch;
@@ -264,7 +264,7 @@ import { applyLaunchWrap } from "../utils/launch-wrap.js";
 import { prepareLifecycleCommand, } from "../utils/worktree.js";`;
 
 /**
- * How Paseo starts a worktree command, the whole function, as 0.22.4 has it: nothing in it may start the command another
+ * How Paseo starts a worktree command, the whole function, as 0.22.4 and 0.23.0 have it: nothing in it may start the command another
  * way, or change the wrap, what was built from it or the function that builds it (one declared below the start counts
  * above it too).
  */

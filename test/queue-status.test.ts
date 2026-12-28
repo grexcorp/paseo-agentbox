@@ -128,8 +128,8 @@ test("Q19: of several reasons the one that has to go first is told", () => {
 test("Q19: paused stays the state while something else stops the queue too, and that is told beside it", () => {
   const { state, cause } = status({ held: held(queue(add("a"), { do: "pause", paused: true }), true) });
   assert.deepEqual([state, cause], ["paused", { why: "unsaved" }]);
-  assert.equal(status({ here: "paseo" }).state, "notHere");
-  assert.deepEqual(status({ here: "paseo" }).first, ["paseo"]);
+  assert.equal(status({ here: "boxMode" }).state, "notHere");
+  assert.deepEqual(status({ here: "boxMode" }).first, ["boxMode"]);
 });
 
 test("Q19: a setup that closed the starts stops the queue only for as long as nobody could have asked again", () => {

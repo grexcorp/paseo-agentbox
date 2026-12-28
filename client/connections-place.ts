@@ -173,10 +173,10 @@ function curve(x0: number, y0: number, x1: number, y1: number, color: string, ar
 
 /**
  * The one arrow up into `card` from the first of the rows under it, where who reaches the thing stands below it (two
- * columns). It runs right of the words of the rows' head.
+ * columns). It runs between the words of the rows' head and its *Change…* at the right end.
  */
 export function up(card: Place, row: Place, color: string): Curve {
-  const x = card.x + (card.width * 3) / 4;
+  const x = card.x + (card.width * 4) / 7;
   const tip = card.y + card.height + ARROW.off;
   const level = tip + ARROW.long;
   return {

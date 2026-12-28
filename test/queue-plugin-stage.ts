@@ -1,5 +1,5 @@
-// The stage of the tests that run the queue inside the whole plugin (server/plugin.ts): a daemon in box mode or not, with
-// a client of the plugin's own or not, a project with a box, a Claude account, and a queue and settings in their files.
+// The stage of the tests that run the queue inside the whole plugin (server/plugin.ts): a daemon in box mode or not, a
+// project with a box, a Claude account, and a queue and settings in their files.
 import { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -44,7 +44,6 @@ interface World {
 export interface Options {
   settings?: Partial<QueueSettings>;
   boxMode?: boolean;
-  own?: boolean;
   /** How the queue in the file came to be: `start` reserves the first entry's start. */
   made?: readonly Made[];
   /** Before the plugin starts. */
@@ -60,9 +59,9 @@ export type Outside = {
   chat: FakeAgent;
 };
 
-/** The plugin with a queue in its file, on a daemon that is in box mode or not and gives a client or not. */
+/** The plugin with a queue in its file, on a daemon that is in box mode or not. */
 export async function plugin(t: TestContext, options: Options = {}) {
-  const { settings = ON, boxMode = true, own = true, made: how = [add("a")], first = () => {} } = options;
+  const { settings = ON, boxMode = true, made: how = [add("a")], first = () => {} } = options;
   const root = realpathSync(tempDir("av-queue-"));
   const project = join(root, "projects", "a");
   for (const dir of [project, join(root, "homes")]) mkdirSync(dir, { recursive: true });
@@ -77,7 +76,6 @@ export async function plugin(t: TestContext, options: Options = {}) {
   );
   h.projects.set("prj-a", { projectId: "prj-a", name: "Alpha", rootPath: project });
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: project }));
-  if (own) h.giveOwnClient();
   /** How often the plugin has read the queue's settings. */
   let reads = 0;
   const read = QueueSettingsStore.prototype.read;

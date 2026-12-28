@@ -1,7 +1,7 @@
-// The queue inside the whole plugin (server/plugin.ts): with box mode, a client of the plugin's own and the queue turned
+// The queue inside the whole plugin (server/plugin.ts): with box mode and the queue turned
 // on an entry of the file starts and is watched, and a turn that ends, a question and an archived chat are looked at a
 // moment after Paseo tells of them. Without room in one of the questions, asked of the plugin's real parts, nothing
-// starts, nor by a queue whose entry waits, stands open or was cut off. Without box mode, the client or the setting users
+// starts, nor by a queue whose entry waits, stands open or was cut off. Without box mode or the setting users
 // notice nothing of it. The planner itself: test/queue-planner.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -104,11 +104,10 @@ test("Q19: in the whole plugin an entry starts by itself, and a turn's end, a qu
   await until(() => state() === "yourTurn archived", "the archived chat is seen");
 });
 
-test("Q19: turned off, outside box mode or without a client of its own the whole plugin leaves the queue's file, Paseo and its questions alone", async (t) => {
+test("Q19: turned off or outside box mode the whole plugin leaves the queue's file, Paseo and its questions alone", async (t) => {
   for (const [what, options, reads, here] of [
     ["off", { settings: { ...ON, on: false } }, 1, true],
     ["outside box mode", { boxMode: false }, 0, false],
-    ["without a client of its own", { own: false }, 0, false],
   ] as const) {
     const s = await plugin(t, options);
     await s.h.rpc("agentbox.boxes", {});

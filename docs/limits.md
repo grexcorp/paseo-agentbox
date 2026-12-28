@@ -96,9 +96,8 @@
 
 The plugin can start chats for a list of tasks one after another, set in the [*Queue* tab](reference.md#the-queue-tab).
 
-- It runs in box mode alone, and only on a Paseo that gives the plugin a client of its own: 0.22.4 gives none, so there the
-  queue does nothing.
-- Who signs in to Paseo through a plugin (from 0.23.0 on) can neither see nor change the queue, whatever the account may do:
+- It runs in box mode alone.
+- Who signs in to Paseo through a plugin can neither see nor change the queue, whatever the account may do:
   Paseo tells such a call apart from an app's ([Security](security.md#queue-of-tasks)).
 - It starts Claude chats only, as the plugin knows no limits of another provider.
 - It holds starts back; it ends nothing. Room is what is free at the moment of a start: chats at work may need more memory
@@ -132,7 +131,7 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   skills. In box mode the guard box mode's setup puts before each provider's command runs all of them, and the
   provider checks of the item before, in the neutral box `none`, which holds no project folder (invariant BM12;
   [Security: Box mode: what a project names](security.md#box-mode-what-a-project-names)). Box mode runs no other provider (the next item).
-- Providers but Claude Code and Codex. Paseo 0.22.4 turns on copilot, opencode, pi and the providers
+- Providers but Claude Code and Codex. Paseo 0.23.0 turns on copilot, opencode, pi and the providers
   of its built-in plugins (antigravity, fx, goose, hermes, hoplite, muse, mistral-vibe) by itself and asks each whose program it finds on the
   daemon's `PATH`, without a hook: its version, its models, and for an ACP agent `initialize` and `session/new` with
   the project folder as its folder, or opencode's shared helper server. An ACP agent also gets file reads and writes
@@ -140,9 +139,11 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   `fs: false`). Box mode runs only Claude and Codex (invariant BM33): its setup turns every other provider off in
   Paseo's config, also one the config names itself, and the starter refuses to start while one is on, by Paseo's
   default too, or while claude or codex is on without the guard. Three limits stay:
-  1. Paseo's usage sources for OpenCode Go and omp (built-in plugins `opencode-go-usage-source` and
-     `omp-usage-source`) call `opencode --version`, `opencode auth export --standalone` and `omp usage --json` by name on the
-     daemon's `PATH`, without a hook and whatever the provider's switch. Only `daemon.usage.enabled: false` stops
+  1. Paseo's usage sources for OpenCode Go, omp and Codex (built-in plugins `opencode-go-usage-source`,
+     `omp-usage-source` and `codex-usage-source`) call `opencode --version`, `opencode auth export --standalone`,
+     `omp usage --json` and `codex app-server` by name on the daemon's `PATH`, without a hook and whatever the provider's
+     switch and guard; Codex only where the daemon's own Codex folder is there without an `auth.json`, to ask for a login
+     in the keyring. Only `daemon.usage.enabled: false` stops
      them, which also hides the usage of Claude and Codex, so box mode keeps the usage on. Such a program runs as the
      boxes' user in the daemon, so it must be one the host user installed: no folder of the daemon's `PATH` is one a
      box could put a program into (setup and the starter refuse such a folder, and the plugin's program check every
@@ -164,8 +165,7 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   with `GIT_DIR` set Git skips that check. In box mode the plugin's git wrapper runs that Git in a Landlock sandbox
   ([Security: Box mode: Paseo's own Git](security.md#box-mode-paseos-own-git)), which also ends installs and updates of
   [plugins from a Git source](setup.md#box-mode-plugins-from-a-git-source).
-- `paseo.json`. `worktree.servicePorts.portScript` runs as a program each time a service script starts; before
-  Paseo 0.22.4 without a hook, since then (getpaseo/paseo#14382) through `command.run.before` with purpose `port`, which also
+- `paseo.json`. `worktree.servicePorts.portScript` runs as a program each time a service script starts, through `command.run.before` with purpose `port`, which also
   reaches `worktree.setup` and `worktree.teardown`; scripts and worktree terminals go through `terminal.create.before`. A service starts from the app, the CLI, or an agent through Paseo's tool
   `start_workspace_script`; creating a worktree or starting the daemon starts none. Box mode runs a Paseo patched so
   that a `portScript`, a terminal and a `worktree.setup` or `worktree.teardown` command run only behind a plugin's
@@ -227,18 +227,14 @@ GitHub CLI (`gh`) with access on the host for both. The push before a new pull r
 In box mode, pull, push and fetch from the app run in the project's box ([Security: Box mode: Paseo's own Git](security.md#box-mode-paseos-own-git)):
 
 - The app's ahead and behind can be about 18 minutes old. *Refresh* does not fetch: Paseo only reads the local state
-  again. A pull or push runs at once.
+  again. *Fetch*, *Sync*, a pull or a push runs at once.
 - For a folder Paseo lists no workspace for, Git runs without a session: public repositories work, others fail with a
   sentence. The same when Paseo's list of workspaces cannot be read or has more than 10,000; the sentence then says that
   the workspace could not be looked up.
-- After a start of the plugin it knows Paseo's projects only once an app is connected or something has started: Paseo
-  gives a plugin nothing to ask it with before that. A connected app says so by itself, also after a restart of the
-  plugin, so a click works without opening a tab first. Until then a pull or push (one through Paseo's CLI, say) fails
-  with a sentence that says what to do, and nothing is fetched. For two things a connected app alone is not enough:
-  agents that wait for a Claude account go on once something has started or the *Claude accounts* tab is read, and
-  messages between agents are refused (503, try again later) until an agent was opened or ended a turn, or the
-  *Messages* tab is read. A Paseo that gives the plugin a client of its own (the nightlies of 0.22.5 do, 0.22.4 does
-  not) needs no app for any of this: there it is ready a minute after its start at the latest. It waits that minute
+- After a start of the plugin it asks Paseo nothing for up to a minute: it begins as soon as an app is connected (one says
+  so by itself, also after a restart of the plugin) or something has started, else once the minute is over. Until then
+  a pull or push (one through Paseo's CLI, say) fails with a sentence that says what to do, nothing is fetched, agents
+  that wait for a Claude account wait on, and messages between agents are refused (503, try again later). It waits
   because Paseo does not say when it knows the plugin's hooks, and an agent opened before would start without its box
   and session. Should other plugins listed before it take longer than that to start, such an agent would still do so.
 - A remote over SSH gets no access: the project's session works over HTTP and HTTPS only, and the built-in box image has
@@ -246,17 +242,17 @@ In box mode, pull, push and fetch from the app run in the project's box ([Securi
 - What kept Git without access is said only for a failure Git itself puts down to the access: HTTP 401, 403 or 407, a
   login it cannot ask for, or SSH's refusal. A repository the server calls "not found" (404) counts as Git's own error,
   as a typing error in the address looks the same.
-- A pull or push ends after 110 seconds, the wait for another one of the same project included. A large one runs in
+- A pull, push or fetch ends after 110 seconds, the wait for another one of the same project included. A large one runs in
   a terminal of the project.
 
 Paseo's update button works in box mode only through box mode's updater ([Setup: Box mode: Paseo's update button](setup.md#box-mode-paseos-update-button)); without it the button shows npm's error, as the daemon cannot change the Paseo install. With it:
 
 - It updates only to `latest` or a release `x.y.z` that the registry names, never below `FLOOR` in `box-mode/paseo-updater.mjs`
-  (the oldest the box-mode patch fits: no older Paseo sends the port script through `command.run.before`) and never below the installed version. A nightly only
+  (the oldest the plugin runs on) and never below the installed version. A nightly only
   with `--allow-nightly` in the unit and by its number. Paseo's button asks for the channel of the installed version:
   from a release for `latest`, from a nightly installed by hand for `nightly`, which the updater never takes, so it
-  refuses. The nightlies from 0.22.4-nightly.20261222.4 on move the workspaces into `paseo.db`, and Paseo 0.22.4 does
-  not start on such a `PASEO_HOME`: stay on the nightly until a release has that database.
+  refuses. Don't go back to 0.22.4 on the same `PASEO_HOME`: 0.23.0 moves the workspaces and chats into `paseo.db` and
+  renames the old files to `*.migrated`, so 0.22.4 finds none of them.
 - It refuses a version the patch does not fit or whose patched port allocator is not in
   `box-mode/allocator-sha256.txt`: until the plugin follows a new Paseo, the button shows that refusal.
 - One request at a time, one line of at most 64 bytes, read within 5 s, 240 s for one update (Paseo waits 300 s), at
@@ -315,7 +311,9 @@ What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
   it, so the screen says only what it handed over for saving, and after a download from a file's own row nothing at all. If a
   file is missing, allow several downloads for Paseo's page in the browser and press *Download* again.
 - **Much to compress:** an archive has to be done within about 12 seconds, else nothing of it is kept. Pack larger folders in a
-  terminal of the box (`tar czf shop.tar.gz shop`). A file that changes meanwhile is packed as it was read.
+  terminal of the box (`tar czf shop.tar.gz shop`). A socket, which `tar` leaves out, a
+  file in a marked folder that is gone by then, and a file that changes meanwhile, which is packed as it was read, are named
+  afterwards. A file the box's user can't read, or a marked entry that is itself gone by then, ends it without an archive.
 - **Moving** goes only within one of the box's folders: from the project to the home, download and upload, or use a terminal.
   A folder mounted from another disk below them counts as another one too.
 - **Paseo's phone app** gives a plugin no way to pick or save a file: there the screen lists, renames, moves, compresses and deletes,

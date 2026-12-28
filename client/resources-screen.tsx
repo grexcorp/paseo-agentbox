@@ -8,7 +8,7 @@ import { List, Section } from "./list";
 import { useNav } from "./nav";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { ResourcesPicture } from "./resources-picture";
-import { useResources } from "./resources-read";
+import { useHostsTried, useResources } from "./resources-read";
 import { RESOURCES_TEXTS } from "./resources-texts";
 import {
   BAR_MS,
@@ -47,7 +47,7 @@ function ResourcesPage({ theme, host, layout }: PluginScreenProps) {
   // Hidden behind another screen the page has no width: then it asks for nothing, and stands as it was when it is back.
   const [seen, setSeen] = useState(true);
   const [choice, setChoice] = useState(ALL_HOSTS);
-  const { options, chosen, shown } = hostsView(useHosts(), host, choice);
+  const { options, chosen, shown } = hostsView(useHostsTried(useHosts(), seen), host, choice);
   const reads = useResources(shown, seen);
   const { projects, refs } = useTabProjects(host.id);
   const others = shown.filter(({ own, link }) => !own && link === "on").map(({ id }) => id);

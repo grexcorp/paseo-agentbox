@@ -2,7 +2,7 @@
 // a mode by itself, so every change, of an entry or of the settings, passes five checks on the daemon first, in this
 // order, and what one of them can't find out is a no:
 //
-// 1. This host can have a queue: Paseo gives the plugin a client of its own, and box mode is on.
+// 1. This host can have a queue: box mode is on.
 // 2. The setup closes no starts, asked for this very call. Paseo's agent tools and the network guard are among its lines.
 // 3. Paseo puts the call down to an app of a person (`refusedCaller`): to no agent, no schedule and no program.
 // 4. The account may manage the daemon.
@@ -190,7 +190,7 @@ export class QueueCalls {
         return reason === null ? refused("changed") : { is: "held", reason };
       }
       case "notHere":
-        return refused(this.#deps.planner.lacks ?? "paseo");
+        return refused(this.#deps.planner.lacks ?? "boxMode");
       default:
         return { is: made.is };
     }

@@ -1380,7 +1380,7 @@ const COMMAND = { kind: "command", workspace: true } as const;
 const SERVICE = { kind: "service", workspace: true } as const;
 const NEUTRAL = { kind: "neutral", workspace: false } as const;
 
-/** What Paseo and the Agent SDK set for Claude once the hook has run, in Paseo 0.22.4-nightly.20261222.5. */
+/** What Paseo and the Agent SDK set for Claude once the hook has run, in Paseo 0.23.0. */
 const CLAUDE_LATE = {
   CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: "true",
   CLAUDE_AGENT_SDK_VERSION: "0.3.354",

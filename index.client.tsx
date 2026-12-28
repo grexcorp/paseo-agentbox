@@ -15,21 +15,19 @@ import { sayConnected } from "./client/connected";
 import { ConnectionsPage, ConnectionsSidebarRow } from "./client/connections-page";
 import { speakForHost } from "./client/hosts";
 import {
+  chosenTab,
   CONNECTIONS_ICON,
   CONNECTIONS_SCREEN,
-  isPage,
   NavProvider,
   navOf,
   openPushTab,
   RESOURCES_ICON,
   RESOURCES_SCREEN,
-  SETTINGS_TABS,
+  SETTINGS_PAGE,
   tabTitle,
   type Nav,
-  type TabId,
 } from "./client/nav";
 import { Overview } from "./client/overview";
-import { Page } from "./client/visuals";
 import { VaultPanel } from "./client/panel";
 import { QueueScreen } from "./client/queue-screen";
 import { ResourcesScreen } from "./client/resources-screen";
@@ -39,8 +37,9 @@ import { SbRunsScreen } from "./client/sb-runs-screen";
 import { SbThreadsScreen, THREADS_ICON, THREADS_SCREEN, ThreadsSidebarRow } from "./client/sb-threads-screen";
 import { THREADS_TEXTS } from "./client/sb-threads-view";
 import { SettingsScreen } from "./client/settings-screen";
+import { SettingsTabs, type TabScreens } from "./client/settings-tabs";
 
-const TAB_SCREENS: Record<Exclude<TabId, "connections">, (props: PluginSurfaceProps) => React.JSX.Element> = {
+const TAB_SCREENS: TabScreens = {
   settings: Overview,
   vault: SettingsScreen,
   claude: ClaudeScreen,
@@ -52,29 +51,24 @@ const TAB_SCREENS: Record<Exclude<TabId, "connections">, (props: PluginSurfacePr
 
 export default function contribute(client: PluginClientContext) {
   // Paseo gives settings screens no navigation, so the tabs get the client's.
+  const chosen = chosenTab();
   const nav: Nav = {
-    ...navOf(client),
+    ...navOf(client, chosen),
     openThreads: () => client.openScreen({ screenId: THREADS_SCREEN }),
     openResources: () => client.openScreen({ screenId: RESOURCES_SCREEN }),
     openFiles: (box) => client.openScreen({ screenId: FILES_SCREEN, params: { box } }),
     openSnapshots: (box) => client.openScreen({ screenId: SNAPSHOTS_SCREEN, params: { box } }),
   };
-  const removers = SETTINGS_TABS.flatMap(({ id, title, icon }) => {
-    if (isPage(id)) return [];
-    const Screen = TAB_SCREENS[id];
-    return client.addSettingsScreen({
-      id,
-      title,
-      icon,
+  const removers = [
+    client.addSettingsScreen({
+      id: SETTINGS_PAGE,
+      title: "Settings",
+      icon: "Settings",
       Component: (props: PluginSurfaceProps) => (
-        <NavProvider value={nav}>
-          <Page compact={props.layout.compact}>
-            <Screen {...props} />
-          </Page>
-        </NavProvider>
+        <SettingsTabs {...props} chosen={chosen} screens={TAB_SCREENS} nav={nav} />
       ),
-    });
-  });
+    }),
+  ];
   removers.push(
     client.addWorkspacePanel({
       id: "services",
@@ -82,7 +76,7 @@ export default function contribute(client: PluginClientContext) {
       icon: "KeyRound",
       locations: ["workspace", "explorer"],
       Component: (props: PluginWorkspacePanelProps) => (
-        <VaultPanel {...props} openSettings={() => client.openSettings("vault")} />
+        <VaultPanel {...props} openSettings={() => nav.openTab("vault")} />
       ),
     }),
   );
@@ -178,7 +172,9 @@ export default function contribute(client: PluginClientContext) {
   );
   // The pushes that open a tab (`PUSH_TABS` in client/nav.tsx); any other push throws there, so Paseo falls back to its
   // own target.
-  removers.push(client.onNotificationOpen(openPushTab));
+  removers.push(
+    client.onNotificationOpen((push) => openPushTab({ event: push.event, openSettings: navOf(push, chosen).openTab })),
+  );
   // Apps older than this API have no row badges.
   if (client.addWorkspaceRowBadgeItem) {
     removers.push(

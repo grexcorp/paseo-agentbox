@@ -12,13 +12,13 @@ import { queueStatusSchema, waitReasonSchema } from "./queue-status";
 export const QUEUE_PUSH_KIND = "queue";
 
 /** The right a caller of these needs on the daemon, in Paseo's words. */
-export const QUEUE_RIGHT = "daemon.manage";
+export const QUEUE_RIGHT = "daemon.manage" as const;
 
 /**
  * The right as Paseo reads it off a contract, which it checks before the plugin hears of the call. It is also Paseo's
- * default; the types of 0.22.4 don't know the field, so it is put in by a spread, and `calls.ts` checks the right anew.
+ * default; `calls.ts` checks it anew.
  */
-const GUARDED = { permissions: [QUEUE_RIGHT] };
+const GUARDED = { permissions: [QUEUE_RIGHT] } as const;
 
 /** The most characters of a task the list carries; the whole one is read by `queueTextRpc`. */
 export const TASK_SHOWN = 300;
@@ -71,10 +71,9 @@ export const queueStepSchema = z.discriminatedUnion("do", [
 ]);
 export type QueueStep = z.output<typeof queueStepSchema>;
 
-/** Why nothing was changed. The first five are the checks of every change (`calls.ts`), told in their order. */
+/** Why nothing was changed. `boxMode` to `stale` are the five checks of every change (`calls.ts`), told in their order. */
 export const queueRefusalSchema = z.enum([
   "boxMode",
-  "paseo",
   "setup",
   "setupUnknown",
   /** The call is not from an app of a person: from an agent, a schedule or a plugin, or Paseo doesn't say from whom. */

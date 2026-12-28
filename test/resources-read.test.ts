@@ -1,15 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { ANSWER_MS } from "../client/hosts";
 import { oldestRead, readFailed } from "../client/read-again";
-import { hostQuery, hostRead } from "../client/resources-read";
-import { firstRead, hostLine, type ShownHost } from "../client/resources-view";
+import { hostQuery, hostRead, hostsTried, keepTries, keptTries, triesLeft, type Tries } from "../client/resources-read";
+import { type AppHost, firstRead, hostLine, hostsView, type ShownHost } from "../client/resources-view";
 import type { Resources } from "../shared/resources";
 import { until } from "./harness";
 
 /*
  * How the Resources screen asks a host again and again (invariant B50), with the query library itself: what stands there
- * while a host is silent, away and back. Each read is begun by hand, as the interval would.
+ * while a host is silent, away and back. Each read is begun by hand, as the interval would. Then what it says of a host
+ * the app tries to reach, with a time given by hand (`hostsTried`).
  */
 
 const numbers = (at: number): Resources => ({
@@ -93,4 +95,139 @@ test("B50: a host the app lost is asked nothing and holds no numbers that would 
     back.after.read.answers.map(({ at }) => at),
     [1_000, 3_000, 60_000],
   );
+});
+
+/**
+ * What the screen says of a host whose state the app gives at these times (in seconds), and in how many ms it looks again
+ * by itself. Nothing but the tries goes from one look to the next; at `closed` the screen is closed until the next look.
+ */
+function looks(steps: readonly (readonly [at: number, status: AppHost["status"] | "closed"])[]) {
+  let tries: Tries = new Map();
+  return steps.flatMap(([at, status]) => {
+    if (status === "closed") {
+      tries = triesLeft(tries);
+      return [];
+    }
+    const known = [{ serverId: "srv-2", label: "server-b", status }];
+    const tried = hostsTried(known, tries, 1_000_000 + Math.round(at * 1_000));
+    tries = tried.tries;
+    const { link } = hostsView(tried.hosts, { id: "srv-1", label: "server-a" }, "srv-2").shown[0]!;
+    return [[link, tried.left]];
+  });
+}
+
+test("B50: a host the app can't reach is being connected with only in its first try, for at most 10 seconds, and then not connected until it is", () => {
+  assert.equal(ANSWER_MS, 10_000);
+  // Each try fails and the next begins, without end.
+  assert.deepEqual(
+    looks([
+      [0, "connecting"],
+      [3, "error"],
+      [4, "connecting"],
+      [5, "offline"],
+      [6, "connecting"],
+      [3_600, "connecting"],
+      [3_601, "online"],
+    ]),
+    [["coming", 10_000], ...Array.from({ length: 5 }, () => ["off", null]), ["on", null]],
+  );
+  // No try ever ends; the screen looks again when its time is up, and also after it was not drawn for long.
+  const endless = [0, 4, 9.999, 10, 11, 3_600].map((at) => [at, "connecting"] as const);
+  const waited = [
+    ["coming", 10_000],
+    ["coming", 6_000],
+    ["coming", 1],
+    ["off", null],
+    ["off", null],
+    ["off", null],
+  ];
+  assert.deepEqual(looks(endless), waited);
+  assert.deepEqual(looks([endless[1]!, endless[5]!]), [waited[0], waited[3]]);
+  // The device's clock set back gives it no new time.
+  assert.deepEqual(
+    looks([
+      [100, "connecting"],
+      [50, "connecting"],
+      [101, "connecting"],
+    ]),
+    [waited[0], waited[3], waited[3]],
+  );
+});
+
+test("B50: a host the app was connected with is given one try of 10 seconds again when it is lost", () => {
+  assert.deepEqual(
+    looks([
+      [0, "error"],
+      [1, "online"],
+      [60, "connecting"],
+      [69, "connecting"],
+      [70, "connecting"],
+      [71, "online"],
+      [80, "error"],
+      [81, "connecting"],
+    ]),
+    [
+      ["off", null],
+      ["on", null],
+      ["coming", 10_000],
+      ["coming", 1_000],
+      ["off", null],
+      ["on", null],
+      ["off", null],
+      ["off", null],
+    ],
+  );
+});
+
+test("B50: each host has a time of its own, the screen looks again at the first that is up, and one taken out of the app is forgotten", () => {
+  const host = (serverId: string) => ({ serverId, label: serverId, status: "connecting" }) as const;
+  const first = hostsTried([host("a")], new Map(), 1_000);
+  const both = hostsTried([host("a"), host("b")], first.tries, 5_000);
+  assert.equal(both.left, 6_000);
+  const later = hostsTried([host("a"), host("b")], both.tries, 11_000);
+  assert.deepEqual([later.hosts.map(({ status }) => status), later.left], [["offline", "connecting"], 4_000]);
+  assert.deepEqual([...hostsTried([host("b")], later.tries, 12_000).tries.keys()], ["b"]);
+});
+
+test("B50: a host that was being tried when the screen was closed is not connected when it is opened again, until it is", () => {
+  // The try fails and the next begins while nobody looks.
+  assert.deepEqual(
+    looks([
+      [0, "connecting"],
+      [1, "closed"],
+      [5, "connecting"],
+      [6, "online"],
+      [7, "closed"],
+      [60, "connecting"],
+    ]),
+    [
+      ["coming", 10_000],
+      ["off", null],
+      ["on", null],
+      ["coming", 10_000],
+    ],
+  );
+});
+
+test("B50: a host given up on the Resources screen of one host is so on another's, whose plugin the app runs apart", async (t) => {
+  t.after(() => keepTries(new Map()));
+  // The app evaluates the plugin once for each host: the module a second time, with variables of its own.
+  const again = new URL("../client/resources-read.ts?srv-b", import.meta.url).href;
+  const other = (await import(again)) as typeof import("../client/resources-read");
+  assert.notEqual(other.hostsTried, hostsTried);
+  const off = [{ serverId: "srv-off", label: "server-off", status: "connecting" }] as const;
+  keepTries(hostsTried(off, keptTries(), 0).tries);
+  keepTries(hostsTried(off, keptTries(), 10_000).tries);
+  assert.equal(other.hostsTried(off, other.keptTries(), 11_000).hosts[0]!.status, "offline");
+  // What another version of the plugin may keep there in another form is taken for nothing known.
+  for (const form of [
+    null,
+    "tries",
+    { "srv-off": null },
+    new Map([["srv-off", "soon"]]),
+    new Map([["srv-off", NaN]]),
+  ]) {
+    keepTries(form as unknown as Tries);
+    assert.deepEqual([...other.keptTries()], []);
+  }
 });

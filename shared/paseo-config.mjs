@@ -1,4 +1,4 @@
-// Paseo's config.json read as Paseo 0.21.6 reads it (`@getpaseo/server`, `persisted-config.js`,
+// Paseo's config.json read as Paseo 0.23.0 reads it (`@getpaseo/server`, `persisted-config.js`,
 // `agent/provider-registry.js`, `agent/provider-launch-config.js`), and box mode's setup's entries written in it: the one
 // reader for the plugin (server/setup-facts.ts, server/paseo-worktrees.ts) and for box mode's scripts
 // (box-mode/setup-config.mjs, which also writes through it, box-mode/providers.mjs and box-mode/paseo-tools.mjs, which
@@ -61,6 +61,7 @@ export function fitsOverride(entry) {
     optional(entry.env, recordOf(isString)) &&
     optional(entry.options, isObject) &&
     optional(entry.params, isObject) &&
+    optional(entry.instanceSettings, isObject) &&
     optional(entry.models, listOf(model)) &&
     optional(entry.additionalModels, listOf(model)) &&
     optional(entry.shownModels, listOf(isString)) &&

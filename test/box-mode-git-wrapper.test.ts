@@ -365,9 +365,9 @@ test("BM8: the plugin's look for a repository's remote before a background fetch
   chmodSync(setpriv, 0o755);
   const env = { ...daemonEnv, BOX_MODE_SETPRIV: setpriv, BOX_MODE_GIT_ROOTS: `${root}\n` };
   const command = new BoxCommand({ daemonEnv: env, profile: hostProfile(env), lifetime: new Lifetime() });
-  assert.equal(await command.repoWithOrigin(project), join(project, ".git"));
-  assert.equal(await command.repoWithOrigin(root), null);
-  assert.equal(await command.repoWithOrigin(join(root, "gone")), null);
+  assert.equal(await command.repoWithRemote(project, "origin"), join(project, ".git"));
+  assert.equal(await command.repoWithRemote(root, "origin"), null);
+  assert.equal(await command.repoWithRemote(join(root, "gone"), "origin"), null);
 });
 
 test("B164: outside box mode the Git the plugin asks gets none of the wrapper's variables", async () => {

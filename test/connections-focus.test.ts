@@ -444,6 +444,56 @@ test("a press beside the list turns it to the kind of what was pressed and ends 
   assert.deepEqual(chose(searched, github, false), { ...searched, chosen: github });
 });
 
+test("each row beside the middle names the connection behind it, by the project whose settings hold it, and each list says what changes it", () => {
+  const i = inputs(ROUTES);
+  const model = connectionsModel(i);
+  const links = (thing: Thing) => {
+    const { middle } = focusView(model, UNLISTED, at(thing));
+    return [...middle!.incoming, ...middle!.outgoing].map((g) => [g.key, g.change, g.links.map((l) => l.connection)]);
+  };
+  assert.deepEqual(links({ kind: "project", key: "p-notes" }), [
+    [
+      "from",
+      "projects",
+      [
+        { kind: "message", project: "p-billing", to: "p-notes" },
+        { kind: "message", project: "p-shop", to: "p-notes" },
+      ],
+    ],
+    ["uses", "services", [{ kind: "use", project: "p-notes", entry: "messages" }]],
+    ["to", "messages", [{ kind: "message", project: "p-notes", to: "p-shop" }]],
+  ]);
+  assert.deepEqual(links({ kind: "service", key: "github" }), [
+    ["users", "projects", ["p-blog", "p-shop"].map((project) => ({ kind: "use", project, entry: "github" }))],
+  ]);
+  assert.deepEqual(links({ kind: "account", key: "personal" }), [
+    ["users", "projects", [{ kind: "account", project: "p-notes", account: "personal" }]],
+  ]);
+  // Where the job of messages isn't here nobody's messages can be changed from here.
+  const away = connectionsModel({ ...i, messages: read({ ...valueOf(i.messages), activeIn: "not-here" }) });
+  const { middle } = focusView(away, UNLISTED, at({ kind: "project", key: "p-notes" }));
+  assert.equal(middle!.incoming[0]!.change, null);
+});
+
+test("N4 for the page: a service the last project gave up stays in the middle and in its list, to be given again; one Agent Vault no longer has goes", () => {
+  const i = inputs({
+    vault: read({ ...valueOf(inputs().vault), defaultServices: [], assignments: { "p-shop": ["stripe"] } }),
+  });
+  const model = connectionsModel(i);
+  const given = read([service("github"), service("stripe"), service("x")]);
+  const view = focusView(model, given, at({ kind: "service", key: "github" }, { kind: "service" }));
+  assert.equal(view.middle!.title, "github");
+  assert.equal(view.middle!.outgoing[0]!.empty, T.noProject);
+  assert.deepEqual(
+    view.sections.flatMap((s) => s.picks.map((p) => [p.title, p.chosen])),
+    [
+      ["github", true],
+      ["stripe", false],
+    ],
+  );
+  assert.equal(focusView(model, given, at({ kind: "service", key: "gone" })).middle!.thing.kind, "project");
+});
+
 test("N4 for the page: after a press beside the list the line of what was pressed is in the list, marked, whatever was searched for", () => {
   let some = 0;
   fc.assert(
@@ -753,7 +803,8 @@ test("where who reaches the thing stands below it, one arrow leads up into the c
   const points = pointsOf(c);
   for (const { x } of points) assert.ok(Math.abs(x - points[0]!.x) < 1e-6);
   assert.equal(points[0]!.y, 290);
-  assert.ok(points[0]!.x > card.x && points[0]!.x < card.x + card.width);
+  // The rows' head has its words (“Can be messaged by · 12”) in its left half and *Change…* in its last third.
+  assert.ok(points[0]!.x > card.x + card.width / 2 && points[0]!.x < card.x + (card.width * 2) / 3);
   const [tipX, tipY] = c.arrow!;
   assert.equal(tipX, points[0]!.x);
   assert.ok(tipY! >= card.y + card.height && tipY! <= card.y + card.height + 2);

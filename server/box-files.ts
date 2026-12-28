@@ -11,6 +11,8 @@ import {
   type FilePlace,
   type FileRefusal,
   fileWriteRpc,
+  PACK_NAME_CHARS,
+  PACK_NAMED_MAX,
 } from "../shared/box-files";
 import type { BoxRecord } from "../shared/box-record";
 import type { BoxCommand, RunLimits } from "./box-command";
@@ -119,11 +121,12 @@ export class BoxFiles {
     return answer;
   }
 
-  async change(input: unknown): Promise<FileAnswer<"done">> {
+  async change(input: unknown): Promise<FileAnswer<"changed">> {
     const asked = fileChangeRpc.input.safeParse(input);
     if (!asked.success) return NOT_ONE;
     const { box, place, ...rest } = asked.data;
-    const answer = await this.run(box, place, "done", rest);
+    const bounds = rest.does === "pack" ? { tell: PACK_NAMED_MAX, tellChars: PACK_NAME_CHARS } : {};
+    const answer = await this.run(box, place, "changed", { ...rest, ...bounds });
     if (rest.does !== "drop") this.note(box, place, rest.does, answer);
     return answer;
   }
@@ -150,7 +153,7 @@ export class BoxFiles {
   }
 
   /** Runs the program in the box for one request; every name in it goes in on the program's input. */
-  private async run<K extends "list" | "part" | "done" | "each">(
+  private async run<K extends "list" | "part" | "done" | "changed" | "each">(
     box: string,
     place: FilePlace,
     kind: K,

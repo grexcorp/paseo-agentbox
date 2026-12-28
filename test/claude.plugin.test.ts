@@ -150,8 +150,6 @@ interface StartOptions {
   awaited?: (step: string) => void | Promise<void>;
   /** The plugin to start: the one in server/plugin.ts by default. */
   plugin?: typeof createPlugin;
-  /** Whether Paseo gives the plugin a client of its own (`Host.giveOwnClient`). */
-  ownClient?: boolean;
 }
 
 function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {}) {
@@ -171,7 +169,6 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   h.workspaces.set("ws-b", workspace("ws-b", "prj-b", "Beta"));
   h.workspaces.set("ws-u", workspace("ws-u", "prj-a", "Alpha", { metadata: { [UNTRUSTED_KEY]: true } }));
-  if (options.ownClient) h.giveOwnClient();
   // Counts the plugin's reads of the Claude accounts settings, so a test knows when a change was read.
   let settingsReads = 0;
   const register = h.server.registerSettings.bind(h.server);
@@ -1561,16 +1558,13 @@ test("C7: after a restart, a waiting agent goes on at the first hook of any kind
 });
 
 test("C7: after a restart, a waiting agent goes on with no app and no hook once the plugin's own client counts, not before Paseo knows its hooks", async () => {
-  const first = start({ autoSwitch: true }, { ownClient: true });
+  const first = start({ autoSwitch: true });
   await leaveWaiting(first.h);
   await first.stop();
 
   gateway.answers.b = usage(0.1, 0.9);
   const started = Date.now();
-  const second = start(
-    { autoSwitch: true, probe: true },
-    { dataDir: first.dataDir, wall: Date.now() + 11 * MINUTE, ownClient: true },
-  );
+  const second = start({ autoSwitch: true, probe: true }, { dataDir: first.dataDir, wall: Date.now() + 11 * MINUTE });
   second.h.agent("agent-1");
   second.clock.advance(OWN_CLIENT_AFTER_MS - 1);
   await until(() => askedOf("b") > 0, "the round at start checks b");

@@ -2205,11 +2205,13 @@ test("where the job is on the Connections tab: no Connections file reads activeI
     "sb-phase.ts:phaseView",
     "sb-phase.ts:statusPollMs",
   ]);
-  // The Connections files go by phaseView, through the model, the sheet's view, the listener's read and the route module.
+  // The Connections files go by phaseView, through the change of a connection, the model, the sheet's view, the
+  // listener's read and the route module.
   const views = client
     .filter((f) => isConnectionsFile(f.fileName.slice(CLIENT.length + 1)))
     .flatMap((f) => phaseUses(program, f, "sb-phase.ts:phaseView"));
   assert.deepEqual(views.sort(), [
+    "connections-change.ts:deciding",
     "connections-model.ts:connectionsModel",
     "connections-sheet-view.ts:sheetView",
     "sb-route-reads.ts:useListenerStatus",

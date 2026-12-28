@@ -179,9 +179,9 @@ ends with git, with its client or after 110 seconds; its token is in no argument
 client never get it. An untrusted or unknown workspace gets no session. Paseo's list of workspaces is read whole, by
 project, so none where something happens meanwhile moves to a page read already; a list without an end, or one Paseo
 does not give, makes the workspace unknown, and the answer never says then that Paseo lists none. Paseo's background
-fetch always answers "nothing new" and really fetches at most every 15 minutes per repository, only in a running box,
-for a repository with a remote; a click or a box action ends it first, and one a busy box refuses is no failure: the
-next round fetches. A failure is put down to missing access only when Git failed at the access. Calls that come at the
+fetch always answers "nothing new" and really fetches each remote of a repository at most every 15 minutes, only in a
+running box and only a remote the repository has; a click or a box action ends it first, and one a busy box refuses is
+no failure: the next round fetches. A failure is put down to missing access only when Git failed at the access. Calls that come at the
 same time share one look for their projects through all boxes' records, never one that began before the call; one that
 takes longer than 10 seconds is given up. After a restart of the plugin a click runs once an app is connected, without a
 tab opened.
@@ -212,7 +212,8 @@ tab opened.
   connected, without the Boxes tab", "the app's word that it is connected ends with the plugin in the app, and a host
   that refuses it is no error there", "the app's git: git's failure without access starts with what kept it from it",
   "the app's git: a sentence on the missing access comes only when git fails at the access", "the app's git: a remote
-  over SSH without access gets the sentence that the project's access does not apply there", "the app's git: an
+  over SSH without access gets the sentence that the project's access does not apply there", "the background fetch of
+  each remote has a pace of its own, and one the repository doesn't have is not fetched", "the app's git: an
   untrusted workspace, or a folder without one, gets no session", "the app's git: a workspace where something happens
   between two pages of Paseo's list is found all the same", "the app's git: a list of workspaces that doesn't end or
   can't be read gives no session, and the answer says so", "the app's git: a folder outside, a link out and a
@@ -1340,7 +1341,8 @@ Paseo's Git reads and writes only the repository of the folder it runs in: no ot
 `objects/info/alternates` a box sets up to lead elsewhere makes status, commit, stash, diff and the worktree
 actions fail visibly, and the other folder stays as it was. The wrapper has git itself read the two settings of a
 repository that count, `core.bare` and `core.worktree`, as only git reads a config as git does. A worktree, a submodule,
-a bare repository and a folder below the repository work as before.
+a bare repository and a folder below the repository work as before. Before Paseo removes a worktree it counts the
+unpushed commits of each submodule in the submodule's git folder, also where the submodule's own folder is gone.
 A worktree that lies in another repository, or whose folder is written in a way that could be read as another (relative,
 with `..`, through a link, with blanks or a line break at its ends or in it), never reaches Paseo, nor does a folder that
 is there and belongs to no repository, such as `PASEO_HOME`; the others do. An answer over 1 MiB is refused, as Paseo cuts
@@ -1364,7 +1366,8 @@ link put there after the look leads nowhere rests on the starter's `nosymfollow`
   runs that reads or writes a folder's files, so a core.worktree set after the wrapper's look puts no foreign file into
   it", "BM43: a git folder a box shapes like
   a worktree's, a submodule's or a repository's opens no folder above it", "BM43: a worktree a box lists in its
-  repository never names another repository's folder to Paseo, and none is removed or made there" in
+  repository never names another repository's folder to Paseo, and none is removed or made there", "BM43: Paseo counts the
+  unpushed commits of a worktree's submodules, also of one whose folder is gone, before it removes the worktree" in
   `test/box-mode-git-own-repository.test.ts`: the real git, with a stand-in for `setpriv` whose rules are looked at
 - "apply-patch: patched, Paseo takes only a git folder that belongs to the checkout naming it, and writes nothing of its
   own into another project's" in `test/box-mode-apply-patch.test.ts`

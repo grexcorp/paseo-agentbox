@@ -1,11 +1,12 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { SettingsRow, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import type { QueueAnswer, QueueRead, QueueSetting } from "../shared/queue-rpc";
 import { QUEUE_CHATS, QUEUE_MEMORY_GB } from "../shared/queue-settings";
 import type { Lists } from "../shared/switchboard/rpc";
 import type { TabProject } from "./boxes-view";
 import type { Known } from "./known";
 import { Section } from "./list";
+import { SettingsRow, SettingsSelect } from "./paseo-rows";
 import { useAbout } from "./queue-about";
 import { QUEUE_TEXTS } from "./queue-texts";
 import { settingSaid, turnOnView, type Names, type Said } from "./queue-view";

@@ -23,9 +23,9 @@ import { creations, messages } from "./paseo-receipts";
 import { tempDir } from "./temp-dir";
 
 /** The Paseo the fake follows: the version of `@getpaseo/plugin` in package.json (pinned in sb-fake-host). */
-export const PASEO_VERSION = "0.22.4";
+export const PASEO_VERSION = "0.23.0";
 
-/** What a call on the client of an app's call fails with once that call has ended (0.22.5-nightly.20261227.1). */
+/** What a call on the client of an app's call fails with once that call has ended (plugins/plugin-process.js, 0.23.0). */
 export const CALL_ENDED =
   "Caller-scoped context.paseo cannot be used after its handler returned; use the current handler's context.paseo or server.paseo.";
 
@@ -228,6 +228,10 @@ const DELIVERED = new Set(
 function isTrigger(item: TimelineItem): boolean {
   return item.type === "user_message" || (item.type === "tool_call" && DELIVERED.has(item.name));
 }
+/** The most one timeline page holds (`TIMELINE_PAGE_BUDGET` in agent/timeline/internal/page-selector.ts, 0.23.0). */
+const PAGE_ROWS = 200;
+const PAGE_BYTES = 512 * 1024;
+
 function continues(previous: TimelineEntry, next: TimelineEntry): boolean {
   if (previous.turnId !== undefined && next.turnId !== undefined) return previous.turnId === next.turnId;
   return !isTrigger(next.item);
@@ -549,7 +553,7 @@ export function createHost() {
       else metadata[key] = structuredClone(value);
   };
   /**
-   * As Paseo 0.22.4 (session.ts `handleFetchAgent`): no agent either for one in a workspace without a project, as a
+   * As Paseo 0.23.0 (session.ts `handleFetchAgent`): no agent either for one in a workspace without a project, as a
    * plugin's client doesn't say that it knows those (plugins/plugin-process.ts).
    */
   const refresh = (a: FakeAgent | undefined) =>
@@ -644,7 +648,7 @@ export function createHost() {
       },
       backgroundWork: {
         /**
-         * As Paseo 0.22.4 (agent/background-work/index.js): the daemon's items have IDs of their own namespaces. Where no
+         * As Paseo 0.23.0 (agent/background-work/index.js): the daemon's items have IDs of their own namespaces. Where no
          * process has told of its work yet, also after a reload, there is no list (session.js `readAgentBackgroundWork`).
          */
         async list() {
@@ -681,22 +685,37 @@ export function createHost() {
           await settle(call);
           const direction = options.direction ?? "tail";
           assert.ok(
-            direction === "tail" || (direction === "before" && options.cursor),
-            "tail pages, or those before one",
+            direction === "tail" ||
+              (direction === "before" && options.cursor) ||
+              (direction === "after" && !options.cursor && !options.wholeTurns),
+            "tail pages, those before one, or the first",
           );
           // An archived agent stays readable. Paseo 0.18.2 reloads it in history mode and rebuilds
           // its timeline from the provider's history without turn IDs (session.ts:8983-9010,
           // agent/agent-manager.ts:249, :4442-4448, :5459-5478 `replayProviderHistoryEntry`).
           const all = a.archivedAt ? a.timeline.map(({ item }): TimelineEntry => ({ item })) : a.timeline;
-          // As Paseo 0.22.4 (agent/timeline/internal/fetch-page.ts): a cursor of another epoch gets the tail, `reset`.
+          // As Paseo 0.23.0 (agent/timeline/internal/fetch-page.ts): a cursor of another epoch gets the tail, `reset`.
           const epoch = a.epoch ?? "e1";
           const stale = direction === "before" && options.cursor!.epoch !== epoch;
           const rows = direction === "before" && !stale ? all.slice(0, options.cursor!.seq - 1) : all;
-          const limit = Math.max(1, options.limit ?? rows.length);
-          let start = Math.max(0, rows.length - limit);
-          if (options.wholeTurns) {
-            while (start > 0 && rows[start] && rows[start - 1] && continues(rows[start - 1]!, rows[start]!)) start--;
-          }
+          // As page-selector.ts there: no page goes past `TIMELINE_PAGE_BUDGET`, also not to reach its turn's start, but
+          // each has a row. A row's bytes are its JSON's, near enough.
+          const limit = Math.min(PAGE_ROWS, Math.max(1, options.limit ?? PAGE_ROWS));
+          let start = rows.length;
+          let end = rows.length;
+          let bytes = 0;
+          if (direction === "after") {
+            start = 0;
+            end = Math.min(rows.length, limit);
+          } else
+            while (start > 0) {
+              const row = rows[start - 1]!;
+              const within = rows.length - start < limit;
+              if (!within && !(options.wholeTurns && continues(row, rows[start]!))) break;
+              bytes += JSON.stringify(row).length;
+              if (start < rows.length && (rows.length - start >= PAGE_ROWS || bytes > PAGE_BYTES)) break;
+              start--;
+            }
           return {
             requestId: "r",
             agentId: id,
@@ -709,10 +728,10 @@ export function createHost() {
             gap: false,
             window: { minSeq: 0, maxSeq: all.length, nextSeq: all.length + 1 },
             startCursor: rows.length > 0 ? { epoch, seq: start + 1 } : null,
-            endCursor: rows.length > 0 ? { epoch, seq: rows.length } : null,
+            endCursor: rows.length > 0 ? { epoch, seq: end } : null,
             hasOlder: start > 0,
-            hasNewer: false,
-            entries: rows.slice(start).map((row, i) => ({
+            hasNewer: end < all.length,
+            entries: rows.slice(start, end).map((row, i) => ({
               provider: a.provider,
               item: row.item,
               ...(row.turnId !== undefined ? { turnId: row.turnId } : {}),
@@ -874,7 +893,7 @@ export function createHost() {
     workspaces: {
       /**
        * The workspaces not archived, background ones only with `includeBackground`, in pages as Paseo's
-       * `fetch_workspaces_request` gives them: of one, so who reads only the first misses the second. As Paseo 0.22.4
+       * `fetch_workspaces_request` gives them: of one, so who reads only the first misses the second. As Paseo 0.23.0
        * (workspace-directory.ts `listFetchEntries`): without a sort the last active first, ties by ID; the cursor names
        * the last one read by its place in that order.
        */
@@ -1007,26 +1026,31 @@ export function createHost() {
     return made;
   }
 
-  /**
-   * Whether the host gives the plugin a client of its own (`giveOwnClient`), as Paseo 0.22.5-nightly.20261227.1 does,
-   * and who the app's calls come from then; null as Paseo 0.22.4, which gives neither.
-   */
-  let newer: { account?: unknown; origin?: unknown } | null = null;
+  /** Who the app's calls come from (`callsComeFrom`). */
+  let caller: { account?: unknown; origin?: unknown } = APP_CALLER;
 
   const hookContext = () => ({
     paseo,
     signal: new AbortController().signal,
     // Paseo names no caller for what no call caused, and stands these in (`toDaemonCaller`, authorization/index.js).
-    ...(newer ? { account: { ...SYSTEM_ACCOUNT }, origin: {} } : {}),
+    account: { ...SYSTEM_ACCOUNT },
+    origin: {},
   });
 
   /**
-   * What an app's call gets beside its input, and what ends it. With `giveOwnClient`, the `paseo` in it is the call's
-   * alone: once the call has ended, every call on it fails, also on a handle taken from it before
-   * (`openScopedPaseo` in plugins/plugin-process.js). Without, it is the plugin's one client and never closes.
+   * What an app's call gets beside its input, and what ends it. The `paseo` in it is the call's alone: once the call has
+   * ended, every call on it fails, also on a handle taken from it before (`openScopedPaseo` in
+   * plugins/plugin-process.js). The plugin's own client (`server.paseo`), which a hook gets too, never closes.
    */
-  function appCall(): { context: Record<string, unknown>; end: () => void } {
-    if (newer === null) return { context: { paseo }, end: () => undefined };
+  function appCall(contract: { name: string; permissions?: string | readonly string[] }): {
+    context: Record<string, unknown>;
+    end: () => void;
+  } {
+    // As `resolveContract` in plugins/runtime.js: a contract that names no permissions asks for `daemon.manage`.
+    const held = (caller.account as { permissions?: string[] } | null | undefined)?.permissions;
+    const asked = [contract.permissions ?? "daemon.manage"].flat();
+    if (held !== undefined && !asked.some((permission) => held.includes(permission)))
+      throw new Error(`Session is not authorized for plugin RPC agentbox.${contract.name}`);
     let ended = false;
     const scoped = <T extends object>(target: T): T =>
       new Proxy(target, {
@@ -1044,7 +1068,7 @@ export function createHost() {
           return value !== null && typeof value === "object" ? scoped(value) : value;
         },
       });
-    return { context: { paseo: scoped(paseo), ...newer }, end: () => (ended = true) };
+    return { context: { paseo: scoped(paseo), ...caller }, end: () => (ended = true) };
   }
 
   /**
@@ -1116,6 +1140,13 @@ export function createHost() {
   }
 
   const server: PluginServerContext = {
+    host: { id: "server-test", label: "testhost" },
+    // As Paseo 0.23.0 (plugins/runtime.js): there before the plugin runs, and one for each plugin ID.
+    dataDir: join(dir, "plugin-data", "agentbox"),
+    paseo: paseo as unknown as PluginServerContext["paseo"],
+    registerAuthenticationSource: unused("registerAuthenticationSource"),
+    authentication: { acquire: unused("authentication.acquire"), onChanged: unused("authentication.onChanged") },
+    registerAccessAuthenticator: unused("registerAccessAuthenticator"),
     registerSettings(definition) {
       const doc = document(definition.id);
       doc.definition = definition;
@@ -1225,14 +1256,11 @@ export function createHost() {
       for (const resolve of held.get(call)?.splice(0) ?? []) resolve();
     },
     /**
-     * Makes the host one that gives the plugin a client of its own (`server.paseo`), as Paseo 0.22.5-nightly.20261227.1
-     * does; called before the plugin starts. The own client stays open and is what hooks get, an app's call gets one
-     * that closes with it, and every handler gets the `account` and `origin` of its caller: for an app's call those in
-     * `caller`, by default an owner's app connected directly.
+     * From now on the app's calls come from `from`, whose `account` and `origin` every handler gets: by default an
+     * owner's app connected directly.
      */
-    giveOwnClient(caller: { account?: unknown; origin?: unknown } = APP_CALLER): void {
-      newer = caller;
-      Object.assign(server, { paseo });
+    callsComeFrom(from: { account?: unknown; origin?: unknown }): void {
+      caller = from;
     },
     /** The settings definition the plugin registered under `id` (by default the messages); fails before then. */
     settingsDefinition(id = messagesDefinition.id): SettingsDefinition<any> {
@@ -1241,6 +1269,8 @@ export function createHost() {
     hookCount: (name: string) => hooks.get(name)?.length ?? 0,
     /** The names of every RPC registered on the host, in order. */
     rpcNames: () => [...rpcs.keys()],
+    /** The names of every subscription registered on the host, in order. */
+    subscriptionNames: () => [...subscriptions.keys()],
     /** The names of every hook a handler is registered for on the host, in order. */
     hookNames: () => [...hooks.keys()],
     /**
@@ -1280,9 +1310,9 @@ export function createHost() {
     async rpc(name: string, input: unknown, checked = true): Promise<any> {
       const entry = rpcs.get(name);
       if (!entry) throw new Error(`no rpc ${name}`);
-      const parsed = checked ? entry.contract.input.parse(input) : input;
-      const { context, end } = appCall();
+      const { context, end } = appCall(entry.contract);
       try {
+        const parsed = checked ? entry.contract.input.parse(input) : input;
         const answer = await entry.handler(parsed, context);
         return checked ? entry.contract.output.parse(answer) : answer;
       } finally {
@@ -1297,8 +1327,8 @@ export function createHost() {
     subscribe(name: string, input: unknown): () => void {
       const entry = subscriptions.get(name);
       if (!entry) throw new Error(`no subscription ${name}`);
+      const { context, end } = appCall(entry.contract);
       const push = unused("a subscription's push");
-      const { context, end } = appCall();
       const { signal } = new AbortController();
       const answer: unknown = entry.handler(entry.contract.input.parse(input), { ...context, signal, push });
       if (answer !== undefined) throw new Error(`${name}: only a handler that returns nothing at once is modelled`);

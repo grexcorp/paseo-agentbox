@@ -224,9 +224,9 @@ export class Lifetime extends PluginStop implements Registrar {
     return this.clock;
   }
 
-  /** Paseo's calls for work no call of Paseo's brings, or null while there are none after a start (`PluginStop`). */
+  /** Paseo's calls for work no call of Paseo's brings, or null until they count after a start (`PluginStop`). */
   get paseoSeen(): PaseoCalls | null {
-    return this.lastPaseo;
+    return this.ownPaseo;
   }
 
   /**

@@ -52,7 +52,7 @@ export function busy(agent: AgentSnapshot): boolean {
 
 /**
  * Whether an item of an agent's background work is Paseo's daemon's (a heartbeat, a watch on a pull request), not the
- * process's: as `isDaemonBackgroundWorkItem` of Paseo 0.22.4 tells them. These outlive the process, and don't keep Paseo
+ * process's: as `isDaemonBackgroundWorkItem` of Paseo 0.23.0 tells them. These outlive the process, and don't keep Paseo
  * from opening the chat anew.
  */
 const isDaemons = ({ id }: { id: string }): boolean => id.startsWith("heartbeat:") || id.startsWith("daemon:");

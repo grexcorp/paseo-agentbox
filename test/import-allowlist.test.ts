@@ -330,13 +330,21 @@ function usesIn(
  * `client/soft.tsx` (`SoftPart`, `useGlide`) takes it, with client/motion.ts's length and curve (L11).
  * The More line's measures are `client/visuals.tsx`'s, which draws every More line (`Facts`, `LearnMore`), so no other
  * building block sizes a view as one. Paseo's frame for a page of HTML draws the curves of the Connections page and
- * nothing else, so only `client/connections-frame.tsx` takes it (N12).
+ * nothing else, so only `client/connections-frame.tsx` takes it (N12). Paseo's settings rows stand on the card's edge in
+ * some of its places, so only `client/paseo-rows.tsx` takes them, which gives each the padding it lacks (L29). React hands
+ * a failed drawing to a class alone, so `client/settings-tabs.tsx`, which keeps the bar of tabs through it, takes React's
+ * `Component`, and no other piece is a class (L30).
  */
 const ONE_HOME: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  react: { Component: "client/settings-tabs.tsx" },
   "react-native": { Animated: "client/soft.tsx" },
   "@getpaseo/plugin/client/ui": {
     HtmlFrame: "client/connections-frame.tsx",
     HtmlFrameHandle: "client/connections-frame.tsx",
+    SettingsInput: "client/paseo-rows.tsx",
+    SettingsRow: "client/paseo-rows.tsx",
+    SettingsSelect: "client/paseo-rows.tsx",
+    SettingsSwitch: "client/paseo-rows.tsx",
   },
   "client/shapes.ts": {
     MORE_BLEED: "client/visuals.tsx",
@@ -389,6 +397,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "list-room.ts",
     "list.tsx",
     "motion.ts",
+    "paseo-rows.tsx",
     "shapes.ts",
     "soft.tsx",
     "type-scale.ts",
@@ -450,6 +459,9 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "claude-screen.tsx",
     "claude-view.ts",
     "connection-test.tsx",
+    "connections-change.ts",
+    "connections-changing.tsx",
+    "connections-choice.ts",
     "connections-focus.ts",
     "connections-frame.tsx",
     "connections-list.ts",
@@ -461,6 +473,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "connections-sheet-view.ts",
     "connections-spots.ts",
     "connections-texts.ts",
+    "connections-undo.ts",
     "copy.ts",
     "credentials.tsx",
     "draft.ts",
@@ -495,6 +508,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "sb-threads-screen.tsx",
     "sb-threads-view.ts",
     "settings-screen.tsx",
+    "settings-tabs.tsx",
     "setup-section.tsx",
     "setup-view.ts",
     "snapshots-screen.tsx",
@@ -519,7 +533,14 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "Icon",
       "Modal",
       "ProjectIcon",
+      "SettingsInput",
+      "SettingsInputProps",
       "SettingsRow",
+      "SettingsRowProps",
+      "SettingsSelect",
+      "SettingsSelectProps",
+      "SettingsSwitch",
+      "SettingsSwitchProps",
       "TextInput",
       "WorkspaceRowBadge",
     ],
@@ -578,6 +599,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/list-room.ts": ["ButtonWords", "buttonRoom"],
     "client/list.tsx": ["RowAction"],
     "client/motion.ts": ["glideFrom", "motionEasing", "partLook"],
+    "client/paseo-rows.tsx": ["SettingsRow"],
     "client/resources-view.ts": ["Bar", "Figure"],
     "client/settings-store.ts": ["useVaultSettings"],
     "client/shapes.ts": [
@@ -593,7 +615,9 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "MORE_GAP",
       "MORE_LINE",
       "PHONE_MAX",
+      "PILL_TRACK",
       "PROJECT_MARK",
+      "Placed",
       "ROW",
       "ROW_PADDING",
       "SMALL_RADIUS",
@@ -601,6 +625,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SWITCH",
       "TARGET",
       "controlSizing",
+      "missingPadding",
       "moreLabel",
     ],
     "client/soft.tsx": ["SoftPart"],
@@ -739,7 +764,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "withDeviceValue",
     ],
     "client/read-again.ts": ["STAYS_UNREAD"],
-    "client/resources-view.ts": ["HostRead", "ShownHost", "resourcesPace", "withAnswer"],
+    "client/resources-view.ts": ["AppHost", "HostRead", "ShownHost", "resourcesPace", "withAnswer"],
     "client/sb-job-reads.ts": ["JobRead", "useJobStatus"],
     "client/sb-messages-view.ts": ["MessagesReads", "listenerPollMs", "serviceNames"],
     "client/known.ts": ["Known", "KnownState", "loaded"],
@@ -833,7 +858,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "Settings",
       "sameProjectAllowed",
     ],
-    "client/hosts.ts": ["inTime", "resourcesOf"],
+    "client/hosts.ts": ["ANSWER_MS", "inTime", "resourcesOf"],
   },
   screens: {
     "shared/queue-status.ts": ["Cause", "EntryStatus", "QUEUE_LIMITS", "QueueStatus", "Standstill", "WaitReason"],
@@ -861,13 +886,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "HtmlFrameHandle",
       "Icon",
       "ScrollView",
-      "SettingsAction",
-      "SettingsCard",
-      "SettingsInput",
-      "SettingsRow",
-      "SettingsSection",
-      "SettingsSelect",
-      "SettingsSwitch",
       "SidebarRow",
       "copyText",
       "useToast",
@@ -875,6 +893,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "@tanstack/react-query": ["useQuery", "useQueryClient"],
     react: [
       "Children",
+      "Component",
       "Fragment",
       "ReactElement",
       "ReactNode",
@@ -946,6 +965,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "markedDownload",
       "nameRefusal",
       "namesText",
+      "packText",
       "pathText",
       "placesView",
       "removeText",
@@ -1137,6 +1157,19 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "withFiles",
     ],
     "client/connection-test.tsx": ["useConnectionTest", "useEnteredTest"],
+    "client/connections-change.ts": [
+      "At",
+      "ChangeInputs",
+      "Connection",
+      "Deciding",
+      "Making",
+      "Write",
+      "connectionKey",
+      "deciding",
+      "partOf",
+    ],
+    "client/connections-changing.tsx": ["Changing", "useChanging"],
+    "client/connections-choice.ts": ["choiceView"],
     "client/connections-focus.ts": [
       "FocusState",
       "FocusView",
@@ -1150,8 +1183,10 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "Thing",
       "asLeft",
       "chose",
+      "failing",
       "focusView",
       "leave",
+      "reasonOf",
     ],
     "client/connections-frame.tsx": ["CurvesFrame"],
     "client/connections-list.ts": ["RoutePill", "noticesOf"],
@@ -1172,6 +1207,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/connections-place.ts": ["Curve", "Division", "End", "Place", "Stream", "curves", "division", "kept", "up"],
     "client/connections-sheet-reads.ts": ["useSbLists", "useSheetReads"],
     "client/connections-sheet-view.ts": [
+      "Lost",
       "RouteDetail",
       "ScheduleLine",
       "SheetView",
@@ -1188,6 +1224,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "messagesSays",
       "removeWaits",
       "removedLines",
+      "routeTerms",
       "schedulesSays",
       "sheetView",
       "tickPress",
@@ -1195,6 +1232,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/connections-spots.ts": ["Mark", "useFromTop", "useKeptInSight", "useSpots"],
     "client/connections-texts.ts": ["CONNECTION_TEXTS", "leading", "sentence", "thought"],
+    "client/connections-undo.ts": ["tracked"],
     "client/copy.ts": ["useCopy"],
     "client/count.ts": ["count", "listOf"],
     "client/credentials.tsx": [
@@ -1264,6 +1302,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "PlaceList",
       "ReadingSection",
       "RowAction",
+      "RowCross",
       "RowLead",
       "RowLine",
       "RowMore",
@@ -1275,10 +1314,17 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/nav.tsx": [
       "CONNECTIONS_ICON",
       "CONNECTIONS_SCREEN",
+      "ChosenTab",
+      "Nav",
+      "NavProvider",
       "RESOURCES_ICON",
       "SETTINGS_TABS",
+      "SettingsTab",
       "TabId",
+      "isPage",
+      "settingsTabs",
       "tabTitle",
+      "useChosenTab",
       "useNav",
     ],
     "client/order-dialog.tsx": ["OrderDialog"],
@@ -1312,6 +1358,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "unreadSettings",
       "vaultPart",
     ],
+    "client/paseo-rows.tsx": ["SettingsInput", "SettingsRow", "SettingsSelect", "SettingsSwitch"],
     "client/project-account.tsx": ["ProjectAccount", "ProjectOrder", "useWayBack"],
     "client/project-messages.tsx": ["MessagesDocuments", "ProjectLeft", "useProjectMessages"],
     "client/project-services.tsx": ["ProjectServicesEditor", "ProjectsSection"],
@@ -1378,7 +1425,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/remove-row.tsx": ["RemoveDialog", "RemoveRow"],
     "client/removed-projects.ts": ["goneProjects", "removedProjectsView"],
     "client/resources-picture.tsx": ["ResourcesPicture"],
-    "client/resources-read.ts": ["useResources"],
+    "client/resources-read.ts": ["useHostsTried", "useResources"],
     "client/resources-texts.ts": ["RESOURCES_TEXTS"],
     "client/resources-view.ts": [
       "ALL_HOSTS",
@@ -1453,6 +1500,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "notHereRefusal",
       "phaseView",
       "phaseWorded",
+      "wordedRefusal",
     ],
     "client/sb-route-reads.ts": ["known", "latest", "notesRead", "useListenerStatus", "usePairNotes"],
     "client/sb-routes.ts": [
@@ -1543,6 +1591,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "RAN_OUT",
       "SAVE_TEXTS",
       "SUMMARY_TEXTS",
+      "TAB_FAILED_TEXTS",
       "asSentence",
       "asWritten",
       "headCount",
@@ -1610,6 +1659,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "preferService",
       "setSingleService",
       "setWholeBundle",
+      "stillAssigned",
       "switchServiceOn",
     ],
     "shared/box-actions.ts": [
@@ -1645,6 +1695,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "FileKind",
       "FilePlace",
       "FileRefusal",
+      "NotWhole",
       "fileChangeRpc",
       "fileEntriesRpc",
       "fileListRpc",
@@ -1868,6 +1919,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ApprovedProviderMode",
       "LISTEN_PORT_MAX",
       "MAX_APPROVED",
+      "MAX_LIST",
       "MessagesChange",
       "NOT_HERE",
       "PairIndex",
@@ -2024,7 +2076,7 @@ test("L12: the import allowlist finds a name or module a screen may not use, how
     refusedIn([
       [
         "allowed.tsx",
-        `import { View as Box } from "react-native";\nimport * as ui from "${UI}";\nexport const a = [Box, ui.Icon, ui["SettingsRow"]];\n`,
+        `import { View as Box } from "react-native";\nimport * as ui from "${UI}";\nexport const a = [Box, ui.Icon, ui["SidebarRow"]];\n`,
       ],
       [
         "allowed-loaded.tsx",
@@ -2494,6 +2546,28 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
       f.replace(/^[^:]*:\d+: /, ""),
     );
     assert.ok(found.includes(`client/shapes.ts: ${name}`), `${name}: ${found.join(", ")}`);
+  }
+});
+
+test("L29: the import allowlist gives Paseo's settings rows to client/paseo-rows.tsx alone, and its cards and sections to no file: a screen or another building block that takes one is refused, in every form", () => {
+  const names = ["Action", "Card", "Input", "Row", "Section", "Select", "Switch"].map((name) => `Settings${name}`);
+  const cases = names.flatMap((name) =>
+    [
+      `import { ${name} as Line } from "${UI}";\nexport const a = Line;\n`,
+      `import * as ui from "${UI}";\nexport const a = ui.${name};\n`,
+      `export const a = require("${UI}")["${name}"];\n`,
+      `export { ${name} } from "${UI}";\n`,
+    ].map((code, form) => ({ name, file: `${name}-${form}.tsx`, code })),
+  );
+  for (const group of ["screens", "blocks"] as const) {
+    const found = refusedIn(
+      cases.map(({ file, code }) => [file, code]),
+      group,
+    );
+    assert.deepEqual(
+      cases.flatMap(({ name, file }, i) => (found[i]!.includes(`${UI}: ${name}`) ? [] : [`${group}: ${file}`])),
+      [],
+    );
   }
 });
 

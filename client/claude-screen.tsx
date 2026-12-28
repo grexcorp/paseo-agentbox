@@ -3,15 +3,7 @@ import { View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
-import {
-  SettingsCard,
-  SettingsInput,
-  SettingsRow,
-  SettingsSection,
-  SettingsSelect,
-  SettingsSwitch,
-  useToast,
-} from "@getpaseo/plugin/client/ui";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { ADD_ACCOUNT, CHECK_EVERY } from "../shared/claude-texts";
 import { claudeBackRpc, claudeCheckRpc, claudeReopenRpc, type ClaudeStatus } from "../shared/claude-rpc";
 import {
@@ -71,6 +63,7 @@ import {
   OVER_ROW,
   ReadingSection,
   RowMore,
+  Section,
   underText,
   type HeadAction,
   type ListRow,
@@ -78,6 +71,7 @@ import {
 } from "./list";
 import { OrderDialog } from "./order-dialog";
 import { CHANGE_ORDER, type HomeRow, orderOffered, orderRow, SET_OWN_ORDER, USE_ORDER_FOR_ALL } from "./order-view";
+import { SettingsInput, SettingsRow, SettingsSwitch } from "./paseo-rows";
 import { useWayBack } from "./project-account";
 import { ProjectSheetHere, useProjectSheet } from "./project-sheet";
 import { readAgainHead, showAnew } from "./read-again";
@@ -139,8 +133,8 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
     // The reset is shown exactly where the document is offered one (D5).
     const resetOffer = resetOffered(settings);
     return (
-      <SettingsSection title="Claude accounts">
-        <SettingsCard>
+      <Section title="Claude accounts" theme={theme}>
+        <AttentionCard lines="paseo" theme={theme}>
           <SettingsRow
             label="The settings can't be read"
             error={"error" in settings ? String(settings.error) : "Settings unavailable"}
@@ -159,8 +153,8 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
               theme={theme}
             />
           ) : null}
-        </SettingsCard>
-      </SettingsSection>
+        </AttentionCard>
+      </Section>
     );
   }
 
@@ -768,18 +762,18 @@ function AtTheLimit({
         />
       ) : null}
       {waiting.length === 0 ? null : (
-        <SettingsCard>
+        <AttentionCard lines="paseo" theme={theme}>
           <Prose
             title="Waiting for an account with room"
             lines={waiting.map((w) => waitingLine(values, w, now))}
             theme={theme}
           />
-        </SettingsCard>
+        </AttentionCard>
       )}
       {recent.length === 0 ? null : (
-        <SettingsCard>
+        <AttentionCard lines="paseo" theme={theme}>
           <Prose title="Recent switches" lines={recent.map((event) => switchLine(values, event, now))} theme={theme} />
-        </SettingsCard>
+        </AttentionCard>
       )}
     </InfoSection>
   );

@@ -13,16 +13,7 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { inTime } from "./hosts";
 import { QUEUE_KEY, queueTextKey } from "./keys";
 import { loaded } from "./known";
-import {
-  List,
-  ReadingSection,
-  RowMore,
-  Section,
-  type HeadInfo,
-  type ListRow,
-  type RowAction,
-  type RowNote,
-} from "./list";
+import { List, ReadingSection, RowMore, Section, type ListRow, type RowAction, type RowNote } from "./list";
 import { useNav } from "./nav";
 import { useAbout } from "./queue-about";
 import { QueueDialog, type Asking } from "./queue-dialogs";
@@ -51,8 +42,8 @@ import {
 import { readAgainHead, useReadAgain } from "./read-again";
 import { SPACE } from "./shapes";
 import { useTabProjects } from "./tab-projects";
-import { headCount, LIST_TEXTS, titleCase } from "./ui-texts";
-import { AccountPiece, AttentionCard, Facts, Prose, type Fact } from "./visuals";
+import { headCount } from "./ui-texts";
+import { AccountPiece, Facts, type Fact } from "./visuals";
 import { grow, Words } from "./words";
 
 /*
@@ -156,14 +147,6 @@ function QueuePage({ theme, host, navigation }: PluginSurfaceProps) {
             {null}
           </Section>
         </>
-      );
-    if (read.first.includes("paseo"))
-      return (
-        <Section title={T.status} theme={theme}>
-          <AttentionCard lines="strong" theme={theme}>
-            <Prose lines={[`${T.needsPaseo}.`]} theme={theme} />
-          </AttentionCard>
-        </Section>
       );
     const choices: Choices = { projects, ...claudeLists(lists) };
     const off = presses.work !== null || locked(read);

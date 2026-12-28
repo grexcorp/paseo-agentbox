@@ -90,7 +90,7 @@ export type QueueSettingsHandle = Pick<QueueSettingsStore, "read" | "subscribe">
 export interface PlannerDeps {
   /** Whether the daemon runs in box mode. */
   boxMode: boolean;
-  host: Pick<PluginHost, "whenOwnPaseo" | "ownPaseoComes" | "notify">;
+  host: Pick<PluginHost, "whenOwnPaseo" | "notify">;
   lifetime: Lifetime;
   data: DataFolder;
   settings: QueueSettingsHandle;
@@ -228,7 +228,7 @@ export class QueuePlanner {
   // ---- What a change of the owner is checked by (`calls.ts`) ----
 
   /** What this host lacks for a queue, null for nothing. */
-  get lacks(): "boxMode" | "paseo" | null {
+  get lacks(): "boxMode" | null {
     return this.#here === "here" ? null : this.#here;
   }
 
@@ -361,8 +361,6 @@ export class QueuePlanner {
   // ---- The look ----
 
   get #here(): Here {
-    // Paseo first: box mode helps nobody on one that is too old.
-    if (!this.#deps.host.ownPaseoComes) return "paseo";
     return this.#deps.boxMode ? "here" : "boxMode";
   }
 
@@ -693,7 +691,7 @@ export class QueuePlanner {
       projects: this.#projects,
       projectsBefore: this.#projectsBefore,
       // Also told where box mode is still off, as both are to be done; it is held in memory, so nobody is asked.
-      gateway: this.#here === "paseo" ? null : this.#deps.accounts.gatewaySet(),
+      gateway: this.#deps.accounts.gatewaySet(),
       chats: this.#chats,
       measured: this.#measured,
       setup: this.#setup,

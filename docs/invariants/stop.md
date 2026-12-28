@@ -6,7 +6,7 @@ In `test/stop.test.ts`. The plugin does not rely on Paseo to stop calling it, no
 calls after its stop. One stop object (`PluginStop`) has two moments: the stop *begins* when Paseo asks the
 plugin to stop, and it is *over* when the plugin's stop function returns, also when it ran out of time.
 Everything the plugin registers with Paseo and calls on it goes through `PluginStop.host`: RPCs, hooks, the
-subscription a connected app holds open (`seeApps`, which only keeps Paseo's calls or lets the own client count), the plugin's own client (P6), the usage source, settings listeners, notifications, and Paseo's API as handlers get it, narrowed to the calls in
+subscription a connected app holds open (`seeApps`, which only lets the own client count), the plugin's own client (P6), the usage source, settings listeners, notifications, and Paseo's API as handlers get it, narrowed to the calls in
 `PASEO_CALLS`. Paseo's CLI, the one way to Paseo's schedules, is started only by `PaseoCli` (`server/paseo-cli.ts`),
 which gets the same stop. Every file the plugin writes or deletes goes through `DataFolder`. P1 calls every RPC and every
 hook the plugin registered, P1 and P3 every Paseo call the plugin can make, and P1 and P3 every write `DataFolder`
@@ -214,23 +214,22 @@ operations, see P3).
 ### P6
 
 One place decides which of Paseo's clients the plugin works with, `PluginStop` in `server/stop.ts`; nobody else asks for
-Paseo's version or for `server.paseo`.
-Where Paseo gives the plugin a client of its own, every handler and all work after it use that one, never the one an
-app's call brought, which Paseo closes as the call ends.
+`server.paseo`.
+Every handler and all work after it use the client Paseo gives the plugin for as long as it runs, never the one an app's
+call brought, which acts with that app's rights and which Paseo closes as the call ends
+([Security: Who may call the plugin](../security.md#who-may-call-the-plugin)).
 It counts from the first RPC, hook or connected app on, which shows that Paseo knows the plugin's hooks, or
 `OWN_CLIENT_AFTER_MS` after the start without one, so after a restart the plugin works with no app connected; not
 before, as an agent opened then would start without its session and its box.
-Where Paseo gives none, the client the last call brought counts, and none before the first.
 *Narrowed:* that Paseo knows the hooks after `OWN_CLIENT_AFTER_MS` is a time taken from its limits, not an answer of its.
 
 **Test:**
 
-- "P6: without a client of its own the plugin works with the one the last call brought, and with none before", "P6: the
-  plugin's own client counts without a call of Paseo's, but only once Paseo had time to know the plugin's hooks", "P6: the
+- "P6: the plugin's own client counts without a call of Paseo's, but only once Paseo had time to know the plugin's hooks", "P6: the
   first call of Paseo's shows that it knows the plugin, so the own client counts at once, and is told once", "P6: work
   goes on with the own client after the app's call or subscription that began it has ended, whose client Paseo closes",
   "P6: once the stop has begun the own client no longer comes to count" in `test/own-paseo.test.ts`
-- "the app's git: with a client of the plugin's own, a click runs a minute after a restart with no app connected" in
+- "the app's git: a click runs a minute after a restart with no app connected" in
   `test/app-git.test.ts`
 
 ### P7
@@ -243,6 +242,18 @@ never "from the app".
 
 - "P7: a handler hears who made the call as Paseo names it, and unknown for what Paseo does not name" in
   `test/own-paseo.test.ts`
+
+### P8
+
+No RPC and no subscription of the plugin names a permission of its own, so Paseo asks for `daemon.manage` for each, as
+for its settings, and an account with fewer calls none of them.
+What Paseo itself opens with less, such as its usage list with the Claude accounts, is no call of the plugin's
+([Security: Who may call the plugin](../security.md#who-may-call-the-plugin)).
+
+**Test:**
+
+- "P8: Paseo lets no account without daemon.manage call the plugin: no RPC or subscription asks for less" in
+  `test/stop.test.ts`
 
 Not covered: what Paseo does with a call the plugin made before the stop was over. A metadata write or an
 agent reload that Paseo is still carrying out when the stop begins or returns may take effect afterwards; the

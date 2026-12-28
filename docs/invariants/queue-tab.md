@@ -8,7 +8,7 @@ the settings), `shared/queue-rpc.ts`, `client/queue-view.ts` and `client/queue-t
 The way of the owner into the [queue of tasks](queue.md) and its [planner](queue-planner.md): the calls, what is set, and what
 the tab says.
 The tab derives nothing of the queue itself: every state, cause and reason comes from the daemon (`QueueStatus`, found out
-in `test/queue-status.test.ts`), and it has the plugin's look (L1 to L28).
+in `test/queue-status.test.ts`), and it has the plugin's look (L1 onward).
 
 Not covered: that Paseo names who calls rightly is its own to see to.
 It names no agent for a call over a connection an agent opened itself ([Security](../security.md#queue-of-tasks) says what
@@ -35,8 +35,8 @@ A write without an answer in time is not known, and no other begins before it ha
 
 ### Q24
 
-Every change, of an entry or of the settings, goes through only once five checks have passed on the daemon: box mode with a
-client of the plugin's own, a setup that closes no starts, a call Paseo puts down to a person's app, the right
+Every change, of an entry or of the settings, goes through only once five checks have passed on the daemon: box mode, a
+setup that closes no starts, a call Paseo puts down to a person's app, the right
 `daemon.manage`, and the revision there is now.
 What a check can't find out is a no, and a call that is refused changes nothing and gives its reason.
 A read passes the third and the fourth.
@@ -45,7 +45,7 @@ Neither a title nor a text of an entry gets into a log line, an error or an answ
 **Test:**
 
 - "Q24: with all five checks passed each change goes through, or is refused for what the queue itself says", "Q24: without box
-  mode, or with a Paseo that gives the plugin no client of its own, no change goes through", "Q24: while the setup closes
+  mode no change goes through", "Q24: while the setup closes
   starts, or doesn't say whether it does, no change goes through", "Q24: a call that is not from a person's app, or that Paseo
   doesn't say it is, changes nothing and reads nothing", "Q24: a change decided on an older queue, or on older settings, is
   refused and changes nothing", "Q24: a title or a task that is empty or too long, and one entry too many, are refused in the

@@ -40,7 +40,7 @@ async function stage(t: TestContext, options: Options = {}) {
   return {
     ...on,
     read,
-    as: (caller: Caller) => h.giveOwnClient(caller),
+    as: (caller: Caller) => h.callsComeFrom(caller),
     /** Both files as they are, to see that nothing changed. */
     files: () => ["queue.json", "settings.json"].map((name) => readFileSync(join(on.data, "queue", name), "utf8")),
     change: async (step: QueueStep, revision?: number): Promise<QueueAnswer> =>
@@ -123,14 +123,14 @@ test("Q24: with all five checks passed each change goes through, or is refused f
   assert.deepEqual((await s.read()).missing, ["project", "model", "mode"]);
 });
 
-test("Q24: without box mode, or with a Paseo that gives the plugin no client of its own, no change goes through", async (t) => {
-  await allGet(await stage(t, { boxMode: false }), { is: "refused", why: "boxMode" }, "box mode is off");
-  // Paseo 0.22.4: it also says of no call who made it.
-  await allGet(await stage(t, { own: false }), { is: "refused", why: "paseo" }, "an older Paseo");
-  // Nothing there helps but a newer one, so it is told first.
-  const both = await stage(t, { boxMode: false, own: false });
-  await allGet(both, { is: "refused", why: "paseo" }, "an older Paseo without box mode");
-  assert.deepEqual((await both.read()).first, ["paseo"]);
+test("Q24: without box mode no change goes through", async (t) => {
+  const off = await stage(t, { boxMode: false });
+  await allGet(off, { is: "refused", why: "boxMode" }, "box mode is off");
+  // It is told first, and to every caller: there is no task in it.
+  off.as({});
+  await allGet(off, { is: "refused", why: "boxMode" }, "box mode is off, for a caller nobody names");
+  const read = await off.read();
+  assert.deepEqual([read.state, read.first[0], read.entries], ["notHere", "boxMode", null]);
 });
 
 test("Q24: while the setup closes starts, or doesn't say whether it does, no change goes through", async (t) => {
@@ -156,7 +156,7 @@ const OTHERS: [string, Caller][] = [
   ["an empty origin", { account, origin: {} }],
   ["an origin without a session", { account, origin: { transport: origin.transport } }],
   ["an origin without its way", { account, origin: { sessionId: origin.sessionId } }],
-  ["an account in another form", { account: { ...account, permissions: "all" }, origin }],
+  ["an account in another form", { account: { ...account, service: undefined }, origin }],
 ];
 const { permissions } = account;
 const NO_RIGHT: Caller = { account: { ...account, permissions: permissions.filter((p) => p !== QUEUE_RIGHT) }, origin };
@@ -169,13 +169,20 @@ test("Q24: a call that is not from a person's app, or that Paseo doesn't say it 
     await assert.rejects(s.read(), /can be read only in Paseo's app/, what);
     await assert.rejects(s.h.rpc(queueTextRpc.name, { number: 1 }), /can be read only in Paseo's app/, what);
   }
+  // Paseo refuses who lacks the right before the plugin hears of the call; the plugin would refuse it too.
+  const files = s.files();
   s.as(NO_RIGHT);
-  await allGet(s, { is: "refused", why: "right" }, "without the right");
-  await assert.rejects(s.read(), /can be read only in Paseo's app/);
+  const unheard = /not authorized for plugin RPC/;
+  for (const step of Object.values(STEPS)) await assert.rejects(s.change(step, 1), unheard, step.do);
+  for (const change of Object.values(SETTINGS)) await assert.rejects(s.set(change, "none"), unheard, change.do);
+  await assert.rejects(s.read(), unheard);
+  await assert.rejects(s.h.rpc(queueTextRpc.name, { number: 1 }), unheard);
+  assert.deepEqual(s.files(), files);
+  assert.equal(refusedCaller(NO_RIGHT as Parameters<typeof refusedCaller>[0]), "right");
   // The ways a person's app comes by.
   for (const transport of ["direct", "local_ipc", "relay"])
     assert.equal(refusedCaller({ account, origin: { ...origin, transport } }), null, transport);
-  // Paseo refuses who lacks the right before the plugin hears of the call, as each contract names it.
+  // Each contract names the right for Paseo.
   for (const contract of [queueRpc, queueTextRpc, queueChangeRpc, queueSettingsRpc])
     assert.deepEqual((contract as { permissions?: unknown }).permissions, [QUEUE_RIGHT], contract.name);
 });
@@ -309,9 +316,9 @@ test("Q25: a look for the tab measures in the background, with the queue off and
   const status = await s.read();
   assert.deepEqual([status.hostMemory.is, status.project?.name], ["known", "Alpha"]);
 
-  const older = await stage(t, { own: false });
-  const lacks = await older.read({ look: true, again: true });
-  assert.deepEqual([lacks.state, lacks.first, lacks.entries, lacks.looking], ["notHere", ["paseo"], null, false]);
+  const none = await stage(t, { boxMode: false });
+  const lacks = await none.read({ look: true, again: true });
+  assert.deepEqual([lacks.state, lacks.first[0], lacks.entries, lacks.looking], ["notHere", "boxMode", null, false]);
 });
 
 test("Q24: neither a title nor a text of an entry gets into a log line, an error or an answer to a change", async (t) => {
@@ -320,8 +327,9 @@ test("Q24: neither a title nor a text of an entry gets into a log line, an error
   const said: unknown[] = [];
   const step = { do: "add", title: secret, text: `${secret} text`, waits: "none" } as const;
   said.push(await s.change(step), await s.change(step, 0), await s.change({ ...step, title: secret.repeat(20) }));
-  s.as(NO_RIGHT);
-  said.push(await s.change(step), await s.read().catch((error: unknown) => (error as Error).message));
+  // One the plugin itself refuses: it hears of it, unlike of one Paseo refuses.
+  s.as({ account, origin: { ...origin, agentId: "agent-1" } });
+  said.push(await s.change(step, 0), await s.read().catch((error: unknown) => (error as Error).message));
   assert.ok(![...said.map((one) => JSON.stringify(one)), ...s.logs].some((line) => line.includes(secret)));
   assert.equal(s.queue().entries.at(-1)!.title, secret);
 });

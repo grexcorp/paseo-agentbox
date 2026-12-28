@@ -45,7 +45,7 @@ export const causeSchema = z.union([
 export type Cause = z.output<typeof causeSchema>;
 
 /** What is to be done elsewhere before the queue can start anything. */
-export const firstStepSchema = z.enum(["boxMode", "paseo", "setup", "gateway"]);
+export const firstStepSchema = z.enum(["boxMode", "setup", "gateway"]);
 export type FirstStep = z.output<typeof firstStepSchema>;
 
 /** Why an entry that waits doesn't start: the first that holds, in the order they are told. */
@@ -56,7 +56,7 @@ export const waitReasonSchema = z.discriminatedUnion("why", [
   z.object({ why: z.literal("notFirst"), number }),
   z.object({ why: z.enum(["off", "paused"]) }),
   z.object({ why: z.literal("stopped"), cause: causeSchema }),
-  z.object({ why: z.enum(["boxMode", "paseo"]) }),
+  z.object({ why: z.literal("boxMode") }),
   /** Another entry's chat is on its way. */
   z.object({ why: z.literal("starting"), number }),
   /** Paseo doesn't say how the chat of the entry `number` is. */

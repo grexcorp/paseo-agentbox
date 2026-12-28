@@ -669,6 +669,29 @@ test("a run's first answer is read no further than ANSWER_MAX code units, never 
   await readsAs("z".repeat(ANSWER_MAX - 1) + "\u{1F600}" + "z", "z".repeat(ANSWER_MAX - 1));
 });
 
+// Paseo cuts a page of the timeline at 200 rows or 512 KiB, also within a turn.
+test("a run whose one turn is longer than a page of Paseo's is still one turn, and one with a turn before it is not", async (t: TestContext) => {
+  const { host, reads } = await hostReads(t);
+  seedRun(host);
+  const run = host.agents.get("run-1")!;
+  const work = (turnId: string, rows: number, text = "x") => Array.from({ length: rows }, () => answer(text, turnId));
+  const ofTurn = (turnId: string, rows: number, text?: string) => [
+    prompt("Write the status report.", turnId),
+    ...work(turnId, rows, text),
+    answer("silent", turnId),
+  ];
+  const read = () => reads.firstTurn("run-1", "t1");
+  for (const long of [ofTurn("t1", 450), ofTurn("t1", 3, "y".repeat(300_000))]) {
+    run.timeline = long;
+    assert.deepEqual(await read(), { kind: "one-turn", answer: "silent" });
+    run.timeline = [...ofTurn("t0", 1), ...long];
+    assert.deepEqual(await read(), { kind: "more-than-one-turn" });
+    // Without turn IDs, as rebuilt from the provider's history, nothing says that it is the same turn.
+    run.timeline = long.map(({ item }) => ({ item }));
+    assert.deepEqual(await read(), { kind: "more-than-one-turn" });
+  }
+});
+
 test(
   "a read over its time limit fails closed: Paseo or the CLI that never answers counts as not read",
   { timeout: 20_000 },

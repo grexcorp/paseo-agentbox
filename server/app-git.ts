@@ -20,13 +20,18 @@ import { serveAt } from "./unix-socket";
  * JSON, `{ cwd, args }`; the answer `{ code, stdout, stderr }` and the end. The client's end before the answer ends
  * git in the box and the call's session. Only the forms of server/app-git-form.ts run; the project is the one whose
  * box mounts the folder; the start and its session are `Launches.appGit`'s. One call at a time per project, a user's
- * before Paseo's background fetch, which always answers "nothing new" and fetches at most every `FETCH_EVERY_MS`.
+ * before Paseo's background fetch, which always answers "nothing new" and fetches each remote at most every
+ * `FETCH_EVERY_MS`.
  */
 
-/** How often a repository's background fetch really runs, and the longest pause after failures, which double it. */
+/** How often the background fetch of a repository's remote really runs, and the longest pause after failures, which double it. */
 export const FETCH_EVERY_MS = 15 * 60_000;
 export const FETCH_PAUSE_MAX_MS = 60 * 60_000;
-/** The longest a call takes, its wait for its turn included: below the 120 s after which Paseo kills a pull or push. */
+/**
+ * The longest a call takes, its wait for its turn included: below the 120 s after which Paseo kills a fetch for a
+ * worktree. A pull, a push and the app's *Fetch* get 300 s (`USER_OPERATION_TIMEOUT_MS` in checkout-git.js), *Fetch* and
+ * *Sync* for all their calls together.
+ */
 export const APP_GIT_MS = 110_000;
 /** The longest a look through all projects' boxes takes: it waits only for Paseo's lists and the boxes' records. */
 export const APP_LOOK_MS = 10_000;
@@ -233,20 +238,24 @@ export class AppGit {
     const late = { reject: () => new Error(NOT_MADE) };
     const real = await realpath(cwd).catch(() => null);
     // Before the project is looked for, which reads every project's box record: nothing to fetch, nothing to look for.
-    const fetches = form.kind === "background" && real !== null;
-    const repo = fetches ? await this.lifetime.wait(boxes.command.repoWithOrigin(real), limit, late) : null;
+    const fetches = form.kind === "background" && real !== null ? form : null;
+    const repo =
+      fetches && real !== null
+        ? await this.lifetime.wait(boxes.command.repoWithRemote(real, fetches.remote), limit, late)
+        : null;
     if (fetches && repo === null) return { ok: true, answer: EMPTY };
     const at =
       real === null ? null : projectAt(real, await this.lifetime.wait(() => this.mounted.latest(), limit, late));
     if (real === null || at === null) return refused(APP_GIT_REFUSED.noProject);
     const turns = this.turnsOf(at.project.id, at.box);
-    if (repo !== null) {
+    if (fetches && repo !== null) {
+      const from = `${repo}\n${fetches.remote}`;
       if (turns.count > 0) return { ok: true, answer: EMPTY };
       const mine = new AbortController();
       const ends = anySignal([limit.signal(Infinity), mine.signal]);
       const own = this.lifetime.deadline(APP_GIT_MS, ends.signal);
       const cut = () => gone.aborted || mine.signal.aborted;
-      const { turn, answer } = this.inTurn(turns, own, () => this.background(paseo, real, repo, at, form, own, cut));
+      const { turn, answer } = this.inTurn(turns, own, () => this.background(paseo, real, from, at, form, own, cut));
       const background = { cut: mine, over: turn.catch(() => undefined) };
       turns.background = background;
       this.lifetime.background(async () => {
@@ -300,11 +309,11 @@ export class AppGit {
     return { turn, answer: this.lifetime.wait(turn, limit, late) };
   }
 
-  /** Paseo's own fetch in the repository `repo`: real only in a running box, and when its pause is over. */
+  /** Paseo's own fetch, `from` a repository and its remote: real only in a running box, and when its pause is over. */
   private async background(
     paseo: PaseoCalls,
     real: string,
-    repo: string,
+    from: string,
     at: { project: ProjectFolder; box: string; cwd: string },
     form: AppGitForm,
     limit: Deadline,
@@ -313,7 +322,7 @@ export class AppGit {
   ): Promise<Outcome> {
     const { boxes, log } = this.options;
     const idle: Outcome = { ok: true, answer: EMPTY };
-    const key = `${at.box}\n${repo}`;
+    const key = `${at.box}\n${from}`;
     const now = this.lifetime.time.now();
     const pace = this.paces.get(key) ?? { next: now, pause: FETCH_EVERY_MS, said: false };
     if (now < pace.next) return idle;

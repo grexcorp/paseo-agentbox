@@ -190,6 +190,8 @@ test("BM33: an entry turned off counts only when Paseo takes it as it stands, so
     { enabled: false, models: [{ ...model, isDefault: "yes" }] },
     { enabled: false, paseoTools: { enabled: "false" } },
     { enabled: false, options: [] },
+    { enabled: false, instanceSettings: { configDir: "/opt/x" } },
+    { enabled: false, instanceSettings: [] },
     { enabled: false, order: "1" },
     { enabled: "false" },
     null,

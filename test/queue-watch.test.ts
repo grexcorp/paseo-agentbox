@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { Deadline } from "../server/deadline";
 import type { Queue, StartedEntry } from "../server/queue/format";
 import { applyStep, type SeenStep } from "../server/queue/rules";
-import { QueueWatch, WATCH_LIMITS, type Sight } from "../server/queue/watch";
+import { continuesTurn, QueueWatch, WATCH_LIMITS, type Sight, type TurnEntry } from "../server/queue/watch";
 import type { PaseoCalls } from "../server/stop";
 import { answer, createHost, ended, prompt, toolCall, workspace, type FakeAgent } from "./fake-host";
 import { until } from "./harness";
@@ -173,6 +173,86 @@ test("Q18: a history is read once for a turn that ended, and again once the chat
   watch.keep(new Set());
   await look();
   assert.equal(reads(), 5, "forgotten with its entry");
+});
+
+// Paseo cuts a page of the history at 200 rows or 512 KiB, also within a turn, and marks a turn's last answer.
+test("Q18: a turn longer than a page of its history is read back to its last answer, never into the turn before it", async () => {
+  const calls = (rows: number, turnId?: string) => Array.from({ length: rows }, () => toolCall("Bash", turnId));
+  /** What the first look of a process says, and how many pages it read for that. */
+  const looked = async (timeline: FakeAgent["timeline"]) => {
+    const { host, look } = stage({ timeline });
+    return [said(await look(undefined, { first: true })), host.ops("agentTimeline.refetch").length];
+  };
+  const before = [prompt("Go on.", "s"), ended("Done.", "s")];
+  const done = [...before, prompt("Build a.", "t"), ended("Done.", "t")];
+  assert.deepEqual(await looked([...done, ...calls(250, "t")]), ["yourTurn: rests", 2]);
+  assert.deepEqual(await looked([...done, ...calls(650, "t")]), ["yourTurn: rests", 4]);
+  const cut = [...before, prompt("Build a.", "t")];
+  assert.deepEqual(await looked([...cut, ...calls(250, "t")]), ["needsYou: interrupted", 3], "it has no answer");
+  assert.deepEqual(await looked([...cut, ...calls(199, "t")]), ["needsYou: interrupted", 2], "it fills its page");
+  const open = [...cut, answer("I look at", "t")];
+  assert.deepEqual(await looked([...open, ...calls(250, "t")]), ["needsYou: interrupted", 2]);
+  assert.deepEqual(
+    await looked([...open, ...calls(150, "t")]),
+    ["needsYou: interrupted", 1],
+    "its last answer is there",
+  );
+  // Where an entry has no turn ID, a prompt begins a turn and nothing else does.
+  assert.deepEqual(await looked([prompt("Build a."), ended("Done."), ...calls(250)]), ["yourTurn: rests", 2]);
+  assert.deepEqual(await looked([ended("Done."), prompt("Build a."), ...calls(250)]), ["needsYou: interrupted", 2]);
+  assert.deepEqual(await looked([ended("Done."), prompt("Build a."), ...calls(199)]), ["needsYou: interrupted", 1]);
+  const { pages } = WATCH_LIMITS;
+  assert.deepEqual(await looked([...done, ...calls(200 * pages, "t")]), ["needsYou: unclear", pages]);
+});
+
+test("Q18: a turn after an entry without a turn ID, as Paseo writes one after a failed turn, is read as its own", async () => {
+  const failed = [prompt("Build a.", "s"), toolCall("Bash", "s"), answer("[System Error] no route")];
+  const again = [...failed, prompt("Go on.", "t")];
+  for (const rows of [0, 1, 250]) {
+    const { look } = stage({ timeline: [...again, ...Array(rows).fill(toolCall("Bash", "t"))] });
+    assert.equal(said(await look(undefined, { first: true })), "needsYou: interrupted", `${rows} entries after it`);
+    assert.equal(said(await look()), "yourTurn: rests", `${rows} entries after it, stopped by its owner`);
+  }
+  const done = stage({ timeline: [...again, ended("Done.", "t"), ...Array(250).fill(toolCall("Bash", "t"))] });
+  assert.equal(said(await done.look(undefined, { first: true })), "yourTurn: rests");
+});
+
+test("Q18: where one turn ends and the next begins is told as Paseo tells it", async () => {
+  const paseo = await import("../node_modules/@getpaseo/protocol/dist/timeline-turn.js");
+  const items = [
+    ...[prompt("a"), answer("a"), toolCall("Bash")].map(({ item }) => item),
+    { type: "provider_switch" } as unknown as TurnEntry["item"],
+    ...["heartbeat", "agent_message", "agent_finished", "agent_errored", "agent_needs_permission", "agent_closed"].map(
+      (name) => toolCall(name).item,
+    ),
+  ];
+  for (const before of [undefined, "s", "t"])
+    for (const turnId of [undefined, "t"])
+      for (const item of items)
+        assert.equal(
+          continuesTurn({ item: answer("a").item, turnId: before }, { item, turnId }),
+          paseo.continuesTimelineTurn(before, turnId, paseo.isTimelineTurnTrigger(item)),
+          JSON.stringify([before, turnId, item]),
+        );
+});
+
+test("Q18: a history that changes or fails while a long turn is read back says nothing of how it ended", async () => {
+  const long = () => stage({ timeline: [ended("Done.", "t"), ...Array(250).fill(toolCall("Bash", "t"))] });
+  const changed = long();
+  let reads = 0;
+  Object.defineProperty(changed.chat, "epoch", { get: () => `e${++reads}` });
+  assert.equal(said(await changed.look()), "unknown, of its last turn");
+
+  const op = "agentTimeline.refetch";
+  const failed = long();
+  failed.host.late[op] = true;
+  const sight = failed.look();
+  await until(() => failed.host.ops(op).length === 1, "the first page is asked for");
+  failed.host.fail[op] = true;
+  failed.host.late[op] = false;
+  failed.host.release(op);
+  assert.equal(said(await sight), "unknown, of its last turn");
+  assert.equal(failed.host.ops(op).length, 2);
 });
 
 test("Q18: every sight of a chat is a step the queue takes in the state it was made in", async () => {

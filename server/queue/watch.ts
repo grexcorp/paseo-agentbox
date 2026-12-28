@@ -22,6 +22,8 @@ export const WATCH_LIMITS = {
   lookMs: 20_000,
   /** For one call. */
   callMs: 10_000,
+  /** The most pages read back of one turn: 200 entries or 512 KiB each. */
+  pages: 10,
   /** From when an entry works to when a chat without a trace of its turn counts as at rest: the turn has yet to begin. */
   beginsMs: 120_000,
 };
@@ -127,21 +129,78 @@ export class QueueWatch {
   /** How the last turn of `chat` ended; null without an answer. Read once for each change of the chat. */
   async #lastTurn(time: Deadline, { id, updatedAt }: Agent): Promise<LastTurn | null> {
     if (this.#ended.get(id) === updatedAt) return "ended";
-    let page: Page;
-    try {
-      page = await time.run(WATCH_LIMITS.callMs, () =>
-        this.#deps.paseo().agents.ref(id).timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true }),
-      );
-    } catch {
-      return null;
+    const last = await this.#readBack(time, id);
+    if (last === "ended") this.#ended.set(id, updatedAt);
+    return last;
+  }
+
+  /**
+   * Reads the last turn of the chat `id` from its end. Paseo marks a turn's last answer, or without one its last entry
+   * but a prompt (`findTimelineTurnFooter`), and cuts a page at 200 entries or 512 KiB, also within a turn
+   * (`TIMELINE_PAGE_BUDGET`, both 0.23.0): so while a page has neither mark nor answer, the turn's page before it is read.
+   */
+  async #readBack(time: Deadline, id: string): Promise<LastTurn | null> {
+    let page: Page | null = null;
+    for (let read = 0; read < WATCH_LIMITS.pages; read++) {
+      const cursor: Page["startCursor"] = page && page.startCursor;
+      const later: TurnEntry | undefined = page?.entries[0];
+      try {
+        page = await time.run(WATCH_LIMITS.callMs, () =>
+          this.#deps
+            .paseo()
+            .agents.ref(id)
+            .timeline.refetch({
+              ...(cursor ? { direction: "before", cursor } : { direction: "tail" }),
+              limit: 1,
+              wholeTurns: true,
+            }),
+        );
+      } catch {
+        return null;
+      }
+      // The history changed since the page before, so Paseo served the end of it once more.
+      if (later && (page.reset || page.staleCursor)) return null;
+      if (page.error !== null || page.gap || page.staleCursor) return "unread";
+      const { entries } = page;
+      const [first, last] = [entries[0], entries.at(-1)];
+      if (first === undefined || last === undefined) return later ? "unread" : "none";
+      // The page before may end with the turn before.
+      if (later && !continuesTurn(last, later)) return "noEnd";
+      if (entries.some((entry) => entry.turnMetrics !== undefined)) return "ended";
+      if (!page.hasOlder || entries.some(({ item }) => item.type === "assistant_message")) return "noEnd";
+      // A prompt with a turn ID may have come into a turn under way; one without begins its turn.
+      if (first.turnId === undefined && beginsTurn(first.item)) return "noEnd";
+      if (page.startCursor === null) return "unread";
     }
-    if (page.error !== null || page.gap || page.staleCursor) return "unread";
-    if (page.entries.length === 0) return "none";
-    if (!page.entries.some((entry) => entry.turnMetrics !== undefined)) return "noEnd";
-    this.#ended.set(id, updatedAt);
-    return "ended";
+    return "unread";
   }
 }
+
+/** What an entry of a chat's history says of its turn. */
+export type TurnEntry = Pick<Page["entries"][number], "item" | "turnId">;
+
+/** The tool calls Paseo makes of a prompt it delivered itself. */
+const DELIVERED: ReadonlySet<string> = new Set([
+  "heartbeat",
+  "agent_message",
+  "agent_finished",
+  "agent_errored",
+  "agent_needs_permission",
+  "agent_closed",
+]);
+
+/** Whether `item` begins a turn where no turn ID says so (Paseo's `isTimelineTurnTrigger`, 0.23.0). */
+const beginsTurn = (item: TurnEntry["item"]): boolean =>
+  item.type === "user_message" ||
+  item.type === "provider_switch" ||
+  (item.type === "tool_call" && DELIVERED.has(item.name));
+
+/**
+ * Whether `next` belongs to the turn of the entry before it, as Paseo tells it (`continuesTimelineTurn`, 0.23.0). Not
+ * every entry has a turn ID: the error Paseo writes after a failed turn has none.
+ */
+export const continuesTurn = (before: TurnEntry, next: TurnEntry): boolean =>
+  before.turnId !== undefined && next.turnId !== undefined ? before.turnId === next.turnId : !beginsTurn(next.item);
 
 const seen = (step: Extract<SeenStep, { do: "needsYou" | "yourTurn" }>): Sight => ({
   is: "seen",

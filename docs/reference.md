@@ -12,7 +12,7 @@
   of that bundle as single services. Assignments are stored per Paseo project (also for projects without
   Git). Projects without their own list use the host defaults, which are empty out of the box.
 - **Session at launch:** before an agent opens, a terminal starts or a `paseo.json` setup/teardown command
-  or port script (from Paseo 0.22.4 on) runs, the plugin fetches a session for the project's services and passes it as environment variables.
+  or port script runs, the plugin fetches a session for the project's services and passes it as environment variables.
 - **Reuse and renewal:** one session per project is reused. When less than half of its lifetime is left, a new
   one is fetched in the background for the following launches; the old one stays valid until it expires. While a session is
   reused, launches get exactly the same variables. A restart of the plugin ends all sessions ([Limits](limits.md)).
@@ -114,7 +114,9 @@ of them drops it.
 
 The Claude accounts have a settings document of their own (`claude-accounts`), described in [Claude
 accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`), and so have the boxes' settings
-(`boxes`, see [The Boxes tab](#the-boxes-tab)). The settings open on an *Overview* tab: while something needed is
+(`boxes`, see [The Boxes tab](#the-boxes-tab)). The settings are one page with a bar of tabs, which breaks into lines
+where it doesn't fit one; with several hosts Paseo shows such a page for each, and each keeps its own tab while the app runs. It
+opens on the *Overview* tab: while something needed is
 missing, its first line says what to do next (*Next: connect Agent Vault*, then the step of the setup that keeps agents
 from starting) and leads to the tab where it is done; below, the *Connections* page and each tab have one row with what
 they would say first. How old that is, and reading it again, stands in the head of that section.
@@ -546,7 +548,7 @@ its size and date.
 - **Several at once.** After *Select* a press on a row marks it, *Select All* marks all that are listed. *Move* takes the marked
   entries along: open the folder they go to and press *Move Here*. That works within one of the box's folders, not from the project to the
   home, and what has the name of something there already stays where it was. *Compress…* packs them into one `.tar.gz`
-  in the same folder, a way to download a whole folder. *Delete…* asks once and names all that goes. A line says how many were done, what stayed and why.
+  in the same folder, a way to download a whole folder. What the archive lacks ([Limits](limits.md#files-of-a-box)) is named under the folder's row. *Delete…* asks once and names all that goes. A line says how many were done, what stayed and why.
   *Download* takes marked files, one after the other, and works while only files are marked, at most 50. For more, a folder
   or a link press *Compress…*, then download the archive; a socket, a pipe or a device can't be downloaded.
   Your browser may ask whether the page may download several files ([Limits](limits.md#files-of-a-box)).
@@ -569,7 +571,7 @@ The calls behind it take the box's name, `place` (`project`, `worktrees` or `hom
 answer `{ ok: true, … }` or `{ ok: false, why }` with one of `FILE_REFUSALS`: `agentbox.files.places` (only the box),
 `agentbox.files.list`, `agentbox.files.read` and `agentbox.files.write` (one part of a file each), `agentbox.files.entries`
 (deletes or moves entries of one folder; answers how many it came to in its time and which stayed) and `agentbox.files.change`
-(a new folder, a rename, an archive, or the end of an upload given up). Every field: `shared/box-files.ts`.
+(a new folder, a rename, an archive, or the end of an upload given up; for an archive that lacks something also `notWhole`). Every field: `shared/box-files.ts`.
 
 ## The snapshots of a box
 
@@ -620,7 +622,7 @@ the *Boxes* tab.
   otherwise, so the bars begin anew each time it is opened, and those of a host that was not among the shown ones too.
 - **More than one host.** Where the app knows several, the screen shows each with its boxes, this one first, and at the
   top you choose one of them instead of *All hosts*. A press on a box opens the *Boxes* tab of its host. A host that is not
-  connected says so, and so does one whose plugin can't be asked: it is not installed or turned off there, an older version, or not
+  connected says so, after at most 10 seconds of *Connecting…*, and so does one whose plugin can't be asked: it is not installed or turned off there, an older version, or not
   allowed in this app. The app asks each host itself, and the plugin tells none of another. Another host's boxes have a plain
   mark instead of their project's icon.
 
@@ -633,10 +635,8 @@ for as long as [its row](#the-boxes-tab) does. While Podman fails, the boxes it 
 The tab holds a list of tasks for one project. The plugin gives each of them a chat of its own, one after another, as soon as
 the host and the Claude account have room: a chat started late finds a full account or too little memory less often.
 
-**What it needs.** Box mode, a setup that closes no starts, a Claude gateway that answers how much of an account is used, and
-a Paseo that gives a plugin a client of its own. On an older Paseo the tab says which version it needs and offers nothing,
-also without box mode.
-Whatever else is missing stands above everything as *To do first*, each step with the tab it is done in.
+**What it needs.** Box mode, a setup that closes no starts, and a Claude gateway that answers how much of an account is used.
+Whatever is missing stands above everything as *To do first*, each step with the tab it is done in.
 
 **Turn it on.** Choose the project, the model and the mode, then press *Turn On*. The mode says what a chat may do without
 asking you, so none is chosen for you; of the models Paseo's own default is shown. Nothing starts until you add an entry.
@@ -698,10 +698,20 @@ kept on the device or the host.
 - **The middle.** A project's card shows its name after its [icon](#project-icons), its box's state in the Boxes tab's
   words (a press opens that tab), and its Claude account with how it gets it (such as *The active account*) and
   *Change…*. At its left stands *Can be messaged by*, at its right *Can use* and *Can message*, each with its number. A
-  service, a bundle or an account has *Used by* with its projects at its right, and a press on its card opens the tab
-  where it is set. What does not work stands first in its list, with why. A list of more than 13 shows 12 and *Show …
+  service, a bundle or an account has *Used by* with its projects at its right and *Change…* beside that title, and a
+  press on its card opens the tab where it is set. What does not work stands first in its list, with why. A list of more than 13 shows 12 and *Show …
   more*. A press on a row puts its thing in the middle; a project Paseo no longer lists and *Within this project* lead
   nowhere.
+- **Taking away and giving.** The cross at the end of a row takes that connection away, at once: the project no longer uses
+  the service or bundle, follows the active account again, or may no longer message the other. A row without a cross can't
+  be taken away here: *Change…* says why (such as a project that follows the active account). Taking one service of a bundle takes the
+  bundle apart, as in the sheet. *Change…* at *Used by* and at *Can be messaged by* opens a choice of all projects, each
+  with a switch. The page asks first where agents that work now would lose a service, or where a route has an agent of its
+  own or archives. What happened stands in one row at the foot of the page, or of the choice, with *Undo*: it puts back
+  exactly what was there, or says why it can't, such as after a change from another window. That row stays until the next
+  change is made or until it is closed, and is gone once the page is; a change that fails says why in its place. Where
+  another window changed a route right before it was taken away, nothing is taken: the page says so, and the next press
+  asks.
 - **What needs a look.** The head says how many things do not work (*8 need a look*), and a press opens them, each with
   its reason and leading to its project: a box that does not work, a service or bundle Agent Vault no longer has (said only
   once its list was read), and a route that does not work. Without any, the head says how many projects there are. At its
@@ -733,7 +743,7 @@ Agent Vault settings can't be read, their own row says it and leads to the Agent
 under its switch that the routes can't be checked while those settings can't be read. Where the job is comes from the
 messages document, as on every tab: the job is here from the start and until *Turn Off*.
 
-*Change…* at *Can use*, at the account and at *Can message* opens [the project's sheet](#a-projects-sheet) at its
+With a project in the middle, *Change…* at *Can use*, at the account and at *Can message* opens [the project's sheet](#a-projects-sheet) at its
 services, its account or its messages, the last only while the job of messages is here (not turned off).
 
 ### A project's messages

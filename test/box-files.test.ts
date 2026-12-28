@@ -2,7 +2,7 @@
 // the server's part (server/box-files.ts) with Podman's stand-in, where the box is this machine. No test here asks the
 // stand-in for a box's home: that would be the real home of who runs the tests.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -19,8 +19,9 @@ import {
   writeFileSync,
   rmSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import {
   FILE_MAX_BYTES,
   FILE_PART_BYTES,
@@ -28,6 +29,8 @@ import {
   fileListRpc,
   isEntryName,
   isNewName,
+  PACK_NAME_CHARS,
+  PACK_NAMED_MAX,
 } from "../shared/box-files";
 import type { BoxRecord } from "../shared/box-record";
 import { BoxCommand, type RunResult } from "../server/box-command";
@@ -570,6 +573,112 @@ test("B43: marked entries go into one archive, links as links, which shows only 
   assert.deepEqual(readdirSync(root).sort(), before);
 });
 
+/** A socket at `path`, as a program in the box makes one. */
+async function socketAt(t: TestContext, path: string): Promise<void> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(path, resolve));
+  t.after(() => server.close());
+}
+
+/** Packs `names` of `root` with the real `tar`, which gets the words `more` too, or with the program `tar`. */
+async function packedWith(root: string, names: string[], more: string[], tar = "/usr/bin/tar"): Promise<Answer> {
+  const entries = names.map((name) => ({ name, kind: "folder" }));
+  const line = await new Promise<string>((end) =>
+    filesInBox({
+      limitMs: 15_000,
+      input: [framed({ root, home: false, does: "pack", path: [], entries, as: "a.tar.gz", tell: 9, tellChars: 99 })],
+      end,
+      after: () => undefined,
+      now: Date.now,
+      start: (_command, args, options) => spawn(tar, [...args, ...more], options),
+      umask: 0o022,
+    }),
+  );
+  return JSON.parse(line) as Answer;
+}
+const inArchive = (path: string) =>
+  execFileSync("/usr/bin/tar", ["-tzf", path], { encoding: "utf8" }).split("\n").slice(0, -1).sort();
+
+test("B43: a socket, which tar leaves out, is named as not in the archive, by its path and only so many, the rest counted; a pipe is in it", async (t) => {
+  const root = tempDir("av-files-");
+  mkdirSync(join(root, "src", "run"), { recursive: true });
+  writeFileSync(join(root, "src", "x"), "x");
+  execFileSync("/usr/bin/mkfifo", [join(root, "src", "pipe")]);
+  const files = programIn(root);
+  const pack = (names: Record<string, string>, as: string, tell = 5, tellChars = 300) =>
+    files.entries("pack", [], names, { as, tell, tellChars });
+  assert.deepEqual(await pack({ src: "folder" }, "whole.tar.gz"), DONE);
+  // A name in which tar's own words stand is still one name, and read as it is.
+  const odd = "src/run/ö: socket ignored\n\\ x";
+  await socketAt(t, join(root, odd));
+  const left = (names: string[], more = 0) => ({ ok: true, notWhole: [{ why: "socket", names, more }] });
+  assert.deepEqual(await pack({ src: "folder" }, "one.tar.gz"), left([odd]));
+  assert.deepEqual(inArchive(join(root, "one.tar.gz")), ["src/", "src/pipe", "src/run/", "src/x"]);
+  assert.deepEqual(await pack({ src: "folder" }, "cut.tar.gz", 5, 3), left(["…\\ x"]));
+  await socketAt(t, join(root, "top.sock"));
+  await socketAt(t, join(root, "src", "b.sock"));
+  const many = await pack({ "top.sock": "other", src: "folder" }, "many.tar.gz", 1);
+  assert.deepEqual(many, left(["top.sock"], 2));
+  // Nothing but sockets: an archive of nothing is none.
+  assert.deepEqual(await pack({ "top.sock": "other" }, "none.tar.gz"), no("otherKind"));
+  assert.ok(!existsSync(join(root, "none.tar.gz")));
+  assert.deepEqual(
+    readdirSync(root).filter((name) => name.startsWith(".")),
+    [],
+  );
+});
+
+test("B43: what goes or changes while tar packs it is named as not in the archive or perhaps not whole in it", async () => {
+  // Real changes at a set moment: once its first record is written, tar itself runs the command and waits for it.
+  const whilePacked = async (names: string[], command: string) => {
+    const root = tempDir("av-files-");
+    mkdirSync(join(root, "src"));
+    for (const name of ["src/a", "src/b", "big"]) writeFileSync(join(root, name), Buffer.alloc(100_000, "x"));
+    const more = ["--checkpoint=1", `--checkpoint-action=exec=[ "$TAR_CHECKPOINT" != 1 ] || { ${command}; }`];
+    const { notWhole, ...answer } = await packedWith(root, names, more);
+    assert.deepEqual(answer, DONE);
+    return { notWhole, holds: inArchive(join(root, "a.tar.gz")) };
+  };
+  const changed = (name: string) => ({ why: "changed", names: [name], more: 0 });
+  assert.deepEqual((await whilePacked(["big"], "echo more >> big")).notWhole, [changed("big")]);
+  // tar fills up with zeros what a shorter file lacks.
+  assert.deepEqual((await whilePacked(["big"], "truncate -s 20000 big")).notWhole, [changed("big")]);
+  assert.deepEqual((await whilePacked(["src"], "echo new > src/new")).notWhole, [changed("src")]);
+  // Of the two files the one tar did not have open yet is not in it.
+  const { notWhole, holds } = await whilePacked(["src"], "rm src/a src/b");
+  const gone = ["src/a", "src/b"].filter((name) => !holds.includes(name));
+  assert.equal(gone.length, 1);
+  assert.deepEqual(notWhole, [{ why: "gone", names: gone, more: 0 }, changed("src")]);
+});
+
+test("B43: an archive tar could not read all of, or of which it says what the program doesn't know, is refused, and nothing of it is left", async () => {
+  const root = tempDir("av-files-");
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src", "mine"), "");
+  chmodSync(join(root, "src", "mine"), 0);
+  // Root reads every file, so there the box's user is played by a `tar` that says it.
+  const says = (words: string, code: number) => {
+    const tar = join(tempDir("av-files-tar-"), "tar");
+    writeFileSync(tar, `#!/bin/sh\ncat > /dev/null\necho '${words}' >&2\nexit ${code}\n`, { mode: 0o755 });
+    return packedWith(root, ["src"], [], tar);
+  };
+  const real = await packedWith(root, ["src"], []);
+  if (process.getuid!() !== 0) assert.deepEqual(real, no("denied"));
+  rmSync(join(root, "a.tar.gz"), { force: true });
+  assert.deepEqual(await says("/usr/bin/tar: src/mine: Cannot open: Permission denied", 2), no("denied"));
+  assert.deepEqual(await says("/usr/bin/tar: src/mine: left at home", 0), no("failed"));
+  assert.deepEqual(await says("something differs", 1), no("failed"));
+  assert.deepEqual(readdirSync(root), ["src"]);
+  // What another program says beside a whole archive is no word of tar's.
+  assert.deepEqual(await says("ld.so: a word of the image", 0), DONE);
+  // Neither is one without an entry that was marked itself and went before tar came to it.
+  const marked = tempDir("av-files-");
+  for (const name of ["a", "b"]) writeFileSync(join(marked, name), Buffer.alloc(100_000, "x"));
+  const goes = `--checkpoint-action=exec=[ "$TAR_CHECKPOINT" != 1 ] || rm b`;
+  assert.deepEqual(await packedWith(marked, ["a", "b"], ["--checkpoint=1", goes]), no("gone"));
+  assert.deepEqual(readdirSync(marked), ["a"]);
+});
+
 test("B43: an archive that takes too long is given up in time, without a rest", async () => {
   const root = tempDir("av-files-");
   // A pipe nobody writes to would not hold tar up; a file without end does.
@@ -766,6 +875,42 @@ test("B43: what a box prints that is no answer is none, and why nothing ran is t
   assert.deepEqual(fileAnswer('{"ok":false,"why":"denied"}', "list"), no("denied"));
   assert.equal(fileAnswer('{"ok":false,"why":"<b>call us</b>"}', "list"), null);
   assert.deepEqual(fileAnswer('{"ok":true,"more":"planted"}', "done"), DONE);
+});
+
+test("B43: what an archive lacks reaches the app only in its form and bounds, never the log; an answer without it is whole", async () => {
+  const asked = {
+    ...{ box: "web-shop", place: "project", does: "pack", path: [], as: "a.tar.gz" },
+    entries: [{ name: "src", kind: "folder" }],
+  };
+  const lacks = (names: unknown[], more: unknown = 0, why = "socket") => ({
+    ok: true,
+    notWhole: [{ why, names, more }],
+  });
+  for (const answer of [DONE, lacks(["src/a.sock"], 7), lacks(["src/b"], 0, "gone"), lacks(["src/c"], 0, "changed")]) {
+    const { files, logs } = answering([exit(0, JSON.stringify(answer))]);
+    assert.deepEqual(await files.change(asked), answer);
+    assert.deepEqual(logs, ["box files: web-shop: packed an archive in the project folder"]);
+  }
+  const wrong = [lacks(Array(PACK_NAMED_MAX + 1).fill("a")), lacks([1]), lacks(["a"], -1), lacks(["a"], 0, "<b>")];
+  for (const answer of [...wrong, lacks(["a".repeat(PACK_NAME_CHARS * 2 + 2)])]) {
+    assert.equal(fileAnswer(JSON.stringify(answer), "changed"), null);
+  }
+  // Through the program itself, asked for so many names and characters as the form takes.
+  const project = tempDir("av-files-");
+  const deep = Array(3).fill("d".repeat(200)).join("/");
+  mkdirSync(join(project, "src", deep), { recursive: true });
+  // A path too long for a socket's address is reached from its folder.
+  const made = `process.chdir(${JSON.stringify(join(project, "src", deep))});
+    const names = Array.from({ length: ${PACK_NAMED_MAX + 2} }, (_, i) => \`\${i}.sock\`);
+    await Promise.all(names.map((name) => new Promise((go) => createServer().listen(name, go))));
+    process.kill(process.pid, "SIGKILL");`;
+  spawnSync(process.execPath, ["--input-type=module", "-e", `import { createServer } from "node:net"; ${made}`]);
+  const { files } = boxHere(recordOf(project));
+  const answer = await files.change(asked);
+  assert.ok(answer.ok);
+  const [left, ...others] = answer.notWhole ?? [];
+  assert.deepEqual([others, left?.why, left?.names.length, left?.more], [[], "socket", PACK_NAMED_MAX, 2]);
+  assert.ok(left!.names.every((name) => /^…[d/]+\/\d\.sock$/.test(name) && name.length === PACK_NAME_CHARS + 1));
 });
 
 test("B43: a request that is not one of the form runs nothing, whether Paseo checked it or not", async () => {

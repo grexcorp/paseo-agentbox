@@ -1,7 +1,7 @@
 # Connections
 
 Code: `client/connections-page.tsx`, `client/connections-picks.tsx`, `client/connections-picture.tsx`, `client/connections-frame.tsx`, `client/connections-focus.ts`, `client/connections-place.ts`, `client/connections-spots.ts`, `client/connections-list.ts`, `client/connections-texts.ts`,
-`client/connections-model.ts`, `client/connections-sheet-view.ts`, `client/connections-sheet-reads.ts`, `client/project-messages.tsx`, `client/project-sheet.tsx`,
+`client/connections-model.ts`, `client/connections-change.ts`, `client/connections-undo.ts`, `client/connections-choice.ts`, `client/connections-sheet-view.ts`, `client/connections-sheet-reads.ts`, `client/project-messages.tsx`, `client/project-sheet.tsx`,
 `client/sb-routes.ts`, `client/sb-route-reads.ts`, `shared/switchboard/settings.ts`, `shared/paseo-values.ts`
 
 The *Connections* page is a screen of Paseo's main window. One project, service or Claude account stands in the middle,
@@ -12,8 +12,9 @@ job of messages is here, at whom its agents may message. The sheet's rows *May m
 (`client/project-messages.tsx`) change its routes, its messages within it, its rules for schedules set by agents and,
 with *Add the Service*, its service list (RW1, RW2, A8; their view `sheetView` in `client/connections-sheet-view.ts`,
 tested in `test/connections.sheet.test.ts`, what they draw and write in every state in `test/project-messages.test.ts`,
-the writes in `test/sb-route-writes.test.ts`); everything else the page shows is changed in its own tab. Beside that it
-reads
+the writes in `test/sb-route-writes.test.ts`). In the picture itself a cross takes a connection away, and with a
+service, a bundle or an account in the middle, or at *Can be messaged by*, *Change…* opens a choice of projects
+(`client/connections-changing.tsx`, N18). Everything else the page shows is changed in its own tab. Beside that it reads
 what the client already has: Paseo's project list, the box list through the Boxes tab's query (`useBoxList` in
 `client/box-list.ts`, one key and one pace for both), the three settings documents of this plugin (Agent Vault,
 Claude accounts, messages), each as its values, still loading, or not readable, Agent Vault's catalog with the settings
@@ -118,7 +119,8 @@ The Connections model takes the box from the module, not from the Boxes tab's vi
 
 The page's lists hold every thing of their kind once: the projects under the account they get, the accounts in the
 settings' order and those without one last (in one list while there is no account or the accounts are not known), the
-services, the accounts.
+services, the accounts. A service whose last project gave it up stands there and in the middle as long as it is chosen
+and Agent Vault still has it, so it can be given to a project again.
 A search looks in all three at once, whichever was chosen, ignoring case and spaces around it, and finds exactly what
 its text is part of the name of.
 While there is a project, one thing stands in the middle: what was pressed last, else the list's first project, and that
@@ -153,7 +155,9 @@ it while the page is read (L26).
   account carry none", "N4 for the page: after a press beside the list the line of what
   was pressed is in the list, marked, whatever was searched for", "a list scrolls to its chosen line only where it is
   not all in sight, and then it is", "N4 for the page: opened again it stands as it was left on that host, the search
-  aside; another host's begins anew"
+  aside; another host's begins anew", "N4 for the page: a service the last project gave up stays in the middle and in its
+  list, to be given again; one Agent Vault no longer has goes", "each row beside the middle names the connection behind
+  it, by the project whose settings hold it, and each list says what changes it"
 - in `test/connections-page.test.ts`: "a line of the list is a button that says its name with its signs, and that it is
   the one in the middle", "N4: the page opens as it was left on its host, and every change of what is chosen is left
   behind for the next time", "N4: the page stands as it was when Paseo shows it again: hidden behind another screen it
@@ -205,7 +209,8 @@ In every Paseo theme the letter reads at 4.5:1 or more on its fill and the fill 
 
 ### N7
 
-The page reads, and writes only from the project's sheet; it keeps nothing on the device.
+The page reads, and writes only from the project's sheet and where it changes a connection
+(`client/connections-changing.tsx`); it keeps nothing on the device.
 Across its whole local import graph and that of the sheet's parts that change what the page shows (its services, its
 account, its messages), however deep (the sheet's box is changed as the Boxes tab does it, and that tab's checks hold
 it, B51): no daemon code; no request but the box list
@@ -221,7 +226,8 @@ read by the page only while the job is here, and by the sheet while one of its t
 the job is turned off, and, each while the row that shows it is open, `agentSchedulesRpc` and
 `instructionsRpc`, and `deleteAgentScheduleRpc`, with their queries, only in
 `client/connections-sheet-reads.ts`), the project's status with how many of its agents work, for the open sheet's box
-(`statusRpc` and its query, once a minute, only in `client/project-sheet.tsx`), and the way back to the account a project was moved from at a limit
+(`statusRpc` and its query, once a minute, only in `client/project-sheet.tsx`), the same status once before a change on
+the page that takes a service from a project (`statusRpc`, only in `client/connections-changing.tsx`), and the way back to the account a project was moved from at a limit
 (`claudeBackRpc`, only in `client/project-account.tsx`); no other RPC hook, query, mutation, `fetch`,
 socket or link; no settings document but this plugin's Agent Vault, Claude account and messages settings.
 Nothing asks for an answer again on its own, but for the services while a read of them goes on (L25): *Check Again* does, for the reads the page shows (`READS`), the sheet for
@@ -232,7 +238,13 @@ No settings write stands anywhere in the graph (`useSettingsUpdater`, `updateDoc
 `updateDocument`, `resetDocument` and `resetAndSay` in `client/settings-update.ts` (the updater's write and the reset,
 D4), and the part of the project's sheet that stays while it is closed (`client/project-sheet.tsx`), which holds one
 updater for each document and does nothing with it but hand it to the rows that save with it: a save that meets a newer
-document is made again once that is drawn (D4), so it goes on after the sheet is closed. The page holds none.
+document is made again once that is drawn (D4), so it goes on after the sheet is closed, and the page's own way to
+change a connection, `useChanging` in `client/connections-changing.tsx`. The page's other files hold none.
+`useChanging` holds one updater for each document and uses each once, in `updateChanged` with the change it was given,
+through `projectWrite` (B51) for the project whose connection it is. What it saves is a decision's write or what takes
+one back (`tracked` in `client/connections-undo.ts`, which hands on what `projectWrite` is given); a decision's write
+(`client/connections-change.ts`) is one of `changeProjectServices`, `setProjectAccount`, `setSameProject`, `setRoute`
+and `removeRoute`, the sheet's own, each for the connection's own project (N18).
 What the rows *May message* and *Schedules set by agents* write, read from their parsed code: each write's change is
 `(doc) => f(doc, …)` with `f` one of `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`,
 `setAgentScheduleRules`, `withoutProject` (from `shared/switchboard/settings.ts`) or `addSingleService` (from
@@ -246,15 +258,18 @@ What the other rows write: the services' hand their project and their updater to
 The checks are shown to fail on each thing planted in any file of the graph: a request, a query, another settings
 document, a reload (of another key, a second one, or one under another name such as `resetQueries` or `.refetch`), a
 link, a write in a helper of another module or under another name, and each write of something else from the sheet
-(another function, another project's route or entry, another `id`, the delete beside the writer).
+(another function, another project's route or entry, another `id`, the delete beside the writer) or from the page's own
+change (another project, a write that is no decision's, its writer under another name, an updater used a second time).
 The sheet's own file (`client/project-sheet.tsx`) is looked through like every other; only what it imports for the box
 alone is left out.
 
 **Test:**
 
-- in `test/connections-page.test.ts`: "N7: the Connections page reads, and writes only from the project's sheet: no
-  module it or that sheet's parts import, however deep, sends another request, reads another settings document, asks for
-  an answer again on its own, opens a link, writes elsewhere or is daemon code", "N7: the check of what the page may do
+- in `test/connections-page.test.ts`: "N7: the Connections page reads, and writes only from the project's sheet and
+  where it changes a connection: no module it or that sheet's parts import, however deep, sends another request, reads
+  another settings document, asks for an answer again on its own, opens a link, writes elsewhere or is daemon code", "N7:
+  the page changes a connection by its one writer, with the sheet's own change functions, for the project whose
+  connection it is", "N7: the check of what the page may do
   fails on a request, a reload or a write planted anywhere it could be missed", "N7: the check of what the page may do
   fails on a settings write anywhere in its graph, not only in its own modules", "N7: the project's sheet holds the one
   updater of each document its parts save with, also while it is closed, so a save goes on after it is, and does nothing
@@ -282,7 +297,7 @@ What the thing reaches takes the width the others leave, at least 200 px and at 
 A name is never cut: it breaks into lines (L9, L26), and every line of the list is as high as what points at it needs, a
 finger or a mouse, at any width (`usePressHeight`, L13).
 Every line and every jump that leads to Connections opens the page, never a tab: `openTab` (`client/nav.tsx`) opens the
-page for its ID, whatever screen asks.
+page for its ID, whatever screen asks (every other ID opens its tab, L30).
 
 **Test:**
 
@@ -339,7 +354,7 @@ dot.
 At each side they meet the card in the order of their rows and bend over one and the same stretch, so at every point of
 it they keep that order and no two cross, for any card and any rows.
 Where who may message the thing stands under its card, one arrow leads up into it for all of them (`up`), clear of the
-curves beside it.
+curves beside it and of the words and the *Change…* in the head of their list.
 Where the rows and the card stand is measured within the picture after every drawing and whenever one of them changes
 its size, never while the page is scrolled, since the picture moves with what is in it (`useSpots` in
 `client/connections-spots.ts`); a row not measured yet has no curve. What a row is measured by lies right in the row's own
@@ -627,6 +642,68 @@ made once, never a walk per item.
 - "N17: the agent's options, a provider's default agent and the tab's projects are made in linear time: 1000 and 100000
   providers, models or modes, and 1000, 10000 and 100000 of Paseo's projects"
   (`test/connections.sheet.test.ts`, `linearOnLongList` in `test/linear-cost.ts`)
+
+### N18
+
+A change of one connection on the page (a service or a bundle a project uses, the account it runs with, a project it may
+message) is decided in one pure place, `deciding` in `client/connections-change.ts`, whoever asks: a cross beside a row,
+a switch in the choice of projects, *Undo*. It gives what the change does and did, what goes with it, what agents at
+work lose (`stillAssigned`, as the plugin decides it) and its write, or the one sentence why it can't be made: found by
+trying the write itself, so nothing is offered that the write then refuses. The writes are the sheet's own
+(`changeProjectServices`, `setProjectAccount`, `setRoute`, `removeRoute`, `setSameProject`), applied to the document as
+saved by then; a bundle falls apart only where one of its services is taken away. Where another window saved first, what
+is taken away is taken only if no more goes with it than was said and asked by: a route whose rules are others by then, or
+a service that was not named, is refused in one sentence, nothing is written, and the next press asks.
+
+*Undo* (`tracked` in `client/connections-undo.ts`) puts the one part the change wrote back exactly as it was on the
+document that was saved: the list as stored or that there was none, the account with its order, every rule of the route
+with its agent, its archiving and its place. It writes only where that part is still as the change left it, what it
+falls back to (the defaults, the active account) is the same and the accounts it names are still listed; otherwise it
+says so and writes nothing. Where the part is back already, as after a save whose answer was lost, it is undone and
+nothing is written.
+
+`useChanging` (`client/connections-changing.tsx`) makes one change at a time, at once, and says in one line of the page
+what became of it, with *Undo*, until the next change is made or until it is dismissed: a choice that opens, a question
+that is kept or a change that fails leaves it, and only what is under way or failed stands in its place meanwhile. While
+a change is under way no cross and no switch takes a press. It asks first where agents at work would
+lose a service, also when how many work can't be found, and where a route has an agent of its own, archives or was made
+within a project with either; *Undo* asks by the same rule. What an answer comes late for is decided anew by the settings
+as they are then: a question, also one before *Undo* or after a save that failed, closes by itself once its change can't be
+made any more or takes nothing from anyone. A write that fails leaves the page as it was, with the reason in that line; one that fails after the
+page is gone is said at the project's row in Boxes (B51).
+
+**Tests:**
+
+- in `test/connections-change.test.ts`: "each change does what it says: made on the documents, the connection is there
+  or gone, and what it names is lost", "N18: a change and its Undo give exactly the documents from before: bundles,
+  single services, accounts with their order, and routes with their own agent and archive", "N18: Undo after changes
+  elsewhere keeps them, and where the same part was changed again it writes nothing and says so", "N18: Undo says so and
+  writes nothing where what it would fall back to is another by now", "Undo puts back what stood right before the write
+  that was saved: another window's change in between stays", "a bundle taken away never takes a service that was not
+  named: where another window gave one first, it is refused", "the choice shows each project once, its switch on exactly
+  where the connection is, and says why one is locked", "N2 for a change: its sentences and its choice name projects,
+  services and accounts only, never an address or a path", "the choice of projects grows as they do: 100 and 1000
+  projects, each with a list of its own"
+- the page's way to change, run with real documents, in `test/connections-changing.test.ts`: "a cross takes the
+  connection away at once, the page says what happened, and Undo there gives exactly the settings from before", "where
+  agents at work would lose a service it asks first, by how many there are, and writes only once confirmed; where none
+  are it doesn't ask", "a route with an agent of its own or archiving asks first and names them; kept, the focus goes
+  back to its row", "a write that fails leaves the page as it was and names the reason there; an Undo that was not saved
+  can be pressed again", "Undo writes nothing where another window changed the same since, and says so", "one change at a
+  time, and a double click never takes the row that comes under it", "what went or changed elsewhere while the agents
+  were counted, or while the question stood, is decided anew", "the choice gives and takes by one switch a project and
+  says there what became of it; its question stands in its place and gives way to it again", "what another window gave
+  right before the save is never taken without the question: nothing is written, the page says so, and the next press
+  asks", "what the last change did stays said, with its Undo, until the next change is made or it is closed: not when a
+  choice opens, a question is asked and kept, or a change fails", "a choice opened while a change is under way says so and
+  takes no press until it is over", "a question whose change was not saved still closes by itself once another window took
+  the connection away", "the question before an Undo closes by itself where the Undo can't be made any more, or takes
+  nothing any more", "an Undo that was saved while its answer was lost says it is undone", "the question and the choice
+  close while the change is still being saved, and the page then says what became of it", "closing the choice gives the
+  focus back to the Change… that opened it"
+- in `test/connections-page.test.ts`: "after a change the focus goes to the row of its connection, else to the row that
+  took the place of the cut one, else to the card", "the Change… that opens the choice of projects is what the focus goes
+  back to, never one that opens a sheet"
 
 What the page draws (`client/connections-page.tsx`, `client/connections-picks.tsx`, `client/connections-picture.tsx`)
 has no automated test beyond source checks: N5, N7, N12, a line of its list and the route reads with their pace. That

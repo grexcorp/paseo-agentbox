@@ -422,6 +422,60 @@ export function addServiceWorded(
   };
 }
 
+/** What the rules and Paseo's lists say of a route between any two projects, the same for the sheet and the page's change of it. */
+export interface RouteTerms {
+  /** Every rule of the route, in the document's order. */
+  rulesOf(from: string, to: string): readonly PairRule[];
+  /** What goes with the route's rules, in their order (`Tick.lost`). */
+  lostOf(from: string, to: string): Lost[];
+  /**
+   * Why the set route never lets a message through, whatever else is on, given the root path of the project it goes to
+   * (undefined where Paseo no longer lists it); null while the settings allow it.
+   */
+  refusedBy(from: string, to: string, root: string | undefined): string | null;
+  /** Why no route can be added now; null while one can. */
+  addProblem: string | null;
+  /** Why Paseo's providers offer no agent to start now; null while they offer one. */
+  providersProblem: string | null;
+  /** The agent a new route starts; null while unknown or none is offered. */
+  newAgent: RouteAgent | null;
+  index: ProviderIndex;
+}
+
+export function routeTerms(messages: MessagesSettings, lists: Known<Lists>): RouteTerms {
+  const read = lists.state === "read" ? lists.value : null;
+  const index = providerIndex(read);
+  const newAgent = read === null ? null : firstAgent(read);
+  const pairs = new PairIndex(messages);
+  const providersProblem =
+    lists.state === "reading"
+      ? T.listsReading
+      : lists.state === "failed"
+        ? T.listsUnread
+        : newAgent === null
+          ? T.noProvider
+          : null;
+  return {
+    rulesOf: (from, to) => pairs.rulesOf(from, to),
+    lostOf: (from, to) =>
+      pairs.rulesOf(from, to).flatMap((rule, _, all) => lostWith(rule, all.length > 1, newAgent, index)),
+    refusedBy: (from, to, root) =>
+      root === undefined
+        ? T.notListed
+        : root === ""
+          ? T.noRootPath
+          : pairs.pairRule(from, to) !== null
+            ? null
+            : pairs.rulesOf(from, to).length > 1
+              ? T.twoRules
+              : ROUTE_TEXTS.incomplete,
+    addProblem: canAddRoute(messages) ? providersProblem : T.full,
+    providersProblem,
+    newAgent,
+    index,
+  };
+}
+
 export function sheetView(inputs: SheetInputs): SheetView {
   const { projectId: id, messages, projects } = inputs;
   const phase = phaseView(messages, inputs.jobStatus);
@@ -429,7 +483,8 @@ export function sheetView(inputs: SheetInputs): SheetView {
   const project = projects.find((p) => p.id === id);
   const title = project?.title ?? idLabel(id);
   const lists = inputs.lists.state === "read" ? inputs.lists.value : null;
-  const index = providerIndex(lists);
+  const terms = routeTerms(messages, inputs.lists);
+  const { index, newAgent, addProblem, providersProblem } = terms;
   const notice = !editable
     ? { text: lockedText(phase), jump: "messages" as const }
     : !phase.messagesOn
@@ -484,27 +539,11 @@ export function sheetView(inputs: SheetInputs): SheetView {
   const rulesProblem = !canAddProject(messages.agentSchedules, id) ? sentence(ROUTE_WRITE_TEXTS.projectsFull) : null;
 
   const out = inputs.routes.filter((r) => r.from.id === id && !r.within);
-  // The routes out and the project's rules by the project they go to, each in its list's order: made once per view, so
-  // a tick or a route looks them up, never walks them per project.
+  // The routes out by the project they go to, in their list's order: made once per view, so a tick or a route looks
+  // them up, never walks them per project; so are the rules (`routeTerms`).
   const outTo = groupBy(out, (r) => r.to.id);
-  const rulesTo = groupBy(
-    messages.pairs.filter((r) => r.fromProject === id),
-    (r) => r.toProject,
-  );
-  const newAgent = lists === null ? null : firstAgent(lists);
   /** What goes with the rules to a project, in their order. */
-  const lostTo = (to: string): Lost[] =>
-    (rulesTo.get(to) ?? []).flatMap((rule, _, all) => lostWith(rule, all.length > 1, newAgent, index));
-  /** Why Paseo's providers offer no agent to start now; null while they offer one. */
-  const providersProblem =
-    inputs.lists.state === "reading"
-      ? T.listsReading
-      : inputs.lists.state === "failed"
-        ? T.listsUnread
-        : newAgent === null
-          ? T.noProvider
-          : null;
-  const addProblem = !canAddRoute(messages) ? T.full : providersProblem;
+  const lostTo = (to: string): Lost[] => terms.lostOf(id, to);
 
   // The projects it may message: every other listed project with a root path, then those it has a route to that have
   // none or that Paseo no longer lists, only to untick.
@@ -529,15 +568,6 @@ export function sheetView(inputs: SheetInputs): SheetView {
     ...targets.map((p) => tick(p.id, p.title, null)),
     ...stale.map((r) => tick(r.to.id, r.to.title, r.to.listed ? T.noRootPath : T.notListed)),
   ];
-
-  const allowing = new PairIndex(messages);
-  /** Why the rules of the set route to `to` let no message through, once an agent can be started there; null while they do. */
-  const ruleProblem = (to: string): string | null =>
-    allowing.pairRule(id, to) !== null
-      ? null
-      : (rulesTo.get(to) ?? []).length > 1
-        ? T.twoRules
-        : ROUTE_TEXTS.incomplete;
 
   const self: PairRule | undefined = messages.pairs.find((r) => r.fromProject === id && r.toProject === id);
   const withinOn = self !== undefined && sameProjectAllowed(messages, id);
@@ -575,8 +605,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
   const refused = new Map(
     [...ticks, own].flatMap((t): [string, string][] => {
       if (!t.on) return [];
-      const root = listedRoots.get(t.id);
-      const why = root === undefined ? T.notListed : root === "" ? T.noRootPath : ruleProblem(t.id);
+      const why = terms.refusedBy(id, t.id, listedRoots.get(t.id));
       return why === null ? [] : [[t.id, why]];
     }),
   );
@@ -589,7 +618,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
   const routes: RouteDetail[] = ticks
     .flatMap((t) => outTo.get(t.id) ?? [])
     .map((r) => {
-      const rules = rulesTo.get(r.to.id)!;
+      const rules = terms.rulesOf(id, r.to.id);
       const rule = rules[0]!;
       const agent = { provider: rule.provider, model: rule.model, mode: rule.mode };
       return {

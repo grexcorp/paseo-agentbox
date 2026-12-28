@@ -448,7 +448,7 @@ does when a turn of such a chat begins. What Paseo's daemon does for the chat (a
 outlives the process and does not count. While something is there the chat counts as one that needs a restart, if its project
 has services assigned, and in a turn after it too, as that may start something else; it is then not also one that lacks a
 service added since. A turn alone tells nothing: the process may be a new one whose box is still starting. Nothing ends the
-process by itself, as Paseo reopens the chat with the first message after the background work, as Paseo 0.22.4 does (premise
+process by itself, as Paseo reopens the chat with the first message after the background work, as Paseo 0.23.0 does (premise
 `reopen-waits-for-background-work`); *Reopen Agents* reloads it.
 Paseo also keeps a process for what is not in that list: a subagent that runs on, or because its provider says that it may
 not end (for Claude a planned wakeup or a job of its session). With nothing else such a chat is not found.

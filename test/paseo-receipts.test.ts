@@ -1,20 +1,48 @@
 // What the fake host keeps of creations and messages (`paseo-receipts.ts`) against Paseo's own classes of the pinned
 // `@getpaseo/server`: each case runs on both and must end the same, so the tests of the queue's start
 // (`queue-start.test.ts`) refuse and recognise again as Paseo does.
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { createHost } from "./fake-host";
 import { until } from "./harness";
 import { creations, messages, type CreationRequest, type MessageRequest, type Snapshot } from "./paseo-receipts";
 import { tempDir } from "./temp-dir";
 
 const creationModule = () => import("../node_modules/@getpaseo/server/dist/server/server/creation/index.js");
+const receiptsTableModule = () =>
+  import("../node_modules/@getpaseo/server/dist/server/server/creation/receipts-table.js");
+const messageTableModule = () =>
+  import("../node_modules/@getpaseo/server/dist/server/server/message-receipts/receipts-table.js");
+const databaseModule = () => import("../node_modules/@getpaseo/server/dist/server/server/database/index.js");
 const receiptModule = () => import("../node_modules/@getpaseo/server/dist/server/server/message-receipts/index.js");
 const deliveryModule = () =>
   import("../node_modules/@getpaseo/server/dist/server/server/agent/agent-messages/index.js");
 
 const ID = "0a0a0a0a-0000-4000-8000-000000000001";
 const OTHER_ID = "0a0a0a0a-0000-4000-8000-000000000002";
+
+const quietLog: any = { child: () => quietLog, info: () => {}, warn: () => {}, debug: () => {}, error: () => {} };
+
+/** Paseo's database with the tables of `schema`, in a file that outlives a daemon (as `openDaemonDatabase` in bootstrap.js). */
+async function databaseFor(t: TestContext, schema: unknown) {
+  const { openDaemonDatabase } = await databaseModule();
+  const path = join(tempDir("paseo-db-"), "paseo.db");
+  let open = openDaemonDatabase({ path, modules: [schema], logger: quietLog } as any);
+  // Its checkpoints would keep the test's process alive.
+  t.after(() => open.close());
+  return {
+    get now() {
+      return open;
+    },
+    /** The daemon's end and next start: what was not written is gone. */
+    reopen() {
+      open.close();
+      open = openDaemonDatabase({ path, modules: [schema], logger: quietLog } as any);
+      return open;
+    },
+  };
+}
 
 // ---- Creations ----
 
@@ -24,6 +52,8 @@ interface Maker {
   /** What came of a create: `made`, or the error with what the last event said of the outcome. */
   create(asked: Omit<CreationRequest, "make" | "onEvent">, make?: () => Promise<void>): Promise<string>;
   daemonDies(): void;
+  /** As once `RECEIPT_RETENTION_MS` (14 days) have passed and Paseo has pruned (`receipt-lifecycle.js`). */
+  forget(): void;
 }
 
 const told = (error: unknown, last: { phase?: string; outcomeUnknown?: boolean } | null) =>
@@ -46,6 +76,7 @@ function fakeMaker(): Maker {
       );
     },
     daemonDies: () => kept.daemonDies(),
+    forget: () => kept.forget(),
   };
 }
 
@@ -75,16 +106,24 @@ const savedAgent = (id: string): any => ({
   labels: {},
 });
 
-async function realMaker(): Promise<Maker> {
-  const { CreationService } = await creationModule();
-  const dir = tempDir("creations-");
+async function realMaker(t: TestContext): Promise<Maker> {
+  const { CreationService, creationStoreSchema } = await creationModule();
+  const { CreationReceiptsTable } = await receiptsTableModule();
+  const database = await databaseFor(t, creationStoreSchema);
+  const legacyDirectory = join(tempDir("creations-"), "none");
   const agents = new Set<string>();
-  const logger = { warn: () => undefined } as any;
   // As websocket-server.ts `validateCompletedCreation`.
   const validate = async ({ agentId }: { agentId: string | null }) => {
     if (agentId !== null && !agents.has(agentId)) throw new Error("Previously created agent no longer exists");
   };
-  const open = () => new CreationService(dir, logger, validate);
+  const open = () =>
+    new CreationService({
+      database: database.now,
+      legacyDirectory,
+      logger: quietLog,
+      findLegacyAgentCreation: async () => null,
+      validateCompleted: validate,
+    } as any);
   let service = open();
   let daemon = 0;
   return {
@@ -123,7 +162,12 @@ async function realMaker(): Promise<Maker> {
     },
     daemonDies() {
       daemon++;
+      service.close();
+      database.reopen();
       service = open();
+    },
+    forget() {
+      new CreationReceiptsTable(database.now).pruneExpired(Date.now() + 1, 100);
     },
   };
 }
@@ -253,11 +297,45 @@ const CREATIONS: { name: string; run: Story; ends: string[] }[] = [
     },
     ends: ["made", "Previously created agent no longer exists, nothing said"],
   },
+  {
+    name: "one refused for its agent ID is not kept: its key takes another request",
+    run: async (paseo) => {
+      paseo.agents.add(ID);
+      return [await paseo.create(ask()), await paseo.create(ask("b", OTHER_ID))];
+    },
+    ends: ["agent_id_conflict, nothing said", "made"],
+  },
+  {
+    name: "one that ended is forgotten after a while: refused while its chat is there, made again once that is gone",
+    run: async (paseo) => {
+      const first = await paseo.create(ask());
+      paseo.forget();
+      const second = await paseo.create(ask(), () => assert.fail("made twice"));
+      paseo.agents.clear();
+      return [first, second, await paseo.create(ask())];
+    },
+    ends: ["made", "agent_id_conflict, nothing said", "made"],
+  },
+  {
+    name: "one the daemon died in is never forgotten",
+    run: async (paseo) => {
+      const { began, make } = held();
+      void paseo.create(ask(), make);
+      await began;
+      paseo.daemonDies();
+      paseo.forget();
+      const never = () => assert.fail("made after all");
+      const words = [await paseo.create(ask(), never)];
+      paseo.forget();
+      return [...words, await paseo.create(ask(), never)];
+    },
+    ends: ["agent_request_outcome_unknown, unknown", "agent_request_outcome_unknown, unknown"],
+  },
 ];
 
 for (const { name, run, ends } of CREATIONS)
-  test(`Paseo and the fake, a creation: ${name}`, async () => {
-    assert.deepEqual(await run(await realMaker()), ends, "Paseo itself");
+  test(`Paseo and the fake, a creation: ${name}`, async (t) => {
+    assert.deepEqual(await run(await realMaker(t)), ends, "Paseo itself");
     assert.deepEqual(await run(fakeMaker()), ends, "the fake");
   });
 
@@ -317,10 +395,12 @@ function fakePost(): Post {
   return post;
 }
 
-async function realPost(): Promise<Post> {
-  const { MessageReceipts, fingerprintRequest } = await receiptModule();
+async function realPost(t: TestContext): Promise<Post> {
+  const { MessageReceipts, fingerprintRequest, messageReceiptsSchema } = await receiptModule();
+  const { MessageReceiptsTable } = await messageTableModule();
   const { createAgentMessageDelivery, createMemoryAgentMessageQueueStore } = await deliveryModule();
-  let dir = tempDir("receipts-");
+  const legacyDirectory = join(tempDir("receipts-"), "none");
+  const database = await databaseFor(t, messageReceiptsSchema);
   const store = createMemoryAgentMessageQueueStore();
   let ended = () => {};
   /** The messages kept whose receipt is not written yet. */
@@ -331,13 +411,16 @@ async function realPost(): Promise<Post> {
       "what Paseo kept is delivered and written down",
     );
   const open = () => {
-    const receipts = new MessageReceipts(dir);
+    const receipts = new MessageReceipts({ database: database.now, legacyDirectory, logger: quietLog } as any);
     // As websocket-server.ts hands it over.
     const delivery = createAgentMessageDelivery({
       store,
       isRunning: () => post.busy,
       recipientStatus: async () => ({ status: "active" }),
-      readHistory: async () => post.got.map((id) => ({ type: "user_message", text: "?", clientMessageId: id })),
+      readDeliveryEvidence: async () => ({
+        matches: post.got.map((id) => ({ type: "user_message", text: "?", clientMessageId: id })),
+        lastPrompt: null,
+      }),
       onDelivered: async ({ recipientId, id, fingerprint }: any) => {
         await receipts.complete({ agentId: recipientId, messageId: id, fingerprint });
         undelivered.delete(id);
@@ -392,13 +475,14 @@ async function realPost(): Promise<Post> {
     },
     async daemonDies() {
       post.diesHandingOver = false;
+      daemon.receipts.close();
+      database.reopen();
       daemon = open();
       await daemon.delivery.start();
       await quiet();
     },
     async forget() {
-      dir = tempDir("receipts-");
-      daemon = open();
+      new MessageReceiptsTable(database.now).pruneCompleted(Date.now() + 1, 100);
     },
   };
   daemon = open();
@@ -481,8 +565,8 @@ const MESSAGES: { name: string; run: (paseo: Post) => Promise<string[]>; ends: s
 ];
 
 for (const { name, run, ends } of MESSAGES)
-  test(`Paseo and the fake, a message: ${name}`, async () => {
-    assert.deepEqual(await run(await realPost()), ends, "Paseo itself");
+  test(`Paseo and the fake, a message: ${name}`, async (t) => {
+    assert.deepEqual(await run(await realPost(t)), ends, "Paseo itself");
     assert.deepEqual(await run(fakePost()), ends, "the fake");
   });
 

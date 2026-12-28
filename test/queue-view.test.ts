@@ -259,7 +259,6 @@ test("QT2: every reason an entry waits for has the design's sentence", () => {
     [{ why: "stopped", cause: { why: "choices" } }, "Its project, model or mode isn't chosen"],
     [{ why: "stopped", cause: { why: "project" } }, "Paseo no longer has its project"],
     [{ why: "boxMode" }, "Box mode is off"],
-    [{ why: "paseo" }, "The queue needs Paseo 0.23.0"],
     [{ why: "starting", number: 7 }, "#7 Checkout texts starts first"],
     [{ why: "chatUnknown", number: 6 }, "It's not known how the chat of #6 Invoice mail is"],
     [{ why: "projectUnknown" }, "It's not known whether Paseo has the project"],
@@ -830,10 +829,6 @@ test("QT7: the Overview's row says of the queue what its tab says", () => {
   assert.deepEqual(part({ state: "off", missing: ["mode"] }), [
     "Not set up yet. The Queue tab asks for all it needs.",
     "Not set up",
-  ]);
-  assert.deepEqual(part({ state: "notHere", first: ["paseo"], settings: { is: "unread" } }), [
-    "The queue needs Paseo 0.23.0 or newer on this host",
-    "Off",
   ]);
   assert.deepEqual(part({ state: "notHere", first: ["boxMode"], settings: { is: "unread" } }), [
     "Not set up yet. The Queue tab asks for all it needs.",

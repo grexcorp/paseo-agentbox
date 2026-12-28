@@ -74,18 +74,19 @@ export function changeServices(
 
 /**
  * `settings` with `change` made in the project's list. A clash is refused with its reason and writes nothing: a project
- * that follows the defaults still does.
+ * that follows the defaults still does. `clashed` words it, for a screen that shows no host (the Connections page).
  */
 export function changeProjectServices(
   settings: Settings,
   projectId: string,
   change: ServiceChange,
   index: CatalogIndex,
+  clashed: (clash: SwitchOnClash) => string = describeSwitchOnClash,
 ): Changed<Settings> {
   const { entries, clash } = changeServices(assignedServices(settings, projectId), change, index);
   return clash === null
     ? ownListWorded(changeProjectList(settings, projectId, () => entries))
-    : { values: settings, problem: describeSwitchOnClash(clash) };
+    : { values: settings, problem: clashed(clash) };
 }
 
 /** `settings` with `change` made in the defaults for new projects; a clash is refused as `changeProjectServices` does. */

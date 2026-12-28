@@ -15,11 +15,11 @@ import { worktreesHash } from "./worktrees-hash.mjs";
  */
 
 /**
- * Paseo's home as Paseo resolves it (`resolvePaseoHome`, `dist/server/server/paseo-home.js`): `PASEO_HOME` (also when
- * empty), else `~/.paseo`, `~` taken as the daemon's `HOME`, then resolved. Pure but for the working folder.
+ * Paseo's home as Paseo resolves it (`resolvePaseoHome`, `dist/server/server/paseo-home.js`): `PASEO_HOME` unless it
+ * is blank, else `~/.paseo`, `~` taken as the daemon's `HOME`, then resolved. Pure but for the working folder.
  */
 export function paseoHomeOf(daemonEnv: NodeJS.ProcessEnv): string {
-  return resolve(expandHome(daemonEnv, daemonEnv.PASEO_HOME ?? "~/.paseo"));
+  return resolve(expandHome(daemonEnv, daemonEnv.PASEO_HOME?.trim() ? daemonEnv.PASEO_HOME : "~/.paseo"));
 }
 
 /** `path` with a leading `~` or `~/` as the daemon's `HOME`, as Paseo expands it. Pure. */

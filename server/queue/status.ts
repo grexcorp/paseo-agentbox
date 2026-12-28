@@ -25,8 +25,8 @@ export type { Cause, QueueStatus, SettingsNow, Standstill };
 type UnknownAccount = Extract<SlowAnswers["account"], { answer: "unknown" }>["why"];
 type StartedFacts = Pick<Exclude<EntryStatus, { state: "waiting" }>, "agentId" | "chat" | "asOf" | "startedWith">;
 
-/** Whether there can be a queue on this host at all, or what it lacks: box mode, or a Paseo that gives the plugin a client. */
-export type Here = "here" | "boxMode" | "paseo";
+/** Whether there can be a queue on this host at all, or what it lacks: box mode. */
+export type Here = "here" | "boxMode";
 
 export interface Project {
   id: string;

@@ -54,13 +54,10 @@ test("Q19: an entry starts a moment after it was added, the next one once the on
   assert.ok(on.creates[2]!.at - rested < REST_MS + 2_000, "not later than it has to");
 });
 
-test("Q19: off, outside box mode or without a client of its own it reads nothing, asks nobody and has no timer", async () => {
+test("Q19: off or outside box mode it reads nothing, asks nobody and has no timer", async () => {
   for (const [settings, options, asked] of [
     [{ ...ON, on: false }, {}, ["settings"]],
     [ON, { boxMode: false }, []],
-    [ON, { own: false }, []],
-    // Without both it is Paseo that is told: no other step helps on one that is too old.
-    [ON, { boxMode: false, own: false }, []],
   ] as const) {
     const on = stage(settings, options);
     await on.quiet();
@@ -71,7 +68,7 @@ test("Q19: off, outside box mode or without a client of its own it reads nothing
     if (asked.length > 0) continue;
     assert.deepEqual(await on.run((planner) => planner.press(0, { do: "pause", paused: true })), { is: "notHere" });
     const { state, first } = await on.status();
-    assert.deepEqual([state, first], ["notHere", ["own" in options ? "paseo" : "boxMode"]]);
+    assert.deepEqual([state, first], ["notHere", ["boxMode"]]);
     assert.deepEqual([on.calls, on.on.text()], [[], null]);
   }
 });

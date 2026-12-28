@@ -452,8 +452,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     },
   });
 
-  // The queue (server/queue/planner.ts): starts one entry after another by itself, where box mode is on, Paseo gives the
-  // plugin a client of its own and the queue is turned on; else it reads nothing and waits for nothing.
+  // The queue (server/queue/planner.ts): starts one entry after another by itself, where box mode is on and the
+  // queue is turned on; else it reads nothing and waits for nothing.
   const queueSettings = new QueueSettingsStore(data, stop);
   const queue = new QueuePlanner({
     boxMode: inBoxMode,

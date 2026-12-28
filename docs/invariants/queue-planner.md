@@ -12,7 +12,7 @@ It is in `test/queue-planner.test.ts`, on a manual clock with a store on a real 
 `test/queue-planner.properties.test.ts` checks Q16 to Q22 together over random presses, settings, chats, room, calls and
 writes that fail, hang or are cut off, restarts and reloads; `test/queue.plugin.test.ts` has the whole plugin.
 
-Not covered: how a turn ended is read from what Paseo 0.22.4 writes (`turnMetrics` on a turn that came to its end,
+Not covered: how a turn ended is read from what Paseo 0.23.0 writes (`turnMetrics` on a turn that came to its end,
 `lastError` with the chat of one that failed; premise `turn-metrics-mark-the-end`).
 Should Paseo lose that of a turn that ended, the turn counts as one without an end: after a restart of the daemon its
 entry then says *interrupted*, and *Continue* tells the chat to go on once more.
@@ -60,6 +60,9 @@ holds nothing.
 That a chat works is no proof that its task ran, and that it rests none that it is done: at rest its last turn decides.
 One that came to its end is the owner's turn; a failed one needs him, also the first, right after Paseo took the task;
 one without an end was interrupted if this process sees the chat for the first time, else someone stopped it.
+Paseo's pages cut a long turn (200 entries or 512 KiB), so it is read back to its last answer, never into the turn before
+it, whose end is told as Paseo tells it (`continuesTurn`); a turn of more than `WATCH_LIMITS.pages` says *unclear*, never
+*interrupted*.
 A question, an archived and a deleted chat are told as such, and one the Claude accounts see to after a failed turn
 works on (`seesTo`).
 What Paseo doesn't say, or not in time, changes nothing of an entry.
@@ -68,20 +71,22 @@ A sight is written only on the entry it was made of: an older one never puts bac
 **Test:**
 
 - "Q18: a chat at rest is judged by how its last turn ended, whatever its entry says", "Q18: a turn without an end is
-  interrupted when this process sees the chat for the first time, and was stopped by its owner after that", "Q18: a chat
-  that has yet to begin its turn works, for two minutes at most, and that is no sight of it", "Q18: a chat the Claude
-  accounts see to after a failed turn works on, waiting", "Q18: no answer, a late one or an error is unknown, and a chat
-  Paseo hides is judged by its history", "Q18: a history is read once for a turn that ended, and again once the chat
-  changed", "Q18: every sight of a chat is a step the queue takes in the state it was made in" in
-  `test/queue-watch.test.ts`
+  interrupted when this process sees the chat for the first time, and was stopped by its owner after that", "Q18: a
+  chat that has yet to begin its turn works, for two minutes at most, and that is no sight of it", "Q18: a chat the
+  Claude accounts see to after a failed turn works on, waiting", "Q18: no answer, a late one or an error is unknown,
+  and a chat Paseo hides is judged by its history", "Q18: a history is read once for a turn that ended, and again once
+  the chat changed", "Q18: a turn longer than a page of its history is read back to its last answer, never into the
+  turn before it", "Q18: a turn after an entry without a turn ID, as Paseo writes one after a failed turn, is read as
+  its own", "Q18: where one turn ends and the next begins is told as Paseo tells it", "Q18: a history that changes or
+  fails while a long turn is read back says nothing of how it ended", "Q18: every sight of a chat is a step the queue
+  takes in the state it was made in" in `test/queue-watch.test.ts`
 - "Q18: the first turn that fails needs its owner, though the entry had begun to work, and holds none of the others",
   "Q18: a look that comes to its end late never puts a newer state of the entry back" in `test/queue-planner.test.ts`
 
 ### Q19
 
-Outside box mode, without a client of the plugin's own (`ownPaseoComes`, P6) or while it is turned off, the queue starts
-nothing, reads no file, asks Paseo nothing and has no timer; it is off from the start, and nobody is given a mode he did
-not choose.
+Outside box mode or while it is turned off, the queue starts nothing, reads no file, asks Paseo nothing and has no timer;
+it is off from the start, and nobody is given a mode he did not choose.
 On, it looks once a minute while an entry is open, and a moment after a turn ended, a question came, a chat was archived,
 a press or a change of the settings.
 It rests for two minutes after each start, so that the new chat shows in the memory.
@@ -98,7 +103,7 @@ decided by what Paseo said before.
 **Test:**
 
 - "Q19: an entry starts a moment after it was added, the next one once the one before is closed and two minutes have
-  passed", "Q19: off, outside box mode or without a client of its own it reads nothing, asks nobody and has no timer",
+  passed", "Q19: off or outside box mode it reads nothing, asks nobody and has no timer",
   "Q19: turned off or emptied it goes quiet, and on again it goes on", "Q19: each question without room, or without an
   answer, holds the start up and says so, and the next look goes on", "Q19: an emptied queue no longer
   tells what Paseo said of its projects before, and a look at it asks anew", "Q19: a queue that goes quiet keeps its
@@ -114,7 +119,7 @@ decided by what Paseo said before.
   the starts stops the queue only for as long as nobody could have asked again", "Q19: a setup whose every closing line
   is only late is not known, not wrong" in `test/queue-status.test.ts`
 - "Q19: in the whole plugin an entry starts by itself, and a turn's end, a question and an archived chat are looked at a
-  moment later", "Q19: turned off, outside box mode or without a client of its own the whole plugin leaves the queue's
+  moment later", "Q19: turned off or outside box mode the whole plugin leaves the queue's
   file, Paseo and its questions alone", "Q19: in the whole plugin each question without room or an answer, asked of the
   part that knows it, holds the start alone", "Q19: in the whole plugin what waits for an open entry doesn't start,
   whatever its chat does, and a paused queue starts nothing" in `test/queue.plugin.test.ts`

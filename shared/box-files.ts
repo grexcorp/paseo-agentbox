@@ -139,6 +139,30 @@ export const filePartSchema = z.object({
   data: z.base64().max(2 * FILE_PART_BYTES),
 });
 export const fileDoneSchema = z.object({ ok: z.literal(true) });
+/** The most names of an archive's lacks an answer holds for each reason, the rest counted; and how much of the end of each. */
+export const PACK_NAMED_MAX = 5;
+export const PACK_NAME_CHARS = 300;
+/** Why an archive that was made is not whole, as the box's `tar` says it. */
+const NOT_WHOLE = [
+  /** A socket, which `tar` leaves out. */
+  "socket",
+  /** Gone before `tar` came to it, so not in it. */
+  "gone",
+  /** Changed while `tar` read it: in it as it was read, a shorter file filled up with zeros. */
+  "changed",
+] as const;
+const notWholeSchema = z.object({
+  why: z.enum(NOT_WHOLE),
+  /** Each with its folders, from the one packed on; a long one with "…" in place of its beginning. */
+  names: z.array(z.string().max(2 * PACK_NAME_CHARS + 1)).max(PACK_NAMED_MAX),
+  /** How many more there are than are named. */
+  more: z.number().int().min(0),
+});
+export type NotWhole = z.output<typeof notWholeSchema>;
+/** What was changed is done; `notWhole` only of an archive that lacks something (a daemon from before it says nothing). */
+export const fileChangedSchema = fileDoneSchema.extend({
+  notWhole: z.array(notWholeSchema).max(NOT_WHOLE.length).optional(),
+});
 /** How far a request for many entries came: a call has only so much time, and the app asks again for the rest. */
 export const fileEachSchema = z.object({
   ok: z.literal(true),
@@ -226,5 +250,5 @@ export const fileChangeRpc = defineRpc({
     z.object({ does: z.literal("pack"), box, place, path: folderPath, entries, as: newName }).strict(),
     z.object({ does: z.literal("drop"), box, place, path: entryPath, id: uploadId }).strict(),
   ]),
-  output: z.union([fileDoneSchema, refused]),
+  output: z.union([fileChangedSchema, refused]),
 });

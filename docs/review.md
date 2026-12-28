@@ -88,7 +88,10 @@ messages job, client/order-view.ts, what every tab says of the account a project
 status), client/box-list.ts, the one place the box list is requested, shared with the Boxes
 tab, and client/service-list.ts, the one read of the service list, shared with the settings tabs)
 reads what the client already has and shows names; the curves are drawn in Paseo's HtmlFrame, which
-gets numbers and colours only. It writes nothing itself: *Change…* opens the project's sheet
+gets numbers and colours only. It writes in one place, client/connections-changing.tsx: a cross, or a switch in a choice
+of projects, gives or takes one connection of one project, decided in client/connections-change.ts (choice:
+client/connections-choice.ts) with the sheet's own functions, and taken back by client/connections-undo.ts only where
+nothing changed it since (N18). *Change…* at a project opens its sheet
 (client/project-sheet.tsx), which every tab opens and which changes its services (in the Agent Vault tab's
 editor) and its Claude account. While the job of messages is here, two rows of that sheet
 (client/project-messages.tsx, their view client/connections-sheet-view.ts, their reads
@@ -164,12 +167,15 @@ Severity:
   client/sb-job-reads.ts) and the sheet's (`agentbox.sb.lists`, `agentbox.sb.agent-schedules`,
   `agentbox.sb.instructions` and `agentbox.sb.agent-schedules.delete`,
   through client/connections-sheet-reads.ts, `agentbox.catalog`, through
-  client/service-list.ts, and `agentbox.status` for the sheet's box, in client/project-sheet.tsx), decides where the job of messages is other than by
-  `phaseView` (client/sb-phase.ts), changes anything but a project's
+  client/service-list.ts, `agentbox.status` for the sheet's box, in client/project-sheet.tsx, and the same once before a
+  service is taken from a project, for how many agents work there, in client/connections-changing.tsx), decides where the
+  job of messages is other than by `phaseView` (client/sb-phase.ts), changes anything but a project's
   routes, messages within it, its rules for schedules set by agents and what is left of one Paseo no longer lists
   through `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules` and
-  `withoutProject`, its services through `addSingleService` and the Agent Vault tab's editor
-  (`ProjectServicesEditor`) and its Claude account through `setProjectAccount`, offers a change of the messages document
+  `withoutProject`, its services through `addSingleService`, the Agent Vault tab's editor
+  (`ProjectServicesEditor`) and, for one service or bundle changed on the page itself, `changeProjectServices`, and its
+  Claude account through `setProjectAccount`, takes one of the page's changes back other than by
+  client/connections-undo.ts (N18), offers a change of the messages document
   while the job is turned off, shows a route as on that the daemon refuses, removes a route with settings of its own without asking, deletes
   anything but one agent schedule through `agentbox.sb.agent-schedules.delete`, or changes a box other than from those
   two rows.

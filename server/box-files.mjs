@@ -355,23 +355,76 @@ const TAR_SAYS = [
   [/Permission denied/, "denied"],
   [/No such file/, "gone"],
 ];
-/** Why `tar` did not pack everything, from what it says; a file that changed while it was read (1) is packed as read. */
-function whyNoTar(code, signal, said) {
+/**
+ * What `tar` says of an entry it leaves out, or packs not as it is, and still ends well. A name can't hold such a word of
+ * its own: `tar` writes one on one line, with a backslash before each colon in it.
+ */
+const NOT_WHOLE = [
+  [/^\/usr\/bin\/tar: (.*): socket ignored$/, "socket"],
+  [/^\/usr\/bin\/tar: (.*): File removed before we read it$/, "gone"],
+  [/^\/usr\/bin\/tar: (.*): (?:file changed as we read it|File shrank by \d+ bytes?; padding with zeros)$/, "changed"],
+];
+const ESCAPED = { a: "\x07", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
+/** A name as it is, from how `tar` writes it: a backslash before a letter, three digits of a byte, or the character itself. */
+function nameOf(written) {
+  const bytes = written.replace(/\\([0-7]{3}|.)/g, (_, sign) =>
+    sign.length === 3 ? String.fromCharCode(parseInt(sign, 8)) : (ESCAPED[sign] ?? sign),
+  );
+  return Buffer.from(bytes, "latin1").toString("utf8");
+}
+
+/**
+ * Listens to `tar`: `hear` takes what it says, as it comes. `notWhole` then has for each reason the first `tell` names,
+ * each with at most `tellChars` of its end, and how many more; `sockets` counts the entries themselves that are one.
+ */
+function listener({ tell, tellChars }) {
+  const heard = { notWhole: [], sockets: 0, else: "" };
+  let begun = "";
+  const line = (said) => {
+    const [words, why] = NOT_WHOLE.find(([words]) => words.test(said)) ?? [];
+    if (why === undefined) {
+      if (heard.else.length < 10_000) heard.else += `${said}\n`;
+      return;
+    }
+    const name = nameOf(words.exec(said)[1]);
+    if (why === "socket" && !name.includes("/")) heard.sockets++;
+    let same = heard.notWhole.find((lack) => lack.why === why);
+    if (same === undefined) heard.notWhole.push((same = { why, names: [], more: 0 }));
+    const signs = [...name];
+    if (same.names.length >= tell) same.more++;
+    else same.names.push(signs.length > tellChars ? `…${signs.slice(-tellChars).join("")}` : name);
+  };
+  const hear = (text) => {
+    const lines = (begun + text).split("\n");
+    begun = lines.pop();
+    lines.forEach(line);
+  };
+  return { heard, hear };
+}
+
+/** Why there is no archive, null when there is one, whole or with what it lacks in `notWhole`. */
+function whyNoTar(code, signal, { notWhole, else: said }) {
   if (signal !== null) return "tooMuch";
-  if (code === 0 || code === 1) return null;
+  if (code === 0 || code === 1) {
+    // It says that something is not as it should be, but not in words known here: never told as done.
+    const unknown = /^\/usr\/bin\/tar: /m.test(said) || (code === 1 && notWhole.length === 0);
+    return unknown ? "failed" : null;
+  }
   const [, why = "failed"] = TAR_SAYS.find(([words]) => words.test(said)) ?? [];
   return why;
 }
 
 /**
  * Packs entries into one archive `as` beside them, which shows under its name only once it is whole. The box's own
- * `tar`, with fixed words, does it: the names go in on its input, and it packs a link as a link.
+ * `tar`, with fixed words, does it: the names go in on its input, and it packs a link as a link. What it leaves out or
+ * could not pack as it is stands in the answer (`notWhole`); what it can't read ends the packing.
  */
-async function pack({ folder, entries, as, start, limitMs }) {
+async function pack({ folder, entries, as, start, limitMs, ...bounds }) {
   if (limitMs <= AFTER_TAR_MS) throw new Refusal("late");
   if ((await lstat(`${folder}/${as}`).catch(() => null)) !== null) throw new Refusal("exists");
   const beside = `${folder}/.agentbox-upload-${randomBytes(8).toString("hex")}`;
   const handle = await open(beside, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o666);
+  let notWhole = [];
   try {
     try {
       const tar = start("/usr/bin/tar", ["--create", "--gzip", "--null", "--verbatim-files-from", "--files-from=-"], {
@@ -381,19 +434,22 @@ async function pack({ folder, entries, as, start, limitMs }) {
         timeout: limitMs - AFTER_TAR_MS,
         killSignal: "SIGKILL",
       });
-      let said = "";
-      tar.stderr.setEncoding("utf8").on("data", (text) => (said = (said + text).slice(-10_000)));
+      const { heard, hear } = listener(bounds);
+      tar.stderr.setEncoding("utf8").on("data", hear);
       tar.stdin.on("error", () => undefined).end(entries.map(({ name }) => `${name}\0`).join(""));
       const why = await new Promise((resolve) => {
         // A box without this `tar` can't pack; none of the entries is gone for it.
-        tar.on("error", () => resolve("failed")).on("close", (code, signal) => resolve(whyNoTar(code, signal, said)));
+        tar.on("error", () => resolve("failed")).on("close", (code, signal) => resolve(whyNoTar(code, signal, heard)));
       });
       if (why !== null) throw new Refusal(why);
+      // Sockets alone: an archive with nothing in it is none.
+      if (heard.sockets === entries.length) throw new Refusal("otherKind");
+      ({ notWhole } = heard);
     } finally {
       await handle.close();
     }
     await place(beside, `${folder}/${as}`);
-    return {};
+    return notWhole.length === 0 ? {} : { notWhole };
   } catch (error) {
     await unlink(beside).catch(() => undefined);
     throw error;

@@ -2,7 +2,6 @@ import { Children, isValidElement, useEffect, useRef, useState, type ReactNode }
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsRow, SettingsSelect } from "@getpaseo/plugin/client/ui";
 import { setTokenRpc } from "../shared/switchboard/rpc";
 import {
   setMessagesService,
@@ -27,6 +26,7 @@ import {
   type RowNote,
 } from "./list";
 import { useNav } from "./nav";
+import { SettingsRow, SettingsSelect } from "./paseo-rows";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { MESSAGES_KEYS, useMessagesReads } from "./sb-messages-reads";
 import { phaseView, phaseWorded } from "./sb-phase";
@@ -148,7 +148,7 @@ function Messages({ theme, host }: PluginSurfaceProps) {
       <View style={{ marginBottom: SPACE.xl }}>
         <AttentionCard theme={theme} lines="strong">
           <Notice text={MESSAGES_TEXTS.unreadSettings} theme={theme} />
-          <View style={{ flexDirection: "row", paddingHorizontal: SPACE.l, paddingBottom: SPACE.m }}>
+          <View style={{ flexDirection: "row", paddingHorizontal: SPACE.l, paddingVertical: SPACE.m }}>
             <Button label={MESSAGES_TEXTS.reload} onPress={() => void settings.reload()} theme={theme} />
           </View>
         </AttentionCard>

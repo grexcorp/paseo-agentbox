@@ -16,6 +16,7 @@ import {
   MORE_CHEVRON,
   MORE_LABEL,
   MORE_LINE,
+  PILL_TRACK,
   ROW,
   ROW_PADDING,
   SMALL_RADIUS,
@@ -30,18 +31,21 @@ import { component } from "./connections.fixtures";
 import {
   childrenOf,
   commentedOut,
+  drawnIn,
   functionIn,
   holderOf,
   importGraph,
   initializers,
   jsx,
   jsxIn,
+  mounted,
   nodesIn,
   objectOf,
   parseSource,
   printed,
   propertyName,
   returnedJsx,
+  type Drawn,
 } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 import { themeColorsAt } from "./theme-colors-check";
@@ -1292,9 +1296,9 @@ test("L15: every date and clock time of the client is written by client/clock.ts
 
 /**
  * The radii a style may take, by the declaration a name stands for (not by its text): the card's, the named small
- * shapes, and a pill's 9999.
+ * shapes, a pill's 9999 and the one of the track pills stand on.
  */
-const RADII = new Set(["shapes.ts:CARD_RADIUS"]);
+const RADII = new Set(["shapes.ts:CARD_RADIUS", "shapes.ts:PILL_TRACK"]);
 const NAMED_RADII = /^shapes\.ts:SMALL_RADIUS\.\w+$/;
 
 /** Whether `call` is the type scale's `px` (`TypeScale.px`, client/type-scale.ts), by the declaration it stands for. */
@@ -1439,6 +1443,8 @@ test("L3: every card, notice and the card in the middle of Connections has the o
   assert.doesNotMatch(readFileSync(join(CLIENT, "shapes.ts"), "utf8"), /PROJECT_CARD/);
   // A named small shape is small: a dot, a mark (half its 18 px), a radio, a meter's track, a chip, a text field.
   for (const [name, radius] of Object.entries(SMALL_RADIUS)) assert.ok(radius <= 9, name);
+  // The track of pills: half of one line of it, a word with 5 above and below and the 2 around the pill.
+  assert.equal(PILL_TRACK, (typeScale(undefined).smallLine + 2 * 5 + 2 * 2) / 2);
   const program = clientProgram();
   const files = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
   assert.ok(files.length > 20, String(files.length));
@@ -1947,6 +1953,7 @@ test("L26: a press on a row's words reaches the row on the web too: a style ther
       .map((view) => objectOf(view.values.get("style")).get("pointerEvents"));
   assert.deepEqual(taking(functionIn("client/list.tsx", "Row"), "WordSlot"), ['"auto"']);
   assert.deepEqual(taking(functionIn("client/list.tsx", "Row"), "Toggle"), ['"auto"']);
+  assert.deepEqual(taking(functionIn("client/list.tsx", "Row"), "Cross"), ['"auto"']);
   assert.deepEqual(taking(functionIn("client/claude-screen.tsx", "KeptAgents"), "Button"), ['"auto"']);
 });
 
@@ -2642,9 +2649,9 @@ test("L26: a list's row is as Paseo's settings row, with one place each for its 
   // Rows without a chevron keep its room beside a pill or a switch as beside a button, so all of them end at one edge.
   assert.match(
     functionIn("client/list.tsx", "endsOf").getText(),
-    /\(row\.action \|\| row\.pill \|\| row\.toggle\) && opens\(row\)/,
+    /\(row\.action \|\| row\.pill \|\| row\.toggle \|\| row\.cross\) && opens\(row\)/,
   );
-  assert.match(row, /\(action \|\| pill \|\| toggle\) && chevrons/);
+  assert.match(row, /\(action \|\| pill \|\| toggle \|\| cross\) && chevrons/);
   // The chevron points right while closed and where a press leads elsewhere, down while open.
   assert.deepEqual(
     jsxIn(functionIn("client/list.tsx", "Chevron"), "Icon").map((i) => i.attributes.get("name")),
@@ -2696,6 +2703,29 @@ test("L26: a row that is marked for what is done with several is one checkbox, i
     jsxIn(parseSource(file, code), "TickBox").map((b) => `${file} ${b.attributes.get("on")}`),
   );
   assert.deepEqual(boxes, ["client/list.tsx tick.on"]);
+});
+
+test("L26: a row's cross stands before the chevron, says in full what goes, is as big as a finger needs, and keeps the keyboard's focus while it takes no press", () => {
+  const row = functionIn("client/list.tsx", "Row").getText();
+  assert.ok(row.indexOf("<Toggle") < row.indexOf("<Cross") && row.indexOf("<Cross") < row.indexOf("<Chevron"));
+  const theme = { colors: { foregroundMuted: "muted" }, fontSize: {} };
+  const cross = mounted<[object], Drawn>("client/list.tsx", "Cross", {
+    ...{ TARGET, ROW, useControlSizing: () => "touch" },
+    typeScale: () => ({ px: (size: number) => size }),
+    ...{ quietTextColor: () => "quiet", mutedTextColor: () => "muted" },
+  });
+  let pressed = 0;
+  const drawn = (busy: boolean) =>
+    drawnIn(cross({ cross: { label: "Take x from y", busy, onPress: () => pressed++ }, theme }), "Pressable")[0]!.props;
+  const free = drawn(false);
+  assert.equal(free.accessibilityLabel, "Take x from y");
+  const style = (free.style as (state: { pressed: boolean }) => Record<string, unknown>)({ pressed: false });
+  assert.deepEqual([style.width, style.height], [44, 44]);
+  (free.onPress as () => void)();
+  const busy = drawn(true);
+  assert.equal(busy.onPress, undefined);
+  assert.deepEqual([busy["aria-disabled"], "disabled" in busy], [true, false]);
+  assert.equal(pressed, 1);
 });
 
 const DISTANCE =

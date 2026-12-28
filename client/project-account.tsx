@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
-import { SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { claudeBackRpc } from "../shared/claude-rpc";
 import { accountOrder, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { messageOf } from "../shared/one-line";
@@ -11,6 +11,7 @@ import { accountOptions } from "./claude-view";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import { RowMore, type RowAction } from "./list";
 import { CHANGE_ORDER, orderOffered, SET_OWN_ORDER, USE_ORDER_FOR_ALL, type HomeRow } from "./order-view";
+import { SettingsSelect } from "./paseo-rows";
 import { showAnew } from "./read-again";
 
 /** Which Claude account a project's agents get, as its sheet and the Claude accounts tab change it. */

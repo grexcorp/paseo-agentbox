@@ -5,17 +5,26 @@ import fc from "fast-check";
 import { appGitForm } from "../server/app-git-form";
 import { propertyOptions } from "./property";
 
-/** The pairs Paseo 0.22.4 puts before every git command (INJECTED_GIT_CONFIG_ENTRIES). */
+/** The pairs Paseo 0.23.0 puts before every git command (INJECTED_GIT_CONFIG_ENTRIES). */
 const INJECTED = ["-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
 const QUIET = ["-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "fetch.writeCommitGraph=false"];
+/** What it puts before its own fetch besides (NON_INTERACTIVE_FETCH_CONFIG): that one never asks for a login. */
+const SILENT = ["-c", "credential.interactive=false", "-c", "core.askPass="];
 const BACKGROUND = ["fetch", "--dry-run", "--porcelain", "--prune", "--no-recurse-submodules", "origin"];
+const OID = "0123456789abcdef0123456789abcdef01234567";
+const LEASE = "--force-with-lease=refs/heads/topic/a:";
 
 const CLICKS: readonly (readonly [string, readonly string[]])[] = [
   ["pull", ["pull"]],
-  ["push", ["push", "fork", "HEAD:refs/heads/topic/a"]],
-  ["push", ["push", "-u", "origin", "HEAD:refs/heads/topic"]],
+  ["pull", ["pull", "--rebase"]],
+  ["push", ["push", "fork", `${OID}:refs/heads/topic/a`]],
+  ["push", ["push", "fork", `${OID}${OID.slice(0, 24)}:refs/heads/topic/a`]],
+  ["push", ["push", `${LEASE}${OID}`, "fork", `${OID}:refs/heads/topic/a`]],
+  ["push", ["push", LEASE, "fork", `${OID}:refs/heads/topic/a`]],
   ["push", ["push", "-u", "origin", "refs/heads/topic"]],
-  ["push", ["push", "-u", "origin", "topic"]],
+  ["push", ["push", `${LEASE}${OID}`, "-u", "origin", "refs/heads/topic/a"]],
+  ["fetch", ["fetch", "--prune", "origin"]],
+  ["fetch", ["fetch", "--prune", "fork"]],
   ["fetch", ["fetch", "origin", "+refs/heads/a:refs/remotes/origin/a"]],
   ["fetch", ["fetch", "origin", "+refs/pull/7/head:refs/heads/pr-7", "--force"]],
   ["fetch", ["fetch", "origin", "topic:topic"]],
@@ -27,13 +36,15 @@ test("app git form: each form Paseo uses is taken and built again without Paseo'
 });
 
 test("app git form: the background fetch becomes a plain fetch without maintenance, as the box's older git takes it", () => {
-  assert.deepEqual(appGitForm([...INJECTED, ...QUIET, ...BACKGROUND]), {
-    kind: "background",
-    argv: [
-      ...["-c", "maintenance.auto=false", "-c", "gc.auto=0"],
-      ...["fetch", "--no-write-fetch-head", "--prune", "--no-recurse-submodules", "origin"],
-    ],
-  });
+  for (const remote of ["origin", "fork"])
+    assert.deepEqual(appGitForm([...INJECTED, ...QUIET, ...SILENT, ...BACKGROUND.slice(0, -1), remote]), {
+      kind: "background",
+      remote,
+      argv: [
+        ...["-c", "maintenance.auto=false", "-c", "gc.auto=0"],
+        ...["fetch", "--no-write-fetch-head", "--prune", "--no-recurse-submodules", remote],
+      ],
+    });
 });
 
 test("app git form: every other command, option, config pair, remote or ref is refused", () => {
@@ -42,22 +53,45 @@ test("app git form: every other command, option, config pair, remote or ref is r
     ["clone", "https://git.example.com/a"],
     ["ls-remote", "origin"],
     ["pull", "origin"],
-    ["pull", "--rebase"],
+    ["pull", "--rebase=merges"],
+    ["pull", "--rebase", "origin"],
+    ["pull", "--rebase", "--autostash"],
     ["push"],
     ["push", "origin"],
     ["push", "origin", "topic"],
-    ["push", "--force", "origin", "HEAD:refs/heads/a"],
+    ["push", "--force", "origin", `${OID}:refs/heads/a`],
+    ["push", "--force-with-lease", "origin", `${OID}:refs/heads/a`],
+    ["push", "--force-with-lease=refs/heads/a", "origin", `${OID}:refs/heads/a`],
+    ["push", "--force-with-lease=refs/heads/b:", "origin", `${OID}:refs/heads/a`],
+    ["push", "--force-with-lease=refs/heads/a:main", "origin", `${OID}:refs/heads/a`],
+    ["push", LEASE, LEASE, "origin", `${OID}:refs/heads/topic/a`],
+    ["push", "origin", LEASE, `${OID}:refs/heads/topic/a`],
+    ["push", "-u", "origin", "topic"],
+    ["push", LEASE, "-u", "origin", "topic/a"],
+    ["push", LEASE],
+    ["push", "origin", "HEAD:refs/heads/a"],
+    ["push", "-u", "origin", "HEAD:refs/heads/a"],
+    ["push", "origin", ":refs/heads/a"],
+    ["push", "origin", `${OID}:refs/tags/a`],
+    ["push", "origin", `+${OID}:refs/heads/a`],
+    ["push", "origin", `${OID.slice(1)}:refs/heads/a`],
+    ["push", "origin", "main:refs/heads/a"],
     ["push", "-u", "origin", "+topic"],
-    ["push", "-u", "origin", "HEAD:refs/heads/+a"],
+    ["push", "-u", "origin", "refs/heads/+a"],
     ["push", "-u", "origin", ":topic"],
-    ["push", "-u", "origin", "a", "b"],
-    ["push", "-u", "https://git.example.com/a", "topic"],
-    ["push", "-u", "ext::sh", "topic"],
-    ["push", "-u", "../other", "topic"],
-    ["push", "-u", "/srv/other", "topic"],
-    ["push", "-u", "--exec=x", "topic"],
+    ["push", "-u", "origin", "refs/heads/a", "refs/heads/b"],
+    ["push", "-u", "https://git.example.com/a", "refs/heads/topic"],
+    ["push", "-u", "ext::sh", "refs/heads/topic"],
+    ["push", "-u", "../other", "refs/heads/topic"],
+    ["push", "-u", "/srv/other", "refs/heads/topic"],
+    ["push", "-u", "--exec=x", "refs/heads/topic"],
     ["fetch"],
     ["fetch", "origin"],
+    ["fetch", "--prune"],
+    ["fetch", "--prune", "--all"],
+    ["fetch", "--prune", "origin", "main"],
+    ["fetch", "--prune", "https://git.example.com/a"],
+    ["fetch", "--prune", "../other"],
     ["fetch", "--upload-pack=x", "origin", "a:a"],
     ["fetch", "origin", "a:b"],
     ["fetch", "origin", "a:a", "--force"],
@@ -67,20 +101,24 @@ test("app git form: every other command, option, config pair, remote or ref is r
     ["fetch", "origin", "+--x:b"],
     [...BACKGROUND, "main"],
     BACKGROUND.slice(0, -1),
+    [...BACKGROUND.slice(0, -1), "../other"],
+    [...BACKGROUND.slice(0, -1), "--all"],
     ["-c", "core.sshCommand=x", "pull"],
+    ["-c", "core.askPass=x", "pull"],
+    ["-c", "credential.interactive=true", "pull"],
     ["-c", "core.quotepath=false", "-c", "core.quotepath=false", "pull"],
     ["-c", "pull"],
     ["-C", "/srv/other", "pull"],
-    ["push", "-u", "origin", "a\nb"],
-    ["push", "-u", "origin", "a..b"],
-    ["push", "-u", "origin", "a.lock"],
+    ["push", "-u", "origin", "refs/heads/a\nb"],
+    ["push", "-u", "origin", "refs/heads/a..b"],
+    ["push", "-u", "origin", "refs/heads/a.lock"],
   ])
     assert.equal(appGitForm(args), null, JSON.stringify(args));
 });
 
 test("app git form: of random arguments only a listed form gets through, and none of its words is an option of the input", () => {
   const word = fc.oneof(
-    fc.constantFrom(...INJECTED, ...QUIET, ...BACKGROUND, ...CLICKS.flatMap(([, args]) => args)),
+    fc.constantFrom(...INJECTED, ...QUIET, ...SILENT, ...BACKGROUND, ...CLICKS.flatMap(([, args]) => args)),
     fc.constantFrom(
       "--upload-pack=x",
       "--force",
@@ -99,13 +137,19 @@ test("app git form: of random arguments only a listed form gets through, and non
     .map(([args, at, extra, insert]) => args.toSpliced(at, insert ? 0 : 1, extra));
   const ref = String.raw`(?![-+.])[^\s:~^?*[\\\x00-\x1f\x7f]+`;
   const remote = String.raw`[A-Za-z0-9_][A-Za-z0-9._/-]*`;
+  const oid = "(?:[0-9a-f]{40}|[0-9a-f]{64})";
   const allowed = [
-    /^pull$/,
-    new RegExp(`^push ${remote} HEAD:refs/heads/${ref}$`),
-    new RegExp(`^push -u ${remote} (HEAD:refs/heads/|refs/heads/)?${ref}$`),
+    /^pull( --rebase)?$/,
+    new RegExp(`^push ${remote} ${oid}:refs/heads/${ref}$`),
+    new RegExp(`^push --force-with-lease=refs/heads/(${ref}):(${oid})? ${remote} ${oid}:refs/heads/\\1$`),
+    new RegExp(`^push -u ${remote} refs/heads/${ref}$`),
+    new RegExp(`^push --force-with-lease=refs/heads/(${ref}):(${oid})? -u ${remote} refs/heads/\\1$`),
+    new RegExp(`^fetch --prune ${remote}$`),
     new RegExp(`^fetch ${remote} \\+${ref}:${ref}( --force)?$`),
     new RegExp(`^fetch ${remote} (${ref}):\\1$`),
-    /^-c maintenance\.auto=false -c gc\.auto=0 fetch --no-write-fetch-head --prune --no-recurse-submodules origin$/,
+    new RegExp(
+      `^-c maintenance\\.auto=false -c gc\\.auto=0 fetch --no-write-fetch-head --prune --no-recurse-submodules ${remote}$`,
+    ),
   ];
   let taken = 0;
   fc.assert(

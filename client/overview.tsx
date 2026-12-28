@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsRow } from "@getpaseo/plugin/client/ui";
 import { View } from "react-native";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { schedulesRpc } from "../shared/switchboard/rpc";
@@ -19,6 +18,7 @@ import {
   vaultPart,
   type OverviewPart,
 } from "./overview-view";
+import { SettingsRow } from "./paseo-rows";
 import { useSetup } from "./setup-read";
 import { setupView } from "./setup-view";
 import { useTabProjects } from "./tab-projects";

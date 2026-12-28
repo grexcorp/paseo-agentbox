@@ -12,7 +12,6 @@ import { quoted } from "./ui-texts";
 const FILE = "queue/queue.json";
 /** An entry's number as every place writes it. */
 export const numberSign = (number: number) => "#n".replace("n", String(number));
-export const NEEDED_PASEO = "0.23.0";
 
 export const QUEUE_TEXTS = {
   status: "Status",
@@ -27,8 +26,6 @@ export const QUEUE_TEXTS = {
     "A chat takes a place while it works or waits for an answer, yours too. An entry keeps its place until you close it, also while its chat rests.",
     "The queue adds one sentence to each task: the chat asks questions only with the question tool.",
   ],
-  /** All the tab says on a Paseo that gives the plugin no client of its own. */
-  needsPaseo: `The queue needs Paseo ${NEEDED_PASEO} or newer on this host`,
   unread: "The queue's state can't be read",
   unreadHint: "Nothing is known of it here until the plugin answers",
   reload: "Reload",
@@ -139,7 +136,6 @@ export const QUEUE_TEXTS = {
     paused: "The queue is paused",
     stopped: "The queue has stopped",
     boxMode: "Box mode is off",
-    paseo: `The queue needs Paseo ${NEEDED_PASEO}`,
     chatUnknown: (entry: string) => `It's not known how the chat of ${entry} is`,
     projectUnknown: "It's not known whether Paseo has the project",
     chats: (most: number) => (most === 1 ? "The one place is taken" : `All ${most} places are taken`),
@@ -256,7 +252,6 @@ export const QUEUE_TEXTS = {
   /** Why the daemon changed nothing, each a sentence of its own. */
   refused: {
     boxMode: "Box mode is off, so nothing was changed.",
-    paseo: `The queue needs Paseo ${NEEDED_PASEO}, so nothing was changed.`,
     setup: "Setup keeps chats from starting, so nothing was changed. The Boxes tab shows what to do.",
     setupUnknown: "It's not known whether setup lets chats start, so nothing was changed. Try it again in a moment.",
     caller: "Paseo doesn't show that this came from its app, so nothing was changed.",
