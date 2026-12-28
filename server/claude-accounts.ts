@@ -415,12 +415,21 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     settings = next;
     applied = true;
     // Forgotten now, not only passed over, so a change taken back later does not bring a move back.
-    void store.keepMoves((projectId, move) => carriedOver(move, accountOrder(settings, projectId), settings.accounts));
-    // Another first account is the user's choice: an agent may go to it at once, also where it was moved off it lately.
-    if (before !== null) {
-      const first = (s: ClaudeSettings, projectId: string | null) => accountOrder(s, projectId).first;
-      void store.forgetLeft(agentsOf((projectId) => first(before, projectId) !== first(settings, projectId)));
-    }
+    const ended = { projects: new Set<string | null>(), agents: new Set<string>() };
+    void store.keepMoves((projectId, move, agentId) => {
+      const kept = carriedOver(move, accountOrder(settings, projectId), settings.accounts);
+      if (kept === null && agentId === null) ended.projects.add(projectId);
+      if (kept === null && agentId !== null) ended.agents.add(agentId);
+      return kept;
+    });
+    // Another first account, or a change that ends a move, is the user's choice: an agent may go at once to the account
+    // it gets by it, also where it was moved off it lately.
+    const first = (s: ClaudeSettings, projectId: string | null) => accountOrder(s, projectId).first;
+    const chosen = agentsOf(
+      (projectId) =>
+        ended.projects.has(projectId) || (before !== null && first(before, projectId) !== first(settings, projectId)),
+    );
+    void store.forgetLeft([...chosen, ...ended.agents]);
     // While no address is set, or none that can be asked, there are no other checks: those of the last one stay.
     const { gatewayUrl } = settings;
     const moved = gatewayUrl !== "" && gatewayUrlProblem(gatewayUrl) === null && store.keepGateway(gatewayUrl, now());

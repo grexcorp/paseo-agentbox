@@ -3507,3 +3507,60 @@ test("C5: a waiting agent moved alone and closed does not go on within 30 minute
     { waited: 1, waiting: 1, sent: 0 },
   );
 });
+
+/** agent-1 left a with its project 5 minutes ago and waits on b, at its limit now; a has room again. */
+async function waitsOnB(over: Partial<ClaudeSettings>) {
+  const run = start({ autoSwitch: true, ...over });
+  const { h } = run;
+  await h.rpc("agentbox.claude.check", {});
+  await h.runHook("agent.open.before", { request: claudeOpen() });
+  gateway.answers.a = usage(1, 0.7, 429, wallOf(run));
+  await h.runHook("agent.turn.after", failedTurn());
+  await moveRecorded(h);
+  assert.equal(await opensOn(h), "b");
+  run.clock.advance(5 * MINUTE);
+  gateway.answers.b = usage(1, 0.9, 429, wallOf(run));
+  gateway.answers.a = usage(0.1, 0.1, 200, wallOf(run));
+  await h.runHook("agent.turn.after", failedTurn());
+  await h.rpc("agentbox.claude.check", {});
+  assert.equal((await h.rpc("agentbox.claude.status", {})).waiting.length, 1, "it waits: a was left 5 minutes ago");
+  return run;
+}
+
+test("C5: a waiting agent goes on at once when the user's change ends its project's move, also where the first account stays the same", async () => {
+  // Its own account, the active one too: taking it away leaves the first account as it was.
+  const run = await waitsOnB({ projectAccounts: { "prj-a": "a" } });
+  const sent = run.h.sent.length;
+  await changeSettings(run, { projectAccounts: {} });
+  await until(() => run.h.sent.length > sent, "it goes on, with no check and no time passing");
+  const { places, waiting } = await run.h.rpc("agentbox.claude.status", {});
+  await run.stop();
+  assert.deepEqual({ places, waiting }, { places: [], waiting: [] });
+});
+
+test("C5: a waiting agent moved alone goes on at once when the user's change ends its own move, also where the first account stays the same", async () => {
+  const run = start({ autoSwitch: true, projectAccounts: { "prj-a": "a" } });
+  const { h } = run;
+  await movedAlone(run);
+  run.clock.advance(5 * MINUTE);
+  gateway.answers.b = usage(1, 0.9, 429, wallOf(run));
+  delete gateway.modelAnswers[`a ${FABLE}`];
+  gateway.answers.a = usage(0.1, 0.1, 200, wallOf(run));
+  await h.runHook("agent.turn.after", failedTurn());
+  await h.rpc("agentbox.claude.check", {});
+  assert.equal((await h.rpc("agentbox.claude.status", {})).waiting.length, 1, "it waits: a was left 5 minutes ago");
+  const sent = h.sent.length;
+  await changeSettings(run, { projectAccounts: {} });
+  await until(() => h.sent.length > sent, "it goes on, with no time passing");
+  await run.stop();
+});
+
+test("C5: a change of the settings that ends no move leaves a waiting agent off the account it left in the last 30 minutes", async () => {
+  const run = await waitsOnB({ projectAccounts: { "prj-a": "a" } });
+  const sent = run.h.sent.length;
+  await changeSettings(run, { projectAccounts: { "prj-a": "a", "prj-b": "b" } });
+  await waitAsLongAgain(300, { atLeastMs: 500 });
+  const { places, waiting } = await run.h.rpc("agentbox.claude.status", {});
+  await run.stop();
+  assert.deepEqual([places.length, waiting.length, run.h.sent.length - sent], [1, 1, 0]);
+});
