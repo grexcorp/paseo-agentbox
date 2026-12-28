@@ -625,6 +625,15 @@ test("B278: what another process may still be writing beside the keys stays unti
   await until(() => !existsSync(young), "it goes once it is old, without another start");
   await end();
 
+  const besideRefused = left(".secret.0123456789ab.tmp", 11);
+  writeFileSync(join(folder, "secret"), "no key", { mode: 0o600 });
+  const keys = keyFiles(dir);
+  const malformed = startOn(dir, REAL_CLOCK);
+  await until(() => malformed.logs.some((line) => line.includes("STORE_MALFORMED")), "the keys are refused");
+  await until(() => !existsSync(besideRefused), "what lies beside refused keys goes too");
+  await malformed.end();
+  assert.deepEqual(keyFiles(dir), keys, "the refused keys stay as they are");
+
   const kept = left(".secret.0123456789ab.tmp", 11);
   renameSync(folder, join(dir, "elsewhere"));
   symlinkSync(join(dir, "elsewhere"), folder);

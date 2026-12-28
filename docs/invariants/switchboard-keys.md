@@ -47,7 +47,8 @@ A missing secret starts afresh (32 new random bytes, a leftover token hash remov
 secret counts.
 What a write of the keys cut off by the end of the process left beside them (an unused secret, the hash of a token) goes
 after the next start: at once when it is 10 minutes old, else in a second look 10 minutes later, since a newer one may be
-a write another process is still at. The keys in their place stay, and so does all in a folder SK4 refuses.
+a write another process is still at. The keys in their place stay, also those SK4 refuses, and so does all in a folder
+refused as a folder (a link, another user's, one others can open).
 
 **Test:**
 
