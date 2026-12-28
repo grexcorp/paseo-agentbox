@@ -125,7 +125,7 @@ they would say first. How old that is, and reading it again, stands in the head 
 Two things there are laid out by Paseo, not by the plugin. A pill inside one of Paseo's own settings rows
 (`SettingsRow`, such as the *Not working* pill when the Claude account settings cannot be read) stands where Paseo puts it,
 also on a phone: the plugin moves a pill under its line's text on a phone only in what a row opens and in rows outside a
-list; a list's row keeps it at the right. And the choice of a project's account on the *Claude accounts* tab
+list; a list's row keeps it at the right. And the choice of a project's account in its sheet
 (`SettingsSelect`) takes plain text only, so it shows no account mark beside an account's name.
 
 The settings document is plain JSON on the daemon and is sent to every connected client. It holds paths and
@@ -377,19 +377,21 @@ An action answers at once; the row's line then shows the job under way, its butt
 until a list read that began after the job ended, so the state never jumps back. How often the tab reads the list:
 [Setup](setup.md#boxes). How a job ended shows as one sentence under its row until it is closed, the box's next job
 replaces it or ten minutes have passed: *in use* (a chat, a terminal or another program runs in the box), a refusal, or a failure; where
-the sentence does not name the cause, the opened row does (*Last error*). A failed update's sentence comes back when the app is started anew, until one succeeds. A call the daemon refuses (the box busy, too
+the sentence does not name the cause, the row *Box* of the project's sheet does (*Last error*). A failed update's sentence comes back when the app is started anew, until one succeeds. A call the daemon refuses (the box busy, too
 many boxes changing at once) says so in one sentence under the row, and so does a preview that didn't open. A call made
 while the plugin stops is rejected before it reaches the box actions; the row then says that it did not work, with the
-error ("The plugin stopped") in the opened row.
+error ("The plugin stopped") in the row *Box* of the project's sheet. A box without a project has no sheet: its row opens in
+the list, with the same facts and actions.
 
 ### A project's sheet
 
 A press on a project opens the same sheet from the *Boxes*, *Agent Vault* and *Claude accounts* tabs, under the project's
 name with its icon. It holds four rows, each of which opens in place; the one the tab is about stands open already. Every
 change is saved at once, and *Done* or the X closes the sheet also while something still works or is saved: how the box's
-job ended, and a change that was not saved, then stands at the project's row in *Boxes*.
+job ended, and a change of the services or the account that was not saved, then stands at the project's row in *Boxes*,
+until a change of the same part is saved, wherever it is made. *Keep Running* and *Stop When Idle* say it in a toast alone.
 
-- **Box:** its state as in the list, how many of the project's agents are at work, and the button for what comes next. Opened:
+- **Box:** its state as in the list, how many of the project's agents are at work while the box runs, and the button for what comes next. Opened:
   the box's facts and *Preview*, *Files*, *Snapshots*, *Stop*, *Restart* and *Update…*. Closing its dialogs leads back to
   the sheet.
 - **Claude account:** which account the project's new agents get and why, with its limits, the choice of another one, and
@@ -413,12 +415,12 @@ only where the saved values don't fit. After a failed read it says that what is 
 boxes get isn't known: the app can't tell whether only its own read failed or the daemon's too.
 
 *Memory per box* (`memory` in the same document, 6 unless set) is the most memory a box may use, in GB: 2, 4, 6, 8, 12, 16,
-24, 32, 48 or 64, as far as the host has it. *Memory…* in a box's opened row gives that box a number of its own (`ownMemory`,
+24, 32, 48 or 64, as far as the host has it. *Memory…* under *More* in the project's sheet gives that box a number of its own (`ownMemory`,
 by box name; a deleted box's stays for the next box of its name), or takes it back to the one for all. Both hold for running
 boxes too, without a restart ([Setup](setup.md#built-in-boxes)).
 
 *Stop idle boxes* (`idleHours` in the same document: 0 for off, unless set, or 1, 2, 4, 8 or 24) stops a box once no session was in
-it for as many hours ([Setup](setup.md#idle-boxes)). While it is on, *Keep Running* in a box's opened row leaves that one
+it for as many hours ([Setup](setup.md#idle-boxes)). While it is on, *Keep Running* in the same place leaves that one
 running, and *Stop When Idle* takes that back (`keepRunning`, by box name; a deleted box's stays for the next box of its name).
 
 *Update boxes automatically* (`updates` in the same document: `off`, unless set, or `weekly`) runs *Update All* every week
@@ -440,7 +442,7 @@ marks, the Unicode line and paragraph separators) and no half of a surrogate pai
 ### Own groups
 
 Groups sort the list into sections, like folders: a row is in one group at most, and nothing else changes,
-neither the box nor what an action sends. *Move to Group…* in an opened row moves the
+neither the box nor what an action sends. *Move to Group…*, under *More* in the project's sheet or in the opened row of a box without a project, moves the
 row to a group, to none, or to a new group named there. Each group that holds a row is then a section with its name and
 how many rows it holds, in the order the groups were made, and the rows in no group follow under *Other*. Each section
 folds away with its heading; which ones are folded is kept on this device only (in the plugin's device
@@ -515,7 +517,7 @@ What each action runs in Podman is in [Setup](setup.md#built-in-boxes).
 
 ## The files of a box
 
-*Files* in the opened row of a running box opens a screen of its own. It lists the box's folders first: *Project folder*,
+*Files* in the row *Box* of the project's sheet, while its box runs, opens a screen of its own; a box without a project has it in its opened row. It lists the box's folders first: *Project folder*,
 *Worktrees* where the box has that folder mounted, and *Home*, the box's own home (`/home/node`); the shared box and one
 without a record have only the home. A press on a folder opens it, *Up to …* leads back. Folders stand first, then by name, each file with
 its size and date.
@@ -553,7 +555,7 @@ answer `{ ok: true, … }` or `{ ok: false, why }` with one of `FILE_REFUSALS`: 
 
 ## The snapshots of a box
 
-*Snapshots* in the opened row of a project's box, also of a stopped one, opens a screen of its own. A snapshot is a copy of the
+*Snapshots* in the row *Box* of a project's sheet, also while the box is stopped, opens a screen of its own. A snapshot is a copy of the
 project folder, the project's worktrees and the box's chats as they are in that moment, kept outside the box. With one you get
 back what an agent deleted or changed by mistake.
 

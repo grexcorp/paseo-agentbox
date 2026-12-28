@@ -319,7 +319,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   runs. Paseo ends the process of a resting chat after an hour, unless it still has work planned or running, or Paseo's
   setting `agents.idleRuntimeCleanup` is off.
   The time begins anew when the plugin starts, such as after a restart of Paseo. For a box that should stay up, for
-  example for its preview, press *Keep Running* in its opened row. The exact rules: invariant B48.
+  example for its preview, press *Keep Running* under *More* in [the project's sheet](reference.md#a-projects-sheet). The exact rules: invariant B48.
 - **Create Box** makes the box for the project in whose row you press it; the box is called like the project's last
   folder. For another folder, add it as a project in Paseo first. A project folder reached through a link, one whose
   last folder is not the box name, one whose path holds `:` or `,`, or one that is, holds or lies in another box's
@@ -372,7 +372,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     The container carries the port as the label `paseo-agentbox.preview-port`, and the tab shows `<base>:<port>/`
     as the box's preview address and opens it while the box runs; it opens no other `http` address than
     those of its boxes' previews ([Security](security.md)).
-    While the box runs, its opened row also says what listens at that port in the box (*Server*). The preview surely
+    While the box runs, the row *Box* of the project's sheet also says what listens at that port in the box (*Server*). The preview surely
     shows a server that listens on the box's preview port on every address (`0.0.0.0`); one that listens there on the
     box's `127.0.0.1` alone it may not reach, and the row calls that *Listens on localhost only*. Where nothing listens
     at the first address, the row names the other ports on which something does (invariant B49).
@@ -388,7 +388,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     and B39).
   - **Previews over Tailscale.** To open previews on your phone or another computer in your tailnet, set
     `AGENTBOX_PREVIEW_BASE` to `https://` and the host's full name there, such as `https://server-a.example.ts.net`, and
-    restart the daemon, which reads it at its start. Each box's opened row then has *Preview on Other Devices…*: its
+    restart the daemon, which reads it at its start. The row *Box* of each project's sheet then has *Preview on Other Devices…*: its
     dialog copies one [`tailscale serve`](https://tailscale.com/docs/reference/tailscale-cli/serve) for each of the
     box's addresses and shows what ends them:
 
@@ -406,7 +406,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   - **Memory.** A box may use up to 6 GB of memory, and as much swap again where the host has some, or what
     [*Memory per box*](reference.md#the-boxes-setting) or its own *Memory…* says; what such a limit is and is not stands
     in [Limits](limits.md). A box that runs gets a new number within seconds, without a restart. One that uses more than
-    four fifths of a lower number, what Linux swapped out of it included, keeps the one it has, which its opened row says, and
+    four fifths of a lower number, what Linux swapped out of it included, keeps the one it has, which the project's sheet says under *More*, and
     gets the lower one by itself once it uses less. That takes Podman 4.4.0 or later; with an older one the number holds from *Set Up Again* on (invariant B44).
     Podman before 5.1 starts a box again with the number it was made with; the one chosen follows about half a minute later.
     When a box runs out of memory, Linux ends a program in it, often a build or a test, of which the agent only sees
@@ -432,7 +432,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     the data folder or (outside Paseo's home) in a hidden folder directly in your home, is, holds or lies in another
     box's folder, or Paseo's `config.json` is not a JSON object. One in the project folder gets no mount of its own, as
     the box has it with the project folder; a box made with such a mount before 1.0.2 starts nothing until you choose
-    *Set Up Again…* in its row. Its owner is not changed: it stays yours, and so do the worktrees Paseo makes in it, which
+    *Set Up Again…* under *More* in the project's sheet. Its owner is not changed: it stays yours, and so do the worktrees Paseo makes in it, which
     the box's user cannot write. As the project's Git belongs to the box's user, Paseo cannot make a worktree here
     anyway; worktrees in a built-in box work in [box mode](#box-mode-built-in-boxes).
     Agents, terminals and worktree setup and teardown commands start in the box only in the project folder and this
@@ -477,11 +477,11 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   program runs in it, also over a restart of Paseo. An open terminal holds it until you close it. *Stop Waiting* ends the
   waiting of one box, or in the row above the list that of all; those boxes stay as they are.
   An update never takes the proxy's CA from a box: while the plugin has none to give, a box that has it stays as it is
-  and waits, and its opened row says so. *Set Up Again* goes on without it.
+  and waits, and the row *Box* of the project's sheet says so. *Set Up Again* goes on without it.
   A box whose update failed goes on with its old container, says *Update failed* until one succeeds (opened, also
   while it waits again), and isn't tried again by itself. If the image can't be built, the row above the list says why
   once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,
-  can't be updated: its opened row says so, and *Update All* passes it over and names it. While boxes in use are all an
+  can't be updated: the row *Box* of the project's sheet says so, and *Update All* passes it over and names it. While boxes in use are all an
   *Update All* still waits for, you can start a new one; it takes them over, and if its image can't be built, they go on waiting for the last one. The exact rules: invariant B40.
 
 - <a id="weekly-update"></a>**Every week by itself:** set *Update boxes automatically* at the end of the tab to *Weekly*
@@ -493,7 +493,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   [agreement to the first build](#image-build-allowed). The exact rules: invariant B41.
 - <a id="snapshots"></a>**Snapshots:** set *Snapshots of the boxes* at the end of the tab to *Hourly* (it is *Off* unless you do), and
   each box in which agents work gets a copy of its project folder, worktrees and chats every hour, up to the space you
-  choose. *Snapshots* in a box's opened row shows them, takes one at any time, also with the setting off, and restores one
+  choose. *Snapshots* in the row *Box* of the project's sheet shows them, takes one at any time, also with the setting off, and restores one
   ([The snapshots of a box](reference.md#the-snapshots-of-a-box)). They lie in the Podman volume `paseo-agentbox-<box>.snapshots`, and what
   works on them is a container of the same name that Podman removes once it is done. The exact rules: invariant B46.
 

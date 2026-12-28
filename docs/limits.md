@@ -9,7 +9,7 @@
 - Two services with an identical host pattern entry (`host:port`, port 443 when omitted) cannot share a
   session. The settings and the panel do not let you switch on the second single service and say why, also when
   another window assigned the first one meanwhile. A service that a whole bundle brings in is left out when it
-  shares a host with a service already assigned, also when it joins the bundle later; the bundle and the panel
+  shares a host with a service already assigned, also when it joins the bundle later; its own row and the bundle's
   name it.
 - A session holds at most 50 services, and an assignment at most 50 entries; a whole bundle counts as one.
 - Whole bundles are matched by name: after renaming a bundle in Infisical, switch it on again under its new name.

@@ -110,7 +110,7 @@ Wherever an account's name stands its mark stands before it: as the mark of its 
 (`AccountPiece`): its mark, its name, then how it is used in quiet text: the fact *New agents get* in a project's sheet.
 Its mark is the one the Connections page draws; no piece in `client/` is drawn with `mark` left out, null or undefined
 (a piece without an account gets a null mark only from its data, as *No account*).
-Limit: the Claude accounts tab's project picker is Paseo's `SettingsSelect`, which takes plain strings, so it shows the
+Limit: the choice of a project's account in its sheet is Paseo's `SettingsSelect`, which takes plain strings, so it shows the
 account's name without its mark; so does a row's quiet line, which is text alone (*Always Studio*).
 
 **Test:**

@@ -306,7 +306,7 @@ new way for anything. Of a box in which Linux ended programs as memory ran out, 
 there were, not which; for that the daemon keeps their number, when it first saw it and the box's limit then, in memory
 only (invariant B44).
 
-An opened row of the *Boxes* tab says what listens at the box's preview ports. Every connected app can ask for that: it
+The row *Box* of a project's sheet, or the opened row of a box without a project, says what listens at the box's preview ports. Every connected app can ask for that: it
 gets the port numbers something listens on in the box, and whether the box alone reaches them, never which program it is.
 The daemon looks with one `podman exec` as the box's user, whose words are fixed but for the box's name, and takes only
 what has the form of the kernel's list (invariant B49).
