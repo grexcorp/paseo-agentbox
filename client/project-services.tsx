@@ -6,6 +6,7 @@ import { Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { CatalogIndex, changeProjectList } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
 import { assignedServices, ownListWorded, type Changed, type Settings } from "../shared/settings";
+import { projectWrite, useProjectWriting } from "./box-kept";
 import { statusKey } from "./keys";
 import { updateChanged } from "./settings-update";
 import { Framed, serviceRows, useAssigned } from "./assigned-services";
@@ -97,9 +98,11 @@ function DefaultsQuestion({
 
 /**
  * The services of one project: follow the host defaults, or a list of its own with a switch per service and per bundle.
- * Every change is worked out from the latest saved values, so quick clicks do not undo each other.
+ * Every change is worked out from the latest saved values, so quick clicks do not undo each other. While one is saved the
+ * switches are locked, also once this was closed and opened again meanwhile.
  */
 export function ProjectServicesEditor({
+  hostId,
   projectId,
   values,
   update,
@@ -107,10 +110,9 @@ export function ProjectServicesEditor({
   theme,
   disabled,
   catalogError,
-  onBusyChange,
-  onWritten,
   lines,
 }: {
+  hostId: string;
   projectId: string;
   values: Settings;
   update: Update;
@@ -119,38 +121,26 @@ export function ProjectServicesEditor({
   disabled?: boolean;
   /** The service list could not be read; the defaults switch still works. */
   catalogError?: string | null;
-  /** Lets the surrounding screen hold back other actions while a change is saved. */
-  onBusyChange?(busy: boolean): void;
-  /** After each write: null once it is saved, else the sentence that says why not. Also once this is gone. */
-  onWritten?(said: string | null): void;
   /** The card line of the tab (L7), or null in what a row of the project's sheet opens. */
   lines: CardLines | null;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [busy, setBusyState] = useState(false);
-  const setBusy = useCallback(
-    (value: boolean) => {
-      setBusyState(value);
-      onBusyChange?.(value);
-    },
-    [onBusyChange],
-  );
+  const busy = useProjectWriting(hostId, "services", projectId);
   const ownEntry = values.assignments[projectId];
   const entries = assignedServices(values, projectId);
 
   const change = useCallback(
     async (write: (v: Settings) => Changed<Settings>): Promise<boolean> => {
-      setBusy(true);
-      const said = await updateChanged(update, write, "Could not save the assignment");
-      setBusy(false);
+      const said = await projectWrite(hostId, "services", projectId, () =>
+        updateChanged(update, write, "Could not save the assignment"),
+      );
       if (said !== null) toast.error(said);
-      onWritten?.(said);
       // The server applies the change a moment later; then the status shows the revocation.
       setTimeout(() => void queryClient.invalidateQueries({ queryKey: statusKey(projectId) }), 800);
       return said === null;
     },
-    [update, projectId, toast, setBusy, queryClient, onWritten],
+    [update, hostId, projectId, toast, queryClient],
   );
 
   const off = busy || !!disabled;

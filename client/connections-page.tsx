@@ -331,6 +331,7 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
         <Page compact={phone}>
           {open?.what === "services" ? (
             <ServicesDialog
+              hostId={host.id}
               project={project!}
               values={vault}
               update={updateVault}
@@ -340,11 +341,19 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
             />
           ) : null}
           {open?.what === "account" ? (
-            <AccountDialog project={project!} values={claude} update={updateClaude} theme={theme} close={close} />
+            <AccountDialog
+              hostId={host.id}
+              project={project!}
+              values={claude}
+              update={updateClaude}
+              theme={theme}
+              close={close}
+            />
           ) : null}
           {open?.what === "routes" && messages.state === "read" ? (
             <ConnectionsSheet
               key={open.project}
+              hostId={host.id}
               projectId={open.project}
               projects={projects}
               messages={messages.value}

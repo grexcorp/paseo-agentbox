@@ -137,8 +137,8 @@ export interface TabState {
   /** The preview that did not open last, per box name until the next press there; its number tells it from the next. */
   unopened: ReadonlyMap<string, number>;
   /**
-   * The last change of a project made in its sheet that was not saved, by `PART:PROJECT` until one of that part is, with
-   * the sentence it was refused with; its number tells it from the next.
+   * The last change of a project's services or account that was not saved, wherever it was made, by `PART:PROJECT` until
+   * one of that part is, with the sentence it was refused with; its number tells it from the next.
    */
   unsaved: ReadonlyMap<string, { id: number; said: string }>;
   /** Keys of the notices closed with ✕. */

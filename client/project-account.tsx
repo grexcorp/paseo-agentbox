@@ -19,24 +19,37 @@ interface Given {
   values: ClaudeSettings;
   /** Saves a change that may be refused, and says the refusal or a failed write; true once saved. */
   saveChanged(change: (values: ClaudeSettings) => Changed<ClaudeSettings>): Promise<boolean>;
+  /** A change of it is still being saved. */
+  saving: boolean;
 }
 
 /** A project's order at a limit: the one for all, or its own, with the way back to the one for all. */
-export function ProjectOrder({ id, values, saveChanged, order, theme }: Given & { order(): void; theme: PluginTheme }) {
+export function ProjectOrder({
+  id,
+  values,
+  saveChanged,
+  saving,
+  order,
+  theme,
+}: Given & { order(): void; theme: PluginTheme }) {
   const { own } = accountOrder(values, id);
   if (!orderOffered(values, own)) return null;
   return own ? (
     <RowMore
       actions={[
-        { label: CHANGE_ORDER, onPress: order },
-        { label: USE_ORDER_FOR_ALL, onPress: () => void saveChanged((v) => setProjectAccount(v, id, null)) },
+        { label: CHANGE_ORDER, disabled: saving, onPress: order },
+        {
+          label: USE_ORDER_FOR_ALL,
+          disabled: saving,
+          onPress: () => void saveChanged((v) => setProjectAccount(v, id, null)),
+        },
       ]}
       theme={theme}
     />
   ) : (
     <RowMore
       notes={["At a limit it goes on in the order for all projects"]}
-      actions={[{ label: SET_OWN_ORDER, onPress: order }]}
+      actions={[{ label: SET_OWN_ORDER, disabled: saving, onPress: order }]}
       theme={theme}
     />
   );
@@ -45,10 +58,11 @@ export function ProjectOrder({ id, values, saveChanged, order, theme }: Given & 
 const ACTIVE = "__active__";
 
 /** The choice of a project's account: one of its own, or the active one. */
-export function ProjectAccount({ id, label, values, saveChanged }: Given & { label: string }) {
+export function ProjectAccount({ id, label, values, saveChanged, saving }: Given & { label: string }) {
   return (
     <SettingsSelect
       label={label}
+      disabled={saving}
       value={values.projectAccounts[id] ?? ACTIVE}
       options={[{ label: "The active account", value: ACTIVE }, ...accountOptions(values.accounts)]}
       onValueChange={(value) => void saveChanged((v) => setProjectAccount(v, id, value === ACTIVE ? null : value))}

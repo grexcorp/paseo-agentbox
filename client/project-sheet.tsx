@@ -8,7 +8,7 @@ import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-
 import { statusRpc } from "../shared/rpc";
 import { assignedServices, type Changed, type Settings } from "../shared/settings";
 import { useAssigned } from "./assigned-services";
-import { keep, nextId } from "./box-kept";
+import { projectWrite, useProjectWriting } from "./box-kept";
 import { useServers } from "./box-ports-read";
 import { useBoxWork, type BoxWork } from "./box-work";
 import { BOX_TEXTS } from "./boxes-texts";
@@ -113,7 +113,7 @@ function WithBoxes(props: Omit<SheetProps, "work">) {
 
 /**
  * Stays in its tab while the sheet is closed: it holds the updaters, so a write under way ends as it should
- * (`useSettingsUpdater`), and says at the project's row in Boxes when it failed (`keep`).
+ * (`useSettingsUpdater`), and says at the project's row in Boxes when it failed (`projectWrite`).
  */
 export function ProjectSheet({ hostId, sheet, work, lines, theme }: SheetProps) {
   const vault = useVaultSettings();
@@ -130,21 +130,13 @@ export function ProjectSheet({ hostId, sheet, work, lines, theme }: SheetProps) 
     if (gone) close();
   }, [gone]);
 
-  const wrote = (part: "services" | "account", projectId: string) => (said: string | null) =>
-    keep(hostId, (kept) => {
-      const key = `${part}:${projectId}`;
-      if (said === null && !kept.tab.unsaved.has(key)) return kept;
-      const unsaved = new Map(kept.tab.unsaved);
-      if (said === null) unsaved.delete(key);
-      else unsaved.set(key, { id: nextId(), said });
-      return { ...kept, tab: { ...kept.tab, unsaved } };
-    });
   const saveAccount =
     (projectId: string) =>
     async (change: (values: ClaudeSettings) => Changed<ClaudeSettings>): Promise<boolean> => {
-      const said = await updateChanged(updateClaude, change, SETTINGS_TEXTS.notSaved);
+      const said = await projectWrite(hostId, "account", projectId, () =>
+        updateChanged(updateClaude, change, SETTINGS_TEXTS.notSaved),
+      );
       if (said !== null) toast.error(said);
-      wrote("account", projectId)(said);
       return said === null;
     };
 
@@ -156,13 +148,13 @@ export function ProjectSheet({ hostId, sheet, work, lines, theme }: SheetProps) 
         <Sheet
           key={project.id}
           open={!work.asking && ordering === null}
+          hostId={hostId}
           project={project}
           sheet={sheet}
           parts={at.open}
           work={work}
           vault={vault.status === "ready" ? ((vault.values as Settings | undefined) ?? null) : null}
           updateVault={updateVault}
-          wroteServices={wrote("services", project.id)}
           accounts={accounts}
           saveAccount={saveAccount(project.id)}
           order={() => setOrdering(project)}
@@ -186,13 +178,13 @@ export function ProjectSheet({ hostId, sheet, work, lines, theme }: SheetProps) 
 /** What a project's agents run with, read only while its sheet is open. */
 function Sheet({
   open,
+  hostId,
   project,
   sheet,
   parts,
   work,
   vault,
   updateVault,
-  wroteServices,
   accounts,
   saveAccount,
   order,
@@ -200,13 +192,13 @@ function Sheet({
   theme,
 }: {
   open: boolean;
+  hostId: string;
   project: TabProject;
   sheet: SheetState;
   parts: ReadonlySet<SheetPart>;
   work: BoxWork;
   vault: Settings | null;
   updateVault(change: (values: Settings) => Settings): Promise<boolean>;
-  wroteServices(said: string | null): void;
   accounts: ClaudeSettings | null;
   saveAccount(change: (values: ClaudeSettings) => Changed<ClaudeSettings>): Promise<boolean>;
   order(): void;
@@ -214,12 +206,15 @@ function Sheet({
   theme: PluginTheme;
 }) {
   const { id, title } = project;
+  const row = work.view.projects.find(({ projectId }) => projectId === id)!;
   const getStatus = useRpc(statusRpc);
   const { data: status } = useQuery({
     queryKey: [...statusKey(id), "agents"],
     queryFn: () => getStatus({ projectId: id, countAgents: true }),
     refetchInterval: 60_000,
   });
+  const working = status?.working ?? null;
+  const savingAccount = useProjectWriting(hostId, "account", id);
   const usage = useClaudeStatus().data ?? null;
   const wayBack = useWayBack();
   const now = usage?.now ?? Date.now();
@@ -228,9 +223,7 @@ function Sheet({
   const entries = vault === null ? [] : assignedServices(vault, id);
   const { view } = useAssigned(services, entries);
 
-  const row = work.view.projects.find(({ projectId }) => projectId === id)!;
   const { box, more } = boxShares(row);
-  const working = status?.working ?? null;
   const account = claudeProjectView(accounts, usage, id, now);
   const home = accounts === null ? null : (projectRows(accounts, usage, [project], now).own[0] ?? null);
 
@@ -283,7 +276,13 @@ function Sheet({
           },
           <>
             <RowMore notes={[ACCOUNT_NOTE]} actions={[]} theme={theme} />
-            <ProjectAccount id={id} label="Account" values={accounts} saveChanged={saveAccount} />
+            <ProjectAccount
+              id={id}
+              label="Account"
+              values={accounts}
+              saveChanged={saveAccount}
+              saving={savingAccount}
+            />
             {account.kind === "account" ? (
               <>
                 {/* Whose limits follow. */}
@@ -296,7 +295,14 @@ function Sheet({
             {account.kind === "account" && account.notice !== null ? (
               <Notice text={account.notice.text} tone={account.notice.tone} theme={theme} />
             ) : null}
-            <ProjectOrder id={id} values={accounts} saveChanged={saveAccount} order={order} theme={theme} />
+            <ProjectOrder
+              id={id}
+              values={accounts}
+              saveChanged={saveAccount}
+              saving={savingAccount}
+              order={order}
+              theme={theme}
+            />
           </>,
         ),
     part(
@@ -320,12 +326,12 @@ function Sheet({
         <RowMore notes={[vault === null ? SETTINGS_UNREAD : BOX_TEXTS.checking]} actions={[]} theme={theme} />
       ) : (
         <ProjectServicesEditor
+          hostId={hostId}
           projectId={id}
           values={vault}
           update={updateVault}
           services={services}
           catalogError={listed.state === "failed" ? LIST_UNREAD : null}
-          onWritten={wroteServices}
           lines={null}
           theme={theme}
         />

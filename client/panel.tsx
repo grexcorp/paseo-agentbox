@@ -7,6 +7,7 @@ import { messageOf } from "../shared/one-line";
 import { catalogRpc, renewRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
 import { connectionProblems, UNTRUSTED_KEY, type Settings } from "../shared/settings";
 import { panelRows, type PanelRow } from "./claude-view";
+import { useProjectWriting } from "./box-kept";
 import { yearClock } from "./clock";
 import { quietTextColor } from "./colors";
 import { count } from "./count";
@@ -25,6 +26,7 @@ import { Notice } from "./visuals";
 import { Words } from "./words";
 
 export function VaultPanel({
+  host,
   workspaceId,
   theme,
   layout,
@@ -40,6 +42,7 @@ export function VaultPanel({
   return (
     <ProjectPanel
       key={workspace.projectId}
+      hostId={host.id}
       workspaceId={workspaceId}
       projectId={workspace.projectId}
       name={workspace.name}
@@ -106,6 +109,7 @@ type Said = Pick<RowNote, "tone" | "text"> | null;
 
 /** A workspace's project: what there is to do and its session, its services, and its sessions as a whole. */
 function ProjectPanel({
+  hostId,
   workspaceId,
   projectId,
   name,
@@ -114,6 +118,7 @@ function ProjectPanel({
   openSettings,
   theme,
 }: {
+  hostId: string;
   workspaceId: string;
   projectId: string;
   name: string | null;
@@ -132,7 +137,8 @@ function ProjectPanel({
   const restart = useRpc(restartRpc);
   const renew = useRpc(renewRpc);
   const trust = useRpc(trustRpc);
-  const [saving, setSaving] = useState(false);
+  /** A change of the services is being saved, which holds the other presses back. */
+  const saving = useProjectWriting(hostId, "services", projectId);
   /** The press under way: the row it was made in, and what that says meanwhile. */
   const [work, setWork] = useState<{ key: string; word: string } | null>(null);
   /** What became of the last press, until it is dismissed. */
@@ -285,6 +291,7 @@ function ProjectPanel({
         <ReadingSection title="Services" rows={2} lines="paseo" theme={theme} />
       ) : (
         <ProjectServicesEditor
+          hostId={hostId}
           projectId={projectId}
           values={values}
           update={update}
@@ -299,7 +306,6 @@ function ProjectPanel({
           }
           theme={theme}
           disabled={off}
-          onBusyChange={setSaving}
           lines="paseo"
         />
       )}

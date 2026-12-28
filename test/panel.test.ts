@@ -357,6 +357,7 @@ test("the panel of a workspace without a project says so and offers nothing: no 
   const projectPanel = functionIn(file, "ProjectPanel");
   assert.match(printed(projectPanel.parameters[0]!.type!), /\bprojectId: string;/);
   assert.equal(jsxIn(projectPanel, "ProjectServicesEditor")[0]!.attributes.get("projectId"), "projectId");
+  assert.equal(jsxIn(projectPanel, "ProjectServicesEditor")[0]!.attributes.get("hostId"), "hostId");
   assert.deepEqual(
     nodesIn(source).flatMap((n) => (ts.isStringLiteralLike(n) && n.text === "" ? [printed(n.parent)] : [])),
     [],

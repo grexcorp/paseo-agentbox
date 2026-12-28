@@ -2,11 +2,16 @@
 // what is still being written ends without it and says at the project's row in Boxes when it failed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keep, keptOn, nextId } from "../client/box-kept";
+import { keptOn, projectWrite } from "../client/box-kept";
 import { NO_TAB_STATE } from "../client/boxes-view";
+import type { ListRow, RowAction } from "../client/list";
+import { CHANGE_ORDER, orderOffered, SET_OWN_ORDER, USE_ORDER_FOR_ALL } from "../client/order-view";
 import { SHEET_PARTS, type SheetPart } from "../client/project-sheet-view";
 import type { SheetState } from "../client/project-sheet";
 import { SETTINGS_TEXTS, updateChanged } from "../client/settings-update";
+import { accountOrder, claudeSettingsSchema, setAccountOrder, setProjectAccount } from "../shared/claude-settings";
+import { assignedServices, settingsSchema } from "../shared/settings";
+import { until } from "./harness";
 import { drawnIn, functionIn, initializers, jsxIn, mounted, nodesIn, printed, type Drawn } from "./source-code";
 
 const FILE = "client/project-sheet.tsx";
@@ -47,7 +52,7 @@ function sheetOf(hostId: string) {
   const writes: ((ok: boolean) => void)[] = [];
   const toasts: string[] = [];
   const closed: string[] = [];
-  const documents = { status: "ready", values: {} };
+  const documents: { status: string; values?: object } = { status: "ready", values: {} };
   const draw = mounted<[object], Drawn>(FILE, "ProjectSheet", {
     useVaultSettings: () => documents,
     useSettings: () => documents,
@@ -58,8 +63,7 @@ function sheetOf(hostId: string) {
       return new Promise<boolean>((resolve) => writes.push(resolve));
     },
     useToast: () => ({ error: (text: string) => toasts.push(text) }),
-    keep,
-    nextId,
+    projectWrite,
     updateChanged,
     SETTINGS_TEXTS,
   });
@@ -78,6 +82,7 @@ function sheetOf(hostId: string) {
     });
   return {
     render,
+    documents,
     props,
     writes,
     toasts,
@@ -107,7 +112,7 @@ test("Done and X close the sheet also while something is written; the write goes
   );
   // The next write of the same part that is saved takes it away, one of another part does not.
   one.open("account");
-  (one.sheet()!.props.wroteServices as (said: string | null) => void)(null);
+  await projectWrite(host, "services", "p1", async () => null);
   assert.equal(keptOn(host).tab.unsaved.size, 1);
   const again = (one.sheet()!.props.saveAccount as typeof save)((values) => ({ values, problem: null }));
   one.writes[1]!(true);
@@ -153,6 +158,92 @@ test("one dialog at a time: while a dialog of the box or the order is open the s
   const [dialog] = drawnIn(one.render(), "OrderDialog");
   (dialog!.props.close as () => void)();
   assert.equal(one.sheet()!.props.open, true);
+});
+
+test("B51: while a part of a project is written every screen has it as being written; saved from anywhere, the row in Boxes no longer says that it wasn't", async () => {
+  const host = "host-parts";
+  const answers: ((said: string | null) => void)[] = [];
+  const write = (part: "services" | "account") =>
+    projectWrite(host, part, "p1", () => new Promise((resolve) => answers.push(resolve)));
+  const writing = () => [...keptOn(host).writing.keys()];
+  const unsaved = () => [...keptOn(host).tab.unsaved].map(([key, { said }]) => [key, said]);
+  const [first, second] = [write("services"), write("services")];
+  const other = write("account");
+  assert.deepEqual(writing(), ["services:p1", "account:p1"]);
+  answers[0]!("Could not save the assignment");
+  assert.equal(await first, "Could not save the assignment");
+  assert.deepEqual(writing(), ["services:p1", "account:p1"], "the second one still runs");
+  assert.deepEqual(unsaved(), [["services:p1", "Could not save the assignment"]]);
+  answers[2]!(null);
+  await other;
+  assert.equal(unsaved().length, 1, "another part says nothing of it");
+  answers[1]!(null);
+  await second;
+  assert.deepEqual([writing(), unsaved()], [[], []]);
+  // A write that throws leaves nothing locked.
+  await assert.rejects(projectWrite(host, "account", "p1", () => Promise.reject(new Error("gone"))));
+  assert.deepEqual(writing(), []);
+});
+
+test("while a project's account is written its choice and its order can't be changed", () => {
+  const saveChanged = () => assert.fail("nothing is written");
+  const theme = {};
+  const choice = mounted<[object], Drawn>("client/project-account.tsx", "ProjectAccount", {
+    ACTIVE: "",
+    setProjectAccount,
+    accountOptions: () => [],
+  });
+  const order = mounted<[object], Drawn>("client/project-account.tsx", "ProjectOrder", {
+    ...{ accountOrder, orderOffered, setProjectAccount, CHANGE_ORDER, SET_OWN_ORDER, USE_ORDER_FOR_ALL },
+  });
+  const all = claudeSettingsSchema.parse({
+    autoSwitch: true,
+    accounts: [{ name: "work" }, { name: "studio" }, { name: "spare" }],
+    activeAccount: "work",
+  });
+  const own = setAccountOrder(all, "p1", ["studio", "work"]).values;
+  for (const saving of [true, false]) {
+    const given = { id: "p1", label: "Account", saveChanged, saving, theme };
+    assert.equal(choice({ ...given, values: all }).props.disabled, saving);
+    for (const [values, count] of [
+      [all, 1],
+      [own, 2],
+    ] as const) {
+      const actions = order({ ...given, values }).props.actions as RowAction[];
+      assert.deepEqual(
+        actions.map(({ disabled }) => disabled),
+        Array(count).fill(saving),
+      );
+    }
+  }
+});
+
+test("B51: while a project's services are written every switch of them is locked, also in an editor opened meanwhile", () => {
+  const locked: unknown[] = [];
+  const editor = (writing: boolean) =>
+    mounted<[object], Drawn>("client/project-services.tsx", "ProjectServicesEditor", {
+      ...{ assignedServices, RUNNING_NOTE: "" },
+      useToast: () => undefined,
+      useQueryClient: () => undefined,
+      useCallback: (made: unknown) => made,
+      useProjectWriting: (...of: unknown[]) => (assert.deepEqual(of, ["h", "services", "p1"]), writing),
+      useAssigned: () => ({}),
+      ownListLoss: () => null,
+      serviceRows: ({ disabled }: { disabled: boolean }) => (locked.push(disabled), []),
+    });
+  for (const writing of [true, false]) {
+    const given = {
+      hostId: "h",
+      projectId: "p1",
+      values: settingsSchema.parse({}),
+      services: [],
+      lines: null,
+      theme: {},
+    };
+    const [defaults] = drawnIn(editor(writing)(given), "Framed")[0]!.props.rows as ListRow[];
+    assert.equal(defaults!.toggle?.disabled, writing);
+    assert.equal(locked.pop(), writing);
+  }
 });
 
 test("the sheet's end only closes it: no write holds Done or X back, and its rows stand in one card in their order", () => {

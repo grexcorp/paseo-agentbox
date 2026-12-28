@@ -446,8 +446,8 @@ function dialogProblems(source: string): string[] {
   const problems: string[] = [];
   const taken: Record<string, string> = {
     ServicesDialog:
-      "{ project, values, update, listed, theme, close}: ProjectDialog<VaultSettings> & { listed: Known<readonly CatalogService[]>; }",
-    AccountDialog: "{ project, values, update, theme, close }: ProjectDialog<ClaudeSettings>",
+      "{ hostId, project, values, update, listed, theme, close}: ProjectDialog<VaultSettings> & { listed: Known<readonly CatalogService[]>; }",
+    AccountDialog: "{ hostId, project, values, update, theme, close }: ProjectDialog<ClaudeSettings>",
   };
   for (const [name, props] of Object.entries(taken)) {
     const dialog = functionIn(DIALOGS, name, source);
@@ -513,8 +513,9 @@ test("N5: the services dialog says of no service that it is gone before the list
   const github = service("github");
   const states = [{ state: "reading" }, { state: "failed", error: "no answer from 192.0.2.10" }, read([github])];
   const shown = (values: object, listed: object) => {
-    const drawn = draw({ project: SHOP, values, listed });
+    const drawn = draw({ hostId: "host-1", project: SHOP, values, listed });
     const [editor] = drawnIn(drawn, "ProjectServicesEditor");
+    if (editor !== undefined) assert.equal(editor.props.hostId, "host-1");
     return editor === undefined
       ? drawnIn(drawn, "DialogText").map((e) => e.props.text)
       : [editor.props.services, editor.props.catalogError];
@@ -561,16 +562,22 @@ test("the account dialog never writes an account that went while it was open: wh
       }),
     );
   const written: unknown[] = [];
+  /** Where each write is said to belong, so the project's row in Boxes hears of it too (B51). */
+  const told: unknown[] = [];
   const draw = mounted<[object], Drawn>(DIALOGS, "AccountDialog", {
     ...{ ...AROUND, accountLabel, setProjectAccount, SETTINGS_TEXTS: {} },
     useDialogWrite: () => ({ busy: false, send: (save: () => Promise<boolean>) => void save() }),
+    projectWrite: (host: string, part: string, id: string, write: () => Promise<string | null>) => {
+      told.push([host, part, id]);
+      return write();
+    },
     updateChanged: (_: unknown, change: (doc: ClaudeSettings) => { values: ClaudeSettings }) => {
       written.push(change(valueOf(document("work", "studio"))).values.projectAccounts);
       return null;
     },
   });
   const drawn = (values: object) => {
-    const dialog = draw({ project: SHOP, values });
+    const dialog = draw({ hostId: "host-1", project: SHOP, values });
     const [buttons] = drawnIn(dialog, "DialogButtons");
     return {
       chosen: drawnIn(dialog, "Choice").flatMap(({ props }) => (props.chosen === true ? [props.label] : [])),
@@ -588,6 +595,7 @@ test("the account dialog never writes an account that went while it was open: wh
   assert.deepEqual([left.chosen, left.locked], [["work"], true]);
   drawn(both).choose();
   assert.deepEqual(written, [{ "p-shop": "studio" }]);
+  assert.deepEqual(told, [["host-1", "account", "p-shop"]]);
 });
 
 /**

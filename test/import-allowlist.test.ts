@@ -938,7 +938,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "writeGroups",
     ],
     "client/box-idle-view.ts": ["IDLE_OPTIONS", "idleHoursIn", "idleLine", "idleStoppedText", "withKeepRunning"],
-    "client/box-kept.ts": ["keep", "nextId", "useBoxKept"],
+    "client/box-kept.ts": ["ProjectPart", "keep", "nextId", "projectWrite", "useBoxKept", "useProjectWriting"],
     "client/box-memory-view.ts": [
       "memoryChoices",
       "memoryDialog",
