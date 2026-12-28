@@ -6,6 +6,7 @@ import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
 import type { Registration } from "../server/lifetime";
 import { forgetRefusedLogins, InfisicalClient, toCatalogService } from "../server/infisical";
 import { buildEnv, SERVICES_ENV } from "../server/env";
+import { sameList } from "../server/sessions";
 import { TICKET_ENV } from "../server/own-starter";
 import { expandEntries, stillAssigned } from "../shared/assignment";
 import { hostKeys } from "../shared/hosts";
@@ -1351,7 +1352,8 @@ export class World {
 
   /**
    * Launches that started once everything had settled get the settings as last saved, and every service assigned in
-   * them. Of a whole bundle, a service it gained since the session was asked for may come with a later launch.
+   * them. A service granted, alone or in a whole bundle, only since the session was asked for may come with a later
+   * launch; so may one taken away since and granted again only after the project's assignment last changed.
    */
   checkLatest(probes: LaunchRec[]): Violation[] {
     const out: Violation[] = [];
@@ -1377,8 +1379,17 @@ export class World {
       const reads = this.catalogLists.filter((r) => r.api === s.conn);
       const reach = (list: CatalogEntry[] = []) =>
         new Set(expandEntries(assignedServices(latest, l.project), list).services);
-      const then = reach(reads.filter((r) => r.tick <= s.asked).at(-1)?.services);
-      const lacks = [...reach(reads.at(-1)?.services)].filter((n) => then.has(n) && !s.services.includes(n));
+      const readAt = (tick: number) => reads.filter((r) => r.tick <= tick).at(-1)?.services;
+      const then = [reach(readAt(s.asked))];
+      // The plugin waits for what the last change of the assignment reached, by its list when the change took effect:
+      // the one it had when the change was saved, or a later one.
+      const changed = this.assignedAt(l.project);
+      if (changed > s.asked) {
+        then.push(reach(readAt(changed)), ...reads.filter((r) => r.tick > changed).map((r) => reach(r.services)));
+      }
+      const lacks = [...reach(reads.at(-1)?.services)].filter(
+        (n) => then.every((t) => t.has(n)) && !s.services.includes(n),
+      );
       if (lacks.length > 0) {
         out.push({
           inv: "S2-latest",
@@ -1387,6 +1398,12 @@ export class World {
       }
     }
     return out;
+  }
+
+  /** When the settings with the last change of the project's entries were saved. */
+  private assignedAt(project: string): number {
+    const entries = this.history.map((h) => assignedServices(h.values, project));
+    return this.history.filter((_, i) => i === 0 || !sameList(entries[i]!, entries[i - 1]!)).at(-1)!.tick;
   }
 
   checkS3(which: Set<Invariant>): Violation[] {

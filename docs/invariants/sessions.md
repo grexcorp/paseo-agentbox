@@ -168,8 +168,9 @@ A proxy CA whose write waits while the proxy changes is dropped.
 ### S2-latest
 
 Once everything has settled, a launch gets the connection and the variables of the settings as last saved, and a session
-with every service assigned in them (one granted in Infisical only since then, alone or in a whole bundle, may come with
-a later launch).
+with every service assigned in them (one granted in Infisical only since the session was asked for, alone or in a whole
+bundle, may come with a later launch; so may one taken away since then and granted again only after the project's
+assignment last changed).
 Added in PR 2: S2 alone allows an older consistent snapshot.
 
 **Tests:**
@@ -178,6 +179,8 @@ Added in PR 2: S2 alone allows an older consistent snapshot.
 - "example: a credential change during a connection change keeps the settings as saved"
 - "example: a stop during a credential change"
 - "example: an assignment saved while a connection change revokes reaches the launches waiting for it"
+- "example: a service granted again only after the assignment changed may come with a later launch, alone or in a whole
+  bundle"
 - `test/plugin.test.ts`: "S2-latest: a renewal under way while agents are reopened for a bundle's new service does not
   stand in for theirs"
 

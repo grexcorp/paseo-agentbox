@@ -565,6 +565,41 @@ test("example: services added in the settings and to a whole bundle in Infisical
   assert.deepEqual(found, []);
 });
 
+test("example: a service granted again only after the assignment changed may come with a later launch, alone or in a whole bundle", async () => {
+  // prj-a and prj-b have a session without a service that Infisical grants at that moment; it is taken away, then the
+  // project's assignment changes to one that names it, then Infisical grants it again. Before the model knew this case,
+  // S2-latest looked only at what was granted when the session was asked for and failed here (seeds 750200946 and
+  // -52285121), though no launch waits for a service that was not granted when it was assigned.
+  let w!: World;
+  const found = await example(["S1-over", "S2-latest", "S3", "S5-renew"], async (world) => {
+    w = world;
+    const steps: ModelEvent[] = [
+      { t: "catalog", service: "svc-mail", bundle: "core", refresh: true },
+      { t: "assign", project: "prj-a", entries: ["svc-api", "svc-git"] },
+      { t: "assign", project: "prj-b", entries: ["svc-api"] },
+      { t: "launch", kind: "agent", ws: "wsA1" },
+      { t: "launch", kind: "agent", ws: "wsB1" },
+      { t: "catalog", service: "svc-mail", bundle: "core", refresh: false },
+      { t: "catalog", service: "svc-mail", bundle: "extra", refresh: true },
+      { t: "assign", project: "prj-a", entries: ["bundle:core"] },
+      { t: "assign", project: "prj-b", entries: ["svc-api", "svc-mail"] },
+      { t: "catalog", service: "svc-mail", bundle: "core", refresh: true },
+    ];
+    for (const [i, step] of steps.entries()) {
+      w.run(step, i);
+      await settleManual(w);
+    }
+  });
+  assert.deepEqual(found, []);
+  const services = (project: string) =>
+    w.launches
+      .filter((l) => l.project === project)
+      .slice(0, 3)
+      .map((l) => w.sessions.find((s) => l.env!.AGENT_VAULT_PROXY?.includes(s.token))?.services.join(" "));
+  assert.deepEqual(services("prj-a"), ["svc-api svc-git", "svc-api svc-git", "svc-api svc-git svc-mail"]);
+  assert.deepEqual(services("prj-b"), ["svc-api", "svc-api", "svc-api svc-mail"]);
+});
+
 test("example: a stop that runs out of time says so", async () => {
   // A session is being created (answer held) when the plugin stops; the stop's time runs out
   // first. Paseo ends the plugin then; the log must say that sessions may stay active.
