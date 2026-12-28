@@ -16,6 +16,8 @@ import {
   tabTitle,
   type TabId,
 } from "../client/nav";
+import { TARGET } from "../client/shapes";
+import { typeScale } from "../client/type-scale";
 import { drawnIn, functionIn, jsxIn, mounted, nodesIn, objectOf, parseSource, type Drawn } from "./source-code";
 import { ROOT } from "./sources";
 
@@ -164,6 +166,28 @@ test("L30: the arrow keys go from tab to tab and around, Home and End to the fir
   );
   for (const held of ["altKey", "ctrlKey", "metaKey", "shiftKey"])
     assert.equal(key("ArrowLeft", 1, { [held]: true }), null);
+  // The bar chooses the tab a key leads to and gives it the focus; the chosen one alone is reached by the Tab key.
+  const chosen: string[] = [];
+  const focused: string[] = [];
+  const colors = { text: "", quiet: "", edge: "", fill: "" };
+  const drawn = mounted<[object], Drawn>("client/visuals.tsx", "Segments", {
+    ...{ typeScale, TARGET, arrowed: to, PILL_TRACK: 0, WEIGHTS: {}, Platform: { OS: "web" } },
+    ...{ useControlSizing: () => "pointer", selectionColors: () => colors, segmentTrack: () => "" },
+    useRef: () => ({ current: { get: (id: string) => ({ focus: () => focused.push(id) }) } }),
+    ...{ Pressable: "Pressable", Text: "Text", WordSlot: "WordSlot" },
+  })({
+    ...{ options: ["one", "two", "three"], chosen: "three", label: (id: string) => id, theme: {} },
+    onChoose: (id: string) => chosen.push(id),
+  });
+  assert.deepEqual(
+    drawnIn(drawn, "Pressable").map(({ props }) => props.tabIndex),
+    [-1, -1, 0],
+  );
+  const [bar] = drawnIn(drawn, "View").filter(({ props }) => props.accessibilityRole === "tablist");
+  const press = bar!.props.onKeyDown as (press: object) => void;
+  let kept = 0;
+  for (const name of ["ArrowRight", "Enter", "ArrowLeft"]) press({ key: name, preventDefault: () => kept++ });
+  assert.deepEqual([chosen, focused, kept], [["one", "two"], ["one", "two"], 2]);
 });
 
 test("L30: every tab is in sight at any width: a row of segments breaks into lines, and a segment is as wide chosen as not, so choosing one moves none", () => {
