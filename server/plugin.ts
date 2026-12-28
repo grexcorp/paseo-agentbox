@@ -1219,11 +1219,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   /**
    * Revokes this host's sessions while the old credentials are still on disk: once the files are
    * replaced or gone, the old client could not log in again to revoke them. Then sets that client
-   * aside. Only when the settings use the stored files; other files do not change here.
+   * aside. Only when the settings use the stored files, by whatever path; other files do not change here.
    */
   async function setAsideOldCredentials(): Promise<{ unrevoked: number; setAside: boolean }> {
     const current = connection;
-    if (!current?.vault || !credentials.inUse(current.settings)) return { unrevoked: 0, setAside: false };
+    if (!current?.vault || !(await credentials.changes(current.settings))) return { unrevoked: 0, setAside: false };
     const r = await manager.revokeAll("the credentials changed", stop.timeoutSignal(10_000));
     if (r.revoked > 0) log(logLine`revoked ${outside(r.revoked)} session(s) before changing the credentials`);
     if (r.failed > 0)

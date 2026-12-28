@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { infisicalUrlProblem, type Settings } from "../shared/settings";
 import {
   expandPath,
@@ -73,6 +73,29 @@ export class CredentialStore {
   /** Credential paths were set by hand: files the user manages, which *Store* never writes; new ones are stored beside them. */
   setByHand(settings: Settings): boolean {
     return (!!settings.clientIdFile || !!settings.clientSecretFile) && !this.inUse(settings);
+  }
+
+  /**
+   * A save or a deletion here changes the pair `settings` name: one of their paths ends at the place of a stored file,
+   * by whatever link or mount of its folder. A hard link keeps its file when the one here is replaced, so it is none; a
+   * path the daemon can't follow gives a login no file.
+   */
+  async changes(settings: Settings): Promise<boolean> {
+    if (this.inUse(settings)) return true;
+    for (const path of [settings.clientIdFile, settings.clientSecretFile])
+      if (path !== "" && (await this.endsHere(path))) return true;
+    return false;
+  }
+
+  private async endsHere(path: string): Promise<boolean> {
+    try {
+      const real = await realpath(expandPath(path));
+      if (![this.clientIdFile, this.clientSecretFile].some((own) => basename(own) === basename(real))) return false;
+      const [folder, own] = await Promise.all([dirname(real), this.dir].map((dir) => stat(dir, { bigint: true })));
+      return folder!.dev === own!.dev && folder!.ino === own!.ino;
+    } catch {
+      return false;
+    }
   }
 
   /** When both files were last written, or null when one is missing. */
