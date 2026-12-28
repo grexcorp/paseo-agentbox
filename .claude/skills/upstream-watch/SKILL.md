@@ -281,10 +281,14 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
 - **Paseo, what an app that got in may read** (docs/security.md, "Settings that name an address or a file" and "Who may call the plugin", as of 0.23.0)
   (premise `app-is-owner`: `packages/server/src/server/access/index.ts`,
   `packages/server/src/server/daemon-state-guard.ts`, `packages/server/src/server/authorization/index.ts`,
+  `packages/server/src/server/authorization/operation-permissions.ts`,
   `packages/server/src/server/session.ts`): an app has the rights of its account: the daemon's password and a local
   connection give the owner's (`OWNER_PERMISSIONS`), an invited account those it was given. Its file requests read each
-  file the daemon's user can read, but Paseo's own state, the plugin's data folder in it, only with `daemon.manage` and
-  `access.manage` (`canAccessDaemonState`), and a few secrets of Paseo's never. A plugin's data folder that another
+  file the daemon's user can read, with `workspace.write` they write it, but Paseo's own state, the plugin's data folder in
+  it, only with `daemon.manage` and `access.manage` (`canAccessDaemonState`; `USER_CONTENT_DIRECTORIES` names what stays
+  open to all), and a few secrets of Paseo's never. What of the plugin an account without `daemon.manage` meets stands in
+  "Who may call the plugin": the usage list (`daemon.read`), notifications (`workspace.read`), starts and Git
+  (`workspace.write`). A plugin's data folder that another
   account can read, or no app at all, is a finding: the page says who can.
 - **Paseo, the plugin's own client and who called** (`PluginStop` in `server/stop.ts`, `server/caller.ts`, invariants P6
   to P8, docs/limits.md, docs/security.md, as of 0.23.0)
@@ -447,10 +451,12 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/src/server`), one the daemon died in never. A shorter time is a finding: how long it keeps them decides
   what *Try Again* may do.
 - **Paseo, how a turn ended** (the chats of the queue: `server/queue/watch.ts`, Q18, as of 0.23.0): a turn that came to its
-  end has `turnMetrics` on an entry of its timeline page (`wholeTurns`), taken from the provider's `turn_completed`; a
-  failed or stopped one has none, and a failed
-  one leaves `lastError` with the agent until its next turn (premise `turn-metrics-mark-the-end`:
+  end has `turnMetrics` on its last answer, or without one on its last entry but a prompt (`findTimelineTurnFooter`),
+  taken from the provider's `turn_completed`. A page (`wholeTurns`) is cut at 200 rows or 512 KiB, also within a turn, so
+  that entry may lie on a page before the last one (`#readBack` in `watch.ts` reads on until an answer). A
+  failed or stopped one has none, and a failed one leaves `lastError` with the agent until its next turn (premise `turn-metrics-mark-the-end`:
   `packages/server/src/server/agent/agent-manager.ts`, `packages/server/src/server/agent/timeline-projection.ts`,
+  `packages/server/src/server/agent/timeline/internal/page-selector.ts`, `packages/protocol/src/timeline-turn.ts`,
   `packages/server/src/server/agent/providers/claude/agent.ts`). A Claude turn that ends without them would read as
   interrupted or stopped, one that failed with them as done: either is a finding.
 - **Paseo, scheduled runs** (the Switchboard part's stage 1: `server/switchboard/run-decision.ts`, `stage1.ts`,
