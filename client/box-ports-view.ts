@@ -8,7 +8,8 @@ import type { Known } from "./known";
 
 /*
  * What an opened row of the Boxes tab says of its box's preview addresses (invariant B49): each address and what listens
- * at it in the box; and on a host reached over Tailscale the command that makes them answer there, which is only copied.
+ * at it in the box; and on a host reached over Tailscale the dialog with the command that makes them answer there, which
+ * is only copied.
  */
 
 const T = BOX_TEXTS.servers;
@@ -43,10 +44,37 @@ export const previewFacts = (addresses: readonly string[], base: PreviewBase, as
     return { label: BOX_TEXTS.previewLine(index + 1), value, ...(port === null ? {} : { port }) };
   });
 
-/** What makes a box's preview `addresses` answer in the tailnet, one command for each; null on any other host. Pure. */
-export function tailscaleCommand(addresses: readonly string[], base: PreviewBase): string | null {
-  const ports = overTailscale(base) ? addresses.flatMap((address) => portOf(address, base) ?? []) : [];
-  return ports.length === 0 ? null : ports.map(T.tailscaleServe).join(" && ");
+/** The ports of a box's preview `addresses` that a command can make answer in the tailnet; none on any other host. Pure. */
+export const tailnetPorts = (addresses: readonly string[], base: PreviewBase): number[] =>
+  overTailscale(base) ? addresses.flatMap((address) => portOf(address, base) ?? []) : [];
+
+/** The dialog with the command that opens a box's preview to the other devices in the tailnet. */
+export interface OtherDevicesDialog {
+  title: string;
+  text: string;
+  /** The command, where it is run, who can open the preview then, how long, and what ends it. */
+  facts: Array<{ label: string; value: string }>;
+  confirm: string;
+  /** What the confirm copies; the plugin runs it nowhere. */
+  command: string;
+}
+
+/** That dialog for the preview `ports` of a box (`tailnetPorts`), one command for each; `title` is its row's. Pure. */
+export function otherDevicesDialog(title: string, ports: readonly number[]): OtherDevicesDialog {
+  const D = T.otherDevices;
+  const command = ports.map(D.serve).join(" && ");
+  return {
+    title: D.title(title),
+    text: D.what,
+    facts: [
+      { label: D.command, value: command },
+      ...D.facts,
+      // Not `&&`: ending one that was never served fails, and those after it have to end all the same.
+      { label: D.end, value: ports.map(D.off).join("; ") },
+    ],
+    confirm: D.confirm,
+    command,
+  };
 }
 
 /** Whether `facts` hold a line whose port is worth a look into the box. */

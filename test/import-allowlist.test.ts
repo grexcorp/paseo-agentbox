@@ -925,7 +925,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/box-memory.tsx": ["MemoryModal"],
     "client/box-ports-read.ts": ["useServers"],
-    "client/box-ports-view.ts": ["RowFact", "previewFacts", "tailscaleCommand"],
+    "client/box-ports-view.ts": ["RowFact", "otherDevicesDialog", "previewFacts", "tailnetPorts"],
     "client/box-settings.tsx": ["BoxSettingsSection", "useBoxSettings"],
     "client/box-list.ts": ["boxSent", "useBoxList"],
     "client/box-state.ts": [

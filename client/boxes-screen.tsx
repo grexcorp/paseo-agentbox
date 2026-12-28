@@ -40,6 +40,7 @@ import { boxSent, useBoxList } from "./box-list";
 import { withKeepRunning } from "./box-idle-view";
 import { MemoryModal } from "./box-memory";
 import { useServers } from "./box-ports-read";
+import { otherDevicesDialog } from "./box-ports-view";
 import { BoxSettingsSection, useBoxSettings } from "./box-settings";
 import { BOX_TEXTS, type CallRefusalReason } from "./boxes-texts";
 import {
@@ -138,6 +139,7 @@ type Dialog =
           | "updateAll"
           | "move"
           | "memory"
+          | "otherDevices"
           | "image"
           | "clearGroups";
       }
@@ -204,7 +206,6 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const updateGroups = useSettingsUpdater<BoxGroups>(groupSettings);
   const folded = useDeviceSetting("collapsedGroups");
   const toast = useToast();
-  const copy = useCopy();
   const nav = useNav();
   const claudeStatus = useClaudeStatus();
   const { projects, refs } = useTabProjects(host.id);
@@ -379,7 +380,6 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
     if (does.kind === "ask") return void ask(does.input);
     if (does.kind === "readGroups") return void readGroups();
     if (does.kind === "preview") return void showPreview(does.name, does.link);
-    if (does.kind === "copy") return copy(does.text, BOX_TEXTS.servers.copied, BOX_TEXTS.servers.notCopied);
     if (does.kind === "files") return nav.openFiles(does.name);
     if (does.kind === "snapshots") return nav.openSnapshots(does.name);
     if (does.kind === "keepRunning") return void changeSettings(withKeepRunning(does.name, does.keep));
@@ -558,6 +558,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
           close={close}
           theme={theme}
         />
+      ) : null}
+      {dialog?.kind === "otherDevices" ? (
+        <OtherDevicesModal title={dialog.title} ports={dialog.ports} theme={theme} close={close} />
       ) : null}
       {dialog?.kind === "groups" && saved !== null ? (
         <GroupsModal saved={saved} theme={theme} close={close} apply={changeGroups} />
@@ -739,6 +742,35 @@ function UpdateModal({
       <DialogButtons
         confirm={dialog.confirm}
         onConfirm={() => (close(), ask(dialog.input))}
+        close={close}
+        theme={theme}
+      />
+    </Dialog>
+  );
+}
+
+/** The command that opens a box's preview to the other devices in the tailnet (B49): only copied, never run. */
+function OtherDevicesModal({
+  title,
+  ports,
+  theme,
+  close,
+}: {
+  title: string;
+  ports: readonly number[];
+  theme: PluginTheme;
+  close(): void;
+}) {
+  const copy = useCopy();
+  const dialog = otherDevicesDialog(title, ports);
+  const { copied, notCopied } = BOX_TEXTS.servers.otherDevices;
+  return (
+    <Dialog title={dialog.title} close={close}>
+      <DialogText text={dialog.text} theme={theme} />
+      <DialogFacts facts={dialog.facts} theme={theme} />
+      <DialogButtons
+        confirm={dialog.confirm}
+        onConfirm={() => (close(), copy(dialog.command, copied, notCopied))}
         close={close}
         theme={theme}
       />

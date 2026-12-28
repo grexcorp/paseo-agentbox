@@ -2132,7 +2132,8 @@ The opened row of a running box says for each preview address what listens at it
   The ports a preview can have come first, of all together at most 100 (`PORTS_MAX`). A port from 32768 on that only the box itself reaches is left out: Linux hands those out by itself.
   Whatever a box prints there, only the kernel's form counts, and what is no such list says nothing: *Couldn't be checked*. The log says why once for each box, until its list could be read again.
 - **Said.** *Listens on port …*, *Listens on localhost only …*, or *None on port … yet*. Where nothing listens at the first address, up to three other ports are named, those reached from outside first, as a server on another port is the usual reason.
-- **Tailscale.** Only where the preview base (B34) is `https://` and a name that ends in `.ts.net`, the row has *Copy for Tailscale*: `tailscale serve` for the box's own ports. The plugin never runs it.
+- **Tailscale.** Only where the preview base (B34) is `https://` and a name that ends in `.ts.net`, the row has *Preview on Other Devices…*.
+  Its dialog shows `tailscale serve` for the box's own ports and copies it, and says where to run it, who can open the preview then, that it lasts over a restart, and the command that ends it for each port, also when one of them was never served. The plugin never runs either, and never says that it is set up or not.
 
 **Test:**
 
@@ -2145,7 +2146,9 @@ The opened row of a running box says for each preview address what listens at it
   asks" (`test/boxes-interface.test.ts`)
 - "B49: under each preview address of a running box stands what listens at its port, and where nothing does at the first,
   on which ports something does", "B49: only where the preview base is a name in a tailnet does an opened row have a
-  button that copies the command for Tailscale, with the box's ports" (`test/boxes.view.test.ts`)
+  button for the box's other devices, which opens the dialog for the box's ports", "B49: the dialog for the box's other
+  devices says what its command is for, where it is run, who can open the preview then, how long that lasts and what
+  ends it, for each address, and never that it is set up or not" (`test/boxes.view.test.ts`)
 - "B32: only a box's first process and its sleep are nothing that runs in it" (`test/built-in-boxes.test.ts`)
 
 ### B50

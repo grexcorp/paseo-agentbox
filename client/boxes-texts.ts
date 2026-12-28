@@ -209,11 +209,24 @@ export const BOX_TEXTS = {
       `None on port ${port}, but on ${others}. Start yours on port ${port}, listening on 0.0.0.0.`,
     reading: "Checking…",
     unread: "Couldn't be checked",
-    /** On a host whose preview base is its name in a tailnet: copies what makes the addresses answer there. */
-    tailscale: "Copy for Tailscale",
-    tailscaleServe: (port: number) => `tailscale serve --bg --https=${port} http://127.0.0.1:${port}`,
-    copied: "Command copied. Run it in a terminal on the computer Paseo runs on.",
-    notCopied: "The command couldn't be copied.",
+    /** On a host whose preview base is its name in a tailnet: the dialog with what makes the addresses answer there. */
+    otherDevices: {
+      open: "Preview on Other Devices…",
+      title: (title: string) => `Preview ${quoted(title)} on Other Devices`,
+      what: "This command lets your phone and your other computers open the box's preview over Tailscale. The plugin never runs it and can't tell whether it was run.",
+      command: "Command",
+      serve: (port: number) => `tailscale serve --bg --https=${port} http://127.0.0.1:${port}`,
+      facts: [
+        { label: "Where to run it", value: "In a terminal on the computer Paseo runs on" },
+        { label: "Who can open it", value: "Everyone who can reach that computer in your tailnet" },
+        { label: "Stays on", value: "Also after that computer restarts or the box is deleted" },
+      ],
+      end: "To end it",
+      off: (port: number) => `tailscale serve --https=${port} off`,
+      confirm: "Copy Command",
+      copied: "Command copied. Run it in a terminal on the computer Paseo runs on.",
+      notCopied: "The command couldn't be copied. Open the dialog again and select it there.",
+    },
   },
   /** The opened row's button for the box's preview `nth`, from the second on. */
   previewNth: (nth: number) => titleCase(`Preview ${nth}`),
