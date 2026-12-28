@@ -65,7 +65,7 @@ export function noRoom(answers: Answers): Hold[] {
   });
 }
 
-/** What of the queue itself holds every start up, the planner's: what the owner has to look at first, too. */
+/** What of the queue itself holds every start of the planner up: what the owner has to look at first, too. */
 function held(queue: Queue): Hold[] {
   const holds: Hold[] = queue.paused ? [{ by: "paused" }] : [];
   for (const entry of queue.entries) {
@@ -337,8 +337,11 @@ function seenAs(step: SeenStep) {
 
 // ---- The start ----
 
-/** A start asked for: of the entry whose turn it is (the planner), or of one not started once more (*Try Again*). */
-export type StartStep = { do: "next"; number: number; order: Order } | { do: "again"; number: number };
+/**
+ * A start asked for: of the entry whose turn it is (`next`, the planner), or of one not started once more (`again`, the
+ * owner's *Try Again*). `order` is what the settings say now.
+ */
+export type StartStep = { do: "next" | "again"; number: number; order: Order };
 
 /** The IDs a new reservation takes, made for it. */
 export type NewIds = Pick<Start, "agentId" | "key">;
@@ -348,8 +351,9 @@ export type StartDecided =
 
 /**
  * The queue with the start of `step` reserved, or why it is refused. A start once more keeps its ID, its key and all it
- * was asked with, so Paseo knows it for the first one and makes no second chat; it gets new IDs (`ids`) only when no
- * chat can come of the old ones any more (`spent`).
+ * was asked with, so Paseo knows it for the first one and makes no second chat. Only when no chat can come of the old IDs
+ * any more (`spent`) does it get new ones (`ids`), and with them the order of now: so a model that is gone since is no
+ * dead end.
  */
 export function applyStart(
   queue: Queue,
@@ -364,6 +368,10 @@ export function applyStart(
     const entry = { state: "starting" as const, number, title, text, start, since: now };
     return { ok: true, entry, queue: { ...queue, entries: queue.entries.map((e) => (e === before ? entry : e)) } };
   };
+  const reservedAnew = (before: Entry): StartDecided => {
+    const order = orderSchema.safeParse(step.order);
+    return order.success ? reserved(before, { ...order.data, ...ids }) : refused({ why: "badOrder" });
+  };
   if (step.do === "again") {
     const found = startedIn(
       queue.entries.find((e) => e.number === step.number),
@@ -374,14 +382,12 @@ export function applyStart(
     if (holds.length > 0) return refused({ why: "held", holds });
     const { entry } = found;
     const spent = entry.state === "notStarted" && entry.outcome === "spent";
-    return reserved(entry, spent ? { ...entry.start, ...ids } : entry.start);
+    return spent ? reservedAnew(entry) : reserved(entry, entry.start);
   }
   const found = waitingIn(queue, step.number);
   if (!found.ok) return found;
   const holds = whatHolds(queue, unsaved, answers);
   if (holds.length > 0) return refused({ why: "held", holds });
   if (nextUp(queue) !== found.entry) return refused({ why: "notNext" });
-  const order = orderSchema.safeParse(step.order);
-  if (!order.success) return refused({ why: "badOrder" });
-  return reserved(found.entry, { ...order.data, ...ids });
+  return reservedAnew(found.entry);
 }

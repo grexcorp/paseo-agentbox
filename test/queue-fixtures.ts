@@ -106,6 +106,9 @@ export async function begin(store: QueueStore, step: StartStep): Promise<StartOr
 
 export const next = (number: number): StartStep => ({ do: "next", number, order: ORDER });
 
+/** *Try Again*, with what the settings say by then. */
+export const again = (number: number, order: Order = ORDER): StartStep => ({ do: "again", number, order });
+
 /** What a start that must not begin is handed. */
 export const noStart = (): never => assert.fail("a start was handed out");
 

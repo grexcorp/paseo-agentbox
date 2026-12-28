@@ -68,7 +68,7 @@ const entrySchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("yourTurn"), ...started, why: z.enum(["rests", "archived"]) }).strict(),
   /**
    * `failed`: Paseo said no and has no chat with the ID. `spent`: as failed, and no chat can come of this ID and key any
-   * more. `unclear`: anything else, so there may be a chat, also one that has its task.
+   * more, so *Try Again* takes new ones and the settings of then. `unclear`: anything else, so there may be a chat, also one that has its task.
    */
   z
     .object({ state: z.literal("notStarted"), ...started, outcome: z.enum(["failed", "spent", "unclear"]), detail })

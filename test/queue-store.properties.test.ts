@@ -18,7 +18,7 @@ import {
 } from "../server/queue/rules";
 import type { StartOrder } from "../server/queue/store";
 import { propertyOptions } from "./property";
-import { disk, noStart, ORDER, ROOM, type Fate } from "./queue-fixtures";
+import { again as tryAgain, disk, next, noStart, ORDER, ROOM, type Fate } from "./queue-fixtures";
 
 const params = propertyOptions({ seed: 20261228, numRuns: 150 });
 
@@ -181,6 +181,9 @@ function answersOf(lack: number | null): Answers {
   return { ...ROOM, [by]: lack < QUESTIONS.length ? "none" : "unknown" };
 }
 
+/** The settings by the time of a *Try Again*. */
+const SINCE_CHANGED = { ...ORDER, folder: "/srv/project-b", model: "claude-opus-6" };
+
 // ---- What a change of the file may be ----
 
 const waitsOf = (queue: Queue, number: number): Waits | null => {
@@ -238,7 +241,9 @@ function explained(before: Queue, after: Queue, step: Step | StartStep): void {
       assert.ok(now.state !== "waiting", `back to waiting though it was handed out: ${story()}`);
       const spent = was.state === "notStarted" && was.outcome === "spent" && step.do === "again";
       assert.deepEqual([now.title, now.text], [was.title, was.text]);
-      assert.ok(spent || JSON.stringify(now.start) === JSON.stringify(was.start), `another chat: ${story()}`);
+      const { agentId, key, ...asked } = now.start;
+      if (spent) assert.deepEqual(asked, step.order, `the settings of now: ${story()}`);
+      else assert.deepEqual({ ...asked, agentId, key }, was.start, `another chat: ${story()}`);
     }
   }
 }
@@ -288,7 +293,7 @@ test("Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: at
           store = on.open();
           assert.equal((await store.read()).is, "unreadable");
           assert.equal((await store.change(0, { do: "pause", paused: true })).is, "unreadable");
-          const again: StartStep = { do: "next", number: known.entries[0]?.number ?? 1, order: ORDER };
+          const again = next(known.entries[0]?.number ?? 1);
           assert.equal((await store.start(known.revision, again, () => ROOM, noStart)).is, "unreadable");
           assert.equal(on.text(), broken, "nothing is written over it");
           writeFileSync(on.path, whole);
@@ -314,10 +319,7 @@ test("Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: at
           const waits = seen.entries.find((e) => e.state === "waiting" && free(e.waits) !== event.early);
           const waiting = waits ?? seen.entries.find((e) => e.state === "waiting");
           const stuck = seen.entries.find((e) => e.state === "notStarted");
-          const step: StartStep =
-            again && stuck
-              ? { do: "again", number: stuck.number }
-              : { do: "next", number: waiting?.number ?? 1, order: ORDER };
+          const step: StartStep = again && stuck ? tryAgain(stuck.number, SINCE_CHANGED) : next(waiting?.number ?? 1);
           const other = meanwhile && { step: stepOf(meanwhile), revision: revisionOf(meanwhile) };
           const answers = lacks.map(answersOf);
           let asked = 0;
@@ -340,6 +342,8 @@ test("Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: at
             assert.deepEqual([...lacks, seen.paused, pressed], [null, null, false, null], "nothing spoke against it");
             const others = now.entries.filter((e: Entry) => e.state === "starting" || e.state === "notStarted");
             assert.equal(others.length, 1, "one start at a time");
+            const unclear = now.entries.some((e) => e.state === "needsYou" && e.why === "unclear");
+            assert.ok(more || !unclear, "a chat nobody knows finished holds the planner");
             const { agentId } = entry.start;
             assert.equal(more, step.do === "again");
             const before = live.get(entry.number);

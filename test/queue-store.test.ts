@@ -9,7 +9,7 @@ import { EMPTY, MAX_FILE_BYTES } from "../server/queue/format";
 import { placesHeld, type Answers } from "../server/queue/rules";
 import type { Held } from "../server/queue/store";
 import { manualClock } from "./manual-clock";
-import { add, begin, disk, line, make, next, noStart, ORDER, queueOf, ROOM, type Disk } from "./queue-fixtures";
+import { add, again, begin, disk, line, make, next, noStart, ORDER, queueOf, ROOM, type Disk } from "./queue-fixtures";
 
 const codeOf = (held: Held) => (held.is === "unreadable" ? (held.error as { code?: string }).code : held.is);
 
@@ -189,8 +189,8 @@ test("Q3: a start is in the file before it is handed out, once; its answer keeps
   // A restart hands it out to nobody: who finds it asks Paseo.
   const after = on.open();
   const { revision } = await make(after, { do: "pause", paused: false });
-  const again = await after.start(revision, next(1), () => ROOM, noStart);
-  assert.ok(again.is === "refused" && again.refusal.why === "wrongState");
+  const more = await after.start(revision, next(1), () => ROOM, noStart);
+  assert.ok(more.is === "refused" && more.refusal.why === "wrongState");
 });
 
 test("Q3: a pause, a change or a deletion while the start is reserved comes first: nothing starts, and it is decided on the queue its caller saw", async () => {
@@ -291,8 +291,8 @@ test("Q5: at a limit of one chat an entry's own place refuses neither its start 
   assert.ok(first.is === "begun", JSON.stringify(first));
   const failed = { do: "notStarted", agentId: first.answer, outcome: "failed", detail: null } as const;
   const { revision } = await make(store, failed);
-  const again = await store.start(revision, { do: "again", number: 1 }, counted(1), ({ entry }) => entry.number);
-  assert.ok(again.is === "begun", JSON.stringify(again));
+  const more = await store.start(revision, again(1), counted(1), ({ entry }) => entry.number);
+  assert.ok(more.is === "begun", JSON.stringify(more));
   const works = await make(store, { do: "works", agentId: first.answer });
   const other = await store.start(works.revision, next(2), counted(2), noStart);
   assert.ok(other.is === "refused", "another's place counts");
@@ -305,10 +305,10 @@ test("Q6: Try Again hands the same start out once more, and says so", async () =
   const first = await begin(store, next(1));
   const { agentId } = first.entry.start;
   await make(store, { do: "notStarted", agentId, outcome: "unclear", detail: null });
-  const second = await begin(store, { do: "again", number: 1 });
+  const second = await begin(store, again(1));
   assert.deepEqual([second.again, second.entry.start], [true, first.entry.start]);
   await make(store, { do: "notStarted", agentId, outcome: "spent", detail: null });
-  const third = await begin(store, { do: "again", number: 1 });
+  const third = await begin(store, again(1));
   assert.notEqual(third.entry.start.agentId, agentId);
   assert.notEqual(third.entry.start.key, first.entry.start.key);
 });

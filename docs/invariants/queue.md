@@ -111,15 +111,16 @@ Its own place never counts against its own start or *Try Again*, so these work a
 
 ### Q6
 
-*Try Again* starts the same chat once more: the same ID, key, folder, model, mode and task, so Paseo knows it for the
-first try.
-It gets a new ID and key only when no chat can come of the old ones any more (`spent`).
+*Try Again* starts the same chat once more: the same ID, key, project, folder, model, mode and task, so Paseo knows it
+for the first try.
+Only when no chat can come of the old ID and key any more (`spent`) does it get new ones, and with them the project,
+folder, model and mode the settings say by then; the task stays.
 Nothing but the owner's press starts an entry a second time.
 
 **Test:**
 
-- "Q6: Try Again keeps the chat's ID, its key and all it was asked with, unless no chat can come of them any more" in
-  `test/queue-rules.test.ts`
+- "Q6: Try Again keeps the chat's ID, its key and all it was asked with; once no chat can come of them any more, it
+  takes new ones and the settings of now" in `test/queue-rules.test.ts`
 - "Q6: Try Again hands the same start out once more, and says so" in `test/queue-store.test.ts`
 - "Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: …" in
   `test/queue-store.properties.test.ts`

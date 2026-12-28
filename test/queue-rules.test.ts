@@ -27,7 +27,7 @@ import {
   type StartStep,
   type Step,
 } from "../server/queue/rules";
-import { add, line, next, ORDER, ROOM } from "./queue-fixtures";
+import { add, again, line, next, ORDER, ROOM } from "./queue-fixtures";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const idsOf = (n: number) => ({ agentId: uuid(n), key: uuid(1000 + n) });
@@ -216,18 +216,22 @@ test("Q5: only the first entry that waits for none starts, with the values of it
   assert.equal(nextUp(made.queue)?.number, 3);
 });
 
-test("Q6: Try Again keeps the chat's ID, its key and all it was asked with, unless no chat can come of them any more", () => {
+test("Q6: Try Again keeps the chat's ID, its key and all it was asked with; once no chat can come of them any more, it takes new ones and the settings of now", () => {
+  const now = { projectId: "prj_2", folder: "/srv/project-b", model: "claude-opus-6", mode: "plan" };
   for (const outcome of ["failed", "unclear", "spent"] as const) {
     const not = after(started(three, 1), { do: "notStarted", agentId: uuid(1), outcome, detail: "Setup\nneeded" });
-    const again = start(not, { do: "again", number: 1 }, 2);
-    assert.ok(again.ok);
-    assert.deepEqual(again.entry.start, { ...ORDER, ...idsOf(outcome === "spent" ? 2 : 1) });
-    assert.equal(again.entry.text, "Build a.");
+    const made = start(not, again(1, now), 2);
+    assert.ok(made.ok);
+    assert.deepEqual(made.entry.start, outcome === "spent" ? { ...now, ...idsOf(2) } : { ...ORDER, ...idsOf(1) });
+    assert.equal(made.entry.text, "Build a.");
+    // Settings no chat can be asked with refuse it only where they are taken.
+    const without = start(not, again(1, { ...now, model: "" }), 2);
+    assert.deepEqual(without.ok ? null : without.refusal, outcome === "spent" ? { why: "badOrder" } : null);
     // It is a start as any other: a pause or no room refuses it, but not the entry's own state.
-    assert.equal(start(not, { do: "again", number: 1 }, 2, { ...ROOM, account: "unknown" }).ok, false);
-    assert.equal(start(after(not, { do: "pause", paused: true }), { do: "again", number: 1 }, 2).ok, false);
+    assert.equal(start(not, again(1), 2, { ...ROOM, account: "unknown" }).ok, false);
+    assert.equal(start(after(not, { do: "pause", paused: true }), again(1), 2).ok, false);
   }
-  assert.deepEqual(start(three, { do: "again", number: 1 }, 2), {
+  assert.deepEqual(start(three, again(1), 2), {
     ok: false,
     refusal: { why: "wrongState", state: "waiting" },
   });
