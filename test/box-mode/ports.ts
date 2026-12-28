@@ -85,6 +85,7 @@ export async function socketRelay(path: string): Promise<SocketRelay> {
   const relay = spawn("podman", ["unshare", process.execPath, "-e", code, path], { stdio: "pipe" });
   let output = "";
   for (const stream of [relay.stdout, relay.stderr]) stream.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  relay.stderr.on("data", (chunk: Buffer) => process.stderr.write(chunk)); // also once nobody calls `check` any more
   let ended: string | undefined;
   relay.once("error", (error) => (ended ??= String(error)));
   relay.once("close", (exitCode, signal) => (ended ??= `exit ${signal ?? exitCode}`));

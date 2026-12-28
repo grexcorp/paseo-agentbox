@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import { connect as connectTo, createServer } from "node:net";
 import { join } from "node:path";
-import { settlesWithin } from "./harness";
+import { settlesWithin, until } from "./harness";
 import { heldPort } from "./switchboard/stage2";
 import { tempDir } from "./temp-dir";
 import { connect, firstDaemonPort, socketRelay, startOnDaemonPort } from "./box-mode/ports";
@@ -67,6 +67,29 @@ test("connect fails at once with the relay's output when the relay is dead", asy
     "connect without its relay",
   );
   assert.match(error, /the relay to the daemon's socket ended \(exit 0\):\n[^]*the last words/);
+});
+
+test("what the relay writes after its start reaches the test output too", async (t) => {
+  let written = "";
+  const { write } = process.stderr;
+  t.mock.method(process.stderr, "write", function (this: typeof process.stderr, ...args: Parameters<typeof write>) {
+    written += String(args[0]);
+    return write.apply(this, args);
+  });
+  // `read` returns when `end` closes the relay's stdin.
+  standInPodman(t, "echo 'port 1'; read _; echo 'the late words' >&2; exit 7");
+  const relay = await socketRelay("/nowhere");
+  relay.end();
+  await until(() => written.includes("the late words"), "the relay's error in the test output");
+  await until(() => {
+    try {
+      relay.check();
+      return false;
+    } catch (error) {
+      assert.match(String(error), /ended \(exit 7\):\n[^]*the late words/);
+      return true;
+    }
+  }, "check() throws with the relay's output");
 });
 
 test("a daemon whose port another process took starts again on another port, which it holds", async (t) => {
