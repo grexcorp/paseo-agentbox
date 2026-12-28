@@ -495,8 +495,23 @@ or the next turn handler (invariant SR9, which says how much that is).
 The plugin can start chats for a list of tasks by itself (`server/queue/`). A chat it starts runs a text nobody reads
 again at that moment, with the rights of a chat its owner starts by hand. So:
 
-- **No way in yet.** No RPC, no hook and no listener puts a task into the queue or changes one. The messages listener,
-  which agents reach, has no way to it.
+- **One way in: the calls of the [*Queue* tab](reference.md#the-queue-tab)** (`server/queue/calls.ts`). No hook and no
+  listener puts a task into the queue or changes one; the messages listener, which agents reach, has no way to it.
+- **Every change passes five checks on the daemon**, of an entry and of the settings alike (invariant Q24), and what one
+  of them can't find out is a no:
+  1. Box mode is on, and Paseo gives the plugin a client of its own.
+  2. The setup closes no starts, asked for this very call.
+  3. Paseo puts the call down to an app of a person: it names a session that came over one of the ways an app takes
+     (`direct`, `local_ipc`, `relay`) and an account that is no program's, and neither an agent nor a schedule.
+  4. That account may manage the daemon (`daemon.manage`).
+  5. The change names the state of the queue, or of the settings, it was decided on, and that is still the one there now.
+- **What the third check shows and what it doesn't.** It refuses a call Paseo puts down to an agent, a schedule, a plugin
+  or nobody, and any way it has no name for. It doesn't prove that a person pressed: Paseo names no agent for a call over a
+  connection an agent opened itself, and it puts a call another plugin makes while it handles one of an app down to that
+  app. What keeps an agent out is that no box reaches the daemon, which is what the second check asks about: Paseo's agent
+  tools off, box mode and its network guard on. Another plugin of the daemon is trusted as the daemon is.
+- **Who may read it.** The list and a task are read only by a call that passes the third and the fourth check. Without box
+  mode or a client of its own the plugin answers only what is missing.
 - **Off from the start**, and only in box mode. The setup's lines that close starts close the queue's too, Paseo's agent
   tools being on and a missing network guard among them. The mode a chat runs in has no default: without one chosen nothing
   starts.
@@ -507,7 +522,11 @@ again at that moment, with the rights of a chat its owner starts by hand. So:
   an agent can write, decide nothing. What a chat shows moves its own entry alone, and never closes one or lets another start
   (invariant Q7).
 - **A task goes to Paseo and its chat alone.** Titles and texts stand in no log line and no push, which name the project and
-  the entry's number (invariant Q22), and not in the settings document, which Paseo sends to every app.
+  the entry's number (invariant Q22), in no error and no page address, and in no settings document, which Paseo sends to
+  every app. The list the tab reads carries the start of a long task; the whole one is asked for by its number.
+- **Its settings are no settings document either**, but a file beside the queue's (`queue/settings.json`, mode 0600).
+  Paseo writes a document by a call of its own that asks the plugin nothing, so whoever reaches it could turn the queue on or
+  have its chats ask for nothing, past the five checks.
 - **At most one chat for each entry**, whatever is cut off or left unanswered, and never one by itself after a start that
   failed (invariants Q6, Q10 and Q17): a fault here can't start chats without end.
 

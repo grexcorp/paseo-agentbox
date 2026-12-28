@@ -23,10 +23,10 @@ What such a line reads is worked out once per line by `spokenLine` (`client/ui-t
 the tab named by `openIn`.
 A value drawn as a piece carries its words (`spoken`), which the type `Fact` needs wherever such a value has a jump, so
 no line is read as the tab alone.
-What the rows of a project's sheet open, what a box without a project opens in Boxes, what a schedule's row opens in
+What the rows of a project's sheet open, what a box without a project opens in Boxes, what the rows of Queue open, what a schedule's row opens in
 Scheduled runs and what *Everything works* opens in Messages draw it, and what *Settings* opens there stands line by line under its faint line (`Facts` without a fact); no tab draws
 a More line of its own: no client file but `client/visuals.tsx` reaches `MORE_LINE`,
-`MORE_LABEL`, `moreLabel` or another measure of a More line (L12), and in the Boxes, Files, Connections, Scheduled runs,
+`MORE_LABEL`, `moreLabel` or another measure of a More line (L12), and in the Boxes, Queue, Files, Connections, Scheduled runs,
 Messages and threads screens a More's lines, found by type, go only to `Facts`.
 
 **Test:**
@@ -170,7 +170,7 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
 ### L7
 
 A card's edge is the strong card line (`cardLineColor(colors, "strong")`) only in the tabs made of plugin cards alone
-(Boxes, Connections, Scheduled runs, Messages), the Files screen, the Snapshots screen, the threads screen and Resources; every plugin card elsewhere takes Paseo's border
+(Boxes, Queue, Connections, Scheduled runs, Messages), the Files screen, the Snapshots screen, the threads screen and Resources; every plugin card elsewhere takes Paseo's border
 as the plugin draws a line (`themeLineColor`).
 That holds in a dark theme; in a light one both kinds are the strong line, also beside Paseo's pale cards (T2).
 Inside a card, between its rows and the lines of what a row opens, stands one faint line (`cardDivider`,
@@ -190,7 +190,7 @@ const that stands for them. The check stays beside the allowlist: a line named b
 Paseo's border) is no import.
 The stronger colours' line, also through a name that holds them, and an opened card's edge are read only in a strong
 tab; elsewhere the stronger colours handed on (an argument, a return, a property) are refused as untraceable.
-No client file of the Boxes, Files, Connections, Scheduled runs, Messages, threads and Resources screens' import graph draws a card edge
+No client file of the Boxes, Queue, Files, Connections, Scheduled runs, Messages, threads and Resources screens' import graph draws a card edge
 in the theme's border by hand, found with the type checker through any name that holds the theme's colours (a prop
 `colors`, a parameter `theme.colors` is passed to, a copy, a const, a shorthand).
 
@@ -287,6 +287,7 @@ dialog's icon, the height of every text field and of the view that holds it (the
 fields), the width from which a notice's jump wraps under its sentence, a dialog field's least
 width, the chevron's column, a list row's mark, chevron and widest text (L26) and the columns of the Connections page
 (N8); paddings, gaps, lanes, hairlines and card radii stay.
+A field of several lines (`lines`) is as high as so many of the scale's lines, and scrolls inside.
 Where touch leads a text field and the search field are at least as high as what a finger hits (44, `TARGET`).
 
 **Test:**
@@ -697,7 +698,7 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 
 A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
 one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
-for its button of its own. Boxes and its setup, the Claude accounts tab, the workspace panel, Agent Vault, Messages,
+for its button of its own. Boxes and its setup, Queue, the Claude accounts tab, the workspace panel, Agent Vault, Messages,
 Scheduled runs, the threads screen, the Files screen, the Snapshots screen and Resources are drawn by it; a tab's rows drawn before it are moved to it when the tab is. One
 list is none of these: what the Connections page chooses from (`client/connections-picks.tsx`), lines without a card,
 each a mark and a name with its signs, pressed as a whole (L13).

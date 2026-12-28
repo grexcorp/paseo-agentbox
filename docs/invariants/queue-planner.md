@@ -3,11 +3,10 @@
 Code: `server/queue/planner.ts` (`QueuePlanner`: when it looks, what it starts, what it tells),
 `server/queue/holder.ts` (`QueueHolder`: which process has the file), `server/queue/watch.ts` (`QueueWatch`: how a chat
 is), `server/queue/status.ts` (all there is to show), `server/queue/pushes.ts` (the words of a push),
-`shared/queue-settings.ts` (the settings document)
+`shared/queue-settings.ts` (what the owner sets)
 
 Joins the [queue of tasks](queue.md) and the [room](queue-room.md) and hangs them into the plugin.
-There is no screen for it yet, and no RPC: an entry gets into the file, and the queue is turned on, only from within the
-plugin.
+An entry gets into the file, and the queue is turned on, only by the calls of [its tab](queue-tab.md).
 It is in `test/queue-planner.test.ts`, on a manual clock with a store on a real folder and the fake Paseo host;
 `test/queue-planner.properties.test.ts` checks Q16 to Q22 together over random presses, settings, chats, room, calls and
 writes that fail, hang or are cut off, restarts and reloads; `test/queue.plugin.test.ts` has the whole plugin.

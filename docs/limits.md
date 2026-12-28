@@ -94,8 +94,7 @@
 
 ## Queue of tasks
 
-The plugin can start chats for a list of tasks one after another. There is no screen for it yet, so nothing can be put
-into the list or turned on in the app; what follows holds once there is.
+The plugin can start chats for a list of tasks one after another, set in the [*Queue* tab](reference.md#the-queue-tab).
 
 - It runs in box mode alone, and only on a Paseo that gives the plugin a client of its own: 0.22.4 gives none, so there the
   queue does nothing.

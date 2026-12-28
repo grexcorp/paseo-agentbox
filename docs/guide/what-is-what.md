@@ -15,6 +15,7 @@ between the rooms go only where you allow it.
 | Box mode | a reception that takes no orders from the rooms | nothing an agent leaves in a project runs as you |
 | Messages | internal mail | notes from an agent to an agent of another project |
 | Claude accounts | several prepaid cards | several subscriptions, one chosen per agent |
+| Queue | a list of jobs by the door | tasks for one project, each given a chat of its own once there is room |
 
 ## Paseo and Agentbox
 
@@ -125,5 +126,14 @@ you run yourself; the plugin holds none of them.
 </picture>
 
 More: [Claude accounts](../claude-accounts.md).
+
+## Queue
+
+Ten tasks started at once share one account and one computer's memory, and some stop halfway. With the *Queue* you write
+them down once: each gets a chat of its own, in the order you gave them, as soon as there is room. When a chat is done you
+look at its work and press *Merged* or *Done*; only then does the task that waited for it start. It is off until you turn
+it on, it needs box mode, and it asks you which mode its chats run in.
+
+More: [The Queue tab](../reference.md#the-queue-tab).
 
 Next: [Which setup fits you](which-setup.md)

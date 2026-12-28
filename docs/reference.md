@@ -64,6 +64,8 @@
   buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)); and a screen with
   the files of each running box ([The files of a box](#the-files-of-a-box)) and snapshots of its folders
   ([The snapshots of a box](#the-snapshots-of-a-box)). See [Setup](setup.md#boxes).
+- **Queue:** a *Queue* tab with a list of tasks for one project, each of which gets a chat of its own once it is its turn and
+  there is room ([The Queue tab](#the-queue-tab)). Off until you turn it on; it needs [box mode](setup.md#box-mode-a-paseo-patched-for-it).
 - **Resources:** a screen with the memory and the processor time the host and each running box use, live, also of every
   other host the app is connected with ([The Resources screen](#the-resources-screen)).
 - **Pull and push in box mode:** from the app they use the access of the project's bundles, for remotes under one of the
@@ -224,6 +226,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `queue/queue.json` (mode 600): the queue of tasks, with each entry's title and text, what its chat was started with, what
   its owner was told of it, and the last 100 closed entries ([Security](security.md#queue-of-tasks)). It is written once
   the queue changes; while it is there but can't be read, the queue starts nothing and leaves it as it is.
+- `queue/settings.json` (mode 600): what is set for the queue in the [*Queue* tab](#the-queue-tab): on or off, project, model,
+  mode and limits; no title and no text. Without it the queue is off.
 - `queue-holders/<id>` (mode 600): the pid and start time of the process of the plugin that has the queue's file (invariant
   Q17). It is removed as the plugin stops; one of a process that was killed is removed by the next that takes the queue.
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, before each start written anew unless it is as it should be
@@ -623,6 +627,52 @@ the *Boxes* tab.
 A box or a host from nine tenths of its memory on says *Memory nearly full*, and a box that ran out of memory says that
 for as long as [its row](#the-boxes-tab) does. While Podman fails, the boxes it named last stay for about a minute. What the numbers come from and who can read them:
 [Security](security.md#box-overview-and-actions).
+
+## The Queue tab
+
+The tab holds a list of tasks for one project. The plugin gives each of them a chat of its own, one after another, as soon as
+the host and the Claude account have room: a chat started late finds a full account or too little memory less often.
+
+**What it needs.** Box mode, a setup that closes no starts, a Claude gateway that answers how much of an account is used, and
+a Paseo that gives a plugin a client of its own. On an older Paseo the tab says which version it needs and offers nothing.
+Whatever else is missing stands above everything as *To do first*, each step with the tab it is done in.
+
+**Turn it on.** Choose the project, the model and the mode, then press *Turn On*. The mode says what a chat may do without
+asking you, so none is chosen for you; of the models Paseo's own default is shown. Nothing starts until you add an entry.
+
+**An entry** has a title and the whole task as you would type it into a chat. To each task the queue adds one sentence: the
+chat asks its questions only with the question tool, so that a chat that waits for you can be told from one that is done.
+An entry waits for the one above it until you close that one, or for none: *Doesn't wait, runs beside the others*. It says at
+all times what it waits for:
+
+| An entry says | What it means |
+| --- | --- |
+| *Waiting* | It is not its turn, or there is no room; the reason stands beside it |
+| *Starting…* | Its chat is being made |
+| *Working* | Its chat works, or something of it runs in the background |
+| *Waits for a Claude account* | Its account has no room; the chat goes on by itself |
+| *Needs you* | Its chat asks a question, its last turn failed, or a restart interrupted it |
+| *Your turn* | Its chat rests: it is done, or asks in its text, which Paseo can't tell apart |
+| *Not started*, *Start unclear* | The queue stands still until you press *Try Again* or *Skip…* |
+
+**What you press.** *Merged* or *Done* closes an entry, and what waited for it may start; a chat that is done starts nothing by
+itself. *Continue* sends an interrupted chat the word *Continue.* *Skip…* closes an entry whatever became of it, and asks
+whether what waited for it stays or may start. *Move…*, *Edit…* and *Delete…* are there while an entry waits. *Closed* at the end lists the last 100. An
+entry that was skipped before a chat was known to have its task keeps the text there.
+
+**Room.** *Chats at once* (1 to 5, 3 unless set) counts every chat at work on the host, also those you started. *Free memory
+before a start* (1 to 16 GB, 3 unless set) is asked of the host and of the box; a box with a small limit needs half of it.
+The opened *Status* row shows each number with what it needs. One that isn't known starts nothing, and says that it isn't known,
+never that there is room or none.
+
+**When it looks.** The queue looks by itself, with the tab closed too. While the tab is open it asks the plugin every 5 seconds
+and has it measure anew when it opens, once a minute, and at *Updated 3:12 PM*. Each press names what you saw: when
+another window was first, nothing is changed, the list is read again, and what you typed stays. When no answer comes, the tab
+says that it isn't known whether it was saved.
+
+**Pushes** come when an entry needs you or stops the queue; they name the project and the entry's number, never its title. The
+settings are saved at once, in [a file of the plugin's own](#files-the-plugin-keeps). What the queue doesn't do:
+[Limits](limits.md#queue-of-tasks); who can change it: [Security](security.md#queue-of-tasks).
 
 ## The Connections page
 
