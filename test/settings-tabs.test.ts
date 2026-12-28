@@ -18,7 +18,7 @@ import {
   type TabId,
 } from "../client/nav";
 import type { ListRow } from "../client/list";
-import { TARGET } from "../client/shapes";
+import { SPACE, TARGET } from "../client/shapes";
 import { typeScale } from "../client/type-scale";
 import { TAB_FAILED_TEXTS } from "../client/ui-texts";
 import { drawnIn, functionIn, jsxIn, mounted, nodesIn, objectOf, parseSource, type Drawn } from "./source-code";
@@ -209,7 +209,7 @@ test("L30: a tab that fails while it is drawn leaves the bar in place: its part 
 
   // What stands there then: one row that says it, whose button tries again.
   let pressed = 0;
-  const drawn = mounted<[object], Drawn>(PAGE, "TabFailed", { TAB_FAILED_TEXTS })({
+  const drawn = mounted<[object], Drawn>(PAGE, "TabFailed", { SPACE, TAB_FAILED_TEXTS })({
     theme: {},
     onAgain: () => pressed++,
   });

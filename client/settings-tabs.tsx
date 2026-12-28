@@ -28,19 +28,21 @@ type Focuses = { focus(how: { preventScroll: true }): void };
 /** What stands in the place of a tab that failed while it was drawn. */
 function TabFailed({ onAgain, theme }: { onAgain(): void; theme: PluginTheme }) {
   return (
-    <List
-      lines="paseo"
-      theme={theme}
-      rows={[
-        {
-          key: "failed",
-          lead: { tone: "danger" },
-          title: TAB_FAILED_TEXTS.title,
-          line: { text: TAB_FAILED_TEXTS.line },
-          action: { label: TAB_FAILED_TEXTS.again, onPress: onAgain },
-        },
-      ]}
-    />
+    <View style={{ marginBottom: SPACE.xl }}>
+      <List
+        lines="paseo"
+        theme={theme}
+        rows={[
+          {
+            key: "failed",
+            lead: { tone: "danger" },
+            title: TAB_FAILED_TEXTS.title,
+            line: { text: TAB_FAILED_TEXTS.line },
+            action: { label: TAB_FAILED_TEXTS.again, onPress: onAgain },
+          },
+        ]}
+      />
+    </View>
   );
 }
 
