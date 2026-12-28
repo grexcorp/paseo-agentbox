@@ -60,7 +60,8 @@ next process as it takes the file.
   in `test/queue-planner.test.ts`
 - "Q17: while another process has the queue, or nobody can say which one, no change goes through, of its settings neither,
   also when they are not valid", "Q17: the process that has the queue changes its settings also while the queue itself
-  can't be read" in `test/queue-calls.test.ts`
+  can't be read", "Q17: once it can be said who has the queue its settings can be changed again, without a press on Read
+  Again" in `test/queue-calls.test.ts`
 - "Q17: the settings' store is done only once its last write has ended, and changes nothing from then on" in
   `test/queue-settings.test.ts`
 - "Q16 to Q22 over random presses, chats, room, unknown answers, …" in `test/queue-planner.properties.test.ts`

@@ -226,6 +226,22 @@ test("Q17: while another process has the queue, or nobody can say which one, no 
     }
 });
 
+test("Q17: once it can be said who has the queue its settings can be changed again, without a press on Read Again", async (t) => {
+  let holder = "";
+  const s = await stage(t, {
+    first: ({ h }) => {
+      holder = join(h.dir, "data", "queue-holders", "00000000-0000-4000-8000-0000000000aa");
+      mkdirSync(dirname(holder), { mode: 0o700 });
+      writeFileSync(holder, holderOf(process.pid)!, { mode: 0o600 });
+      chmodSync(holder, 0o644);
+    },
+  });
+  assert.deepEqual(await s.set(SETTINGS.chats), { is: "unreadable" });
+  rmSync(holder);
+  assert.deepEqual(await s.set(SETTINGS.chats), { is: "done" });
+  assert.deepEqual(await s.change(STEPS.add), { is: "done" });
+});
+
 test("Q17: the process that has the queue changes its settings also while the queue itself can't be read", async (t) => {
   const s = await stage(t, { first: ({ h }) => chmodSync(join(h.dir, "data", "queue", "queue.json"), 0o644) });
   assert.equal((await s.read()).cause?.why, "unreadable");

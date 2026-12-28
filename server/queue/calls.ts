@@ -123,6 +123,8 @@ export class QueueCalls {
     const { planner } = this.#deps;
     const { settings } = await planner.status();
     // Two processes of the plugin run while Paseo loads it again: only the one that has the queue changes anything.
+    // Where it couldn't be found out it is asked once more, as this press may be the only way on that is offered.
+    if (planner.without === "unreadable") await planner.readAgain();
     const { without } = planner;
     if (without !== null) return { is: without };
     if (settings.is === "unread") return { is: "unreadable" };
