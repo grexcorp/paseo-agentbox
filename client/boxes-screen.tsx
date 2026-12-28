@@ -112,7 +112,7 @@ import {
   StatusPill,
   type Fact,
 } from "./visuals";
-import { Field, grow } from "./words";
+import { Field, grow, Words } from "./words";
 
 /**
  * The Boxes tab: each project of this host with its box (found by the project's folder name), a row each with what it
@@ -764,10 +764,20 @@ function OtherDevicesModal({
   const copy = useCopy();
   const dialog = otherDevicesDialog(title, ports);
   const { copied, notCopied } = BOX_TEXTS.servers.otherDevices;
+  const facts = dialog.facts.map(({ label, value, command }) => ({
+    label,
+    value: command ? (
+      <Words theme={theme} size="code" line="code" selectable style={{ flexShrink: 1, color: theme.colors.foreground }}>
+        {value}
+      </Words>
+    ) : (
+      value
+    ),
+  }));
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />
-      <DialogFacts facts={dialog.facts} theme={theme} />
+      <DialogFacts facts={facts} stacked={ports.length > 1} theme={theme} />
       <DialogButtons
         confirm={dialog.confirm}
         onConfirm={() => (close(), copy(dialog.command, copied, notCopied))}

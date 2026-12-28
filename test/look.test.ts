@@ -2827,7 +2827,7 @@ test("L28: a section being read shows its title and grey rows, each as high as a
   assert.deepEqual([blank.has("go"), blank.has("more"), blank.has("action")], [false, false, false]);
 });
 
-test("L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above its value where the window is a phone's, as no page around a dialog says so, and above a long list of names", () => {
+test("L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above its value where the window is a phone's, as no page around a dialog says so, and above a long list of names or commands for several addresses", () => {
   const facts = jsxIn(functionIn("client/visuals.tsx", "DialogFacts"), "Facts");
   assert.deepEqual(
     facts.map((f) => Object.fromEntries(f.attributes)),
@@ -2836,11 +2836,17 @@ test("L27: a dialog's facts are the lines of a More panel at the dialog's own ed
   assert.deepEqual(initializers(functionIn("client/visuals.tsx", "Facts"), "stacked").map(printed), [
     "narrow ?? phone",
   ]);
-  // Only a list of names is always stacked: beside its middle the label would stand out of sight.
+  // Only a list of names is always stacked, and commands once they cover several addresses: beside the middle of many
+  // lines the label would stand out of sight.
   const stacked = [...sourcesIn(["client"])].flatMap(([file, code]) =>
-    jsxIn(parseSource(file, code), "DialogFacts").some((f) => f.attributes.has("stacked")) ? [file] : [],
+    jsxIn(parseSource(file, code), "DialogFacts")
+      .filter((f) => f.attributes.has("stacked"))
+      .map((f) => [file, printed(f.node).match(/ stacked(?:=\{[^}]*\})?/)?.[0]]),
   );
-  assert.deepEqual(stacked, ["client/box-files-screen.tsx"]);
+  assert.deepEqual(stacked, [
+    ["client/box-files-screen.tsx", " stacked"],
+    ["client/boxes-screen.tsx", " stacked={ports.length > 1}"],
+  ]);
 });
 
 test("L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it", () => {

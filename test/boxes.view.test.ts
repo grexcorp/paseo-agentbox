@@ -101,6 +101,7 @@ import { memoryChoices, memoryDialog, withOwnMemory } from "../client/box-memory
 import { boxSettingsSchema, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
 import { linearOnLongList, underOnLongList } from "./linear-cost";
+import { drawnIn, mounted, type Drawn } from "./source-code";
 import { propertyOptions } from "./property";
 import {
   BOX_MODE_BACK_URL,
@@ -543,6 +544,46 @@ test("B49: the dialog for the box's other devices says what its command is for, 
     value(three, "To end it"),
     "tailscale serve --https=27500 off; tailscale serve --https=27100 off; tailscale serve --https=27101 off",
   );
+  // The screen draws these two in the code font.
+  for (const dialog of [one, three])
+    assert.deepEqual(
+      dialog.facts.filter(({ command }) => command).map(({ label }) => label),
+      ["Command", "To end it"],
+    );
+});
+
+test("L24: the dialog for the box's other devices draws its two commands at the code size, to select, word for word as they are run and copied, each under its label once they cover several addresses", () => {
+  const copied: string[] = [];
+  const draw = mounted<[object], Drawn>("client/boxes-screen.tsx", "OtherDevicesModal", {
+    ...{ BOX_TEXTS, otherDevicesDialog, useCopy: () => (text: string) => copied.push(text) },
+    // As `mounted` has it, with the text an element holds, which it leaves out.
+    element: (tag: string, props: object | null, ...held: unknown[]) => ({
+      tag,
+      props: { ...props, text: held.filter((child) => typeof child === "string").join("") },
+      children: held.flat(Infinity).filter((child) => typeof child === "object" && child !== null),
+    }),
+  });
+  for (const ports of [[27500], [27500, 27100]]) {
+    const drawn = draw({ title: "Web shop", ports, theme: { colors: {} }, close: () => undefined });
+    const [lines] = drawnIn(drawn, "DialogFacts");
+    const commands = (lines!.props.facts as Array<{ label: string; value: string | Drawn }>).flatMap(
+      ({ label, value }) => (typeof value === "string" ? [] : [{ label, tag: value.tag, ...value.props }]),
+    );
+    const dialog = otherDevicesDialog("Web shop", ports);
+    const end = dialog.facts.at(-1)!.value;
+    assert.deepEqual(
+      commands.map(({ label, tag, size, line, selectable, text }: Record<string, unknown>) => [
+        ...[label, tag, size, line, selectable, text],
+      ]),
+      [
+        ["Command", "Words", "code", "code", true, dialog.command],
+        ["To end it", "Words", "code", "code", true, end],
+      ],
+    );
+    assert.equal(lines!.props.stacked, ports.length > 1);
+    (drawnIn(drawn, "DialogButtons")[0]!.props.onConfirm as () => void)();
+    assert.equal(copied.pop(), dialog.command);
+  }
 });
 
 test("B197: a box with another number of previews than set says so in its opened row; one without a preview, or while the setting is not read, says nothing", () => {

@@ -634,6 +634,8 @@ literal of their own.
 - In `test/look.test.ts`: "L24: the text look check finds a weight, a font or another look of a text set by hand,
   however it is written", "L24: no screen sets a text's weight, font or look of its own: only the building blocks do,
   from Paseo's names"
+- in `test/boxes.view.test.ts`: "L24: the dialog for the box's other devices draws its two commands at the code size, to
+  select, word for word as they are run and copied, each under its label once they cover several addresses"
 
 ### L25
 
@@ -774,7 +776,8 @@ A step of the setup begins its title with a verb, and its quiet line never says 
 do.
 A dialog says what happens in at most two sentences; what more there is to know before the press (how long it takes,
 what stays, what goes) stands under them as facts (`DialogFacts`), each a label and a few words, on a phone the label
-above them; without one there is no line. A list of names, which may be long, is under its label everywhere and scrolls by itself (`DIALOG_NAMES`).
+above them; without one there is no line. A list of names, which may be long, is under its label everywhere and scrolls by itself (`DIALOG_NAMES`);
+commands that cover several addresses are under theirs everywhere too (B49).
 Its title ends with a question mark only where something is deleted (its button is the red one).
 The two are checked for every text of the Boxes tab and its setup, for the Overview's own and for the Claude accounts tab,
 the first also for that tab's row on the Overview, for the workspace panel and for the Agent Vault tab, and a row's for
@@ -804,7 +807,8 @@ the Resources screen and for what the Messages tab says under its switch; a tab 
 - In `test/look.test.ts`: "L27: a row of the Agent Vault tab is short: its name has at most 40 characters, its quiet
   line at most 80; one thought stands without its full stop, two sentences each with it", "L27: a dialog's facts are the
   lines of a More panel at the dialog's own edge, the label above
-  its value where the window is a phone's, as no page around a dialog says so, and above a long list of names"
+  its value where the window is a phone's, as no page around a dialog says so, and above a long list of names
+  or commands for several addresses"
 
 ### L28
 

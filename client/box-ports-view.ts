@@ -48,12 +48,19 @@ export const previewFacts = (addresses: readonly string[], base: PreviewBase, as
 export const tailnetPorts = (addresses: readonly string[], base: PreviewBase): number[] =>
   overTailscale(base) ? addresses.flatMap((address) => portOf(address, base) ?? []) : [];
 
+/** A line of that dialog; `command` where its value is one to run, drawn as such, word for word as it is copied (L24). */
+interface OtherDevicesFact {
+  label: string;
+  value: string;
+  command?: true;
+}
+
 /** The dialog with the command that opens a box's preview to the other devices in the tailnet. */
 export interface OtherDevicesDialog {
   title: string;
   text: string;
   /** The command, where it is run, who can open the preview then, how long, and what ends it. */
-  facts: Array<{ label: string; value: string }>;
+  facts: OtherDevicesFact[];
   confirm: string;
   /** What the confirm copies; the plugin runs it nowhere. */
   command: string;
@@ -67,10 +74,10 @@ export function otherDevicesDialog(title: string, ports: readonly number[]): Oth
     title: D.title(title),
     text: D.what,
     facts: [
-      { label: D.command, value: command },
+      { label: D.command, value: command, command: true },
       ...D.facts,
       // Not `&&`: ending one that was never served fails, and those after it have to end all the same.
-      { label: D.end, value: ports.map(D.off).join("; ") },
+      { label: D.end, value: ports.map(D.off).join("; "), command: true },
     ],
     confirm: D.confirm,
     command,
