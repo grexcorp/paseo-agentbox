@@ -206,7 +206,8 @@ one whose token ends within 7 days. The account you put first, for all or for a 
 - **Every switch is visible:** as a notification that opens the agent (when the agent couldn't be opened again or told to go on,
   it says so and what to do), and in *Recent switches* on the tab (the
   last five; 100 are kept): when, the agent's project (without one, the start of the agent's ID), from which account to
-  which, what was wrong with the first where that was no limit, and whether the agent could be told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
+  which, what was wrong with the first where that was no limit, and whether the agent could be told to go on. A move a waiting agent makes as it goes on is one too; where it
+  goes on with the account it stopped on, only when its project's account was full or refused. A move whose going on a change stopped
   (a settings change, a message to the agent, closing or archiving it, the plugin's stop) is only in *Recent switches*: no
   notification says it goes on, and the plugin's log says what stopped it. Closing or archiving an agent takes its
   move off. No text of the agent is kept.

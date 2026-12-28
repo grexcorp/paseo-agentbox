@@ -874,8 +874,12 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           // Its move is kept, with its model, so its open after the reload gets the account named here.
           if (made && !(await step("resume: move", move(decision, waiting.projectId, made)))) continue;
           const outcome = await step("resume: go on", goOn(paseo, decision));
-          // The move holds whatever came of it, so it is in the switch log, with whether the agent was told.
-          if (made) {
+          // Named with why it doesn't go on there: the account at its limit, or refused. Else it was only left lately.
+          const without = made && (made.failed || made.until > made.at) ? made : null;
+          // The move holds whatever came of it, so it is in the switch log, with whether the agent was told. Where the
+          // account it doesn't go on with was only left lately, the agent leaves the one it stopped on, or none.
+          const left = without?.from ?? waiting.from;
+          if (made && left !== account) {
             const continued = outcome.kind === "done";
             await step(
               "resume: record the move",
@@ -883,7 +887,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
                 at: made.at,
                 agentId,
                 projectName: waiting.projectName,
-                from: made.from,
+                from: left,
                 to: account,
                 reason: "limit",
                 ...(made.failed ? { failed: made.failed } : {}),
@@ -904,8 +908,6 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             );
             continue;
           }
-          // Named with why it doesn't go on there: the account at its limit, or refused. Else it was only left lately.
-          const without = made && (made.failed || made.until > made.at) ? made : null;
           if (outcome.kind === "failed") {
             await step("resume: off the waiting list", leave(decision));
             log(

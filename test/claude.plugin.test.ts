@@ -762,10 +762,10 @@ test("with the timed checks off, an account checked long ago is checked again be
 /** How often the gateway was asked for `name` since `gateway.seen` was emptied. */
 const askedOf = (name: string) => gateway.seen.filter((s) => s.path.includes(`/account/${name}/`)).length;
 
-/** An answer at the 5-hour limit whose reset comes `minutes` after `at`. */
+/** An answer at the 5-hour limit whose reset comes `minutes` after `at`, less the part of a second a reset can't name. */
 function fullFor(minutes: number, at: number) {
   const answer = usage(1, 0.3, 429, at);
-  answer.headers!["anthropic-ratelimit-unified-5h-reset"] = String(Math.round((at + minutes * MINUTE) / 1000));
+  answer.headers!["anthropic-ratelimit-unified-5h-reset"] = String(Math.floor((at + minutes * MINUTE) / 1000));
   return answer;
 }
 
@@ -3437,6 +3437,50 @@ test("C5: a waiting agent does not go on within 30 minutes on the account it was
   const waiting = (await h.rpc("agentbox.claude.status", {})).waiting.length;
   await run.stop();
   assert.deepEqual({ waiting }, { waiting: 1 }, logs.join("\n"));
+});
+
+test("C5: Recent switches never says that a waiting agent left an account it wasn't on and that has room", async () => {
+  for (const [how, b, goesOnWith] of [
+    ["the one it stopped on has room again", usage(0.1, 0.1), "b"],
+    ["another one has more room", usage(0.9, 0.1), "c"],
+  ] as const) {
+    const run = start({ autoSwitch: true, accounts: THREE });
+    const { h } = run;
+    gateway.answers = { a: usage(0.1, 0.1), b: usage(0.1, 0.1), c: usage(1, 0.6, 429, wallOf(run)) };
+    await h.rpc("agentbox.claude.check", {});
+    await h.runHook("agent.open.before", { request: claudeOpen() });
+    gateway.answers.a = usage(1, 0.7, 429, wallOf(run));
+    await h.runHook("agent.turn.after", failedTurn());
+    await moveRecorded(h);
+    assert.deepEqual([await opensOn(h), await opensOn(h, "agent-2")], ["b", "b"], how);
+    run.clock.advance(10 * MINUTE);
+    gateway.answers.b = usage(1, 0.9, 429, wallOf(run));
+    gateway.answers.a = usage(0.1, 0.1, 200, wallOf(run));
+    await h.rpc("agentbox.claude.check", {});
+    await h.runHook("agent.turn.after", failedTurn());
+    // The project goes back to a, which agent-1 left 10 minutes ago, so it doesn't go on there.
+    await h.runHook("agent.turn.after", failedTurn("agent-2"));
+    await moveRecorded(h, 2);
+    const sent = h.sent.length;
+    run.clock.advance(2 * MINUTE);
+    gateway.answers.b = b;
+    if (goesOnWith === "c") gateway.answers.c = usage(0.1, 0.1);
+    await h.rpc("agentbox.claude.check", {});
+    await until(
+      async () => h.sent.length > sent && (await h.rpc("agentbox.claude.status", {})).waiting.length === 0,
+      `${how}: it goes on`,
+    );
+    const { switches } = await h.rpc("agentbox.claude.status", {});
+    const got = await opensOn(h);
+    await run.stop();
+    const own = switches.filter((s: { agentId: string }) => s.agentId === "agent-1");
+    assert.equal(got, goesOnWith, how);
+    assert.deepEqual(
+      own.map((s: { from: string; to: string }) => [s.from, s.to]),
+      [...(goesOnWith === "c" ? [["b", "c"]] : []), ["a", "b"]],
+      how,
+    );
+  }
 });
 
 test("with switching off, an agent still on the account its project left is told to open again, not to choose an account", async () => {

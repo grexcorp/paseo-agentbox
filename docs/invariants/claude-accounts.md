@@ -96,7 +96,9 @@ makes gives it its project's account within the 30 minutes, and so does a choice
 that gives its project another first account, or that ends the move of its project or its own (`applySaved`), and the button
 that sends the project back. The account it stopped on is none it was moved off: where it was opened there again within
 those 30 minutes, it goes on there as soon as that one has room.
-One move is off an account that is not at its limit: a waiting agent's off one that is refused (C7).
+Two moves are off an account that is not at its limit, both a waiting agent's: off one that is refused (C7), and off its
+project's one while that is an account it was moved off in the last 30 minutes. The second is no switch away from there:
+*Recent switches* names the account the agent stopped on, or has no line where it goes on with that one.
 Before that is decided, and before an agent opens with its account at its limit, also one the open's own check just
 found, each other account it may get whose last check is
 over nine minutes old is checked, general and with its model.
