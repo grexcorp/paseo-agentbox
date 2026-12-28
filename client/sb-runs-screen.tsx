@@ -98,7 +98,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
       <View style={{ marginBottom: SPACE.xl }}>
         <AttentionCard theme={theme} lines="strong">
           <Notice text={RUNS_TEXTS.unreadSettings} theme={theme} />
-          <View style={{ flexDirection: "row", paddingHorizontal: SPACE.l, paddingBottom: SPACE.m }}>
+          <View style={{ flexDirection: "row", paddingHorizontal: SPACE.l, paddingVertical: SPACE.m }}>
             <Button label={RUNS_TEXTS.reload} onPress={() => void settings.reload()} theme={theme} />
           </View>
         </AttentionCard>

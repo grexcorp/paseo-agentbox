@@ -232,6 +232,11 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      long (`ROW`).
    - **Lists:** a `Section` with a `List`, all rows alike: a mark, a name, one quiet line under it and at the right at
      most one pill and one small button, or a switch whose word stands once over their column, never under the text.
+   - **Tabs** of the settings page are the plugin's own bar (`client/settings-tabs.tsx`, L30): all in sight at any width,
+     breaking into lines where they don't fit one.
+   - **Paseo's rows** (`SettingsRow`, `SettingsSelect`, `SettingsSwitch`, `SettingsInput`) come from
+     `client/paseo-rows.tsx`, never from Paseo directly, and stand in the plugin's own card and section: only so each has
+     its 16 of padding wherever Paseo puts the page (L29).
    - **Cards** hold rows of one kind, never only a button, nor only an explanation: that opens from the info sign after
      a section's title. The lines in a card are never stronger than its edge (L7).
    - **Steps** of a setup say what to do, not what was checked: the title is a verb and a thing, the quiet line one
@@ -242,7 +247,7 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    - **Buttons:** small in a row and in what it opens, normal in a dialog and a form; those under one another are as
      wide as the widest. Grey, but for the one thing to do next (the accent) and the button that confirms a deletion
      (red). Only icons (`IconButton`) where a line has several that move it, as in an order (`PlaceList`): up, down and
-     out, never dragging alone, so it works by touch, by keyboard and read aloud. Paseo's `SettingsAction` stands only in a card without a button of the plugin's own (L13).
+     out, never dragging alone, so it works by touch, by keyboard and read aloud. Paseo's `SettingsAction` stands nowhere (L13).
    - **Pills** only where there is something to say: what is fine has none. Each is a tint of its colour without an edge,
      22 high (L17).
    - **What a press hits** is at least 44 high touch-sized and 24 pointer-sized (`TARGET`), as padding of its own, never a

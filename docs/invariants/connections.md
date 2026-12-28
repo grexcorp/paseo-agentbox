@@ -282,7 +282,7 @@ What the thing reaches takes the width the others leave, at least 200 px and at 
 A name is never cut: it breaks into lines (L9, L26), and every line of the list is as high as what points at it needs, a
 finger or a mouse, at any width (`usePressHeight`, L13).
 Every line and every jump that leads to Connections opens the page, never a tab: `openTab` (`client/nav.tsx`) opens the
-page for its ID, whatever screen asks.
+page for its ID, whatever screen asks (every other ID opens its tab, L30).
 
 **Test:**
 
