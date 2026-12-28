@@ -243,6 +243,10 @@ Paseo does not remove it when you uninstall the plugin.
 - `switchboard/fingerprint` (mode 600): a SHA-256 hash of the secret and the token hash, so a set whose change was
   cut off between its files is refused rather than used. A link, a file or folder of another user, one other users
   can open and a value that is not 64 hex digits are refused too.
+- `switchboard/hosts.json` (mode 600): the hosts paired with this one, each with a private key made for that pairing
+  alone, the other host's public key, its ID, name and address and the service that leads to it. A private key never
+  leaves this file. No screen pairs hosts yet, so the file is not there. A file that cannot be read is left as it is,
+  and only messages between hosts stay off (invariant SH2): delete it to pair again.
 - `switchboard/threads.json` (mode 600): the Switchboard part's own count of each thread's replies and whether it is
   done, so a thread record an agent puts back counts for no more than the part last counted; no text. While it
   cannot be read, messages stay off (invariant SN4).
@@ -251,7 +255,8 @@ Paseo does not remove it when you uninstall the plugin.
   and messages and schedules set by agents stay off until the keys are made anew; while the job is this plugin's,
   messages are on and a listen address and port are set, scheduled runs are not tidied up either. To fix it, delete the
   `switchboard/` folder; the next start makes a new secret. Badges, thread records and the marks of schedules set by
-  agents made with the old secret then no longer verify, and a service token set before has to be set again.
+  agents made with the old secret then no longer verify, a service token set before has to be set again, and paired
+  hosts have to be paired again.
 
 **Who can read the credentials.** The files belong to the daemon user, and every process of that user on the host can
 read them ([what runs there](limits.md#boxes-what-paseo-runs-on-the-host)); a box does not mount them. To keep them out

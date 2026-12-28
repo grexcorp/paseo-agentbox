@@ -73,6 +73,18 @@ export const threadStateError = {
   full: () => new PluginError("THREADS_FULL", "the part counts as many threads as it can hold"),
 };
 
+/**
+ * The refusals of the paired hosts' keys (`host-keys.ts`) and letters (`host-letters.ts`). Their messages are fixed
+ * words: no key, name, address or text.
+ */
+export const hostError = {
+  full: () => new PluginError("HOSTS_FULL", "as many hosts are paired or offered as the part can hold"),
+  alreadyPaired: () => new PluginError("HOST_ALREADY_PAIRED", "the host is paired already"),
+  offerGone: () => new PluginError("HOST_OFFER_GONE", "the pairing's offer ran out or is not known here"),
+  notPaired: () => new PluginError("HOST_NOT_PAIRED", "the host is not paired any more"),
+  notSendable: () => new PluginError("LETTER_NOT_SENDABLE", "a field to send to a paired host is not allowed"),
+};
+
 /** The part's own log lines, of no stage. */
 export const partText = {
   /**
@@ -840,7 +852,7 @@ export const SCHEDULE_NAME_LIMIT = 80;
 const TITLE_LIMIT = 200;
 
 /** The longest subject in a message agent's title, in characters (Unicode code points), `…` included. */
-const SUBJECT_LIMIT = 60;
+export const SUBJECT_LIMIT = 60;
 
 /**
  * A message's subject as its agent's title shows it (Switchboard's GLOSSARY "Subject"): one line with single

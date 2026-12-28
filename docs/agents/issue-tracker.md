@@ -36,6 +36,7 @@ project folder's `.scratch/` (scripts/open-tickets.ts).
 | PN | `.scratch/paseo-nativ/` | |
 | R16 | `.scratch/retro-2026-12-16/` | |
 | R | `.scratch/retro-2026-12-18/` | |
+| MH | `.scratch/messages-between-hosts/` | |
 
 ## Order and parallel work
 
