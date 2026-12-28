@@ -1,0 +1,214 @@
+// The stage of the tests of a start (`server/queue/start.ts`): the fake Paseo host with what it keeps of creates and
+// sends (`paseo-receipts.ts`), the queue's file, and one process of the plugin at a time between them. A test says
+// what becomes of a call to Paseo or of a write (`fates`): answered, answered too late, never, with an error though it
+// was done, or cut off by the end of the process. Each process has a clock of its own, moved on only while its newest
+// call has no answer, to the time limit it waits for: so no real time passes and a process that ended does nothing more.
+import assert from "node:assert/strict";
+import { Deadline } from "../server/deadline";
+import type { Order } from "../server/queue/format";
+import type { SeenStep, StartStep, Step } from "../server/queue/rules";
+import { QueueStarter, taskText, type Settled } from "../server/queue/start";
+import type { QueueStore } from "../server/queue/store";
+import type { PaseoCalls } from "../server/stop";
+import { createHost } from "./fake-host";
+import { manualClock } from "./manual-clock";
+import { again, disk, next, ORDER, queueOf, ROOM } from "./queue-fixtures";
+
+/**
+ * What becomes of a call: Paseo does it and answers (`comes`), after the time limit (`late`), never (`lost`) or with an
+ * error (`breaks`), or does nothing and never answers (`deaf`), or the process ends before it or right after it.
+ */
+export const FATES = ["comes", "late", "lost", "breaks", "deaf", "cutBefore", "cutAfter"] as const;
+export type Fate = (typeof FATES)[number];
+
+const never = <T>() => new Promise<T>(() => undefined);
+const turn = () => new Promise<"turn">((resolve) => setImmediate(() => resolve("turn")));
+/** The turns after which a call the fake answers has been answered: it waits for nothing outside the process. */
+const ANSWERED = 3;
+
+export const ELSEWHERE = { projectId: "prj_2", name: "B", rootPath: "/srv/project-b" };
+
+export function stage() {
+  const host = createHost();
+  host.projects.set(ORDER.projectId, { projectId: ORDER.projectId, name: "A", rootPath: ORDER.folder });
+  const on = disk();
+  /** The fates of the calls to come, in order; then every one is answered. */
+  const fates: Fate[] = [];
+  /** The calls asked for since `calls` was emptied. */
+  const calls: string[] = [];
+  /** Answers that came too late, given to who asked once the time limit has passed. */
+  let tooLate: (() => void)[] = [];
+  let cutOff = () => {};
+
+  /** A process of the plugin, on what the one before left. */
+  function open() {
+    const { clock, advance, dueIn } = manualClock();
+    /** Whether its newest call has been answered. */
+    let answered = true;
+    const wired = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
+      calls.push(name);
+      const fate = fates.shift() ?? "comes";
+      if (fate === "cutBefore") return (cutOff(), never<T>());
+      answered = false;
+      if (fate === "deaf") return never<T>();
+      // An answer that is an error counts like any other here: it is lost or comes late as one.
+      const done = await work().then(
+        (value) => () => value,
+        (error: unknown) => () => {
+          throw error;
+        },
+      );
+      if (fate === "cutAfter") return (cutOff(), never<T>());
+      if (fate === "lost") return never<T>();
+      if (fate === "late") await new Promise<void>((resolve) => tooLate.push(resolve));
+      answered = true;
+      if (fate === "breaks") throw new Error("Daemon client closed");
+      return done();
+    };
+    const paseo = host.paseo as unknown as PaseoCalls;
+    const agents = {
+      create: (options: Parameters<PaseoCalls["agents"]["create"]>[0]) =>
+        wired("create", () => paseo.agents.create(options)),
+      ref: (id: string) => {
+        const agent = paseo.agents.ref(id);
+        return {
+          refresh: () => wired("refresh", () => agent.refresh()),
+          send: (...args: Parameters<typeof agent.send>) => wired("send", () => agent.send(...args)),
+          archive: () => wired("archive", () => agent.archive()),
+          timeline: {
+            refetch: (...args: Parameters<typeof agent.timeline.refetch>) =>
+              wired("history", () => agent.timeline.refetch(...args)),
+          },
+        };
+      },
+    } as unknown as PaseoCalls["agents"];
+    const store = on.open();
+    const starter = new QueueStarter({
+      store,
+      paseo: () => ({ agents }),
+      time: { deadline: (ms) => Deadline.start(ms, clock) },
+    });
+    return {
+      store,
+      starter,
+      clock,
+      /** Moves the clock to the next time limit once the newest call has gone without an answer. */
+      async wait(): Promise<void> {
+        for (let i = 0; i < ANSWERED; i++) {
+          await turn();
+          if (answered) return;
+        }
+        const due = dueIn();
+        if (due.length === 0) return;
+        advance(Math.max(0, Math.min(...due)));
+        for (const give of tooLate.splice(0)) give();
+      },
+    };
+  }
+  let running = open();
+
+  /** `work` to its end, or null when the process ended in it: then a new one runs. */
+  async function run<T>(
+    work: (process: { store: QueueStore; starter: QueueStarter }) => Promise<T>,
+  ): Promise<T | null> {
+    const process = running;
+    const cut = new Promise<null>((resolve) => (cutOff = on.cut = () => resolve(null)));
+    let ended = false;
+    const end = Promise.race([work(process), cut]).finally(() => (ended = true));
+    end.catch(() => undefined);
+    while (!ended) await process.wait();
+    const answer = await end;
+    if (answer === null) restart();
+    fates.length = 0;
+    on.fates.length = 0;
+    return answer;
+  }
+  function restart(): void {
+    tooLate = [];
+    running = open();
+  }
+
+  return {
+    host,
+    on,
+    fates,
+    calls,
+    run,
+    restart,
+    /** The time of the running process, in ms since it began. */
+    now: () => running.clock.now(),
+    queue: () => queueOf(running.store),
+    /** The one entry between its reservation and a known start, else the newest one. */
+    async entry() {
+      const { entries } = await queueOf(running.store);
+      return entries.find((e) => e.state === "starting" || e.state === "notStarted") ?? entries.at(-1);
+    },
+    change: (step: Step) =>
+      run(async ({ store }) => {
+        const { revision } = await queueOf(store);
+        return store.change(revision, step);
+      }),
+    /** The queue can be saved again and nothing holds it: after a write that failed, a start waits for one that lands. */
+    async saves(): Promise<void> {
+      for (const paused of [true, false]) assert.equal((await this.change({ do: "pause", paused }))?.is, "saved");
+    },
+    /** Starts by `step` and waits for what it came to; null when the process ended, `refused` when it did not begin. */
+    start: (step: StartStep) =>
+      run(async ({ store, starter }): Promise<Settled | "refused"> => {
+        const { revision } = await queueOf(store);
+        const made = await starter.start(revision, step, () => ROOM);
+        return made.is === "begun" ? made.settled : "refused";
+      }),
+    settle: () => run(({ starter }) => starter.settle().then((settled) => settled ?? "nothing")),
+    skip: (number: number) =>
+      run(async ({ store, starter }) => {
+        const { revision } = await queueOf(store);
+        const { made, tidied } = await starter.skip(revision, number, "stay");
+        return { made, tidied: await tidied };
+      }),
+  };
+}
+
+export type Stage = ReturnType<typeof stage>;
+
+/** The chats made for the entry titled `title` in its own project, archived ones too. */
+export const chatsOf = ({ host }: Stage, title: string, projectId: string = ORDER.projectId): string[] =>
+  [...host.agents.values()]
+    .filter((a) => a.title === title && host.workspaces.get(a.workspaceId ?? "")?.projectId === projectId)
+    .map((a) => a.id);
+
+/** How often the task `text` was given to any chat, delivered or still waiting at Paseo. */
+export function tasksOf({ host }: Stage, text: string): number {
+  const given = [...host.agents.values()].flatMap((a) => (a.timeline === "unreadable" ? [] : a.timeline));
+  const waits = host.receipts.waiting().filter((m) => m.text === taskText(text));
+  return given.filter(({ item }) => item.type === "user_message" && item.text === taskText(text)).length + waits.length;
+}
+
+/** Nothing is cut off or lost any more: looks, then *Try Again* as long as the entry needs it. How often that was. */
+export async function broughtHome(on: Stage, order: Order = ORDER): Promise<number> {
+  for (let presses = 0; presses < 5; presses++) {
+    await on.settle();
+    const entry = await on.entry();
+    assert.ok(entry !== undefined && entry.state !== "starting", "a look never leaves an entry at its start");
+    if (entry.state !== "notStarted") return presses;
+    await on.start(again(entry.number, order));
+  }
+  return assert.fail("five times Try Again, and still no chat with its task");
+}
+
+/** The step a start or a look came to, for an assertion. */
+export const outcomeOf = (settled: Settled | "refused" | "nothing" | null): string => {
+  if (settled === null || typeof settled === "string") return settled ?? "cut off";
+  const { step }: { step: SeenStep } = settled;
+  return step.do === "notStarted" ? step.outcome : step.do;
+};
+
+/** A stage with one entry waiting, titled `A`. */
+export async function oneWaiting(): Promise<Stage> {
+  const on = stage();
+  const made = await on.change({ do: "add", title: "A", text: "Build A.", waits: "none" });
+  assert.equal(made?.is, "saved");
+  return on;
+}
+
+export { again, next, ORDER };
