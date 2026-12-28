@@ -60,6 +60,8 @@ export interface Facts {
   held: Held | null;
   /** Paseo's projects, null while it did not say. */
   projects: readonly Project[] | null;
+  /** What it said of them before the planner went quiet, for their names alone; null once it was asked anew. */
+  projectsBefore: readonly Project[] | null;
   /** Whether an address of the Claude gateway is set, null while not known. */
   gateway: boolean | null;
   chats: ReadonlyMap<string, ChatFact>;
@@ -237,7 +239,7 @@ function reasonOf(facts: Facts, queue: Queue, entry: WaitingEntry, cause: Cause 
   if (starting !== undefined) return { why: "starting", number: starting.number };
   const hidden = unseen(queue, facts.chats);
   if (hidden !== null) return { why: "chatUnknown", number: hidden };
-  if (facts.projects === null) return { why: "projectUnknown" };
+  if ((facts.projects ?? facts.projectsBefore) === null) return { why: "projectUnknown" };
   if (measured !== null)
     for (const hold of whatHolds(queue, false, answersOf(measured, "room"))) {
       const reason = "answer" in hold ? holdReason(facts, hold) : null;
@@ -296,7 +298,8 @@ function entryStatus(facts: Facts, queue: Queue, entry: Entry, cause: Cause | nu
 
 /** All the tab shows, of `facts`; `label` names a Claude account for a reader. */
 export function queueStatus(facts: Facts, label: (account: string) => string): QueueStatus {
-  const { here, settings, held, projects, gateway, measured, now } = facts;
+  const { here, settings, held, gateway, measured, now } = facts;
+  const projects = facts.projects ?? facts.projectsBefore;
   const values = settings.is === "read" ? settings.values : null;
   const queue = held?.is === "read" ? held.queue : null;
   const cause = here === "here" ? causeOf(facts) : null;

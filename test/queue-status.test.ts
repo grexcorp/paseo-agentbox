@@ -44,6 +44,7 @@ const facts = (over: Partial<Facts> = {}): Facts => ({
   settings: settings(),
   held: held(queue(add("a"))),
   projects: [{ id: projectId, name: "Alpha", folder: ORDER.folder }],
+  projectsBefore: null,
   gateway: true,
   chats: new Map(),
   measured: ROOM,

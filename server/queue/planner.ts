@@ -135,6 +135,8 @@ export class QueuePlanner {
   #projects: Project[] | null = null;
   #measured: Measured | null = null;
   /** The setup's newest answer where it was asked alone. */
+  /** What Paseo said of them last, for their names alone, once it is no longer asked (`#quiet`). */
+  #projectsBefore: Project[] | null = null;
   #setup: Facts["setup"] = null;
   readonly #chats = new Map<string, ChatFact>();
   /** The chats seen since this process began: one stopped before that was interrupted. */
@@ -457,7 +459,8 @@ export class QueuePlanner {
   /** Nothing is to be looked at until something happens, and nothing stands still. */
   #quiet(): void {
     this.#stood = null;
-    // Nobody asks for them any more, so what Paseo said last may be long over.
+    // Nobody asks for them any more, so what Paseo said last may be long over: it gives a name, and decides nothing.
+    this.#projectsBefore = this.#projects ?? this.#projectsBefore;
     this.#projects = null;
     this.#noBeat();
   }
@@ -666,6 +669,7 @@ export class QueuePlanner {
     try {
       const time = this.#deps.lifetime.deadline(ASK_MS, this.#life.signal);
       return await time.waitOnce(ask, { reject: () => new Error("no answer in time") });
+    this.#projectsBefore = null;
     } catch (error) {
       if (!this.#life.begun) this.#deps.log(logLine`queue: ${outside(what)} could not be read: ${failure(error)}`);
       return null;
@@ -687,6 +691,7 @@ export class QueuePlanner {
       now: this.#now(),
     };
   }
+      projectsBefore: this.#projectsBefore,
 
   #status(): QueueStatus {
     return queueStatus(this.#facts(), (account) => this.#deps.accounts.label(account));

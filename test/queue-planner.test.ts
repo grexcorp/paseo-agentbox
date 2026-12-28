@@ -159,6 +159,36 @@ test("Q19: an emptied queue no longer tells what Paseo said of its projects befo
   assert.deepEqual([looked.cause, looked.project?.name], [null, "Alpha"]);
 });
 
+test("Q19: a queue that goes quiet keeps its project's name and says of nothing that it isn't known, until Paseo doesn't answer", async () => {
+  const quiet: [string, (on: Stage) => Promise<unknown>, string][] = [
+    ["turned off", (on) => on.set({ on: false }), "off"],
+    ["the only entry deleted", (on) => on.press({ do: "remove", number: 1 }), "running"],
+  ];
+  for (const [what, quiets, state] of quiet) {
+    const on = stage();
+    await on.quiet();
+    // It is measured, and nothing starts.
+    on.world.memory = { free: GB, all: 20 * GB };
+    await on.add("a");
+    await on.passes(BEAT_MS);
+    const seen = async () => {
+      const { state, project, allKnown } = await on.status();
+      return [state, project?.name, allKnown];
+    };
+    assert.deepEqual(await seen(), ["running", "Alpha", true], what);
+    await quiets(on);
+    await on.passes(BEAT_MS);
+    assert.deepEqual([await seen(), on.process.pending()], [[state, "Alpha", true], 0], what);
+    // Once more, as by another change of the settings.
+    await on.set({ chats: 4 });
+    assert.deepEqual(await seen(), [state, "Alpha", true], what);
+    // What Paseo doesn't say when it is asked is not known.
+    on.host.fail["projects.list"] = true;
+    await on.run((planner) => planner.look());
+    assert.deepEqual(await seen(), [state, null, false], what);
+  }
+});
+
 test("Q19: what changes while the slow questions are asked holds the start: the settings, a pause, the host's memory", async () => {
   for (const what of ["off", "model", "pause", "memory"] as const) {
     const on = stage();
