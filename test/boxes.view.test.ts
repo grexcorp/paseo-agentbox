@@ -1726,17 +1726,25 @@ test("a change of a project that was not saved says so at its row in Boxes, what
   const unsaved = new Map([
     [`services:${shop!.id}`, { id: 4, said: "Could not save the assignment" }],
     [`account:${shop!.id}`, { id: 5, said: "The account is gone." }],
+    [`messages:${shop!.id}`, { id: 7, said: "This route isn't set any more" }],
+    [`schedules:${shop!.id}`, { id: 8, said: "The schedule couldn't be deleted." }],
   ]);
   const texts = [
     "Its services weren't changed. Could not save the assignment.",
     "Its Claude account wasn't changed. The account is gone.",
+    "Its messages weren't changed. This route isn't set any more.",
+    "Its schedules set by agents weren't changed. The schedule couldn't be deleted.",
   ];
+  const parts = ["services", "account", "messages", "schedules"] as const;
   for (const known of [answer([box("web-shop")]), answer([]), READING, FAILED]) {
     const view = boxesView(PROJECTS, known, tab({ unsaved }));
     const { notices } = row(view, shop!.title);
-    assert.deepEqual(notices.map((n) => n.text).slice(0, 2), texts);
+    assert.deepEqual(notices.map((n) => n.text).slice(0, parts.length), texts);
     // In the sheet each stands at the row it is about.
-    assert.deepEqual([noticesOf(notices, "services")[0]?.text, noticesOf(notices, "account")[0]?.text], texts);
+    assert.deepEqual(
+      parts.map((part) => noticesOf(notices, part)[0]?.text),
+      texts,
+    );
     for (const other of view.projects.slice(1)) assert.deepEqual(other.notices, []);
     const closed = boxesView(PROJECTS, known, tab({ unsaved, dismissed: new Set([notices[0]!.key]) }));
     assert.deepEqual(row(closed, shop!.title).notices[0]!.text, texts[1]);

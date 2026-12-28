@@ -187,7 +187,7 @@ export interface RowNotice {
   tone: "warning" | "danger";
   text: string;
   /** What of the project it is about, where that is not its box. */
-  of?: "services" | "account";
+  of?: ProjectPart;
 }
 
 /** What a press on a button of a row does: sends a request, opens a preview, opens a dialog, or reads the groups again. */
@@ -480,11 +480,12 @@ function activityOf(
   return { busy: null, notices: notices.filter((n) => !tab.dismissed.has(n.key)), error, force };
 }
 
-/** Of what of a project a change that was not saved is told at its row, also after its sheet was closed. */
-const UNSAVED_PARTS = ["services", "account"] as const;
+/** What of a project is written on its own, and said at its row when it was not saved, also after its sheet was closed. */
+export const PROJECT_PARTS = ["services", "account", "messages", "schedules"] as const;
+export type ProjectPart = (typeof PROJECT_PARTS)[number];
 
 function unsavedOf(projectId: string, { unsaved, dismissed }: TabState): RowNotice[] {
-  return UNSAVED_PARTS.flatMap((of): RowNotice[] => {
+  return PROJECT_PARTS.flatMap((of): RowNotice[] => {
     const held = unsaved.get(`${of}:${projectId}`);
     const key = `unsaved:${of}:${projectId}:${held?.id}`;
     if (held === undefined || dismissed.has(key)) return [];

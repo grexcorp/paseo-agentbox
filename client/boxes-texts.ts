@@ -562,6 +562,8 @@ export const BOX_TEXTS = {
   unsaved: {
     services: (said: string) => `Its services weren't changed. ${asSentence(said)}`,
     account: (said: string) => `Its Claude account wasn't changed. ${asSentence(said)}`,
+    messages: (said: string) => `Its messages weren't changed. ${asSentence(said)}`,
+    schedules: (said: string) => `Its schedules set by agents weren't changed. ${asSentence(said)}`,
   },
   noServices: "No services",
   servicesFailed: (message: string) => `Can't ask the plugin for the services: ${message}`,

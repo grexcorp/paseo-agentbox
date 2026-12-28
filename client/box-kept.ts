@@ -1,16 +1,13 @@
 import { useSyncExternalStore } from "react";
-import { NO_TAB_STATE, type TabState } from "./boxes-view";
+import { NO_TAB_STATE, type ProjectPart, type TabState } from "./boxes-view";
 import type { SetupSent } from "./setup-view";
 
 /*
  * What the app keeps of the boxes between answers beside the actions sent (client/box-list.ts): one store for the whole
  * app, as a project's sheet opens from several tabs. What became of a press in the sheet so stands at the project's row
- * in the Boxes tab, also when the sheet or its tab was closed before the answer came. So does every change of a project's
- * services or account, wherever it is made: each goes through `projectWrite`.
+ * in the Boxes tab, also when the sheet or its tab was closed before the answer came. So does every change of a part of a
+ * project (`ProjectPart`), wherever it is made: each goes through `projectWrite`.
  */
-
-/** What of a project is written on its own, and said at its row in Boxes when it was not saved. */
-export type ProjectPart = "services" | "account";
 
 export interface BoxKept {
   tab: Omit<TabState, "pending">;
