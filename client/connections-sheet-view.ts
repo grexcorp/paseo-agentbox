@@ -39,11 +39,11 @@ import { dayClock } from "./clock";
 import { asWritten, type PillWord } from "./ui-texts";
 
 /*
- * What a project's sheet "Change" shows and allows (client/connections-sheet.tsx), worked out without React: the
- * projects it may message, each a tick with its route's pill; its switch for schedules set by agents; behind Details
- * each route's agent, messages within the project, the limits and approvals for schedules set by agents, its agent
- * schedules and what its agents are told; and, while the project lacks the messages service, one sentence with Add the
- * Service. A project Paseo no longer lists shows only what is left of it, with Remove Its Settings. Nothing is offered
+ * What a project's sheet shows and allows of its messages (client/project-messages.tsx), worked out without React, for
+ * its two rows and what each says while closed. May message: the projects it may message and the project itself, each
+ * with a switch (`Tick`), its route's pill or why it doesn't work, and a set route's agent; what its agents are told;
+ * and, while the project lacks the messages service, one sentence with Add the Service. Schedules set by agents: their
+ * switch, the approvals, the limits and its agent schedules, and why the daemon takes none now. A project Paseo no longer lists shows only what is left of it, with Remove Its Settings. Nothing is offered
  * while the job is not here, with the one table's sentence (`phaseView`, the one source of where the job is). Names and fixed
  * words only: never an address, a port, a token or a value of the instructions.
  */
@@ -141,7 +141,7 @@ export function askedAbout(
     : { to: asked, title: T.askWithin, text: alone ? T.askWithinTextAlone : T.askWithinText, lost };
 }
 
-/** A route out behind Details: its agent and archive when done, editable while the route has one rule. */
+/** What the row of a route that is set opens: its agent and archive when done, editable while the route has one rule. */
 export interface RouteDetail {
   to: string;
   title: string;
@@ -585,7 +585,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
       ? sentence(ROUTE_WRITE_TEXTS.approvedFull)
       : (rulesProblem ?? (lists === null ? providersProblem : null));
 
-  // In the ticks' order, so Details names the routes as the list above does.
+  // In the ticks' order, as the rows that open them stand.
   const routes: RouteDetail[] = ticks
     .flatMap((t) => outTo.get(t.id) ?? [])
     .map((r) => {

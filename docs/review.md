@@ -153,22 +153,26 @@ Severity:
   For the snapshots of a box (B46): the daemon itself opens, writes or removes a file of a box or of a snapshot, the
   container has more than the box's own folders, a network or a right, a request reaches an argument in another form than a snapshot's id or a folder's name
   (`snapshotGroup`), a name of a file reaches a log line, a file is overwritten or removed that is in no snapshot, a project sees or restores another's, or they take more than the limit.
-  For the Connections page: it shows an address, a port, a token, a folder path, a credential file or the text of a
-  failed read (also in a project's sheet; its services, the Agent Vault tab's own editor, names the hosts and
-  ports of the services, and no other address), makes a request other than the box list and the two reads
+  For the Connections page (the project's sheet it opens is the one every tab opens: its rows Box and More are the
+  Boxes tab's own facts and actions, with the preview addresses, the box's last error and the project folder, and are
+  held by that tab's rules, B51, not by what follows): it shows an address, a port, a token, a folder path, a credential
+  file or the text of a
+  failed read (also in the other rows of a project's sheet; its services, the Agent Vault tab's own editor, names the
+  hosts and ports of the services, and no other address), makes a request other than the box list and the two reads
   of a route's state (`agentbox.sb.pair-notes` and `agentbox.sb.listener.status`, through
   client/sb-route-reads.ts), where the job is (`agentbox.sb.job.status`, through
   client/sb-job-reads.ts) and the sheet's (`agentbox.sb.lists`, `agentbox.sb.agent-schedules`,
   `agentbox.sb.instructions` and `agentbox.sb.agent-schedules.delete`,
-  through client/connections-sheet-reads.ts, and `agentbox.catalog`, through
-  client/service-list.ts), decides where the job of messages is other than by
+  through client/connections-sheet-reads.ts, `agentbox.catalog`, through
+  client/service-list.ts, and `agentbox.status` for the sheet's box, in client/project-sheet.tsx), decides where the job of messages is other than by
   `phaseView` (client/sb-phase.ts), changes anything but a project's
   routes, messages within it, its rules for schedules set by agents and what is left of one Paseo no longer lists
   through `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules` and
   `withoutProject`, its services through `addSingleService` and the Agent Vault tab's editor
   (`ProjectServicesEditor`) and its Claude account through `setProjectAccount`, offers a change of the messages document
   while the job is turned off, shows a route as on that the daemon refuses, removes a route with settings of its own without asking, deletes
-  anything but one agent schedule through `agentbox.sb.agent-schedules.delete`, or changes a box.
+  anything but one agent schedule through `agentbox.sb.agent-schedules.delete`, or changes a box other than from those
+  two rows.
   For the screens of the messages job (Scheduled runs, Messages, the threads screen and their
   tiles): one shows a prompt, a run's answer, a message, a reply, the service token or a badge (also
   behind More), offers or makes a change while the job is not this plugin's (MT6), decides where the

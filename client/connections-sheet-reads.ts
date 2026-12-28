@@ -15,17 +15,19 @@ import { known, latest, settled } from "./sb-route-reads";
 import { useServices } from "./services";
 
 /*
- * What a project's sheet on the Connections page needs beyond what the page reads, in one place, each one of the
+ * What a project's sheet, whichever screen opened it, reads for its messages, in one place, each one of the
  * plugin's own RPCs as it is: Paseo's lists (which projects Paseo lists and which have a root path, the providers
- * with their models and modes), read while the job is here so the page knows its removed projects and the sheet its
- * choices, and by the Agent Vault tab for its own; and, only while a sheet is open, the agent schedules, the project's
+ * with their models and modes), for its choices while one of its two rows of messages is open, also with the job turned
+ * off, and read too by the Connections page while the job is here and by the Agent Vault tab, for their removed
+ * projects; and, only while a sheet is open, the agent schedules, the project's
  * instructions, Agent Vault's catalog for Add the Service (client/service-list.ts), and the delete of one agent
  * schedule. Names and fixed words reach the screen; a root path only as whether there is one.
  */
 
 /**
- * Paseo's lists, while `on` (the job here, or a saved project the app does not hold); not read otherwise. `again` reads
- * them again when the caller mounts (the sheet, each time it opens), so a project made since is listed and never counts
+ * Paseo's lists, while `on` (the page: the job is here; the Agent Vault tab: a saved project the app does not hold; the
+ * sheet: one of its two rows of messages is open); not read otherwise. `again` reads
+ * them again when the caller mounts or `on` comes back (the sheet, each time a row opens), so a project made since is listed and never counts
  * as removed. `lists` for the choices; `latest` for what is gone (none after a read that failed); `settled` for what
  * deletes a removed project's settings.
  */

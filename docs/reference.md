@@ -405,7 +405,8 @@ until a change of the same part is saved, wherever it is made. *Keep Running* an
   where the next session gets it. One that shares a host with a service that is on can't be switched on and says so, one a
   whole bundle leaves out has *Use Instead*, and one no longer granted can only be removed. Under them stand the whole bundles,
   and *Use the defaults for new projects*. Switching off a service of a whole bundle keeps the rest of it one by one.
-- **May message:** how many projects its agents may message, and what doesn't work. Opened: a switch for each project
+- **May message:** which projects its agents may message (the first three by name, the rest counted), and how many of
+  them don't work. Opened: a switch for each project
   ([A project's messages](#a-projects-messages)).
 - **Schedules set by agents:** whether its agents may set up schedules, and how many at a time, or what keeps them from it.
 - **More:** what is set up once: the folder, *Set Up Again…*, *Memory…*, *Keep Running*, *Move to Group…* and *Delete Box…*.
@@ -690,7 +691,8 @@ wait; *Done* and the X always work.
   doesn't work says why; one that is off, being checked or not checked has a pill that says so.
   Switching a route off that switching on again would not bring back as it was (an agent of its own, *Archive when
   done*, a second rule) asks first and names what goes with it. A route that can't work however it is set, to a project
-  without a root path or one Paseo no longer lists, or with two rules, has *Remove* in place of the switch.
+  without a root path or one Paseo no longer lists, or with two rules or an incomplete one, has *Remove* in place of the
+  switch.
   No route can be added while the most routes are set, or while Paseo's providers are read, can't be read or offer none.
   A route that is on opens its agent (provider, model and mode; a provider chosen there starts at its default model
   and mode, as for a new route) and *Archive when done*, which can't be changed while the route has two rules (remove it

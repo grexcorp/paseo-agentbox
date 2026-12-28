@@ -527,29 +527,37 @@ which it uses only the account each project was moved to), Agent Vault's catalog
 for the state of the routes between projects, the two reads the *Messages* tab
 makes, with the same query keys: `agentbox.sb.pair-notes` and `agentbox.sb.listener.status`, as often as the
 box list, and where the job is (`agentbox.sb.job.status`, the key every tab reads it with), which it uses only
-to decide whether the job is here. It keeps nothing on the device. It shows names and fixed words only: no
+to decide whether the job is here. It keeps nothing on the device. The page itself, and the project's messages and
+schedules in the sheet it opens, show names and fixed words only: no
 address (Infisical, proxy, gateway, Git, preview, the listener's address or port, the address for agents), token,
-folder path, credential file or text of a failed read, not even in the project's sheet (what agents are told is shown
+folder path, credential file or text of a failed read (what agents are told is shown
 with every address in it in fixed words); of the listener's answer only its state counts, and a note on a route is
-shown with the fixed text the server sends for its kind. One part of that sheet shows more: the editor of a
-project's services, the *Agent Vault* tab's own, names the host and port each service reaches, as it does there.
+shown with the fixed text the server sends for its kind.
 The page reads no data of another plugin.
+
+Other rows of that sheet show more, each what the tab it comes from shows: *Services*, the *Agent Vault* tab's own
+editor, names the host and port each service reaches, and *Box* and *More* show the *Boxes* tab's facts of the project's
+box, with its preview addresses, its last error and the project's folder. For *Box* the sheet also reads the project's
+status with how many of its agents work (`agentbox.status`), once a minute while it is open.
 
 The curves between its cards are drawn in a frame of Paseo's (`HtmlFrame`), whose page is a fixed text of the plugin's
 and may reach no address: it gets numbers and colours, never a name (invariant N12). The lines of the *Resources* screen are
 drawn in the same frame.
 
 The page writes only from the sheet *Change…* opens, the one sheet every tab opens for a project: its services in the
-*Agent Vault* tab's own editor, its Claude account, whom its agents may message and the schedules they may set up. A
+*Agent Vault* tab's own editor, its Claude account, whom its agents may message and the schedules they may set up. Its
+rows *Box* and *More* have the *Boxes* tab's own actions for the project's box (start, stop, restart, update, set up
+again, delete), held by that tab's rules (invariant B51). A
 project Paseo no longer lists has a dialog of its own, to remove what is left of it.
 A switch in the sheet is on exactly where the settings allow the route; a route the daemon refuses whatever else changes
 has no switch but the reason and *Remove* (invariant N14).
 What the sheet writes and deletes there is invariant N7; its route
 writes refuse while the job is turned off (invariant RW1), and its delete takes only an agent schedule with a valid
 mark (invariant SS2). For its choices the sheet reads, only while the row that shows them is open, the agent schedules
-(`agentbox.sb.agent-schedules`) and what the project's agents are told (`agentbox.sb.instructions`); while the job is
-here the page reads Paseo's lists (`agentbox.sb.lists`), of whose
-projects it uses only the ID, the name and whether a root path is set, never the path. These are the plugin's own
+(`agentbox.sb.agent-schedules`) and what the project's agents are told (`agentbox.sb.instructions`). Paseo's lists
+(`agentbox.sb.lists`) the page reads while the job is here, and the sheet while one of those two rows is open, also with
+the job turned off; of their
+projects both use only the ID, the name and whether a root path is set, never the path. These are the plugin's own
 RPCs, which its server part already offers; the page adds no
 request to Paseo or Infisical of its own.
 
