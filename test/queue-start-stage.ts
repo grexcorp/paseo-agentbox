@@ -103,7 +103,7 @@ export function stage() {
       starter,
       clock,
       /** Moves the clock to the next time limit once the newest call has gone without an answer. */
-      async wait(): Promise<void> {
+      async moveOn(): Promise<void> {
         for (let i = 0; i < ANSWERED; i++) {
           await turn();
           if (answered) return;
@@ -136,7 +136,7 @@ export function stage() {
     const began = Date.now();
     while (!ended) {
       assert.ok(Date.now() - began < STUCK_MS, `it never ends; its last calls: ${calls.slice(-10).join(", ")}`);
-      await process.wait();
+      await process.moveOn();
     }
     const answer = await end;
     if (answer === null) restart();
@@ -181,7 +181,7 @@ export function stage() {
         const made = await starter.start(revision, step, () => ROOM);
         return made.is === "begun" ? made.settled : "refused";
       }),
-    settle: () => run(({ starter }) => starter.settle().then((settled) => settled ?? "nothing")),
+    look: () => run(({ starter }) => starter.look().then((settled) => settled ?? "nothing")),
     skip: (number: number) =>
       run(async ({ store, starter }) => {
         const { revision } = await queueOf(store);
@@ -209,7 +209,7 @@ export function tasksOf({ host }: Stage, text: string): number {
 /** Nothing is cut off or lost any more: looks, then *Try Again* as long as the entry needs it. How often that was. */
 export async function broughtHome(on: Stage, order: Order = ORDER): Promise<number> {
   for (let presses = 0; presses < 5; presses++) {
-    await on.settle();
+    await on.look();
     const entry = await on.entry();
     assert.ok(entry !== undefined && entry.state !== "starting", "a look never leaves an entry at its start");
     if (entry.state !== "notStarted") return presses;

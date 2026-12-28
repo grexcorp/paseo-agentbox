@@ -16,7 +16,7 @@
 //   closes without asking Paseo anything.
 //
 // Starts, *Try Again* and the looks run one after another in this process. One found `starting` with none of them
-// under way was cut off; `settle` finds out what became of it.
+// under way was cut off; `look` finds out what became of it.
 import { messageOf } from "../../shared/one-line";
 import { modelRef } from "../../shared/paseo-values";
 import { goneFromPaseo } from "../agent-reopen";
@@ -32,7 +32,7 @@ export interface StartLimits {
   /** For a whole start, all its calls together: so long at most does an entry stay `starting`, and *Skip* waits. */
   startMs: number;
   /** For a look at a start that was cut off, and for the tidying after a *Skip*, all calls together. */
-  settleMs: number;
+  lookMs: number;
   /** For the create: Paseo runs the plugins' hooks in it, which get 30 s each. */
   createMs: number;
   /** For the send: Paseo opens a chat whose process has ended before it answers. */
@@ -43,7 +43,7 @@ export interface StartLimits {
 
 export const START_LIMITS: StartLimits = {
   startMs: 120_000,
-  settleMs: 30_000,
+  lookMs: 30_000,
   createMs: 60_000,
   sendMs: 30_000,
   callMs: 10_000,
@@ -163,13 +163,13 @@ export class QueueStarter {
    * `working` once the history shows the task, as Paseo delivers a task it took by itself. Null when there is none, or
    * nothing new of it. For the first look after a start of the plugin, and for every later one.
    */
-  settle(): Promise<Settled | null> {
+  look(): Promise<Settled | null> {
     return this.#line.run(async () => {
       const held = await this.#store.read();
       if (held.is === "unreadable") return null;
       const entry = held.queue.entries.find((e) => e.state === "starting" || e.state === "notStarted");
       if (entry === undefined || (entry.state === "notStarted" && entry.outcome === "spent")) return null;
-      const step = await this.#within(this.#limits.settleMs, (time) => this.#look(time, entry));
+      const step = await this.#within(this.#limits.lookMs, (time) => this.#whatBecame(time, entry));
       if (entry.state === "notStarted" && step.do !== "works") return null;
       return this.#note(step);
     });
@@ -189,7 +189,7 @@ export class QueueStarter {
     // Only an entry closed as not started keeps its text.
     if (closed === undefined || closed.text === null) return { made, tidied: Promise.resolve("none") };
     const tidied = this.#line.run(() =>
-      this.#within(this.#limits.settleMs, (time) => this.#archiveEmpty(time, closed.agentId)),
+      this.#within(this.#limits.lookMs, (time) => this.#archiveEmpty(time, closed.agentId)),
     );
     return { made, tidied };
   }
@@ -226,7 +226,7 @@ export class QueueStarter {
   }
 
   /** What Paseo has of a start nobody follows any more. Creates and sends nothing. Never rejects. */
-  async #look(time: Deadline, entry: StartedEntry): Promise<SeenStep> {
+  async #whatBecame(time: Deadline, entry: StartedEntry): Promise<SeenStep> {
     const { agentId, projectId } = entry.start;
     const chat = await this.#chat(time, agentId);
     if (chat.is !== "there")

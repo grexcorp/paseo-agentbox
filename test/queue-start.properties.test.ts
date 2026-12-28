@@ -39,7 +39,7 @@ type Pace = "goes on" | "stays" | "fails";
 const paceArb = mostly<Pace>(3, "goes on", fc.constantFrom("stays", "fails"));
 
 type Event =
-  | { is: "start" | "again" | "settle"; fates: Fate[]; disk: WriteFate[] }
+  | { is: "start" | "again" | "look"; fates: Fate[]; disk: WriteFate[] }
   | { is: "skip"; fates: Fate[]; disk: WriteFate[] }
   | { is: "paseo"; before: Pace; after: Pace; sends: Pace; elsewhere: boolean }
   | { is: "restart" | "daemon dies" | "goes on" | "forgets" | "owner writes" | "turn ends" | "text only" };
@@ -48,7 +48,7 @@ const plain = <I extends string>(is: I) => fc.constant({ is });
 const eventArb: fc.Arbitrary<Event> = fc.oneof(
   { weight: 8, arbitrary: asked("start") },
   { weight: 12, arbitrary: asked("again") },
-  { weight: 5, arbitrary: asked("settle") },
+  { weight: 5, arbitrary: asked("look") },
   { weight: 1, arbitrary: asked("skip") },
   {
     weight: 5,
@@ -116,7 +116,7 @@ test("Q9 to Q12 over random starts, looks, Try Again, Skip, cuts, restarts, and 
           } else if (event.is === "again") {
             const stuck = entries.find((e) => e.state === "notStarted");
             await on.start(again(stuck?.number ?? 1, { ...ORDER, model: "claude-opus-6" }));
-          } else if (event.is === "settle") await on.settle();
+          } else if (event.is === "look") await on.look();
           else {
             const stuck = entries.find((e) => e.state === "notStarted" || e.state === "starting");
             await on.skip(stuck?.number ?? 1);

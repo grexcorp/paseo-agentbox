@@ -137,7 +137,7 @@ const SCENES: Scene[] = [
       on.fates.push("cutAfter");
       assert.equal(await start(on), null);
     },
-    event: (on) => on.settle(),
+    event: (on) => on.look(),
     calls: ["refresh", "history"],
     writes: 1,
   },
@@ -166,7 +166,7 @@ for (const { name, before, event, calls, writes } of SCENES)
           await broughtHome(on);
           await assertHome(on, story);
         } else {
-          await on.settle();
+          await on.look();
           const entry = (await on.entry())!;
           if (entry.state === "waiting") continue;
           const skipped = await on.skip(entry.number);
@@ -200,7 +200,7 @@ test("Q10: an answer after its deadline is put away: the late chat gets no task 
   assert.equal(outcomeOf(await start(on)), "unclear");
   assert.deepEqual(chatsOf(on, "A"), [], "Paseo still makes it");
   made();
-  assert.equal(await on.settle(), "nothing", "a chat without its task is no news");
+  assert.equal(await on.look(), "nothing", "a chat without its task is no news");
   assert.deepEqual([chatsOf(on, "A").length, tasksOf(on, TASK)], [1, 0]);
   assert.equal(outcomeOf(await tryAgain(on)), "works");
   await assertHome(on, "the late chat");
@@ -226,12 +226,12 @@ test("Q10: a task Paseo kept is found by the next look once it is delivered, als
   // The process ends once Paseo made the chat; then the owner writes to it first.
   on.fates.push("cutAfter");
   await start(on);
-  assert.equal(outcomeOf(await on.settle()), "unclear");
+  assert.equal(outcomeOf(await on.look()), "unclear");
   const agent = await agentOf(on);
   agent.running = true;
   on.fates.push("comes", "comes", "lost");
   assert.equal(outcomeOf(await tryAgain(on)), "unclear");
-  assert.equal(await on.settle(), "nothing", "it still waits behind the turn");
+  assert.equal(await on.look(), "nothing", "it still waits behind the turn");
   assert.equal(outcomeOf(await tryAgain(on)), "works", "Paseo knows it again, and it is still to come");
   assert.equal(tasksOf(on, TASK), 1);
   agent.running = false;
@@ -330,7 +330,7 @@ test("Q11: a create the daemon died in is spent once Paseo says that nothing cam
   await on.host.receipts.daemonDies();
   on.host.creating.before = () => Promise.resolve();
   on.restart();
-  assert.equal(await on.settle(), "nothing", "no chat is no proof that none comes");
+  assert.equal(await on.look(), "nothing", "no chat is no proof that none comes");
   assert.equal(outcomeOf(await tryAgain(on)), "spent");
   const entry = await on.entry();
   assert.ok(entry?.state === "notStarted");
@@ -409,7 +409,7 @@ test("Q12: a task Paseo has forgotten is not sent again while the history shows 
       for (let i = 0; i < 120; i++) timeline.push(i % 3 === 0 ? prompt(`More ${i}`) : answer(`Yes ${i}`));
     const { item } = timeline[0]!;
     if (shown === "its ID" && item.type === "user_message") item.text = `[from the queue] ${item.text}`;
-    assert.equal(outcomeOf(await on.settle()), "works", shown);
+    assert.equal(outcomeOf(await on.look()), "works", shown);
     if (item.type === "user_message") item.text = taskText(TASK);
     await assertHome(on, shown);
   }
@@ -428,9 +428,9 @@ test("Q12: a task Paseo has forgotten is not sent while its history can't be rea
   assert.ok(entry?.state === "notStarted");
   assert.equal(entry.detail, START_TEXTS.taskUnknown);
   assert.equal(tasksOf(on, TASK), 0, "nothing was sent");
-  assert.equal(await on.settle(), "nothing");
+  assert.equal(await on.look(), "nothing");
   agent.timeline = timeline;
-  assert.equal(outcomeOf(await on.settle()), "works");
+  assert.equal(outcomeOf(await on.look()), "works");
   await assertHome(on, "read again");
 });
 
@@ -492,7 +492,7 @@ test("Q9: starts and looks run one after another: a look asked for during a star
     const made = await first;
     assert.ok(made.is === "begun");
     assert.equal((await on.entry())?.state, "starting");
-    const look = starter.settle();
+    const look = starter.look();
     assert.equal(outcomeOf(await made.settled), "works");
     assert.equal((await second).is, "refused");
     assert.equal(await look, null);
@@ -505,7 +505,7 @@ test("Q10: a look that Paseo doesn't answer says so: not known is not no", async
   on.fates.push("cutBefore");
   await start(on);
   on.fates.push("deaf");
-  assert.equal(outcomeOf(await on.settle()), "unclear");
+  assert.equal(outcomeOf(await on.look()), "unclear");
   const entry = await on.entry();
   assert.ok(entry?.state === "notStarted");
   assert.equal(entry.detail, START_TEXTS.noAnswer);
