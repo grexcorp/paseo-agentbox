@@ -168,9 +168,11 @@ A proxy CA whose write waits while the proxy changes is dropped.
 ### S2-latest
 
 Once everything has settled, a launch gets the connection and the variables of the settings as last saved, and a session
-with every service assigned in them (one granted in Infisical only since the session was asked for, alone or in a whole
-bundle, may come with a later launch; so may one taken away since then and granted again only after the project's
-assignment last changed).
+with every service assigned in them that was granted when the plugin took the last change of the project's assignment, or,
+without a change since the session was asked for, at that moment. This holds also when the service was taken away and
+granted again since. One that was not granted at that moment, alone or in a whole bundle, may come with a later launch.
+The plugin takes a change in the project's turn, after a session being fetched; saves it reads as one are one change, and
+none when the assignment is the same as before them.
 Added in PR 2: S2 alone allows an older consistent snapshot.
 
 **Tests:**
@@ -181,6 +183,14 @@ Added in PR 2: S2 alone allows an older consistent snapshot.
 - "example: an assignment saved while a connection change revokes reaches the launches waiting for it"
 - "example: a service granted again only after the assignment changed may come with a later launch, alone or in a whole
   bundle"
+- "example: a service granted when it was assigned comes with the next launch, granted since the session was asked for",
+  "example: a service granted when it was assigned comes with the next launch, taken away and granted again since"
+- "example: S2-latest reports a plugin that forgets a service granted when it was assigned, granted since the session was
+  asked for", "example: S2-latest reports a plugin that forgets a service granted when it was assigned, taken away and
+  granted again since"
+- "example: a service switched off and on again before the plugin read the settings is no change of the assignment"
+- "example: an assignment saved while a session is prepared counts from the project's turn after it"
+- "example: a service list read only after a launch says nothing about that launch"
 - `test/plugin.test.ts`: "S2-latest: a renewal under way while agents are reopened for a bundle's new service does not
   stand in for theirs"
 
