@@ -98,7 +98,9 @@ that sends the project back. The account it stopped on is none it was moved off:
 those 30 minutes, it goes on there as soon as that one has room.
 Two moves are off an account that is not at its limit, both a waiting agent's: off one that is refused (C7), and off its
 project's one while that is an account it was moved off in the last 30 minutes. The second is no switch away from there:
-*Recent switches* names the account the agent stopped on, or has no line where it goes on with that one.
+*Recent switches* names the account the agent stopped on, or has no line where it goes on with that one. It does the
+same where a waiting agent goes on with the account its project is on already, unless a line since it waits names that
+account.
 Before that is decided, and before an agent opens with its account at its limit, also one the open's own check just
 found, each other account it may get whose last check is
 over nine minutes old is checked, general and with its model.
@@ -127,6 +129,9 @@ before one running low. Its project's account comes before both when that is ano
   the same", "C5: a waiting agent moved alone goes on at once when the user's change ends its own move, also where the
   first account stays the same", "C5: a change of the settings that ends no move leaves a waiting agent off the account it
   left in the last 30 minutes"
+- "C5: Recent switches names the switch of a waiting agent that goes on where its project is already", "C5: Recent
+  switches names a waiting agent's switch once, also where a change of the settings stops its first try to go on", "C5:
+  Recent switches has no second line for a waiting agent that goes on with the account an open moved it to"
 - "with the timed checks off, an account checked long ago is checked again before an agent at its limit is left waiting,
   or opens on a full account"
 - "C5: an open that finds its account full gets one with room, checked first when its last check is old, whether the limit

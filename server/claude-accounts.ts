@@ -896,24 +896,28 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           const { account, move: made, decision, waiting } = pick;
           // Its move is kept, with its model, so its open after the reload gets the account named here.
           if (made && !(await step("resume: move", move(decision, waiting.projectId, made)))) continue;
+          const at = made?.at ?? now();
           const outcome = await step("resume: go on", goOn(paseo, decision));
           // Named with why it doesn't go on there: the account at its limit, or refused. Else it was only left lately.
           const without = made && (made.failed || made.until > made.at) ? made : null;
           // The move holds whatever came of it, so it is in the switch log, with whether the agent was told. Where the
-          // account it doesn't go on with was only left lately, the agent leaves the one it stopped on, or none.
+          // account it doesn't go on with was only left lately, or nothing had to be moved, as its project is on this one
+          // already, the agent leaves the one it stopped on, or none. With nothing moved, the log may name that switch
+          // since the agent waits: an open made it, or an earlier try to go on, stopped by a change.
           const left = without?.from ?? waiting.from;
-          if (made && left !== account) {
+          const last = store.switches().findLast((event) => event.agentId === agentId && event.at >= waiting.since);
+          if (left !== account && (made || last?.to !== account)) {
             const continued = outcome.kind === "done";
             await step(
               "resume: record the move",
               store.addSwitch({
-                at: made.at,
+                at,
                 agentId,
                 projectName: waiting.projectName,
                 from: left,
                 to: account,
                 reason: "limit",
-                ...(made.failed ? { failed: made.failed } : {}),
+                ...(made?.failed ? { failed: made.failed } : {}),
                 continued,
               }),
             );
