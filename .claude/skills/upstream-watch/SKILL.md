@@ -404,6 +404,16 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/src/server/agent/providers/claude/runtime-safety.ts`). While neither a process nor the daemon has told of
   any, the snapshot has no `backgroundWork`, and reading the list fails (`readAgentBackgroundWork` in `session.ts`). A
   reopening that no longer waits, other IDs for the daemon's work, or a list that answers otherwise is a finding.
+- **Paseo, a create and a message known again** (the start of a queue's chat: `server/queue/start.ts`, Q9 to Q12, as of
+  0.22.4): a create asked again with its `agentId` and `idempotencyKey` joins the one under way or answers with its chat,
+  is refused with another request, and says in its last event whether it ended for good (`outcomeUnknown`); a message
+  with a known `messageId` is not delivered again (premise `creates-and-messages-known-again`:
+  `packages/server/src/server/creation/index.ts`, `packages/server/src/server/message-receipts/index.ts`,
+  `packages/server/src/server/agent/agent-messages/delivery.ts`, `packages/client/src/creation/index.ts`).
+  `test/paseo-receipts.test.ts` runs both against the pinned package. `fetch_agent` answers null for a chat it doesn't
+  have and for one in a workspace without a project, and the chat's timeline then fails with "Agent not found"
+  (`handleFetchAgent`, `loadAgentHistory`). Receipts Paseo forgets are a finding: how long it keeps them decides what
+  *Try Again* may do.
 - **Paseo, scheduled runs** (the Switchboard part's stage 1: `server/switchboard/run-decision.ts`, `stage1.ts`,
   `writes.ts`; its reads in `reads.ts`): `agent.turn.after` with the agent's `background`, `parentAgentId` and
   `metadata`, the `turnId` and `outcome.kind` (anything but `completed` keeps a run); the labels Paseo gives a

@@ -146,6 +146,9 @@ paseo_side() {
   diff_to paseo "$from" "$newest" paseo-agent-lifecycle.diff packages/server/src/server/agent/agent-manager.ts \
     packages/server/src/server/agent/agent-run-state.ts packages/server/src/server/agent/agent-prompt.ts \
     packages/server/src/server/agent/background-work     packages/server/src/server/agent/providers/claude/runtime-safety.ts || return 1
+  diff_to paseo "$from" "$newest" paseo-receipts.diff packages/server/src/server/creation \
+    packages/server/src/server/message-receipts packages/server/src/server/agent/agent-messages \
+    packages/client/src/creation || return 1
   diff_to paseo "$from" "$newest" paseo-model-ref.diff packages/server/src/server/agent/mcp-shared.ts \
     packages/server/src/server/agent/create-agent/create.ts || return 1
   diff_to paseo "$from" "$newest" paseo-host-unhooked.diff packages/server/src/utils/run-git-command.ts \
