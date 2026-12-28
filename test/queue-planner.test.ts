@@ -628,6 +628,17 @@ test("Q22: settings that become invalid while the queue runs are told once an en
   behind.calls.length = 0;
   await behind.passes(3 * BEAT_MS);
   assert.deepEqual([behind.pushes.length, behind.process.pending(), behind.calls], [1, 0, []]);
+
+  // Nor does a queue its owner turned off stand still.
+  const off = await withEntries("a", "b");
+  await off.press({ do: "edit", number: 2, waits: "none" });
+  await off.set({ on: false });
+  await off.set("invalid");
+  await off.passes(5 * BEAT_MS);
+  assert.deepEqual([off.pushes, off.process.pending()], [[], 0]);
+  await off.set(ON);
+  await off.passes(REST_MS);
+  assert.deepEqual(off.line(), ["1 working", "2 working"]);
 });
 
 test("Q22: that the queue stands still is told once for as long as it does, whatever one look can't say, and anew after a restart", async () => {

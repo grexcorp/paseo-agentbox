@@ -130,6 +130,8 @@ export class QueuePlanner {
   #restsUntil: number | null = null;
   /** Whether the file was read once by this process: the first time tells of a start made just before a restart. */
   #restored = false;
+  /** Whether the queue was on, with its file read, when the settings were last known. */
+  #wasOn = false;
   #projects: Project[] | null = null;
   #measured: Measured | null = null;
   readonly #chats = new Map<string, ChatFact>();
@@ -381,10 +383,13 @@ export class QueuePlanner {
     if (settings.is === "invalid") {
       this.#standsStill({ why: "settingsInvalid" });
       // It changes only by a change, which is told: a look comes only until the owner was told, who may not know.
-      const untold = this.#restored && this.#queue?.entries.length !== 0 && this.#stood?.told !== true;
+      const untold = this.#wasOn && this.#queue?.entries.length !== 0 && this.#stood?.told !== true;
       return untold ? this.#lookIn(BEAT_MS) : this.#noBeat();
     }
-    if (!settings.values.on) return this.#quiet();
+    if (!settings.values.on) {
+      this.#wasOn = false;
+      return this.#quiet();
+    }
 
     let held = await this.#store.readAgain();
     if (held.is === "read" && held.unsaved) {
@@ -396,6 +401,7 @@ export class QueuePlanner {
       return this.#lookIn(BEAT_MS);
     }
     this.#restore(held.queue);
+    this.#wasOn = true;
     if (held.queue.entries.length === 0 && !held.unsaved) {
       this.#forget(held.queue);
       return this.#quiet();
@@ -705,7 +711,7 @@ export class QueuePlanner {
     const { since, told } = this.#stood;
     const waits = this.#queue === null || nextUp(this.#queue) !== null;
     // Nobody knows whether the queue is on while the settings can't be read or are not valid, unless it was.
-    const unsure = !this.#restored && (why === "settingsUnread" || why === "settingsInvalid");
+    const unsure = !this.#wasOn && (why === "settingsUnread" || why === "settingsInvalid");
     if (told || now - since < SETTLES_MS || !waits || unsure) return;
     this.#stood.told = true;
     this.#deps.log(logLine`queue: it stands still: ${outside(why)}`);
