@@ -11,7 +11,7 @@ import type { Known } from "../client/known";
 import { describeConflict } from "../shared/hosts";
 import type { ProjectStatus } from "../shared/rpc";
 import { DEFAULT_SETTINGS, UNTRUSTED_KEY, type Settings } from "../shared/settings";
-import { functionIn, holderOf, jsxIn, nodesIn, parseSource, printed, returnedJsx } from "./source-code";
+import { functionIn, holderOf, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
 import { ROOT } from "./sources";
 
 const UNTIL = "2026-12-24T14:05:00.000Z";
@@ -285,6 +285,17 @@ test("the badge reads only the saved settings and the workspace's own metadata, 
       : [],
   );
   assert.deepEqual(returns, ['!workspace || settings.status !== "ready": null', "badge === null: null"]);
+});
+
+test("the switch of the sidebar's Show menu for the badge says what the badge marks: a workspace that is blocked", () => {
+  const items = nodesIn(functionIn("index.client.tsx", "contribute")).flatMap((n) =>
+    ts.isCallExpression(n) && /addWorkspaceRowBadgeItem$/.test(printed(n.expression)) ? [objectOf(n.arguments[0])] : [],
+  );
+  const { label } = badgeView({ ...DEFAULT_SETTINGS, defaultServices: ["github"] }, "p-shop", true)!;
+  assert.deepEqual(
+    items.map((item) => [item.get("Component"), item.get("title")]),
+    [["VaultBadge", `"${label} from Agent Vault"`]],
+  );
 });
 
 test("the panel of a workspace without a project says so and offers nothing: no services to assign, no session, nothing to revoke, and no key of an empty ID to write", () => {
