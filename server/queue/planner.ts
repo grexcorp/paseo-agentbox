@@ -13,8 +13,10 @@
 // and right after it writes the reservation (`QueueStore.start`). A start under way holds up no look: it goes on beside
 // it, and the next one waits for its end and two minutes more, so that the new chat shows in the memory.
 //
-// The owner is told by a push what Paseo can't know. That he is told is written first (`told`), so a push may get lost
-// but never comes twice. A push and a log line name the project and the entry's number, never its title or text.
+// The owner is told by a push what Paseo can't know. That he is told of entries is written first (`told`), so such a push
+// may get lost but never comes twice. That the queue stands still for another reason is kept in memory alone, as its file
+// may be what fails: a new process tells it once more. A push and a log line name the project and the entry's number,
+// never its title or text.
 import { createHash } from "node:crypto";
 import { CONTINUE_PROMPT } from "../../shared/claude-texts";
 import type { QueueSettings } from "../../shared/queue-settings";
@@ -31,7 +33,16 @@ import { wallMs } from "../time";
 import type { Entry, Order, Queue, StartedEntry, Told } from "./format";
 import { queuePush, type QueuePush } from "./pushes";
 import { QueueRoom, type RoomDeps } from "./room";
-import { nextUp, whatHolds, type Answer, type Hold, type OwnerStep, type StartStep, type Step } from "./rules";
+import {
+  nextUp,
+  whatHolds,
+  type Answer,
+  type Hold,
+  type OwnerStep,
+  type Refusal,
+  type StartStep,
+  type Step,
+} from "./rules";
 import { QueueStarter } from "./start";
 import {
   answersOf,
@@ -44,12 +55,14 @@ import {
   type Facts,
   type Here,
   type Measured,
+  stands,
   type Project,
   type QueueStatus,
   type SettingsNow,
+  type Standstill,
 } from "./status";
 import { QueueStore, type Outcome } from "./store";
-import { QueueWatch } from "./watch";
+import { hadTurn, QueueWatch } from "./watch";
 
 /** Between two looks while an entry is open. */
 export const BEAT_MS = 60_000;
@@ -125,7 +138,7 @@ export class QueuePlanner {
   /** Since when Paseo says nothing of a chat, though it answers else. */
   readonly #unread = new Map<string, number>();
   /** Why the queue stands still without an entry of its own to blame, since when, and whether the owner was told. */
-  #stood: { why: string; since: number; told: boolean } | null = null;
+  #stood: { why: Standstill; since: number; told: boolean } | null = null;
 
   constructor(deps: PlannerDeps) {
     const { lifetime, accounts, boxes } = deps;
@@ -189,14 +202,15 @@ export class QueuePlanner {
     if (this.#here !== "here" || this.#life.begun || this.#paseo === null) return this.status();
     const began = this.#now();
     await this.#lookNow();
-    if (this.#settings.is === "read") {
-      if (!this.#settings.values.on) {
-        const held = await this.#store.read();
-        await this.#readProjects();
-        if (held.is === "read") await this.#watchAll(held.queue);
-      }
-      if (this.#measured === null || this.#measured.at < began) await this.#measure(this.#settings.values, null);
+    const settings = this.#settings;
+    // Turned off or with settings that can't be used, no look of its own comes to the chats.
+    if (settings.is !== "read" || !settings.values.on) {
+      await this.#store.read();
+      await this.#readProjects();
+      await this.#watchAll();
     }
+    if (settings.is === "read" && (this.#measured === null || this.#measured.at < began))
+      await this.#measure(settings.values, null);
     return this.#status();
   }
 
@@ -220,16 +234,18 @@ export class QueuePlanner {
       const held = await this.#store.read();
       if (held.is !== "read") return held;
       const { queue } = held;
+      const found = entryIn(queue, revision, number, "notStarted");
+      if (!found.ok) return found.refused;
       const refused = (holds: Hold[]): Outcome => ({ is: "refused", refusal: { why: "held", holds }, queue });
       const settings = this.#settings;
       if (settings.is !== "read") return refused([{ by: "on", answer: "unknown" }]);
       if (this.#paseo === null) return refused([{ by: "chats", answer: "unknown" }]);
+      if (!settings.values.on) return refused([{ by: "on", answer: "none" }]);
       const order = await this.#order(settings.values);
-      const entry = queue.entries.find((e) => e.number === number);
       // Only a start with new IDs takes the settings of now: another one keeps its own.
-      const own = entry !== undefined && "start" in entry ? entry.start : null;
-      const used = order ?? (entry?.state === "notStarted" && entry.outcome !== "spent" ? own : null);
-      if (used === null) return refused([{ by: "on", answer: "none" }]);
+      const { outcome, start } = found.entry;
+      const used = "by" in order && outcome !== "spent" ? start : order;
+      if ("by" in used) return refused([used]);
       const { projectId, folder, model, mode } = used;
       return this.#start(revision, { do: "again", number, order: { projectId, folder, model, mode } }, settings.values);
     });
@@ -245,10 +261,10 @@ export class QueuePlanner {
       const held = await this.#store.read();
       if (held.is !== "read") return held;
       const { queue } = held;
-      const entry = queue.entries.find((e) => e.number === number);
-      if (queue.revision !== revision) return { is: "refused", refusal: { why: "stale" }, queue };
-      if (entry === undefined) return { is: "refused", refusal: { why: "unknownEntry" }, queue };
-      if (entry.state !== "needsYou" || entry.why !== "interrupted")
+      const found = entryIn(queue, revision, number, "needsYou");
+      if (!found.ok) return found.refused;
+      const { entry } = found;
+      if (entry.why !== "interrupted")
         return { is: "refused", refusal: { why: "wrongState", state: entry.state }, queue };
       const paseo = this.#paseo;
       const sight = await this.#watchOne(entry);
@@ -358,12 +374,17 @@ export class QueuePlanner {
   async #round(): Promise<void> {
     await this.#readSettings();
     const settings = this.#settings;
-    // A document that is not valid changes only by a change, which is told; one that can't be read is read again.
     if (settings.is === "unread") {
       this.#standsStill({ why: "settingsUnread" });
       return this.#lookIn(BEAT_MS);
     }
-    if (settings.is === "invalid" || !settings.values.on) return this.#quiet();
+    if (settings.is === "invalid") {
+      this.#standsStill({ why: "settingsInvalid" });
+      // It changes only by a change, which is told: a look comes only until the owner was told, who may not know.
+      const untold = this.#restored && this.#queue?.entries.length !== 0 && this.#stood?.told !== true;
+      return untold ? this.#lookIn(BEAT_MS) : this.#noBeat();
+    }
+    if (!settings.values.on) return this.#quiet();
 
     let held = await this.#store.readAgain();
     if (held.is === "read" && held.unsaved) {
@@ -383,16 +404,20 @@ export class QueuePlanner {
     if (this.#life.begun) return;
 
     await this.#readProjects();
-    if (this.#starting === null && held.queue.entries.some(isBetween)) await this.#starter.look();
-    if (this.#queue !== null) await this.#watchAll(this.#queue);
+    await this.#watchAll();
     if (this.#queue !== null) await this.#push(this.#queue);
     await this.#next(settings.values);
     this.#standsStill(causeOf(this.#facts()));
   }
 
-  /** Nothing is to be looked at until something happens. */
+  /** Nothing is to be looked at until something happens, and nothing stands still. */
   #quiet(): void {
     this.#stood = null;
+    this.#noBeat();
+  }
+
+  /** No look comes by itself. */
+  #noBeat(): void {
     this.#timer?.cancel();
     this.#timer = null;
   }
@@ -421,8 +446,11 @@ export class QueuePlanner {
     this.#watch.keep(ids);
   }
 
-  /** Looks at the chats of all started entries of `queue`, and writes what was seen of each. */
-  async #watchAll(queue: Queue): Promise<void> {
+  /** Finds out what a start that was cut off came to, looks at the chats of all started entries, and writes it. */
+  async #watchAll(): Promise<void> {
+    if (this.#starting === null && this.#queue?.entries.some(isBetween)) await this.#starter.look();
+    const queue = this.#queue;
+    if (queue === null) return;
     this.#forget(queue);
     await Promise.all(queue.entries.map((e) => (isWatched(e) ? this.#watchOne(e) : null)));
   }
@@ -437,7 +465,7 @@ export class QueuePlanner {
     if (sight.is === "seen") {
       this.#unread.delete(agentId);
       fact = { at: now, known: true, doing: sight.doing };
-      const noted = await this.#write(sight.step, entry);
+      const noted = await this.#write(sight.step, [entry]);
       // Seen for the first time counts once the queue has it: until then the next look is the first one still.
       if (sight.sure && (noted === null || noted.is === "saved" || noted.is === "same")) this.#seen.add(agentId);
     } else {
@@ -447,7 +475,7 @@ export class QueuePlanner {
       else if (now - (this.#unread.get(agentId) ?? now) >= UNREAD_MS) {
         // Paseo answers, but never about this chat: its owner looks himself, or the queue stood for good.
         fact = { at: now, known: true, doing: null };
-        await this.#write({ do: "needsYou", agentId, why: "unclear", detail: null }, entry);
+        await this.#write({ do: "needsYou", agentId, why: "unclear", detail: null }, [entry]);
       } else if (!this.#unread.has(agentId)) this.#unread.set(agentId, now);
     }
     this.#chats.set(agentId, fact);
@@ -455,17 +483,18 @@ export class QueuePlanner {
   }
 
   /**
-   * Writes `step` on the queue of now; it is about one chat alone. With `was` only while that entry is still as it was
-   * looked at, else null: a newer state is never put back by an older sight.
+   * Writes `step` on the queue of now; it is about chats alone. With `was` only while those entries are still as they
+   * were looked at, else null: a newer state is never put back by an older sight.
    */
-  async #write(step: Step, was: StartedEntry): Promise<Outcome | null>;
+  async #write(step: Step, was: readonly StartedEntry[]): Promise<Outcome | null>;
   async #write(step: Step): Promise<Outcome>;
-  async #write(step: Step, was?: StartedEntry): Promise<Outcome | null> {
+  async #write(step: Step, was: readonly StartedEntry[] = []): Promise<Outcome | null> {
     for (;;) {
       const held = await this.#store.read();
       if (held.is !== "read") return held;
       const { queue } = held;
-      if (was !== undefined && !queue.entries.some((e) => e.number === was.number && sameData(e, was))) return null;
+      if (!was.every((entry) => queue.entries.some((e) => e.number === entry.number && sameData(e, entry))))
+        return null;
       const made = await this.#store.change(queue.revision, step);
       if (made.is !== "refused" || made.refusal.why !== "stale") return made;
     }
@@ -488,7 +517,7 @@ export class QueuePlanner {
       return;
     }
     const order = await this.#order(settings);
-    if (order === null) return;
+    if ("by" in order) return;
     const made = await this.#start(queue.revision, { do: "next", number: entry.number, order }, settings);
     // Changed while it was decided, by a press or a sight: decided anew.
     if (made.is === "refused" && (made.refusal.why === "stale" || changedMeanwhile(made.refusal))) this.soon();
@@ -503,12 +532,13 @@ export class QueuePlanner {
     return this.#restsUntil === null ? 0 : left;
   }
 
-  /** What a chat is started with by the settings: null while something is not chosen, or Paseo doesn't have the project. */
-  async #order({ projectId, model, mode }: QueueSettings): Promise<Order | null> {
-    if (projectId === null || model === null || mode === null) return null;
+  /** What a chat is started with by the settings, or why nothing can be. */
+  async #order({ projectId, model, mode }: QueueSettings): Promise<Order | NoOrder> {
+    if (projectId === null || model === null || mode === null) return { by: "choices" };
     if (this.#projects === null) await this.#readProjects();
-    const folder = this.#projects?.find((p) => p.id === projectId)?.folder;
-    return folder === undefined ? null : { projectId, folder, model, mode };
+    if (this.#projects === null) return { by: "projectUnknown" };
+    const folder = this.#projects.find((p) => p.id === projectId)?.folder;
+    return folder === undefined ? { by: "project" } : { projectId, folder, model, mode };
   }
 
   /** Asks for all the room there is, then for the settings once more, and has the start begin. */
@@ -552,7 +582,7 @@ export class QueuePlanner {
     const paseo = this.#paseo;
     const queue = this.#queue;
     const order = step?.order ?? (await this.#order(settings));
-    if (paseo === null || queue === null || order === null) return null;
+    if (paseo === null || queue === null || "by" in order) return null;
     const asked = step ?? { do: "next" as const, number: nextUp(queue)?.number ?? 0, order };
     const lines = this.#asked(() => this.#deps.setup(paseo), "the setup");
     const [setup, room] = await Promise.all([lines, this.#room.ask(asked, () => this.#queue ?? queue, settings)]);
@@ -620,48 +650,61 @@ export class QueuePlanner {
   async #push(queue: Queue): Promise<void> {
     const now = this.#now();
     const interrupted: StartedEntry[] = [];
+    /** Whether the restart may have interrupted one more, or Paseo may still have one go on by itself. */
+    let moreToCome = false;
     for (const entry of queue.entries) {
+      if (isWatched(entry) && hadTurn(entry) && !this.#seen.has(entry.start.agentId)) moreToCome = true;
       if (!("told" in entry)) continue;
       const waits = now - entry.since;
       const settled = waits >= SETTLES_MS;
       const stops = entry.state === "notStarted" || (entry.state === "needsYou" && entry.why === "unclear" && settled);
-      if (entry.state === "needsYou" && entry.why === "interrupted" && settled && !entry.told.includes("now"))
-        interrupted.push(entry);
+      if (entry.state === "needsYou" && entry.why === "interrupted" && !entry.told.includes("now")) {
+        if (settled) interrupted.push(entry);
+        else moreToCome = true;
+      }
       if (stops) await this.#tell([entry], "now", { what: "stopped", number: entry.number });
       const long = waits >= WAITS_MS["24h"] ? "24h" : waits >= WAITS_MS["2h"] ? "2h" : null;
       // One seen late is told how long it waited, not both times at once.
       if (long !== null) await this.#tell([entry], long, { what: "waits", number: entry.number, long });
     }
     const count = interrupted.length;
-    if (count > 0) await this.#tell(interrupted, "now", { what: "interrupted", count });
-  }
-
-  /** Notes for each of `entries` that its owner is told `what`, then sends `push` once, if that was not noted yet. */
-  async #tell(entries: readonly StartedEntry[], what: Told, push: QueuePush): Promise<void> {
-    let news = false;
-    for (const { number, start } of entries) {
-      const entry = this.#queue?.entries.find((e) => e.number === number && "start" in e);
-      if (entry === undefined || !("told" in entry) || entry.start.agentId !== start.agentId) continue;
-      if (entry.told.includes(what)) continue;
-      const made = await this.#write({ do: "told", number, what });
-      if (made.is === "saved") news = true;
-    }
-    if (news) this.#send(push, entries[0]!.start.projectId, entries.length === 1 ? entries[0]! : null);
+    if (count > 0 && !moreToCome) await this.#tell(interrupted, "now", { what: "interrupted", count });
   }
 
   /**
-   * Tells the owner of what stops the queue without an entry of its own, once for as long as it lasts, and only once it
-   * has lasted (`SETTLES_MS`): what passes by itself is no news.
+   * Notes that the owner is told `what` of `entries`, of all in one write, then sends `push`, which names them all. If
+   * one of them was told of already, or has changed since, nothing is sent: the next look decides anew.
+   */
+  async #tell(entries: readonly StartedEntry[], what: Told, push: QueuePush): Promise<void> {
+    const now = entries.flatMap((entry) => {
+      const same = this.#queue?.entries.find((e) => e.number === entry.number);
+      if (same === undefined || !("told" in same) || same.told.includes(what)) return [];
+      // It may have been told something else of the entry in this very look.
+      return sameData({ ...same, told: [] }, { ...entry, told: [] }) ? [same] : [];
+    });
+    if (now.length !== entries.length) return;
+    const made = await this.#write({ do: "told", numbers: now.map((e) => e.number), what }, now);
+    if (made?.is === "saved") this.#send(push, now[0]!.start.projectId, now.length === 1 ? now[0]! : null);
+  }
+
+  /**
+   * Tells the owner of what stops the queue without an entry of its own, once for as long as it lasts in this process,
+   * and only once it has lasted (`SETTLES_MS`): what passes by itself is no news. It lasts until it is known to be over:
+   * a look that can't say, or that finds something else in the way first, is no end of it.
    */
   #standsStill(cause: Cause | null): void {
-    if (cause === null || "number" in cause || this.#life.begun) return void (this.#stood = null);
+    if (this.#stood !== null && stands(this.#stood.why, this.#facts()) === false) this.#stood = null;
+    if (cause === null || "number" in cause || this.#life.begun) return;
     const { why } = cause;
     const now = this.#now();
-    if (this.#stood?.why !== why) this.#stood = { why, since: now, told: false };
+    // Once he was told, another cause that comes before this one is over is no news: the queue stood all along.
+    if (this.#stood === null || (!this.#stood.told && this.#stood.why !== why))
+      this.#stood = { why, since: now, told: false };
     const { since, told } = this.#stood;
     const waits = this.#queue === null || nextUp(this.#queue) !== null;
-    // Nobody knows whether the queue is on while the settings can't be read, unless it was.
-    if (told || now - since < SETTLES_MS || !waits || (why === "settingsUnread" && !this.#restored)) return;
+    // Nobody knows whether the queue is on while the settings can't be read or are not valid, unless it was.
+    const unsure = !this.#restored && (why === "settingsUnread" || why === "settingsInvalid");
+    if (told || now - since < SETTLES_MS || !waits || unsure) return;
     this.#stood.told = true;
     this.#deps.log(logLine`queue: it stands still: ${outside(why)}`);
     const projectId = this.#settings.is === "read" ? this.#settings.values.projectId : null;
@@ -694,6 +737,24 @@ const ALL_ROOM = {
   boxMemory: "room",
   account: "room",
 } as const;
+
+/** Why nothing can be started by the settings. */
+type NoOrder = Extract<Hold, { by: "choices" | "project" | "projectUnknown" }>;
+
+/** The entry `number` of the `queue` a press was made on, if it is in `state`, else what the press gets. */
+function entryIn<S extends StartedEntry["state"]>(
+  queue: Queue,
+  revision: number,
+  number: number,
+  state: S,
+): { ok: true; entry: Extract<StartedEntry, { state: S }> } | { ok: false; refused: Outcome } {
+  const refused = (refusal: Refusal) => ({ ok: false, refused: { is: "refused", refusal, queue } }) as const;
+  if (queue.revision !== revision) return refused({ why: "stale" });
+  const entry = queue.entries.find((e) => e.number === number);
+  if (entry === undefined) return refused({ why: "unknownEntry" });
+  if (entry.state !== state) return refused({ why: "wrongState", state: entry.state });
+  return { ok: true, entry: entry as Extract<StartedEntry, { state: S }> };
+}
 
 /** An entry whose start is not known to have come to a chat with its task. */
 const isBetween = ({ state }: Entry): boolean => state === "starting" || state === "notStarted";

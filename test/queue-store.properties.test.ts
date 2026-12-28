@@ -78,7 +78,7 @@ const OWNER: { weight: number; make: MakeOwner }[] = [
     weight: 1,
     make: (queue, pick, other) => ({
       do: "told",
-      number: numberOf(among(queue, ["yourTurn", "needsYou", "notStarted"], pick)),
+      numbers: [numberOf(among(queue, ["yourTurn", "needsYou", "notStarted"], pick))],
       what: TOLD[other % TOLD.length]!,
     }),
   },

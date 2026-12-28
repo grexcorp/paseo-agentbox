@@ -49,6 +49,11 @@ export type Hold =
   | { by: "starting" | "notStarted" | "unclear"; number: number }
   /** The queue changed, or was about to, while the start was reserved. */
   | { by: "changed" }
+  /**
+   * A start with new IDs takes the order of the settings, and there is none: project, model or mode is not chosen, Paseo
+   * no longer has the project, or it didn't say its projects.
+   */
+  | { by: "choices" | "project" | "projectUnknown" }
   | { by: Question; answer: "none" | "unknown" };
 
 /** The entry whose turn it is: the first in the list that waits for none before it, or null. */
@@ -147,8 +152,8 @@ export type SeenStep =
 /** The task is about to be sent into the chat: in the file before Paseo is asked to (`Start.sent`). */
 export type SendStep = { do: "sends"; agentId: string };
 
-/** The owner is about to be told `what` of an entry that waits for him: in the file before he is. */
-export type ToldStep = { do: "told"; number: number; what: Told };
+/** The owner is about to be told `what` of entries that wait for him: in the file before he is, of all or of none. */
+export type ToldStep = { do: "told"; numbers: readonly number[]; what: Told };
 
 export type Step = OwnerStep | SeenStep | SendStep | ToldStep;
 
@@ -334,15 +339,19 @@ export function applyStep(queue: Queue, step: Step, now: number): Decided {
       return closed(queue, found.entry, "skipped", waits, now);
     }
     case "told": {
-      const found = startedIn(
-        queue.entries.find((e) => e.number === step.number),
-        step.do,
-      );
-      if (!found.ok) return found;
-      const { entry } = found;
-      if (!("told" in entry) || entry.told.includes(step.what)) return { ok: true, queue };
-      const next = { ...entry, told: [...entry.told, step.what] };
-      return { ok: true, queue: { ...queue, entries: queue.entries.map((e) => (e === entry ? next : e)) } };
+      const told = new Map<Entry, Entry>();
+      for (const number of step.numbers) {
+        const found = startedIn(
+          queue.entries.find((e) => e.number === number),
+          step.do,
+        );
+        if (!found.ok) return found;
+        const { entry } = found;
+        if ("told" in entry && !entry.told.includes(step.what))
+          told.set(entry, { ...entry, told: [...entry.told, step.what] });
+      }
+      if (told.size === 0) return { ok: true, queue };
+      return { ok: true, queue: { ...queue, entries: queue.entries.map((e) => told.get(e) ?? e) } };
     }
     case "sends":
     case "works":

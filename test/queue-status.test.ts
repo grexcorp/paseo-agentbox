@@ -88,6 +88,13 @@ test("Q19: nothing asked yet is told as not known, never as room", () => {
   assert.equal(read.is, "unread");
 });
 
+test("Q19: projects Paseo didn't say are not known: no start is next, and not everything is known", () => {
+  const { state, cause, allKnown, project } = status({ projects: null });
+  assert.deepEqual([state, cause, allKnown, project?.name], ["running", null, false, null]);
+  assert.deepEqual(reason({ projects: null }), { why: "projectUnknown" });
+  assert.equal(status().allKnown, true);
+});
+
 test("Q19: an account whose numbers will never come is told apart from one that is only not checked yet", () => {
   for (const [why, lasting] of [
     ["noNumbers", true],

@@ -106,6 +106,7 @@ test("Q19: each question without room, or without an answer, holds the start up 
     ["chats", (on) => ["x", "y", "z"].forEach((id) => on.byHand(id)), "chats"],
     ["chats unread", ({ host }) => (host.fail["agents.list"] = true), "chatsUnknown"],
     ["project", ({ host }) => host.projects.clear(), "stopped project"],
+    ["projects unread", ({ host }) => (host.fail["projects.list"] = true), "projectUnknown"],
     ["gateway", ({ world }) => (world.gateway = false), "stopped gateway"],
   ];
   for (const [what, breaks, says] of cases) {
@@ -117,7 +118,7 @@ test("Q19: each question without room, or without an answer, holds the start up 
     await on.add("a");
     await on.passes(3 * BEAT_MS);
     assert.equal(on.creates.length, 0, what);
-    const { entries, state } = await on.status();
+    const { entries, state, allKnown } = await on.status();
     const entry = entries![0]!;
     assert.ok(entry.state === "waiting");
     const { reason } = entry;
@@ -128,10 +129,12 @@ test("Q19: each question without room, or without an answer, holds the start up 
     ].join(" ");
     assert.equal(said, says, what);
     assert.equal(state, says.startsWith("stopped") ? "stopped" : "running", what);
+    if (says.includes("Unknown")) assert.equal(allKnown, false, what);
 
     Object.assign(on.world, stage().world);
     on.host.agents.clear();
     on.host.fail["agents.list"] = false;
+    on.host.fail["projects.list"] = false;
     on.host.projects.set(ORDER.projectId, { projectId: ORDER.projectId, name: "Alpha", rootPath: ORDER.folder });
     await on.passes(BEAT_MS);
     assert.deepEqual(on.line(), ["1 working"], `${what}: by itself, with the next look`);
@@ -315,6 +318,26 @@ test("Q20: a start the end of the process cut off is looked into first, holds th
   }
 });
 
+test("Q20: a start that was cut off is looked into also while the queue is off or its settings are not valid, once its owner looks", async () => {
+  for (const settings of [{ on: false }, "invalid"] as const) {
+    const on = stage();
+    await on.quiet();
+    await on.add("a");
+    // The calls before the create: settings, projects, setup, list, account, box, settings.
+    on.fates.push(...Array.from({ length: 7 }, () => "comes" as const), "cutBefore");
+    await on.passes(1_000);
+    await on.set(settings);
+    on.restart();
+    await on.passes(5 * BEAT_MS);
+    assert.deepEqual(on.line(), ["1 starting"], "by itself it looks at nothing");
+    const { entries } = (await on.run((planner) => planner.look()))!;
+    assert.equal(entries?.[0]?.state, "startUnclear");
+    assert.deepEqual(on.line(), ["1 notStarted unclear"]);
+    assert.equal((await on.press({ do: "skip", number: 1, others: "stay" }))?.is, "saved");
+    assert.equal(on.creates.length, 1);
+  }
+});
+
 test("Q19: Try Again is held by a pause and by missing room, asked anew, and not by the rest after a start", async () => {
   const on = stage();
   await on.quiet();
@@ -337,6 +360,41 @@ test("Q19: Try Again is held by a pause and by missing room, asked anew, and not
   await on.set({ on: true });
   for (let i = 0; i < 2 && on.entry(1)?.state === "notStarted"; i++) await press();
   assert.deepEqual(on.line(), ["1 working"]);
+});
+
+test("Q19: Try Again that can't be made says what is missing or not known, and never that the queue is off while it is on", async () => {
+  const on = stage();
+  await on.quiet();
+  on.host.creating.before = async () => {
+    throw new Error("no such mode");
+  };
+  await on.add("a", "b");
+  await on.passes(1_000);
+  assert.deepEqual(on.line(), ["1 notStarted spent", "2 waiting"]);
+  const press = (number = 1) => on.run((planner) => planner.tryAgain(on.queue().revision, number));
+  assert.deepEqual((await press(9)) as object, { is: "refused", refusal: { why: "unknownEntry" }, queue: on.queue() });
+  const waits = (await press(2)) as { refusal?: unknown };
+  assert.deepEqual(waits.refusal, { why: "wrongState", state: "waiting" });
+  const stale = (await on.run((planner) => planner.tryAgain(on.queue().revision - 1, 1))) as { refusal?: unknown };
+  assert.deepEqual(stale.refusal, { why: "stale" });
+
+  await on.set({ mode: null });
+  assert.deepEqual(heldBy(await press()), ["choices"]);
+  await on.set(ON);
+  on.host.fail["projects.list"] = true;
+  await on.passes(BEAT_MS);
+  assert.deepEqual(heldBy(await press()), ["projectUnknown"]);
+  // The same holds of an entry that isn't there: no order is needed to say so.
+  assert.deepEqual(((await press(9)) as { refusal?: unknown }).refusal, { why: "unknownEntry" });
+  await on.set({ on: false });
+  assert.deepEqual(heldBy(await press()), ["on none"], "off it is");
+  await on.set({ on: true });
+  on.host.fail["projects.list"] = false;
+  on.host.projects.clear();
+  on.host.workspaces.clear();
+  await on.passes(BEAT_MS);
+  assert.deepEqual(heldBy(await press()), ["project"]);
+  assert.equal(on.creates.length, 1);
 });
 
 test("Q21: a write that fails holds the starts, the planner writes the queue once more, and it goes on", async () => {
@@ -479,6 +537,133 @@ test("Q22: chats a restart interrupted are told once, together, and only while t
   await on.passes(3 * BEAT_MS);
   assert.deepEqual(on.pushes, ["Alpha: a restart interrupted 2 entries"]);
   assert.ok(SETTLES_MS < BEAT_MS);
+});
+
+test("Q22: chats one restart interrupted are told together also when Paseo says of one later, or one had only begun", async () => {
+  const late = await withEntries("a", "b");
+  await late.press({ do: "edit", number: 2, waits: "none" });
+  await late.passes(2 * REST_MS);
+  const chat = late.chat(2);
+  const { timeline } = chat;
+  chat.timeline = "unreadable";
+  await late.daemonDies();
+  await late.passes(2 * BEAT_MS);
+  assert.deepEqual([late.line(), late.pushes], [["1 needsYou interrupted", "2 working"], []]);
+  chat.timeline = timeline;
+  await late.passes(3 * BEAT_MS);
+  assert.deepEqual(late.pushes, ["Alpha: a restart interrupted 2 entries"]);
+
+  const begun = await withEntries("a", "b");
+  await begun.press({ do: "edit", number: 2, waits: "none" });
+  await begun.passes(REST_MS);
+  assert.deepEqual(begun.line(), ["1 working", "2 working"]);
+  await begun.daemonDies();
+  assert.deepEqual(begun.line(), ["1 needsYou interrupted", "2 working"]);
+  await begun.passes(5 * BEAT_MS);
+  assert.deepEqual(begun.pushes, ["Alpha: a restart interrupted 2 entries"]);
+});
+
+test("Q22: chats a restart interrupted are told together though Paseo never says how another one is", async () => {
+  const on = await withEntries("a", "b");
+  await on.press({ do: "edit", number: 2, waits: "none" });
+  await on.passes(2 * REST_MS);
+  on.chat(2).timeline = "unreadable";
+  await on.daemonDies();
+  await on.passes(UNREAD_MS + 2 * BEAT_MS);
+  assert.deepEqual(on.line(), ["1 needsYou interrupted", "2 needsYou unclear"]);
+  assert.deepEqual([...on.pushes].sort(), [
+    "Alpha: a restart interrupted 1 entry",
+    "Alpha: the queue has stopped at entry 2",
+  ]);
+});
+
+test("Q22: no chat is counted in two pushes when noting that they are told fails", async () => {
+  for (const fates of [["lands", "fails"], ["fails"]] as const) {
+    const on = await withEntries("a", "b");
+    await on.press({ do: "edit", number: 2, waits: "none" });
+    await on.passes(2 * REST_MS);
+    await on.daemonDies();
+    on.on.fates.push(...fates);
+    await on.passes(5 * BEAT_MS);
+    assert.deepEqual(on.pushes, ["Alpha: a restart interrupted 2 entries"], fates.join());
+  }
+});
+
+test("Q22: settings that become invalid while the queue runs are told once an entry could start, and then nothing beats", async () => {
+  const on = await withEntries("a", "b");
+  await on.press({ do: "edit", number: 2, waits: "none" });
+  await on.set("invalid");
+  await on.passes(5 * BEAT_MS);
+  assert.deepEqual([on.pushes, on.process.pending()], [["Agentbox: the queue has stopped"], 0]);
+  await on.set(ON);
+  await on.passes(REST_MS);
+  assert.deepEqual(on.line(), ["1 working", "2 working"]);
+
+  const behind = await withEntries("a", "b");
+  await behind.turnEnds(behind.chat(1));
+  await behind.set("invalid");
+  await behind.passes(3 * BEAT_MS);
+  assert.deepEqual(behind.pushes, [], "nothing could start anyway");
+  await behind.press({ do: "close", number: 1, how: "done" });
+  await behind.passes(2 * BEAT_MS);
+  assert.deepEqual(behind.pushes, ["Agentbox: the queue has stopped"]);
+  // Whether it is on isn't known to a process that never saw it on.
+  behind.restart();
+  behind.calls.length = 0;
+  await behind.passes(3 * BEAT_MS);
+  assert.deepEqual([behind.pushes.length, behind.process.pending(), behind.calls], [1, 0, []]);
+});
+
+test("Q22: that the queue stands still is told once for as long as it does, whatever one look can't say, and anew after a restart", async () => {
+  // Without a gateway the account is never known.
+  const noGateway = ({ world }: Stage) =>
+    Object.assign(world, { gateway: false, account: { answer: "unknown", why: "noGateway" } });
+  const breaks: [string, (on: Stage) => void, (on: Stage) => void][] = [
+    ["setup", ({ world }) => (world.setup = [closes()]), ({ world }) => (world.setup = [closes(true)])],
+    ["project", ({ host }) => host.projects.clear(), ({ host }) => (host.fail["projects.list"] = true)],
+    ["settings", noGateway, ({ fates }) => fates.push("breaks")],
+  ];
+  for (const [what, stops, hides] of breaks) {
+    const on = stage();
+    await on.quiet();
+    stops(on);
+    await on.add("a");
+    await on.passes(3 * BEAT_MS);
+    const once = ["the queue has stopped"];
+    const told = () => on.pushes.map((title) => title.replace(/^\w+: /, ""));
+    assert.deepEqual(told(), once, what);
+    hides(on);
+    await on.passes(BEAT_MS);
+    on.host.fail["projects.list"] = false;
+    stops(on);
+    await on.passes(3 * BEAT_MS);
+    assert.deepEqual(told(), once, `${what}: one look that doesn't know is no end of it`);
+    on.restart();
+    await on.passes(3 * BEAT_MS);
+    assert.deepEqual(told(), [...once, ...once], `${what}: a new process tells it once more`);
+  }
+  // What passes by itself is no news, also right after something else stood in the way.
+  const passing = stage();
+  await passing.quiet();
+  noGateway(passing);
+  await passing.add("a");
+  await passing.passes(BEAT_MS / 2);
+  passing.fates.push("breaks");
+  await passing.passes(BEAT_MS);
+  assert.equal(passing.calls.at(-1), "settings");
+  assert.deepEqual(passing.pushes, []);
+
+  const on = stage();
+  await on.quiet();
+  on.world.gateway = false;
+  on.world.memory = { free: GB, all: 20 * GB };
+  await on.add("a");
+  await on.passes(3 * BEAT_MS);
+  on.world.gateway = true;
+  await on.passes(BEAT_MS);
+  on.world.gateway = false;
+  await on.passes(3 * BEAT_MS);
+  assert.equal(on.pushes.length, 2, "it ended, and began anew");
 });
 
 test("Q22: a push that can't be sent is logged and not tried again, and neither a push nor a log line holds a title or a text", async () => {

@@ -111,7 +111,9 @@ into the list or turned on in the app; what follows holds once there is.
   owner tells such a chat to go on.
 - One process of the plugin has the queue at a time. After a reload the new one takes it over once the old one has ended,
   at its next look: up to a minute later.
-- A push is sent once or not at all: one lost on the way is not sent again.
+- A push about an entry is sent once or not at all: one lost on the way is not sent again. That the queue stands still for
+  another reason, such as the setup or the gateway, is told once more after each restart of the plugin for as long as it
+  lasts. While the queue is off, or its settings can't be read or are not valid, nothing is told of its entries.
 
 ## Boxes: what Paseo runs on the host
 
