@@ -283,8 +283,9 @@ test("Q18: a look that comes to its end late never puts a newer state of the ent
   on.process.advance(1_000);
   await until(() => on.calls.includes("refresh"), "the look asks for the chat");
   assert.equal((await on.planner.goOn(on.queue().revision, 1)).is, "saved");
+  const { revision } = on.queue();
   await on.quiet();
-  assert.deepEqual(on.line(), ["1 working"]);
+  assert.deepEqual([on.line(), on.queue().revision], [["1 working"], revision], "not even for a moment");
 });
 
 test("Q20: a start the end of the process cut off is looked into first, holds the queue, and Try Again brings it home", async () => {
