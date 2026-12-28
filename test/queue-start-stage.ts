@@ -52,7 +52,10 @@ export function stage() {
     /** Whether its newest call has been answered. */
     let answered = true;
     let newest = 0;
+    /** The process has ended: whatever of it still runs here, as a time limit reached, asks and writes nothing. */
+    let gone = false;
     const wired = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
+      if (gone) return never<T>();
       calls.push(name);
       const fate = fates.shift() ?? "comes";
       // Of the run it was asked in: Paseo may answer once that is long over, and must not end a later one.
@@ -94,7 +97,7 @@ export function stage() {
         };
       },
     } as unknown as PaseoCalls["agents"];
-    const store = on.open();
+    const store = on.open(undefined, undefined, () => gone);
     const starter = new QueueStarter({
       store,
       paseo: () => ({ agents }),
@@ -104,6 +107,7 @@ export function stage() {
       store,
       starter,
       clock,
+      ends: () => (gone = true),
       /** Moves the clock to the next time limit once the newest call has gone without an answer. */
       async moveOn(): Promise<void> {
         for (let i = 0; i < ANSWERED; i++) {
@@ -131,8 +135,15 @@ export function stage() {
     work: (process: { store: QueueStore; starter: QueueStarter }) => Promise<T>,
   ): Promise<T | null> {
     const process = running;
-    const cut = new Promise<null>((resolve) => (cutOff = on.cut = () => resolve(null)));
     let ended = false;
+    const cut = new Promise<null>((resolve) => {
+      cutOff = on.cut = () => {
+        // A call of this run that Paseo ends only after it: the process has gone on without it.
+        if (ended) return;
+        process.ends();
+        resolve(null);
+      };
+    });
     const end = Promise.race([work(process), cut]).finally(() => (ended = true));
     end.catch(() => undefined);
     const began = Date.now();
@@ -147,6 +158,7 @@ export function stage() {
     return answer;
   }
   function restart(): void {
+    running.ends();
     tooLate = [];
     justInTime = [];
     running = open();

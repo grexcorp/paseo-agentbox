@@ -272,6 +272,8 @@ interface Post {
   turnEnds(): Promise<void>;
   /** Ends the daemon and starts the next; `inHand` ends it while the next message sent is handed over. */
   daemonDies(): Promise<void>;
+  /** Awaited in a send of a message without a receipt, before Paseo looks whether it keeps the message already. */
+  admitting: () => Promise<void>;
   /** The daemon stops right after the agent got the next message, before it writes that down. */
   diesHandingOver: boolean;
   forget(): Promise<void>;
@@ -288,12 +290,13 @@ function fakePost(): Post {
     ready: () => !post.busy,
     deliver: ({ messageId }) => void post.got.push(messageId),
     shows: ({ messageId }) => post.got.includes(messageId),
-    before: () => Promise.resolve(),
+    before: () => post.admitting(),
     after: () => (post.diesHandingOver ? new Promise(() => undefined) : Promise.resolve()),
   });
   const post: Post = {
     got: [],
     busy: false,
+    admitting: () => Promise.resolve(),
     diesHandingOver: false,
     async send(messageId, text = "Build it.") {
       const request: MessageRequest = { agentId: ID, messageId, text, activeTurnBehavior: "queue" };
@@ -358,12 +361,14 @@ async function realPost(): Promise<Post> {
   const post: Post = {
     got: [],
     busy: false,
+    admitting: () => Promise.resolve(),
     diesHandingOver: false,
     async send(messageId, text = "Build it.") {
       const { receipts, delivery } = daemon;
       // As session.ts `handleSendAgentMessageRequest` with `activeTurnBehavior: "queue"`.
       const request = { prompt: text, activeTurnBehavior: "queue" };
       const admit = async () => {
+        await post.admitting();
         const fingerprint = fingerprintRequest(request);
         undelivered.add(messageId);
         const receipt = await delivery.enqueue({
@@ -425,6 +430,23 @@ const MESSAGES: { name: string; run: (paseo: Post) => Promise<string[]>; ends: s
       return [...words, await paseo.send("m1"), ...paseo.got];
     },
     ends: ["taken", "taken", "0", "taken", "m1"],
+  },
+  {
+    name: "one sent again while it is handed over, the second send still on its way, is delivered once",
+    run: async (paseo) => {
+      paseo.busy = true;
+      const first = await paseo.send("m1");
+      const gate = held();
+      paseo.admitting = gate.make;
+      const second = paseo.send("m1");
+      await gate.began;
+      const ended = paseo.turnEnds();
+      await until(() => paseo.got.length > 0, "the message is handed over");
+      gate.release();
+      await ended;
+      return [first, await second, ...paseo.got];
+    },
+    ends: ["taken", "taken", "m1"],
   },
   {
     name: "one that waited when the daemon died is delivered by the next, without being sent again",

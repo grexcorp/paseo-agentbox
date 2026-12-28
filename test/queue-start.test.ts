@@ -38,6 +38,22 @@ async function assertHome(on: Stage, what: string): Promise<void> {
   assert.equal(tasksOf(on, TASK), 1, `one task: ${what}`);
 }
 
+test("the stage: a process that ended does nothing more, neither at Paseo nor on the disk", async () => {
+  for (const cut of ["cutAfter", "cutBefore"] as const) {
+    const on = await oneWaiting();
+    // The create, the look at its chat, then the task.
+    on.fates.push("comes", "comes", cut);
+    assert.equal(await on.start(next(1)), null, "the process ended in its send");
+    // Its reservation, that a send begins, and what was written before: no more, also once its time limits have passed.
+    const { length } = on.calls;
+    const { writes } = on.on;
+    await on.look();
+    assert.deepEqual(on.calls.slice(length), ["refresh", "history"], `only the look of the next process (${cut})`);
+    assert.equal(on.on.writes, writes + 1, `only what that look noted (${cut})`);
+    assert.equal(on.calls[length - 1], "send", `nothing came after the cut (${cut})`);
+  }
+});
+
 test("Q9: a start creates the chat without its task, looks where it is and sends the task; the entry works", async () => {
   const on = await oneWaiting();
   on.calls.length = 0;

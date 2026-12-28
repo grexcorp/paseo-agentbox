@@ -44,9 +44,10 @@ export function disk(root = tempDir("queue-")) {
     /** What the file holds, null for none. */
     text: () => (existsSync(self.path) ? readFileSync(self.path, "utf8") : null),
     queue: () => JSON.parse(self.text() ?? "null") as Queue | null,
-    /** A store of a new process on this folder. */
-    open(clock: Clock = manualClock().clock, now = () => 1_000) {
+    /** A store of a new process on this folder; once that has `ended`, no write of it begins. */
+    open(clock: Clock = manualClock().clock, now = () => 1_000, ended = () => false) {
       const land = async <T>(write: () => Promise<T>): Promise<T> => {
+        if (ended()) return never<T>();
         self.writes++;
         await self.before();
         const fate = fates.shift() ?? "lands";

@@ -181,6 +181,12 @@ export function messages(delivery: Delivery) {
   const keyOf = ({ agentId, messageId }: MessageRequest) => `${agentId} ${messageId}`;
   const conflict = () => new Error("agent_request_key_conflict");
 
+  /** One thing at a time for a message, in the order asked. */
+  function alone(key: string, action: () => Promise<void>): Promise<void> {
+    const result = (under.get(key)?.catch(() => undefined) ?? Promise.resolve()).then(action);
+    under.set(key, result);
+    return result;
+  }
   function receive(kept: Kept): void {
     receipts.set(keyOf(kept.request), kept.request);
     queue = queue.filter((k) => k !== kept);
@@ -191,7 +197,12 @@ export function messages(delivery: Delivery) {
     kept.dispatching = true;
     delivery.deliver(kept.request);
     await delivery.after(kept.request);
-    if (mine === daemon) receive(kept);
+    // Written down only behind a send of the same message that is still under way, as Paseo's `complete` waits for it:
+    // that send finds the message kept or its receipt, never neither. Not awaited, as such a send may stay for long.
+    const written = async () => {
+      if (mine === daemon) receive(kept);
+    };
+    if (mine === daemon) void alone(keyOf(kept.request), written);
   }
   async function accept(request: MessageRequest): Promise<void> {
     const mine = daemon;
@@ -216,10 +227,7 @@ export function messages(delivery: Delivery) {
   return {
     /** Paseo's answer to a send with a message ID and `activeTurnBehavior: "queue"`. */
     accept(request: MessageRequest): Promise<void> {
-      const key = keyOf(request);
-      const result = (under.get(key)?.catch(() => undefined) ?? Promise.resolve()).then(() => accept(request));
-      under.set(key, result);
-      return result;
+      return alone(keyOf(request), () => accept(request));
     },
     /** Delivers what waits for `agentId`, once it is ready. */
     async deliver(agentId: string): Promise<void> {
