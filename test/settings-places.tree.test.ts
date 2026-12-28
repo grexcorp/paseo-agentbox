@@ -10,6 +10,7 @@ import { z } from "zod";
 import { boxGroupsSchema } from "../shared/box-groups";
 import { boxSettingsSchema } from "../shared/box-settings";
 import { claudeSettingsSchema } from "../shared/claude-settings";
+import { queueSettingsSchema } from "../shared/queue-settings";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import { nodesIn, parseSource } from "./source-code";
@@ -82,6 +83,7 @@ const DOCUMENTS = {
     schema: boxSettingsSchema,
     others: ["previews", "updates", "memory", "ownMemory", "snapshots", "snapshotGb", "idleHours", "keepRunning"],
   },
+  queue: { schema: queueSettingsSchema, others: ["on", "projectId", "model", "mode", "chats", "memoryGb"] },
   "box-groups": { schema: boxGroupsSchema, others: ["groups", "groups.id", "groups.name", "memberOf"] },
 } as const;
 
