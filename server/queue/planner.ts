@@ -630,8 +630,7 @@ export class QueuePlanner {
       if (stops) await this.#tell([entry], "now", { what: "stopped", number: entry.number });
       const long = waits >= WAITS_MS["24h"] ? "24h" : waits >= WAITS_MS["2h"] ? "2h" : null;
       // One seen late is told how long it waited, not both times at once.
-      if (long !== null && !entry.told.includes("24h"))
-        await this.#tell([entry], long, { what: "waits", number: entry.number, long });
+      if (long !== null) await this.#tell([entry], long, { what: "waits", number: entry.number, long });
     }
     const count = interrupted.length;
     if (count > 0) await this.#tell(interrupted, "now", { what: "interrupted", count });

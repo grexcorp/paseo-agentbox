@@ -169,6 +169,19 @@ test("Q19: what changes while the slow questions are asked holds the start: the 
   }
 });
 
+test("Q19: settings changed while the start is being written take it back before Paseo is asked", async () => {
+  const on = stage();
+  await on.quiet();
+  await on.add("a");
+  on.on.fates.push("hangs");
+  on.process.advance(1_000);
+  await until(() => on.on.hanging() === 1, "the start is being written");
+  void on.set({ on: false });
+  await on.letsGo();
+  await on.passes(BEAT_MS);
+  assert.deepEqual([on.creates.length, on.line()], [0, ["1 waiting"]]);
+});
+
 test("Q18: the first turn that fails needs its owner, though the entry had begun to work, and holds none of the others", async () => {
   const on = await withEntries("a", "b");
   await on.press({ do: "edit", number: 2, waits: "none" });
@@ -213,6 +226,19 @@ test("Q20: a chat that goes on over a reload of the plugin alone is left alone, 
   assert.deepEqual(on.line(), ["1 yourTurn rests", "2 working"]);
 });
 
+test("Q20: a restart right after a start doesn't end the rest that follows it", async () => {
+  const on = await withEntries("a", "b");
+  await on.press({ do: "edit", number: 2, waits: "none" });
+  await on.passes(BEAT_MS);
+  on.restart();
+  await on.passes(BEAT_MS / 2);
+  const { entries } = await on.status();
+  assert.equal(entries?.[1]?.state === "waiting" && entries[1].reason.why, "rests");
+  assert.equal(on.creates.length, 1);
+  await on.passes(BEAT_MS);
+  assert.deepEqual(on.line(), ["1 working", "2 working"]);
+});
+
 test("Q20: Continue tells an interrupted chat to go on, once however often it is pressed, and nothing does it by itself", async () => {
   const on = await withEntries("a");
   await on.passes(REST_MS);
@@ -231,6 +257,34 @@ test("Q20: Continue tells an interrupted chat to go on, once however often it is
   const again = await on.run((planner) => planner.goOn(on.queue().revision, 1));
   assert.ok(again?.is === "saved" || again?.is === "refused", JSON.stringify(again));
   assert.equal(told(), 1);
+});
+
+test("Q20: a chat a restart interrupted is told as such also when that couldn't be written at first", async () => {
+  const on = await withEntries("a");
+  await on.passes(REST_MS);
+  Object.assign(on.chat(1), { running: false, lifecycle: "closed" });
+  on.restart();
+  on.on.fates.push("fails");
+  await on.quiet();
+  assert.deepEqual([on.line(), on.on.fates.length], [["1 working"], 0]);
+  await on.passes(BEAT_MS);
+  assert.deepEqual(on.line(), ["1 needsYou interrupted"]);
+});
+
+test("Q18: a look that comes to its end late never puts a newer state of the entry back", async () => {
+  const on = await withEntries("a");
+  await on.passes(REST_MS);
+  await on.daemonDies();
+  assert.deepEqual(on.line(), ["1 needsYou interrupted"]);
+  // The settings, the projects, and the look at the chat, which sees it before Continue and answers after it.
+  on.fates.push("comes", "comes", "slow");
+  on.calls.length = 0;
+  on.planner.soon();
+  on.process.advance(1_000);
+  await until(() => on.calls.includes("refresh"), "the look asks for the chat");
+  assert.equal((await on.planner.goOn(on.queue().revision, 1)).is, "saved");
+  await on.quiet();
+  assert.deepEqual(on.line(), ["1 working"]);
 });
 
 test("Q20: a start the end of the process cut off is looked into first, holds the queue, and Try Again brings it home", async () => {
@@ -401,6 +455,17 @@ test("Q22: an entry that waits for its owner is told after 2 and after 24 hours,
   on.jump(100 * HOUR);
   await on.passes(2 * BEAT_MS);
   assert.deepEqual(on.pushes.slice(1), ["Alpha: entry 1 has waited for you for 24 hours"]);
+});
+
+test("Q22: nothing is told that couldn't be noted, so it isn't told again with every look", async () => {
+  const on = await withEntries("a");
+  await on.turnEnds(on.chat(1));
+  on.jump(2 * HOUR);
+  on.on.fates.push("fails");
+  await on.hears();
+  assert.deepEqual(on.pushes, []);
+  await on.passes(3 * BEAT_MS);
+  assert.deepEqual(on.pushes, ["Alpha: entry 1 has waited for you for 2 hours"]);
 });
 
 test("Q22: chats a restart interrupted are told once, together, and only while they are", async () => {
