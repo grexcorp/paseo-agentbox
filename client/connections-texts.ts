@@ -77,9 +77,16 @@ export const CONNECTION_TEXTS = {
     /** The page's head: how many things need a look, which opens them; without any, how many projects there are. */
     needLook: (n: number) => `${n} ${n === 1 ? "needs" : "need"} a look`,
     projectCount: (n: number) => count(n, "project"),
-    /** A line of the list read aloud: its name, then its signs. */
-    said: (title: string, linked: boolean, needsLook: boolean) =>
-      [title, ...(linked ? ["connected"] : []), ...(needsLook ? [NEEDS_LOOK.toLowerCase()] : [])].join(", "),
+    /** The state of a project's box read aloud, where only its dot is seen. */
+    boxSaid: (word: string) => `box ${word.toLowerCase()}`,
+    /** A line of the list read aloud: its name, then the state of its box and its signs. */
+    said: (title: string, box: string | null, linked: boolean, needsLook: boolean) =>
+      [
+        title,
+        ...(box === null ? [] : [box]),
+        ...(linked ? ["connected"] : []),
+        ...(needsLook ? [NEEDS_LOOK.toLowerCase()] : []),
+      ].join(", "),
     /** What stands in the middle, over its card. */
     middle: { project: "Project", service: "Service", account: BOX_TEXTS.facts.claude },
     /** What stands beside the middle. */

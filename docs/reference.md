@@ -590,7 +590,8 @@ kept on the device or the host.
 - **The list.** *Projects*, *Services* and *Accounts* choose what it holds: the projects under the Claude account they
   get (the accounts in the settings' order, projects without one last; one list while no account is listed or the
   accounts are not known), the services and bundles that projects use, by name, or the accounts. A press puts a thing in
-  the middle; until then the list's first project stands there. A tick marks what is connected to the middle, a sign
+  the middle; until then the list's first project stands there. A dot on a project's icon is its box's state
+  (green while it runs, red where it does not work, else grey), a tick marks what is connected to the middle, a sign
   what needs a look. *Find a project or service* looks in all three at once, ignoring case and spaces around what is
   typed, and says how many it finds, or that nothing matches.
 - **The middle.** A project's card shows its name after its [icon](#project-icons), its box's state in the Boxes tab's

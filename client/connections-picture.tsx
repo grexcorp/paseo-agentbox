@@ -167,9 +167,9 @@ function Spot({ mark, edge = {} }: { mark: Mark; edge?: ViewStyle }) {
 }
 
 /** What stands before a row's name; the slot of a project Paseo no longer lists stays empty. */
-function leadOf({ thing, within }: Link, refs: ProjectRefs): ListRow["lead"] {
+function leadOf({ thing, within, box }: Link, refs: ProjectRefs): ListRow["lead"] {
   if (thing?.kind === "service") return { icon: "KeyRound" };
-  return within ? { icon: "MessagesSquare" } : { project: thing?.key ?? "", refs };
+  return within ? { icon: "MessagesSquare" } : { project: thing?.key ?? "", refs, box };
 }
 
 /**

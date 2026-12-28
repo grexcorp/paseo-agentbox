@@ -239,6 +239,8 @@ One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Pas
 (`accessibilityElementsHidden`, `importantForAccessibility="no-hide-descendants"`, `aria-hidden`), since the name stands
 beside it and the icon's fallback initial would be read.
 Without a reference its slot stays empty at the same size, so the names line up and a row never shifts.
+On the Connections page its corner carries the state of the project's box as a dot (`BoxDot`), which takes no room; who
+draws it reads the state aloud with the name.
 It cuts no name: the row of a list (L26) and a line of Connections' list wrap theirs beside it and cut none.
 The icon check reads code parsed, finds `ProjectIcon` under another import name, re-exported, through a namespace
 import, a run-time `import()` or `require()` or an `export *` of Paseo's UI module, and outside `ProjectMark`.

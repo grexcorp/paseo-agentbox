@@ -1070,7 +1070,7 @@ test("a line of the list is a button that says its name with its signs, and that
     ['"button"', "said", "{ selected: chosen }", "chosen ? true : undefined"],
   );
   const [said] = jsxIn(functionIn(PICKS, "PickLine"), "Line").map((e) => e.attributes.get("said"));
-  assert.equal(said, "T.said(pick.title, pick.linked, pick.needsLook)");
+  assert.equal(said, "T.said(pick.title, pick.box?.said ?? null, pick.linked, pick.needsLook)");
 });
 
 test("N8: every line of the list is as high as what points at it needs, a finger or a mouse, however wide the page is", () => {

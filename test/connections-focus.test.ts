@@ -213,6 +213,30 @@ test("N4 for the page: each list has every thing of its kind once, one is in the
   );
 });
 
+test("N4 for the page: a project's mark carries its box's state wherever it stands, in the list and beside the middle, with the word its card says; a project without one, a service and an account carry none", () => {
+  fc.assert(
+    fc.property(anyHost, fc.nat(), ({ inputs: i }, pick) => {
+      const model = connectionsModel(i);
+      const all = things(model);
+      if (all.length === 0) return;
+      const boxOf = (thing: Thing | null) => {
+        const box = thing?.kind === "project" ? model.projects.find((p) => p.id === thing.key)!.box : null;
+        return box?.dot ? { dot: box.dot, said: `box ${box.word.toLowerCase()}` } : null;
+      };
+      for (const kind of KINDS) {
+        const view = focusView(model, UNLISTED, at(all[pick % all.length]!, { kind }));
+        for (const p of view.sections.flatMap((s) => s.picks)) assert.deepEqual(p.box, boxOf(p.thing), p.title);
+        for (const { links } of [...view.middle!.incoming, ...view.middle!.outgoing])
+          for (const link of links) assert.deepEqual(link.box, boxOf(link.thing), link.title);
+      }
+    }),
+    params,
+  );
+  const picks = focusView(example(), UNLISTED, FIRST).sections.flatMap((s) => s.picks);
+  assert.deepEqual(new Set(picks.map((p) => p.box?.dot ?? null)), new Set(["on", "off", "bad", null]));
+  assert.equal(T.said("web-shop", "box running", true, false), "web-shop, box running, connected");
+});
+
 test("N4 for the page: the projects stand under the account they get, the accounts in the settings' order, those without one last; in one list while there is no account", () => {
   fc.assert(
     fc.property(anyHost, ({ inputs: i }) => {

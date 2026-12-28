@@ -14,6 +14,12 @@ import type { Known, KnownState } from "./known";
 
 export type Dot = "on" | "off" | "bad" | "busy";
 
+/** A box's state as the dot on its project's mark, with what it says read aloud ("box running"): a dot says no word. */
+export interface BoxSign {
+  dot: Dot;
+  said: string;
+}
+
 /** A box's state line: its word with its dot. */
 export interface BoxLine {
   word: string;

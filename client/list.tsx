@@ -3,6 +3,7 @@ import { ActivityIndicator, Platform, Pressable, Text, View, type TextStyle, typ
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
+import type { BoxSign } from "./box-state";
 import type { Mark } from "./claude-view";
 import { mutedTextColor, pillColors, quietTextColor, stateWordColor, type CardLines, type Tone } from "./colors";
 import { buttonRoom, type ButtonWords } from "./list-room";
@@ -14,6 +15,7 @@ import { LIST_TEXTS, SUMMARY_TEXTS, titleCase, type PillWord } from "./ui-texts"
 import {
   AccountMark,
   AttentionCard,
+  BoxDot,
   Button,
   IconButton,
   LearnMore,
@@ -38,10 +40,11 @@ import { grow, Words } from "./words";
 
 /**
  * What stands before a row's text, in a slot of one width: a project's mark, an account's, a state's icon, or the plain
- * icon of a thing that has no mark of its own.
+ * icon of a thing that has no mark of its own. `box` puts the state of the project's box on its mark, where the row does
+ * not say it in words.
  */
 export type RowLead =
-  | { project: string; refs: ReadonlyMap<string, ProjectRef> }
+  | { project: string; refs: ReadonlyMap<string, ProjectRef>; box?: BoxSign | null }
   | { account: Mark }
   | { tone: LeadTone }
   | { icon: string };
@@ -793,7 +796,13 @@ function LeadSlot({ lead, theme }: { lead: RowLead; theme: PluginTheme }) {
       ) : "icon" in lead ? (
         <Icon name={lead.icon} size={scale.px(ROW.lead)} color={quietTextColor(theme.colors)} />
       ) : (
-        <ProjectMark id={lead.project} refs={lead.refs} theme={theme} />
+        <View
+          {...(lead.box ? { accessible: true, accessibilityRole: "image", accessibilityLabel: lead.box.said } : {})}
+        >
+          <BoxDot box={lead.box ?? null} on={theme.colors.surface1} theme={theme}>
+            <ProjectMark id={lead.project} refs={lead.refs} theme={theme} />
+          </BoxDot>
+        </View>
       )}
     </View>
   );

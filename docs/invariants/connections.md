@@ -122,7 +122,9 @@ its text is part of the name of.
 While there is a project, one thing stands in the middle: what was pressed last, else the list's first project, and that
 one again once what stood there is gone.
 Its line is marked and says so to a screen reader (`aria-current`, the selected state), and a tick is on exactly the
-lines of what it is connected to; a line is read as its name with its signs.
+lines of what it is connected to; a line is read as its name, the state of its project's box and its signs.
+A project's mark carries its box's state as a dot (`BoxDot`, L9), in the list and beside the middle, read aloud in the
+word the card says (*box running*); in the card a line says it in words.
 A press beside the list (in the picture, the project's account included, or on what needs a look) turns the list to the
 kind of what was pressed and ends a search, so its line is there, marked; the list scrolls to it only where it is not
 all in sight, as little as it can (`kept` in `client/connections-place.ts`), also when a search ends any other way.
@@ -142,7 +144,9 @@ to where they were. A list drawn anew, since the page is divided another way, sc
   ignoring case and spaces around it, and says how many", "projects stand under their account, those without one last;
   while the accounts are not known, in one list", "where what was in the middle is gone, a project stands there again;
   without projects the page says so", "a press beside the list turns it to the kind of what was pressed and ends a
-  search; one in the list leaves both as they are", "N4 for the page: after a press beside the list the line of what
+  search; one in the list leaves both as they are", "N4 for the page: a project's mark carries its box's state wherever
+  it stands, in the list and beside the middle, with the word its card says; a project without one, a service and an
+  account carry none", "N4 for the page: after a press beside the list the line of what
   was pressed is in the list, marked, whatever was searched for", "a list scrolls to its chosen line only where it is
   not all in sight, and then it is", "N4 for the page: opened again it stands as it was left on that host, the search
   aside; another host's begins anew"

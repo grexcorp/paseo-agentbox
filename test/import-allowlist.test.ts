@@ -540,6 +540,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ViewStyle",
       "useWindowDimensions",
     ],
+    "client/box-state.ts": ["BoxSign"],
     "client/claude-view.ts": ["Mark", "badgeView"],
     "client/colors.ts": [
       "ButtonKind",
@@ -620,6 +621,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/visuals.tsx": [
       "AccountMark",
       "AttentionCard",
+      "BoxDot",
       "Button",
       "Fact",
       "IconButton",
@@ -930,6 +932,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/box-settings.tsx": ["BoxSettingsSection", "useBoxSettings"],
     "client/box-list.ts": ["boxSent", "useBoxList"],
     "client/box-state.ts": [
+      "BoxSign",
       "BoxUpdate",
       "BoxesRead",
       "Dot",
@@ -1437,6 +1440,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "AccountMark",
       "AccountPiece",
       "AttentionCard",
+      "BoxDot",
       "Button",
       "Choice",
       "CoverageBand",

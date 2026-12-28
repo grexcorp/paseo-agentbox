@@ -13,6 +13,7 @@ import type { Tone } from "./colors";
 import { bundleOf, isBundleEntry } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
 import { count } from "./count";
+import type { BoxSign } from "./box-state";
 import type { Mark } from "./claude-view";
 import type { Known } from "./known";
 import { ROUTE_LOOKS } from "./sb-routes";
@@ -87,11 +88,17 @@ export interface AccountName {
 
 const markOf = (a: ModelAccount): AccountName => ({ mark: { initial: a.initial, slot: a.slot }, name: a.label });
 
+/** The state of a project's box as the dot on its mark; null without a box, or while its state is not known. */
+const signOf = ({ box }: ModelProject): BoxSign | null =>
+  box === null || box.dot === null ? null : { dot: box.dot, said: T.boxSaid(box.word) };
+
 /** One line of the list. */
 export interface Pick {
   thing: Thing;
   title: string;
   account: AccountName | null;
+  /** The state of its box, for a project that has one. */
+  box: BoxSign | null;
   /** It is in the middle. */
   chosen: boolean;
   /** It is connected to what is in the middle: a tick. */
@@ -125,6 +132,8 @@ export interface Link {
   /** It is the project's own agents: a route within it. */
   within: boolean;
   title: string;
+  /** The state of its box, for a project that has one. */
+  box: BoxSign | null;
   /** Whose colour its curve has, where nothing else in the picture says so: its project's account. */
   about: string | null;
   /** Why it does not work, in a row's few words. */
@@ -244,12 +253,14 @@ function troubles(model: ConnectionsModel, offered: Offered): Trouble[] {
 /** What stands first: what needs a look, the rest in its order. */
 const brokenFirst = (links: Link[]) => [...links.filter((l) => l.needsLook), ...links.filter((l) => !l.needsLook)];
 
-function routeLink(route: ModelRoute, end: ModelRoute["to"]): Link {
+function routeLink(route: ModelRoute, end: ModelRoute["to"], projectsOf: ProjectsOf): Link {
+  const project = end.listed && !route.within ? projectsOf({ kind: "project", key: end.id })[0] : undefined;
   return {
     key: route.key,
     thing: end.listed && !route.within ? { kind: "project", key: end.id } : null,
     within: route.within,
     title: route.within ? CONNECTION_TEXTS.within : end.title === "" ? CONNECTION_TEXTS.sheet.emptyId : end.title,
+    box: project === undefined ? null : signOf(project),
     about: null,
     reason: failing(route) ? reasonOf(route, route.within ? null : end.id) : null,
     needsLook: failing(route),
@@ -275,7 +286,7 @@ function group(
   };
 }
 
-function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offered): Middle {
+function projectMiddle(p: ModelProject, model: ConnectionsModel, projectsOf: ProjectsOf, offered: Offered): Middle {
   const slot = p.account?.slot ?? null;
   const use = (e: ModelEntry): Link => {
     const gone = isGone(e.entry, offered);
@@ -284,6 +295,7 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offere
       thing: { kind: "service", key: e.entry },
       within: false,
       title: e.label,
+      box: null,
       about: null,
       reason: gone ? T.gone : null,
       needsLook: gone,
@@ -302,14 +314,21 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, offered: Offere
     how: thought(p.how),
     choosable: model.accounts.length > 0,
     incoming: [
-      group("from", T.from, routes?.in.map((r) => routeLink(r, r.from)) ?? null, model.messages, T.noProject, null),
+      group(
+        "from",
+        T.from,
+        routes?.in.map((r) => routeLink(r, r.from, projectsOf)) ?? null,
+        model.messages,
+        T.noProject,
+        null,
+      ),
     ],
     outgoing: [
       group("uses", T.uses, p.entries?.map(use) ?? null, model.vault, CONNECTION_TEXTS.noServices, "services"),
       group(
         "to",
         T.to,
-        out?.map((r) => routeLink(r, r.to)) ?? null,
+        out?.map((r) => routeLink(r, r.to, projectsOf)) ?? null,
         model.messages,
         T.noProject,
         model.job?.settingsWritable === true ? "routes" : null,
@@ -328,6 +347,7 @@ const user = (p: ModelProject, about: string | null): Link => ({
   thing: { kind: "project", key: p.id },
   within: false,
   title: p.title,
+  box: signOf(p),
   about,
   reason: null,
   needsLook: false,
@@ -403,7 +423,7 @@ export function focusView(
     if (thing === null) return null;
     if (thing.kind === "project") {
       const p = projectsOf(thing)[0];
-      return p === undefined ? null : projectMiddle(p, model, offered);
+      return p === undefined ? null : projectMiddle(p, model, projectsOf, offered);
     }
     if (thing.kind === "service") {
       const e = model.entries?.find((one) => one.entry === thing.key);
@@ -425,19 +445,28 @@ export function focusView(
       if (account) linked.add(id({ kind: "account", key: account.name }));
     }
   }
-  const pick = (thing: Thing, title: string, account: AccountName | null, needsLook: boolean): Pick => ({
+  const pick = (
+    thing: Thing,
+    title: string,
+    needsLook: boolean,
+    of: { account?: AccountName; box?: BoxSign | null } = {},
+  ): Pick => ({
     thing,
     title,
-    account,
+    account: of.account ?? null,
+    box: of.box ?? null,
     chosen: middle !== null && same(thing, middle.thing),
     linked: linked.has(id(thing)),
     needsLook,
   });
-  const projectPick = (p: ModelProject) => pick({ kind: "project", key: p.id }, p.title, null, badProjects.has(p.id));
+  const projectPick = (p: ModelProject) =>
+    pick({ kind: "project", key: p.id }, p.title, badProjects.has(p.id), { box: signOf(p) });
   const services = (model.entries ?? []).map((e) =>
-    pick({ kind: "service", key: e.entry }, e.label, null, badEntries.has(e.entry)),
+    pick({ kind: "service", key: e.entry }, e.label, badEntries.has(e.entry)),
   );
-  const accounts = model.accounts.map((a) => pick({ kind: "account", key: a.name }, a.label, markOf(a), false));
+  const accounts = model.accounts.map((a) =>
+    pick({ kind: "account", key: a.name }, a.label, false, { account: markOf(a) }),
+  );
 
   const search = state.search.trim().toLowerCase();
   const plain = (picks: Pick[]): PickSection[] =>

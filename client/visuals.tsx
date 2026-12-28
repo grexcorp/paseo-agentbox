@@ -3,6 +3,7 @@ import { ActivityIndicator, Platform, Pressable, Text, useWindowDimensions, View
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
 import { ExternalLink, Icon, Modal, ProjectIcon, SettingsRow } from "@getpaseo/plugin/client/ui";
+import type { BoxSign } from "./box-state";
 import type { Mark } from "./claude-view";
 import {
   buttonColors,
@@ -1539,6 +1540,45 @@ export function ProjectMark({
       style={{ width: size, height: size, flexShrink: 0 }}
     >
       {project !== undefined ? <ProjectIcon project={project} size={size} /> : null}
+    </View>
+  );
+}
+
+/**
+ * The state of a project's box as a dot on the lower right corner of its mark (`children`), ringed in the fill it
+ * stands on (`on`) so it reads on a mark of any colour. It takes no room and grows with the mark; what is under way is
+ * as grey as a box that is off, a spinner is too large here. Whoever draws it says `BoxSign.said` where it reads the name.
+ */
+export function BoxDot({
+  box,
+  on,
+  theme,
+  children,
+}: {
+  box: BoxSign | null;
+  on: string;
+  theme: PluginTheme;
+  children: ReactNode;
+}) {
+  const { px } = typeScale(theme.fontSize);
+  return (
+    <View>
+      {children}
+      {box === null ? null : (
+        <View
+          style={{
+            position: "absolute",
+            right: -px(4),
+            bottom: -px(4),
+            width: px(10),
+            height: px(10),
+            borderRadius: 9999,
+            borderWidth: 1.5,
+            borderColor: on,
+            backgroundColor: box.dot === "busy" ? mutedTextColor(theme.colors) : dotColor(box.dot, theme.colors),
+          }}
+        />
+      )}
     </View>
   );
 }
