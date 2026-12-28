@@ -34,7 +34,11 @@ export const orderSchema = z
   })
   .strict();
 
-const startSchema = orderSchema.extend({ agentId: z.uuid(), key: z.uuid() }).strict();
+/**
+ * What a chat is known by and asked with. `sent`: a send of the task into this chat has begun, so it may have the task,
+ * whatever became of the send. It goes with the IDs: only new ones are without it.
+ */
+const startSchema = orderSchema.extend({ agentId: z.uuid(), key: z.uuid(), sent: z.boolean() }).strict();
 
 const waitsSchema = z.discriminatedUnion("on", [
   /** For nothing, as the owner said (*Doesn't wait*). */
@@ -67,8 +71,8 @@ const entrySchema = z.discriminatedUnion("state", [
   /** The chat rests (done, or it asks in its text), or the owner archived it. */
   z.object({ state: z.literal("yourTurn"), ...started, why: z.enum(["rests", "archived"]) }).strict(),
   /**
-   * `failed`: Paseo said no and has no chat with the ID. `spent`: as failed, and no chat can come of this ID and key any
-   * more, so *Try Again* takes new ones and the settings of then. `unclear`: anything else, so there may be a chat, also one that has its task.
+   * `failed`: Paseo said no and has no chat with the ID. `spent`: as failed, and no chat with the task can come of this ID
+   * and key any more, so *Try Again* takes new ones and the settings of then (`spentOutcome` in `rules.ts`). `unclear`: anything else, so there may be a chat, also one that has its task.
    */
   z
     .object({ state: z.literal("notStarted"), ...started, outcome: z.enum(["failed", "spent", "unclear"]), detail })

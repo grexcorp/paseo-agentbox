@@ -1,34 +1,21 @@
 import { useState } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useSettings } from "@getpaseo/plugin/client";
 import { SettingsRow, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
 import { BOX_MEMORY } from "../shared/box-memory";
 import { PREVIEWS_MAX } from "../shared/box-record";
-import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
+import type { BoxSettings } from "../shared/box-settings";
 import { SNAPSHOT_LIMITS_GB } from "../shared/box-snapshots";
 import { IDLE_OPTIONS, idleHoursIn } from "./box-idle-view";
 import { memoryChoices } from "./box-memory-view";
+import type { useBoxSettings } from "./box-settings-read";
 import { BOX_TEXTS } from "./boxes-texts";
 import { unreadSettingsHint } from "./boxes-view";
 import { useDialogWrite } from "./dialog-write";
-import { loaded } from "./known";
 import { ReadingSection, Section } from "./list";
 import { RemoveRow } from "./remove-row";
-import { useSettingsUpdater } from "./settings-store";
-import { resetAndSay, resetOffered } from "./settings-update";
+import { resetAndSay } from "./settings-update";
 import { SNAPSHOT_SPACES, SNAPSHOTS_TEXTS } from "./snapshots-view";
 import { AttentionCard, Button, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
-
-/** The boxes' settings: as far as they are known (`saved`), how to change them, and what helps where they can't be read. */
-export function useBoxSettings() {
-  const document = useSettings(boxSettingsDefinition);
-  const update = useSettingsUpdater<BoxSettings>(document);
-  // A ready document without values holds the default.
-  const saved = loaded<BoxSettings>(
-    document.status === "ready" ? { status: "ready", values: document.values ?? DEFAULT_BOX_SETTINGS } : document,
-  );
-  return { saved, update, reload: () => void document.reload(), resetOffer: resetOffered(document) };
-}
 
 const UPDATES = (["off", "weekly"] as const).map((value) => ({
   label: BOX_TEXTS.settings.updatesOptions[value],

@@ -39,7 +39,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "node scripts/test.mjs",
-    "test:touched": "scripts/locked.sh node scripts/test-touched.mjs",
+    "test:touched": "scripts/locked.sh --alone node scripts/test-touched.mjs",
     "test:before-push": "scripts/locked.sh node scripts/test-touched.mjs --one-at-a-time",
     "test:box-mode": "node scripts/box-mode-dev-paseo.mjs && node --import tsx --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/gh-annotations.mjs --test-reporter-destination=stdout --test-reporter=./scripts/gh-durations.mjs --test-reporter-destination=stdout 'test/box-mode/*.test.ts'",
     "test:box-mode:moved": "sh scripts/box-mode-moved.sh",

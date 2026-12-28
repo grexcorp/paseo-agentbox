@@ -136,6 +136,11 @@ export interface TabState {
   refusals: ReadonlyMap<string, CallRefusal>;
   /** The preview that did not open last, per box name until the next press there; its number tells it from the next. */
   unopened: ReadonlyMap<string, number>;
+  /**
+   * The last change of a project's services or account that was not saved, wherever it was made, by `PART:PROJECT` until
+   * one of that part is, with the sentence it was refused with; its number tells it from the next.
+   */
+  unsaved: ReadonlyMap<string, { id: number; said: string }>;
   /** Keys of the notices closed with ✕. */
   dismissed: ReadonlySet<string>;
 }
@@ -145,6 +150,7 @@ export const NO_TAB_STATE: TabState = {
   asked: new Map(),
   refusals: new Map(),
   unopened: new Map(),
+  unsaved: new Map(),
   dismissed: new Set(),
 };
 
@@ -180,6 +186,8 @@ export interface RowNotice {
   key: string;
   tone: "warning" | "danger";
   text: string;
+  /** What of the project it is about, where that is not its box. */
+  of?: "services" | "account";
 }
 
 /** What a press on a button of a row does: sends a request, opens a preview, opens a dialog, or reads the groups again. */
@@ -294,13 +302,26 @@ export const NO_GROUPS_STATE: GroupsState = {
 };
 
 /**
- * The dialog the tab keeps open: the Clear Groups dialog only while the offer to clear the groups holds, so once it
- * is gone (the groups cleared, read again or written by another app) the dialog is dropped, also when it unmounted
- * during its own reset and never closed itself, and it never reopens unasked when the groups turn invalid later.
- * Any other dialog stays.
+ * The dialog that is drawn, null for none: the Clear Groups dialog only while the offer to clear the groups holds, and
+ * one that changes a document (the groups, or a box's memory in the boxes' settings) only while that is readable. Once
+ * that is over (the groups cleared, a read that failed, or written by another app) the dialog is dropped, also when it
+ * unmounted during its own write and never closed itself, and it never reopens unasked later. Any other dialog stays.
  */
-export function dialogShown<D extends { kind: string }>(dialog: D | null, clear: ResetOffer | null): D | null {
-  return dialog?.kind === "clearGroups" && clear === null ? null : dialog;
+export function dialogShown<D extends { kind: string }>(
+  dialog: D | null,
+  { clear, groups, settings }: { clear: ResetOffer | null; groups: BoxGroups | null; settings: BoxSettings | null },
+): D | null {
+  switch (dialog?.kind) {
+    case "clearGroups":
+      return clear === null ? null : dialog;
+    case "move":
+    case "groups":
+      return groups === null ? null : dialog;
+    case "memory":
+      return settings === null ? null : dialog;
+    default:
+      return dialog;
+  }
 }
 
 export interface BoxesView {
@@ -360,6 +381,7 @@ interface Activity {
 function knownFailure(
   name: string,
   { action, reason, port }: Pick<BoxJob, "action" | "reason"> & { port?: number },
+  inPlace: boolean,
 ): string | null {
   switch (reason) {
     case OTHER_PROJECTS_DATA:
@@ -367,7 +389,7 @@ function knownFailure(
     case KEPT_WITHOUT_RECORD:
       return BOX_TEXTS.keptWithoutRecord(called(name));
     case BOX_NAME_TAKEN:
-      return BOX_TEXTS.boxThere(called(name), name === NO_BOX);
+      return BOX_TEXTS.boxThere(called(name), name === NO_BOX, inPlace);
     case PREVIEW_PORT_TAKEN:
       return BOX_TEXTS.portTaken(
         BOX_TEXTS.verbs[action],
@@ -382,7 +404,7 @@ function knownFailure(
     case LINKED_FILES:
       return BOX_TEXTS.linkedFiles(BOX_TEXTS.verbs[action], called(name));
     case WORKTREES_IN_PROJECT:
-      return BOX_TEXTS.worktreesInProject(BOX_TEXTS.verbs[action], called(name));
+      return BOX_TEXTS.worktreesInProject(BOX_TEXTS.verbs[action], called(name), inPlace);
     default:
       return null;
   }
@@ -399,19 +421,21 @@ function refused(name: string, { id, reason }: CallRefusal): RowNotice {
 }
 
 /** What a box's failed update says under its row; when it was and the fixed reason stand in the opened row. */
-function updateFailed(name: string, { reason, port, at }: BoxUpdateFailure): RowNotice {
+function updateFailed(name: string, { reason, port, at }: BoxUpdateFailure, inPlace: boolean): RowNotice {
   const text =
-    knownFailure(name, { action: "update", reason, port }) ??
+    knownFailure(name, { action: "update", reason, port }, inPlace) ??
     BOX_TEXTS.couldNot(BOX_TEXTS.verbs.update, called(name), true);
   return { key: `update:${name}:${at}`, tone: "danger", text };
 }
 
+/** `inPlace`: the box has no project, so its row opens in the list; a project's opens the project's sheet. */
 function activityOf(
   name: string,
   read: BoxesRead,
   tab: TabState,
   attachmentsOld: ReadonlySet<string>,
   box: Box | null,
+  inPlace: boolean,
 ): Activity {
   const busy = read.busy(name);
   if (busy !== null) return { busy, notices: [], error: null, force: null };
@@ -434,22 +458,38 @@ function activityOf(
         force === null ? BOX_TEXTS.inUse(called(name)) : BOX_TEXTS.inUseForce(called(name), BOX_TEXTS.force[force]);
       notices.push({ key, tone: "warning", text });
     } else if (ended === "failed" || ended === "refused") {
-      const known = knownFailure(name, job);
+      const known = knownFailure(name, job, inPlace);
       const text = known ?? BOX_TEXTS.couldNot(BOX_TEXTS.verbs[job.action], called(name), job.reason !== null);
       notices.push({ key, tone: "danger", text });
       if (known === null) error ??= job.reason;
     }
   }
   const update = box === null ? null : read.update(box);
-  if (update?.kind === "failed") notices.push(updateFailed(name, update.failure));
+  if (update?.kind === "failed") notices.push(updateFailed(name, update.failure, inPlace));
   const unopened = tab.unopened.get(name);
   if (unopened !== undefined)
     notices.push({ key: `preview:${name}:${unopened}`, tone: "danger", text: BOX_TEXTS.previewFailed });
   if (box !== null && boxNoNetwork(box))
     notices.push({ key: `network:${name}`, tone: "danger", text: BOX_TEXTS.noNetworkNotice(called(name)) });
   if (attachmentsOld.has(name))
-    notices.push({ key: `attachments:${name}`, tone: "warning", text: BOX_TEXTS.attachmentsOld(called(name)) });
+    notices.push({
+      key: `attachments:${name}`,
+      tone: "warning",
+      text: BOX_TEXTS.attachmentsOld(called(name), inPlace),
+    });
   return { busy: null, notices: notices.filter((n) => !tab.dismissed.has(n.key)), error, force };
+}
+
+/** Of what of a project a change that was not saved is told at its row, also after its sheet was closed. */
+const UNSAVED_PARTS = ["services", "account"] as const;
+
+function unsavedOf(projectId: string, { unsaved, dismissed }: TabState): RowNotice[] {
+  return UNSAVED_PARTS.flatMap((of): RowNotice[] => {
+    const held = unsaved.get(`${of}:${projectId}`);
+    const key = `unsaved:${of}:${projectId}:${held?.id}`;
+    if (held === undefined || dismissed.has(key)) return [];
+    return [{ key, tone: "danger", text: BOX_TEXTS.unsaved[of](held.said), of }];
+  });
 }
 
 /** What every row has before its box is known: its key, its place in the groups and its name. */
@@ -1007,6 +1047,11 @@ export function boxesView(
     ...all,
     pollMs: pollMs(answer, tab),
   });
+  /** A project's row with what of the project itself was not saved. */
+  const told = (row: BoxRow, projectId: string): BoxRow => {
+    const unsaved = unsavedOf(projectId, tab);
+    return unsaved.length === 0 ? row : { ...row, notices: [...unsaved, ...row.notices] };
+  };
   const asked = new Set([...tab.asked].flatMap(([name, ask]) => (ask === "update" ? [name] : [])));
   const states = boxStates(projects, answer, tab.pending, asked);
   if (answer.state !== "read" || states.state !== "read") {
@@ -1015,7 +1060,7 @@ export function boxesView(
     // An answer without the box list still says how far the updates are.
     const still = updatesRead(answer);
     return finish(
-      projects.map((project) => plainRow(projectBase(project), line)),
+      projects.map((project) => told(plainRow(projectBase(project), line), project.id)),
       [],
       [],
       { run: still === null ? null : runRow(still.updates, still.checkedAt, tab), updateAll: null },
@@ -1040,10 +1085,11 @@ export function boxesView(
         };
   const homes = new Map(list.homesWithoutRecord.map((home) => [home.name, home]));
   const rows = read.projects.map(({ name, box, hint }, index): BoxRow => {
-    const base = projectBase(projects[index]!);
-    if (name === null) return plainRow(base, { text: hint });
-    const activity = activityOf(name, read, tab, attachmentsOld, box);
-    return boxRow(
+    const project = projects[index]!;
+    const base = projectBase(project);
+    if (name === null) return told(plainRow(base, { text: hint }), project.id);
+    const activity = activityOf(name, read, tab, attachmentsOld, box, false);
+    const row = boxRow(
       base,
       hint,
       name,
@@ -1056,6 +1102,7 @@ export function boxesView(
       forAll,
       updateOf(box),
     );
+    return told(row, project.id);
   });
   const others = read.others.map((box) =>
     boxRow(
@@ -1063,7 +1110,7 @@ export function boxesView(
       box.name === NO_BOX ? BOX_TEXTS.sharedHint : BOX_TEXTS.noProject,
       box.name,
       box,
-      activityOf(box.name, read, tab, attachmentsOld, box),
+      activityOf(box.name, read, tab, attachmentsOld, box, true),
       list.previewBase,
       null,
       false,
@@ -1077,7 +1124,7 @@ export function boxesView(
   const known = [...read.jobs.keys(), ...tab.pending.keys(), ...tab.refusals.keys()];
   for (const name of new Set(known)) {
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
-    const activity = activityOf(name, read, tab, attachmentsOld, null);
+    const activity = activityOf(name, read, tab, attachmentsOld, null, true);
     if (activity.busy === null && activity.notices.length === 0) continue;
     others.push(boxRow(boxBase(name), null, name, null, activity, list.previewBase));
   }

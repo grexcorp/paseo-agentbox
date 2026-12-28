@@ -50,7 +50,7 @@ import { NO_GATEWAY, NOT_MOVED_BACK, notChecked } from "../shared/claude-texts";
 import { usageReport } from "../server/claude-usage";
 import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
-import { functionIn, jsxIn, nodesIn, parseSource, propertyName } from "./source-code";
+import { functionIn, jsxIn, nodesIn, parseSource, printed, propertyName } from "./source-code";
 import { ROOT } from "./sources";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
@@ -520,10 +520,12 @@ test("16 projects, one with an account of its own, are two rows, and opened ever
   assert.deepEqual([rest!.title, rest!.line], ["15 other projects", "Follow the active account"]);
   const shown = [...own.map((row) => row.project), ...rest!.projects].map((p) => p.id);
   assert.deepEqual(shown.sort(), projects.map((p) => p.id).sort(), "each of them once");
-  // Each opens the choice of its account, also those behind the one row of the rest.
-  const screen = functionIn("client/claude-screen.tsx", "Projects");
-  assert.equal(jsxIn(screen, "ProjectAccount").length, 2);
-  assert.equal(jsxIn(functionIn("client/claude-screen.tsx", "ProjectAccount"), "SettingsSelect").length, 1);
+  // Each opens the choice of its account, also those behind the one row of the rest: its sheet at that row.
+  const screen = printed(functionIn("client/claude-screen.tsx", "Projects"));
+  assert.match(screen, /go: \(\) => sheet\.open\(id, "account"\)/);
+  assert.equal(screen.match(/rowOf\(project\)|map\(rowOf\)/g)?.length, 2);
+  assert.equal(jsxIn(functionIn("client/project-sheet.tsx", "Sheet"), "ProjectAccount").length, 1);
+  assert.equal(jsxIn(functionIn("client/project-account.tsx", "ProjectAccount"), "SettingsSelect").length, 1);
 
   const rows = (count: number, projectAccounts: Record<string, string>) =>
     projectRows(two({ projectAccounts }), null, projects.slice(0, count), NOW);
@@ -632,6 +634,7 @@ test("L27: a row of the Claude accounts tab and of the workspace panel is short:
     restartNeeded: null,
     behind: null,
     untrusted: false,
+    working: null,
   };
   // As the daemon writes them: sentences of any length, which have no room in a quiet line.
   const conflicts = [

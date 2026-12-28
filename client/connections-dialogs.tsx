@@ -4,6 +4,7 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { accountLabel, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
 import type { CatalogService } from "../shared/rpc";
 import type { Settings as VaultSettings } from "../shared/settings";
+import { projectWrite } from "./box-kept";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import type { Known } from "./known";
@@ -23,6 +24,7 @@ const T = CONNECTION_TEXTS.page;
  * both: a save that meets a newer document is made again once that is drawn, which a dialog closed meanwhile never sees.
  */
 export interface ProjectDialog<Values> {
+  hostId: string;
   project: { id: string; title: string };
   values: Known<Values>;
   update(change: (values: Values) => Values): Promise<boolean>;
@@ -32,6 +34,7 @@ export interface ProjectDialog<Values> {
 
 /** The project's services, in the editor of the Agent Vault tab; `listed` are those Infisical gave (`listedServices`). */
 export function ServicesDialog({
+  hostId,
   project,
   values,
   update,
@@ -44,11 +47,13 @@ export function ServicesDialog({
     <Dialog title={T.servicesTitle(project.title)} close={close}>
       {values.state === "read" && !reading ? (
         <ProjectServicesEditor
+          hostId={hostId}
           projectId={project.id}
           values={values.value}
           update={update}
           services={listed.state === "read" ? listed.value : []}
           catalogError={listed.state === "read" ? null : T.notRead}
+          lines="strong"
           theme={theme}
         />
       ) : (
@@ -59,7 +64,7 @@ export function ServicesDialog({
 }
 
 /** The project's Claude account: one of its own, or the active one. */
-export function AccountDialog({ project, values, update, theme, close }: ProjectDialog<ClaudeSettings>) {
+export function AccountDialog({ hostId, project, values, update, theme, close }: ProjectDialog<ClaudeSettings>) {
   const toast = useToast();
   const { busy, send } = useDialogWrite(close);
   const now = values.state === "read" ? (values.value.projectAccounts[project.id] ?? null) : null;
@@ -69,7 +74,9 @@ export function AccountDialog({ project, values, update, theme, close }: Project
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const chosen = picked !== undefined && choices.includes(picked) ? picked : now;
   const save = async () => {
-    const said = await updateChanged(update, (v) => setProjectAccount(v, project.id, chosen), SETTINGS_TEXTS.notSaved);
+    const said = await projectWrite(hostId, "account", project.id, () =>
+      updateChanged(update, (v) => setProjectAccount(v, project.id, chosen), SETTINGS_TEXTS.notSaved),
+    );
     if (said !== null) toast.error(said);
     return said === null;
   };

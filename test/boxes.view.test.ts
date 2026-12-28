@@ -103,6 +103,7 @@ import type { BoxesResult, ProjectStatus, SetupResult } from "../shared/rpc";
 import { linearOnLongList, underOnLongList } from "./linear-cost";
 import { drawnIn, mounted, type Drawn } from "./source-code";
 import { propertyOptions } from "./property";
+import { boxNote, boxSays, boxShares, moreSays, noticesOf } from "../client/project-sheet-view";
 import {
   BOX_MODE_BACK_URL,
   boxModeDialog,
@@ -559,7 +560,7 @@ test("where the command for the box's other devices could not be copied, the mes
 
 test("L24: the dialog for the box's other devices draws its two commands at the code size, to select, word for word as they are run and copied, each under its label once they cover several addresses", () => {
   const copied: string[] = [];
-  const draw = mounted<[object], Drawn>("client/boxes-screen.tsx", "OtherDevicesModal", {
+  const draw = mounted<[object], Drawn>("client/box-work.tsx", "OtherDevicesModal", {
     ...{ BOX_TEXTS, otherDevicesDialog, useCopy: () => (text: string) => copied.push(text) },
     // As `mounted` has it, with the text an element holds, which it leaves out.
     element: (tag: string, props: object | null, ...held: unknown[]) => ({
@@ -796,7 +797,7 @@ test("B197: a further preview port that is taken names the other way out, a lowe
     ).projects[0]!.notices.map((n) => n.text);
   const start = "Couldn't set up “web-shop”: another program or box uses its preview port";
   assert.deepEqual(says(27101), [
-    `${start} 27101. Stop that one or set fewer preview addresses below, then try again.`,
+    `${start} 27101. Stop that one or set fewer preview addresses in the Boxes tab, then try again.`,
   ]);
   assert.deepEqual(says(47100), [`${start} 47100. Stop that one, then try again.`]);
 });
@@ -1056,7 +1057,7 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
   assert.deepEqual(outcome({ action: "start", state: "failed", reason: WORKTREES_IN_PROJECT }), [
     [
       "danger",
-      "Couldn't start “research-notes”: its worktrees folder lies inside the project folder and is still mounted on its own, which is not safe. Open its row and choose Set Up Again… to fix this.",
+      "Couldn't start “research-notes”: its worktrees folder lies inside the project folder and is still mounted on its own, which is not safe. Choose Set Up Again… under the project's More to fix this.",
     ],
   ]);
   // B168: a home no record gives to a project, a container of the name there, the preview port in use: each says what
@@ -1070,7 +1071,7 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
   assert.deepEqual(outcome({ action: "new", state: "failed", reason: BOX_NAME_TAKEN }), [
     [
       "danger",
-      "Couldn't create “research-notes”: a box of this name is there already. If no chat starts in it, open its row, choose Delete Box… and keep its chats, then choose Create Box.",
+      "Couldn't create “research-notes”: a box of this name is there already. If no chat starts in it, choose Delete Box… under the project's More and keep its chats, then choose Create Box.",
     ],
   ]);
   assert.deepEqual(outcome({ action: "renew", state: "failed", reason: PREVIEW_PORT_TAKEN, port: 47102 }), [
@@ -1138,7 +1139,7 @@ test("a box the answer names as mounting old attachment folders says on its row 
     [
       [
         "warning",
-        "Files attached in the app don't reach “web-shop”. Open its row and choose Set Up Again… to fix this.",
+        "Files attached in the app don't reach “web-shop”. Choose Set Up Again… under the project's More to fix this.",
       ],
     ],
   );
@@ -1153,6 +1154,32 @@ test("a box the answer names as mounting old attachment folders says on its row 
     }),
   );
   assert.deepEqual(row(busy, "Web shop").notices, []);
+});
+
+test("a notice names where its button stands: for a project's box the row More of its sheet, for a box without a project its own row in the list", () => {
+  const worktrees = (name: string) => job(name, { action: "start", state: "failed", reason: WORKTREES_IN_PROJECT });
+  const failed = (name: string, reason: BoxJob["reason"]) => job(name, { action: "new", state: "failed", reason });
+  const said = (jobs: BoxJob[], boxes = jobs.map(({ name }) => box(name)), attachmentsOld: string[] = []) => {
+    const view = boxesView(PROJECTS, answer(boxes, { jobs, attachmentsOld }));
+    return [...view.projects, ...view.others].flatMap((r) =>
+      r.notices.map(({ text }) => [r.projectId === null, text] as const),
+    );
+  };
+  const inSheet = /under the project's More/;
+  const inList = /[Oo]pen its row/;
+  const all = [
+    ...said([worktrees("web-shop"), worktrees("elsewhere")]),
+    ...said([], [box("web-shop"), box("elsewhere")], ["web-shop", "elsewhere"]),
+    ...said([failed("web-shop", BOX_NAME_TAKEN), failed("elsewhere", BOX_NAME_TAKEN), failed(NO_BOX, BOX_NAME_TAKEN)]),
+  ];
+  assert.equal(all.length, 7);
+  for (const [inPlace, text] of all) {
+    assert.match(text, inPlace ? inList : inSheet);
+    assert.doesNotMatch(text, inPlace ? inSheet : inList);
+  }
+  // It shows in every tab the sheet opens from, so it names the tab the setup is in.
+  const image = said([job("web-shop", { action: "renew", state: "failed", reason: BUILD_NOT_ALLOWED })])[0]![1];
+  assert.match(image, /Press Build Image… in the setup of the Boxes tab/);
 });
 
 test("a notice closed with ✕ stays closed, its reason still in the opened row; the box's next job brings its own", () => {
@@ -1387,7 +1414,7 @@ test("B47: the dialogs of Force Stop and Force Restart say what ends and what st
 });
 
 test("the delete dialog is drawn anew for each box, so its option never carries over to another box", () => {
-  const screen = readFileSync(join(import.meta.dirname, "..", "client", "boxes-screen.tsx"), "utf8");
+  const screen = readFileSync(join(import.meta.dirname, "..", "client", "box-work.tsx"), "utf8");
   const uses = screen.match(/<DeleteModal\b[^]*?\/>/g) ?? [];
   assert.equal(uses.length, 1);
   assert.match(uses[0]!, /\bkey=\{dialog\.name\}/);
@@ -1475,6 +1502,7 @@ const anyTab = fc.record({
     )
     .map((e) => new Map(e.map(([n, reason], i) => [n, refusalOf({ ok: false, reason }, i)!]))),
   unopened: fc.array(fc.tuple(fc.constantFrom(...NAMES), fc.nat(9)), { maxLength: 2 }).map((e) => new Map(e)),
+  unsaved: fc.constant(new Map()),
   dismissed: fc.constant(new Set<string>()),
   asked: fc
     .array(
@@ -1594,6 +1622,130 @@ test("no row offers the same twice: the word of its button is not in the opened 
     ),
     params,
   );
+});
+
+/** The groups and the boxes' settings as they can stand while a sheet is open. */
+const anySheet = fc.record({
+  groupsRead: fc.boolean(),
+  settings: fc.constantFrom(null, DEFAULT_BOX_SETTINGS, { ...DEFAULT_BOX_SETTINGS, idleHours: 4 as const }),
+});
+const groupsRead: GroupsState = { ...NO_GROUPS_STATE, saved: { state: "read", value: EMPTY_GROUPS } };
+
+test("B51: every fact and every action a project's opened row had in a state stands in its sheet in the same state, once, in the row Box or the row More", () => {
+  const kinds = new Set<string>();
+  fc.assert(
+    fc.property(
+      anyProjects,
+      fc.array(anyBox, { maxLength: 8 }),
+      fc.array(anyJob, { maxLength: 4 }),
+      anyTab,
+      anyUpdates,
+      anySheet,
+      (projects, boxes, jobs, state, updates, { groupsRead: read, settings }) => {
+        const view = boxesView(
+          projects,
+          answer(boxes as Box[], { jobs: jobs as BoxJob[], updates }),
+          state,
+          read ? groupsRead : NO_GROUPS_STATE,
+          settings as BoxSettings | null,
+        );
+        for (const r of view.projects) {
+          const { box: inBox, more } = boxShares(r);
+          for (const part of ["facts", "buttons"] as const) {
+            const shared: readonly object[] = [...inBox[part], ...more[part]];
+            const had: readonly object[] = r[part];
+            assert.equal(shared.length, had.length, r.key);
+            for (const one of had) assert.ok(shared.includes(one), JSON.stringify(one));
+          }
+          // The same object, so the same press on the same box, and one that can't be pressed stays so.
+          for (const { act } of [...inBox.buttons, ...more.buttons]) if (act !== null) kinds.add(act.kind);
+          assert.equal(more.facts[0]?.label, BOX_TEXTS.facts.folder, "More always opens on something");
+          assert.match(moreSays(more), /^Folder/);
+          assert.deepEqual(noticesOf(r.notices, "box"), r.notices);
+        }
+      },
+    ),
+    params,
+  );
+  // The states drawn reach every action, or this says nothing of it.
+  for (const kind of [
+    "send",
+    "files",
+    "snapshots",
+    "setUp",
+    "update",
+    "ask",
+    "memory",
+    "keepRunning",
+    "move",
+    "delete",
+  ])
+    assert.ok(kinds.has(kind), kind);
+});
+
+test("B51: what is needed day by day stands in the row Box, what is set up once in the row More", () => {
+  const base = "https://server-a.example.ts.net";
+  const list = answer([box("web-shop", { preview: `${base}:47101/`, morePreviews: [`${base}:47102/`] })], {
+    previewBase: previewBase(base)!,
+    updates: { run: null, waiting: [], cannot: [], failures: [] },
+  });
+  const view = boxesView(PROJECTS, list, NO_TAB_STATE, groupsRead, { ...DEFAULT_BOX_SETTINGS, idleHours: 4 });
+  const { box: inBox, more } = boxShares(row(view, "Web shop"));
+  assert.deepEqual(
+    [inBox, more].map(({ buttons }) => buttons.map((b) => b.label)),
+    [
+      ["Preview 2", "Preview on Other Devices…", "Files", "Snapshots", "Stop", "Restart", "Update…"],
+      ["Set Up Again…", "Memory…", "Keep Running", "Move to Group…", "Delete Box…"],
+    ],
+  );
+  assert.equal(moreSays(more), "Folder, group, memory, set up again, delete");
+  // Without a box there is only the folder, and its group.
+  const none = boxShares(row(boxesView(PROJECTS, answer([]), NO_TAB_STATE, groupsRead), "Web shop"));
+  assert.deepEqual(none.box, { facts: [], buttons: [] });
+  assert.equal(moreSays(none.more), "Folder, group");
+});
+
+test("the sheet's row Box says how many of the project's agents run, and what Stop does to them, only where the number is known and there are any", () => {
+  const line: RowLine = { state: { word: "Running", dot: "on" }, look: null, text: null };
+  assert.deepEqual(boxSays(line, 2), { ...line, text: "2 agents running" });
+  assert.deepEqual(boxSays({ ...line, text: "Waiting to update" }, 1).text, "1 agent running · Waiting to update");
+  for (const unknown of [null, 0]) assert.equal(boxSays(line, unknown), line);
+  // A number read before the box stopped is over; one without a network still runs.
+  for (const state of [{ word: "Stopped", dot: "off" }, { word: "Stopping…", dot: "busy" }, undefined] as const) {
+    const still: RowLine = { state, look: null, text: null };
+    assert.equal(boxSays(still, 2), still);
+  }
+  assert.equal(boxSays({ state: { word: BOX_TEXTS.noNetwork, dot: "bad" } }, 2).text, "2 agents running");
+  const stop: RowButton = { label: BOX_TEXTS.stop, act: null };
+  assert.match(boxNote([stop], 1) ?? "", /^Stop and Restart ask again before they end the agents at work$/);
+  assert.deepEqual([boxNote([stop], 0), boxNote([stop], null), boxNote([], 2)], [null, null, null]);
+});
+
+test("a change of a project that was not saved says so at its row in Boxes, whatever is known of its box, until closed or saved", () => {
+  const [shop] = PROJECTS;
+  const unsaved = new Map([
+    [`services:${shop!.id}`, { id: 4, said: "Could not save the assignment" }],
+    [`account:${shop!.id}`, { id: 5, said: "The account is gone." }],
+  ]);
+  const texts = [
+    "Its services weren't changed. Could not save the assignment.",
+    "Its Claude account wasn't changed. The account is gone.",
+  ];
+  for (const known of [answer([box("web-shop")]), answer([]), READING, FAILED]) {
+    const view = boxesView(PROJECTS, known, tab({ unsaved }));
+    const { notices } = row(view, shop!.title);
+    assert.deepEqual(notices.map((n) => n.text).slice(0, 2), texts);
+    // In the sheet each stands at the row it is about.
+    assert.deepEqual([noticesOf(notices, "services")[0]?.text, noticesOf(notices, "account")[0]?.text], texts);
+    for (const other of view.projects.slice(1)) assert.deepEqual(other.notices, []);
+    const closed = boxesView(PROJECTS, known, tab({ unsaved, dismissed: new Set([notices[0]!.key]) }));
+    assert.deepEqual(row(closed, shop!.title).notices[0]!.text, texts[1]);
+  }
+  // Another write that failed is another notice, so closing the one before hides nothing.
+  const next = new Map([[`services:${shop!.id}`, { id: 6, said: "Again" }]]);
+  const before = `unsaved:services:${shop!.id}:4`;
+  const again = boxesView(PROJECTS, READING, tab({ unsaved: next, dismissed: new Set([before]) }));
+  assert.equal(row(again, shop!.title).notices.length, 1);
 });
 
 test("B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update and Update All ask first", () => {
@@ -2168,6 +2320,7 @@ const projectStatus = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({
   restartNeeded: null,
   behind: null,
   untrusted: false,
+  working: null,
   ...patch,
 });
 
@@ -2500,11 +2653,23 @@ test("G6: saved groups that cannot be read show as no groups with one plain row;
 test("G6: the Clear Groups dialog is dropped once its offer is gone (cleared, read again or written by another app), so it never reopens unasked; other dialogs stay", () => {
   const clear = { kind: "clearGroups" } as const;
   const edit = { kind: "groups" } as const;
-  assert.equal(dialogShown(clear, CLEAR_OFFER), clear);
-  assert.equal(dialogShown(clear, null), null);
-  assert.equal(dialogShown(edit, null), edit);
-  assert.equal(dialogShown(edit, CLEAR_OFFER), edit);
-  assert.equal(dialogShown(null, CLEAR_OFFER), null);
+  const read = { groups: EMPTY_GROUPS, settings: DEFAULT_BOX_SETTINGS };
+  assert.equal(dialogShown(clear, { ...read, clear: CLEAR_OFFER }), clear);
+  assert.equal(dialogShown(clear, { ...read, clear: null }), null);
+  assert.equal(dialogShown(edit, { ...read, clear: null }), edit);
+  assert.equal(dialogShown(edit, { ...read, clear: CLEAR_OFFER }), edit);
+  assert.equal(dialogShown(null, { ...read, clear: CLEAR_OFFER }), null);
+  // One that changes a document goes with it, and only with its own.
+  const gone = { clear: null, groups: null, settings: null };
+  for (const [kind, needs] of [
+    ["move", "groups"],
+    ["groups", "groups"],
+    ["memory", "settings"],
+  ] as const) {
+    assert.equal(dialogShown({ kind }, { ...gone, ...read, [needs]: null }), null, kind);
+    assert.deepEqual(dialogShown({ kind }, { ...gone, [needs]: read[needs] }), { kind });
+  }
+  assert.deepEqual(dialogShown({ kind: "delete" }, gone), { kind: "delete" });
 });
 
 test("G6: saved groups whose read failed (not invalid) show as no groups with one row that offers to read them again, never to clear them", () => {

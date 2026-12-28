@@ -567,3 +567,15 @@ table of its own ([Security](../security.md#settings-that-name-an-address-or-a-f
   gateway's route), SL1 to SL9 (the listener); for `proxyUrl` and `gitUrls` "env: own names only, deterministic, git
   entries continue the count" (`test/units.test.ts`) and "review: Git goes through the proxy only for hosts in the
   session" (`test/plugin.test.ts`)
+
+### S15
+
+The status counts a project's agents that work (`working`) only as Paseo lists them, those in the background too, over
+every page; it is asked for by name (`countAgents`), as it takes a read of Paseo's agent list, within 5 s. A list that
+can't be read to its end is unknown (null), never none, and the rest of the status is there all the same.
+
+**Test:**
+
+- "S15: the status counts the project's agents that work, over every page of Paseo's list, and no resting, archived or
+  other project's", "S15: the status asks Paseo for its agents only when asked to count them, and a list that can't be
+  read is unknown, never none" (`test/working-agents.test.ts`)

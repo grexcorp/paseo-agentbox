@@ -16,7 +16,6 @@ import {
 import { HostIndex } from "../shared/hosts";
 import { ownListWorded, setAssignment, type Changed, type Settings } from "../shared/settings";
 import type { RowLine } from "./list";
-import type { Segment } from "./visuals";
 
 /*
  * What the Agent Vault tab works out per drawing of a project's services, without React, so the tests run the code the
@@ -39,6 +38,9 @@ export interface PreferView {
   leftOut: LeftOut;
   hint: string;
 }
+
+/** How a service stands in its bundle: a new session gets it, a whole bundle leaves it out, or it is not chosen. */
+export type Segment = "on" | "off" | "left-out";
 
 /** One card of the picker: a bundle, or the services without one (`group.bundle` null). */
 export interface PickerCard {
@@ -63,6 +65,8 @@ export interface PickerView {
   dropped: string[];
   /** The chosen services' hosts, so each switch checks its service against them by its hosts alone. */
   chosenHosts: HostIndex;
+  /** The catalog's index, made once for the drawing and what a press on it changes. */
+  index: CatalogIndex;
 }
 
 /**
@@ -151,7 +155,7 @@ export function pickerView(catalog: Catalog, entries: readonly string[]): Picker
       moreLeftOut: groupLeftOut.length - shown.length,
     };
   });
-  return { cards, reached, dropped, chosenHosts };
+  return { cards, reached, dropped, chosenHosts, index };
 }
 
 /** What a project loses and gets when its own list goes and it follows the defaults: the names of the services. */

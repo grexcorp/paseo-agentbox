@@ -176,12 +176,15 @@ Which repository in the data roots it may read and write: BM43.
 Paseo's fetch, pull and push never run git on the host: only the forms Paseo uses run, in the box of the project whose
 folder or worktree the call comes from, never in one a link or a `gitdir:` names. Each has a session of its own that
 ends with git, with its client or after 110 seconds; its token is in no argument, log or answer, and the wrapper and its
-client never get it. An untrusted or unknown workspace gets no session. Paseo's background fetch always answers "nothing
-new" and really fetches at most every 15 minutes per repository, only in a running box, for a repository with a remote;
-a click or a box action ends it first, and one a busy box refuses is no failure: the next round fetches. A failure is put
-down to missing access only when Git failed at the access. Calls that come at the same time share one look for their
-projects through all boxes' records, never one that began before the call; one that takes longer than 10 seconds is given up. After a restart of the plugin a click runs once an app is
-connected, without a tab opened.
+client never get it. An untrusted or unknown workspace gets no session. Paseo's list of workspaces is read whole, by
+project, so none where something happens meanwhile moves to a page read already; a list without an end, or one Paseo
+does not give, makes the workspace unknown, and the answer never says then that Paseo lists none. Paseo's background
+fetch always answers "nothing new" and really fetches at most every 15 minutes per repository, only in a running box,
+for a repository with a remote; a click or a box action ends it first, and one a busy box refuses is no failure: the
+next round fetches. A failure is put down to missing access only when Git failed at the access. Calls that come at the
+same time share one look for their projects through all boxes' records, never one that began before the call; one that
+takes longer than 10 seconds is given up. After a restart of the plugin a click runs once an app is connected, without a
+tab opened.
 
 **Test:**
 
@@ -210,7 +213,9 @@ connected, without a tab opened.
   that refuses it is no error there", "the app's git: git's failure without access starts with what kept it from it",
   "the app's git: a sentence on the missing access comes only when git fails at the access", "the app's git: a remote
   over SSH without access gets the sentence that the project's access does not apply there", "the app's git: an
-  untrusted workspace, or a folder without one, gets no session", "the app's git: a folder outside, a link out and a
+  untrusted workspace, or a folder without one, gets no session", "the app's git: a workspace where something happens
+  between two pages of Paseo's list is found all the same", "the app's git: a list of workspaces that doesn't end or
+  can't be read gives no session, and the answer says so", "the app's git: a folder outside, a link out and a
   gitdir: into another project never reach that project's box", "the background fetch runs for real at most every 15
   minutes, in between empty; pull and push never wait for it", "the background fetch pauses twice as long after each
   failure, up to an hour, says it once, and answers empty", "the background fetch that runs into its time limit counts

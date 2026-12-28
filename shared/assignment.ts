@@ -652,7 +652,7 @@ export function switchOnClash<T extends Listed>(
 export function describeSwitchOnClash(c: SwitchOnClash): string {
   return (
     `${c.service} wasn't switched on: it shares ${c.keys.join(", ")} with ${c.with.join(", ")}, which this list ` +
-    `now uses. ${c.leftOut ? `Use “Use ${c.service} instead” to take it.` : `Switch ${c.with.join(", ")} off first.`}`
+    `now uses. ${c.leftOut ? `Use “Use Instead” at ${c.service} to take it.` : `Switch ${c.with.join(", ")} off first.`}`
   );
 }
 

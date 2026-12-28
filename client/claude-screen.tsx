@@ -61,11 +61,13 @@ import {
 import { meterColor, quietTextColor } from "./colors";
 import { useDialogWrite } from "./dialog-write";
 import { CORNERS } from "./edges";
+import type { TabProject } from "./boxes-view";
 import { useClaudeStatus } from "./claude-status";
 import { CLAUDE_STATUS_KEY } from "./keys";
 import {
   InfoSection,
   List,
+  MoreRows,
   OVER_ROW,
   ReadingSection,
   RowMore,
@@ -76,6 +78,8 @@ import {
 } from "./list";
 import { OrderDialog } from "./order-dialog";
 import { CHANGE_ORDER, type HomeRow, orderOffered, orderRow, SET_OWN_ORDER, USE_ORDER_FOR_ALL } from "./order-view";
+import { useWayBack } from "./project-account";
+import { ProjectSheetHere, useProjectSheet } from "./project-sheet";
 import { readAgainHead, showAnew } from "./read-again";
 import { RemoveRow } from "./remove-row";
 import { useSettingsUpdater } from "./settings-store";
@@ -191,7 +195,7 @@ function ClaudeAccounts({ theme, host }: PluginSurfaceProps) {
     />
   );
   const projectsPart = hasAccounts ? (
-    <Projects key="projects" {...shared} status={data} now={now} hostId={host.id} />
+    <Projects key="projects" values={values} theme={theme} status={data} now={now} hostId={host.id} />
   ) : null;
   const limitPart = hasAccounts ? <AtTheLimit key="limit" {...shared} status={data} now={now} /> : null;
   const gatewayPart = <Gateway key="gateway" {...shared} view={gateway} />;
@@ -658,53 +662,30 @@ function AddAccount({
 
 /**
  * The projects: a row for each with an account of its own or moved to one at a limit, and one for all the others, which
- * opens them.
+ * opens them. A press on a project opens its sheet at its account.
  */
 function Projects({
   hostId,
   values,
-  saveChanged,
   status,
   now,
   theme,
-}: Shared & { hostId: string; status: ClaudeStatus | null; now: number }) {
+}: Pick<Shared, "values" | "theme"> & { hostId: string; status: ClaudeStatus | null; now: number }) {
   const { projects, refs } = useTabProjects(hostId);
-  const goBack = useRpc(claudeBackRpc);
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const [going, setGoing] = useState<ReadonlySet<string | null>>(new Set());
-  const [ordering, setOrdering] = useState<{ id: string; title: string } | null>(null);
+  const wayBack = useWayBack();
+  const sheet = useProjectSheet();
   const { own, none, rest } = projectRows(values, status, projects, now);
-  const send = async (id: string | null) => {
-    setGoing((all) => new Set([...all, id]));
-    try {
-      await showAnew(queryClient, CLAUDE_STATUS_KEY, () => goBack({ projectId: id }));
-    } catch (error) {
-      toast.error(messageOf(error));
-    } finally {
-      setGoing((all) => new Set([...all].filter((other) => other !== id)));
-    }
-  };
-  const wayBack = (id: string | null, { back }: HomeRow): RowAction | null =>
-    back === null ? null : { label: back, disabled: going.has(id), onPress: () => void send(id) };
+  const rowOf = ({ id, title }: TabProject): ListRow => ({
+    key: id,
+    lead: { project: id, refs },
+    title,
+    press: sheet.pressOf(id),
+    go: () => sheet.open(id, "account"),
+  });
   const rows: ListRow[] = own.map(({ project, ...row }) => ({
-    key: project.id,
-    lead: { project: project.id, refs },
-    title: project.title,
+    ...rowOf(project),
     line: row.line,
     action: wayBack(project.id, row),
-    more: (
-      <>
-        <ProjectAccount id={project.id} label="Claude account" values={values} saveChanged={saveChanged} />
-        <ProjectOrder
-          project={project}
-          values={values}
-          saveChanged={saveChanged}
-          order={() => setOrdering({ id: project.id, title: project.title })}
-          theme={theme}
-        />
-      </>
-    ),
   }));
   if (none !== null)
     rows.push({
@@ -720,14 +701,7 @@ function Projects({
       lead: { icon: "Folders" },
       title: rest.title,
       line: { text: rest.line },
-      more: rest.projects.map(({ id, title }) => (
-        <View key={id} style={{ flexDirection: "row", alignItems: "center", paddingLeft: ROW_PADDING }}>
-          <ProjectMark id={id} refs={refs} theme={theme} />
-          <View style={{ flex: 1, marginLeft: SPACE.m - ROW_PADDING }}>
-            <ProjectAccount id={id} label={title} values={values} saveChanged={saveChanged} />
-          </View>
-        </View>
-      )),
+      more: <MoreRows rows={rest.projects.map(rowOf)} theme={theme} />,
     });
   return (
     <InfoSection title="Projects" info={PROJECTS_INFO} lines="paseo" theme={theme}>
@@ -736,62 +710,8 @@ function Projects({
         lines="paseo"
         theme={theme}
       />
-      {ordering === null ? null : (
-        <OrderDialog
-          project={ordering}
-          values={values}
-          saveChanged={saveChanged}
-          close={() => setOrdering(null)}
-          theme={theme}
-        />
-      )}
+      <ProjectSheetHere hostId={hostId} sheet={sheet} lines="paseo" theme={theme} />
     </InfoSection>
-  );
-}
-
-/** A project's order at a limit: the one for all, or its own, with the way back to the one for all. */
-function ProjectOrder({
-  project: { id },
-  values,
-  saveChanged,
-  order,
-  theme,
-}: Pick<Shared, "values" | "saveChanged" | "theme"> & { project: { id: string }; order(): void }) {
-  const { own } = accountOrder(values, id);
-  if (!orderOffered(values, own)) return null;
-  return own ? (
-    <RowMore
-      actions={[
-        { label: CHANGE_ORDER, onPress: order },
-        { label: USE_ORDER_FOR_ALL, onPress: () => void saveChanged((v) => setProjectAccount(v, id, null)) },
-      ]}
-      theme={theme}
-    />
-  ) : (
-    <RowMore
-      notes={["At a limit it goes on in the order for all projects"]}
-      actions={[{ label: SET_OWN_ORDER, onPress: order }]}
-      theme={theme}
-    />
-  );
-}
-
-const ACTIVE = "__active__";
-
-/** The choice of a project's account: one of its own, or the active one. */
-function ProjectAccount({
-  id,
-  label,
-  values,
-  saveChanged,
-}: Pick<Shared, "values" | "saveChanged"> & { id: string; label: string }) {
-  return (
-    <SettingsSelect
-      label={label}
-      value={values.projectAccounts[id] ?? ACTIVE}
-      options={[{ label: "The active account", value: ACTIVE }, ...accountOptions(values.accounts)]}
-      onValueChange={(value) => void saveChanged((v) => setProjectAccount(v, id, value === ACTIVE ? null : value))}
-    />
   );
 }
 

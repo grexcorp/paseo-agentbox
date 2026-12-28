@@ -21,7 +21,7 @@ import {
 } from "../shared/box-updates";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { count, listOf } from "./count";
-import { headCount, quoted, RAN_OUT, SUMMARY_TEXTS, titleCase } from "./ui-texts";
+import { asSentence, headCount, quoted, RAN_OUT, SUMMARY_TEXTS, titleCase } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -38,6 +38,15 @@ const BUILD_TAKES = `About ${IMAGE_BUILD_USUALLY}, at most ${BUILD_MINUTES}`;
 const TRY_AGAIN = "That didn't work. Try again.";
 /** Where the opened row has the technical reason. */
 const TRY_OR_LOOK = "Try again, or open its row to see why.";
+
+/**
+ * Where *Set Up Again…* stands: in the row a box without a project opens in the list (`inPlace`), and for a project's box
+ * in the row More of the project's sheet, which the same notice stands in.
+ */
+const setUpToFix = (inPlace: boolean) =>
+  inPlace
+    ? "Open its row and choose Set Up Again… to fix this."
+    : "Choose Set Up Again… under the project's More to fix this.";
 
 /** What an image build downloads: the build dialog and Update All's say it alike. */
 const LOADS = {
@@ -478,13 +487,13 @@ export const BOX_TEXTS = {
   keptWithoutRecord: (name: string) =>
     `Couldn't create ${quoted(name)}: files and chats of an earlier box of this name are still there. Choose Create Box… in its row to say whether they are this project's.`,
   /** Podman has a container of the box's name already; the shared box can't be deleted, but set up again. */
-  boxThere: (name: string, shared: boolean) =>
+  boxThere: (name: string, shared: boolean, inPlace: boolean) =>
     shared
-      ? `Couldn't create ${quoted(name)}: it is there already from before. Open its row and choose Set Up Again… to fix this.`
-      : `Couldn't create ${quoted(name)}: a box of this name is there already. If no chat starts in it, open its row, choose Delete Box… and keep its chats, then choose Create Box.`,
+      ? `Couldn't create ${quoted(name)}: it is there already from before. ${setUpToFix(inPlace)}`
+      : `Couldn't create ${quoted(name)}: a box of this name is there already. If no chat starts in it, ${inPlace ? "open its row, choose Delete Box…" : "choose Delete Box… under the project's More"} and keep its chats, then choose Create Box.`,
   /** A preview port of the box is taken on the host; `further`: one it has only with more than one preview address. */
   portTaken: (verb: string, name: string, port: number | null, further: boolean) =>
-    `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one${further ? " or set fewer preview addresses below" : ""}, then try again.`,
+    `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one${further ? " or set fewer preview addresses in the Boxes tab" : ""}, then try again.`,
   /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */
   sharedHistoryName: (name: string) =>
     `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,
@@ -492,17 +501,17 @@ export const BOX_TEXTS = {
   linkedFiles: (verb: string, name: string) =>
     `Couldn't ${verb} ${quoted(name)}: a file in this project may be shared with another folder through a hard link, and it couldn't be checked or replaced with a copy. The daemon log names it and says why, for example no disk space. Fix that, then try again.`,
   /** A box an earlier version made with a mount that is not safe to start again (B29). */
-  worktreesInProject: (verb: string, name: string) =>
-    `Couldn't ${verb} ${quoted(name)}: its worktrees folder lies inside the project folder and is still mounted on its own, which is not safe. Open its row and choose Set Up Again… to fix this.`,
+  worktreesInProject: (verb: string, name: string, inPlace: boolean) =>
+    `Couldn't ${verb} ${quoted(name)}: its worktrees folder lies inside the project folder and is still mounted on its own, which is not safe. ${setUpToFix(inPlace)}`,
   /** A box needs the image, and the user has not agreed to its build (B38); the tab's own button asks first. */
   buildNotAllowed: (verb: string, name: string) =>
-    `Couldn't ${verb} ${quoted(name)}: building the box image needs your OK first. Press Build Image… in the setup of this tab, then try again.`,
+    `Couldn't ${verb} ${quoted(name)}: building the box image needs your OK first. Press Build Image… in the setup of the Boxes tab, then try again.`,
   /** A running box the last start found without a network (B154). */
   noNetworkNotice: (name: string) =>
     `${quoted(name)} has no network, so no new chat starts in it. Restart it to fix this.`,
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
-  attachmentsOld: (name: string) =>
-    `Files attached in the app don't reach ${quoted(name)}. Open its row and choose Set Up Again… to fix this.`,
+  attachmentsOld: (name: string, inPlace: boolean) =>
+    `Files attached in the app don't reach ${quoted(name)}. ${setUpToFix(inPlace)}`,
 
   /** *Create Box* where a home of this name is there that no record gives to a project (B29): asked first, nothing chosen. */
   createAsk: "Create Box…",
@@ -549,6 +558,11 @@ export const BOX_TEXTS = {
   removeAllConfirm: "Delete Box and Chats",
 
   checking: SUMMARY_TEXTS.checking,
+  /** A change made in a project's sheet that was not saved; `said` is why. */
+  unsaved: {
+    services: (said: string) => `Its services weren't changed. ${asSentence(said)}`,
+    account: (said: string) => `Its Claude account wasn't changed. ${asSentence(said)}`,
+  },
   noServices: "No services",
   servicesFailed: (message: string) => `Can't ask the plugin for the services: ${message}`,
   services: (assigned: string, gets: string) => `${assigned}. A new session gets ${gets}.`,

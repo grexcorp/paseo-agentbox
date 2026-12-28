@@ -41,6 +41,7 @@ import {
   type SheetView,
   type Tick,
 } from "./connections-sheet-view";
+import { projectWrite } from "./box-kept";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import type { TabId } from "./nav";
@@ -83,6 +84,7 @@ interface SheetWrites {
 /** The one place the sheet writes: its two documents, each change applied as saved by then (`updateChanged`), through one dialog write. */
 function useSheetWrites(
   updates: SheetProps["updates"],
+  { hostId, projectId }: Pick<SheetProps, "hostId" | "projectId">,
   jobStatus: Known<JobRead>,
   close: () => void,
   deleteSchedule: (scheduleId: string) => Promise<string | null>,
@@ -103,7 +105,12 @@ function useSheetWrites(
       ),
     vault: (change) =>
       dialog.send(
-        async () => said(await updateChanged(updates.vault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)),
+        async () =>
+          said(
+            await projectWrite(hostId, "services", projectId, () =>
+              updateChanged(updates.vault, addServiceWorded(change), SETTINGS_TEXTS.notSaved),
+            ),
+          ),
         { stay: true },
       ),
     remove: (scheduleId, then) => dialog.send(async () => said(await deleteSchedule(scheduleId)), { stay: true, then }),
@@ -115,6 +122,7 @@ function useSheetWrites(
 }
 
 export interface SheetProps {
+  hostId: string;
   projectId: string;
   projects: readonly TabProject[];
   /** The messages document, ready, as the page read it. */
@@ -141,7 +149,7 @@ export function ConnectionsSheet(props: SheetProps) {
   const jobStatus = useJobStatus(loaded(document), revision);
   // Paseo's lists, read again each time the sheet opens: its choices, what is gone, and when Remove may go.
   const listsRead = useSbLists(true, true);
-  const writes = useSheetWrites(props.updates, jobStatus, close, reads.remove);
+  const writes = useSheetWrites(props.updates, props, jobStatus, close, reads.remove);
   const [details, setDetails] = useState(false);
   // The route whose end is asked about, in the sheet's own dialog, by the project it goes to: `id` is the one within it.
   const [asked, setAsked] = useState<string | null>(null);

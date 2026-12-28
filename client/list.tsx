@@ -26,6 +26,7 @@ import {
   TickBox,
   Toggle,
   ToneIcon,
+  useCardLines,
   useControlSizing,
   WordSlot,
 } from "./visuals";
@@ -462,6 +463,7 @@ export function List({
   next = null,
   room = [],
   over = null,
+  first = null,
   last = null,
   lines,
   theme,
@@ -470,22 +472,47 @@ export function List({
   next?: string | null;
   room?: readonly ButtonWords[];
   over?: string | null;
+  /** Stands first in the card, such as what a press on its rows does to agents that run (`RowMore`). */
+  first?: ReactNode;
   /** Stands last in the card, such as the save line of what its rows hold. */
   last?: ReactNode;
   lines: CardLines;
   theme: PluginTheme;
 }) {
-  const widths = buttonRoom([...rows.flatMap((row) => (row.action ? [row.action] : [])), ...room]);
-  // Where a row of the list has a chevron too, what ends the rows without one keeps its room, so all end at one edge.
-  const chevrons = rows.some((row) => (row.action || row.pill || row.toggle) && opens(row));
+  const { widths, chevrons } = endsOf(rows, room);
   return (
     <AttentionCard theme={theme} lines={lines}>
+      {first}
       {over === null ? null : <Over key="over" word={over} chevrons={chevrons} theme={theme} />}
       {rows.map((row) => (
         <Row key={row.key} row={row} main={row.key === next} widths={widths} chevrons={chevrons} theme={theme} />
       ))}
       {last}
     </AttentionCard>
+  );
+}
+
+/** What the rows of one list share at their right end: how wide their buttons are, and whether a chevron follows. */
+function endsOf(rows: readonly ListRow[], room: readonly ButtonWords[]): { widths: ButtonWords[]; chevrons: boolean } {
+  return {
+    widths: buttonRoom([...rows.flatMap((row) => (row.action ? [row.action] : [])), ...room]),
+    // Where a row of the list has a chevron too, what ends the rows without one keeps its room, so all end at one edge.
+    chevrons: rows.some((row) => (row.action || row.pill || row.toggle) && opens(row)),
+  };
+}
+
+/** Rows of a list in what a row opens: the same rows, each under a line in the card's own colour, without a card in the card. */
+export function MoreRows({ rows, theme }: { rows: readonly ListRow[]; theme: PluginTheme }) {
+  const line = cardDivider(theme, useCardLines());
+  const { widths, chevrons } = endsOf(rows, []);
+  return (
+    <View style={{ marginTop: SPACE.m }}>
+      {rows.map((row) => (
+        <View key={row.key} style={line}>
+          <Row row={row} main={false} widths={widths} chevrons={chevrons} theme={theme} />
+        </View>
+      ))}
+    </View>
   );
 }
 

@@ -241,9 +241,9 @@ function explained(before: Queue, after: Queue, step: Step | StartStep): void {
       assert.ok(now.state !== "waiting", `back to waiting though it was handed out: ${story()}`);
       const spent = was.state === "notStarted" && was.outcome === "spent" && step.do === "again";
       assert.deepEqual([now.title, now.text], [was.title, was.text]);
-      const { agentId, key, ...asked } = now.start;
-      if (spent) assert.deepEqual(asked, step.order, `the settings of now: ${story()}`);
-      else assert.deepEqual({ ...asked, agentId, key }, was.start, `another chat: ${story()}`);
+      const { agentId, key, sent, ...asked } = now.start;
+      if (spent) assert.deepEqual([asked, sent], [step.order, false], `the settings of now: ${story()}`);
+      else assert.deepEqual(now.start, was.start, `another chat: ${story()}`);
     }
   }
 }

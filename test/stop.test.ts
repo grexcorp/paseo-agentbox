@@ -423,6 +423,7 @@ test("an error field of an answer takes only a LogText: a string fails the typec
     restartNeeded: null,
     behind: null,
     untrusted: false,
+    working: null,
   };
   handle(statusRpc, () => ({ ...status, lastError: { message: made, at: "now" } }));
   // @ts-expect-error a session's last error is a LogText, not a string.

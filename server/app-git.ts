@@ -9,6 +9,7 @@ import type { AppGitReady, Launches, LaunchWorkspace } from "./launches";
 import { anySignal, type Registrar, type Registration } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { OWN_STARTER_SENTENCES } from "./own-starter";
+import { pagedList } from "./paged-list";
 import { SharedRead } from "./shared-read";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
 import { serveAt } from "./unix-socket";
@@ -39,7 +40,6 @@ const LINE_MAX = 64 * 1024;
 const OUTPUT_MAX = 1024 * 1024;
 /** How long a box action waits for the end of a background fetch, which takes a moment. */
 const END_MS = 5_000;
-const PAGE = 200;
 /** Each sentence the own starter ends with instead of starting git. */
 const STARTER_REFUSALS: ReadonlySet<string> = new Set(
   Object.values(OWN_STARTER_SENTENCES).map((sentence) => `Agentbox: ${sentence}`),
@@ -63,6 +63,8 @@ export const APP_GIT_REFUSED = Object.freeze({
   untrusted: "this workspace is not trusted, so Git ran without access.",
   noWorkspace:
     "Paseo lists no workspace for this folder, so Git ran without access. Open the folder in Paseo, then try again.",
+  unknownWorkspace:
+    "the workspace of this folder could not be looked up in Paseo, so Git ran without access. Try again in a moment; if it stays so, the daemon log says why.",
   ssh: "Git went to a remote over SSH, where the project's access doesn't apply. Give that remote its https:// address in a terminal of the project (git remote set-url), then try again.",
   failed: "Git reported an error in the box:",
 } as const);
@@ -75,6 +77,9 @@ interface Answer {
 
 /** What one call came to: git's own end, or the sentence of why it did not run; `busy` when a box action held the box. */
 type Outcome = { ok: boolean; answer: Answer; busy?: boolean };
+
+/** The workspace a folder belongs to: null when Paseo lists none, `unknown` when that could not be found out. */
+type FoundWorkspace = LaunchWorkspace | "unknown" | null;
 
 /** A background fetch that was not made, which is no failure of the repository. */
 const NOT_MADE = "not made";
@@ -348,7 +353,12 @@ export class AppGit {
   ): Promise<Outcome> {
     const late = { reject: () => new Error(NOT_MADE) };
     const workspace = await this.lifetime.wait(this.workspaceAt(paseo, real, at.project.id), limit, late);
-    const ready = await this.options.launches.appGit({ project: at.project, cwd: at.cwd, workspace }, paseo, limit);
+    const known = workspace === "unknown" ? null : workspace;
+    const ready = await this.options.launches.appGit(
+      { project: at.project, cwd: at.cwd, workspace: known },
+      paseo,
+      limit,
+    );
     let end: RunEnd;
     try {
       end = await this.start(ready, form, limit);
@@ -373,7 +383,7 @@ export class AppGit {
     });
   }
 
-  private outcomeOf(end: RunEnd, ready: AppGitReady, workspace: LaunchWorkspace | null): Outcome {
+  private outcomeOf(end: RunEnd, ready: AppGitReady, workspace: FoundWorkspace): Outcome {
     if (end.kind === "timeout" || end.kind === "cancelled") return refused(APP_GIT_REFUSED.late);
     if (end.kind !== "exit") {
       const why = end.kind === "refused" ? logLine`${outside(end.path)} ${outside(end.reason)}` : outside(end.kind);
@@ -401,26 +411,29 @@ export class AppGit {
 
   /**
    * The workspace of `projectId` whose folder is `real` or the nearest one around it; an untrusted one when any
-   * workspace, of whatever project, has such a folder: what lies there may be a stranger's. Null when Paseo lists none or does
-   * not answer: the call then gets no session.
+   * workspace, of whatever project, has such a folder: what lies there may be a stranger's. Null when Paseo lists none,
+   * `unknown` when it does not answer or its list has no end: the call then gets no session either way.
    */
-  private async workspaceAt(paseo: PaseoCalls, real: string, projectId: string): Promise<LaunchWorkspace | null> {
+  private async workspaceAt(paseo: PaseoCalls, real: string, projectId: string): Promise<FoundWorkspace> {
     try {
-      const around: { id: string; own: boolean; depth: number }[] = [];
-      let cursor: string | undefined;
-      do {
-        const { entries, pageInfo } = await paseo.workspaces.list({
-          page: { limit: PAGE, ...(cursor === undefined ? {} : { cursor }) },
+      const listed = await pagedList((page) =>
+        paseo.workspaces.list({
+          page,
           filter: { includeBackground: true },
-        });
-        for (const entry of entries) {
-          if (!entry.workspaceDirectory) continue;
-          const folder = await realpath(entry.workspaceDirectory).catch(() => null);
-          if (folder === null || (real !== folder && !real.startsWith(`${folder}/`))) continue;
-          around.push({ id: entry.id, own: entry.projectId === projectId, depth: folder.length });
-        }
-        cursor = pageInfo.nextCursor ?? undefined;
-      } while (cursor !== undefined);
+          sort: [{ key: "project_id", direction: "asc" }],
+        }),
+      );
+      if (listed === null) {
+        this.options.log(logLine`the workspace of a git command of the app is not known: Paseo's list has no end`);
+        return "unknown";
+      }
+      const around: { id: string; own: boolean; depth: number }[] = [];
+      for (const entry of listed) {
+        if (!entry.workspaceDirectory) continue;
+        const folder = await realpath(entry.workspaceDirectory).catch(() => null);
+        if (folder === null || (real !== folder && !real.startsWith(`${folder}/`))) continue;
+        around.push({ id: entry.id, own: entry.projectId === projectId, depth: folder.length });
+      }
       around.sort((a, b) => b.depth - a.depth);
       const found = await Promise.all(
         around.map(async ({ id, own }) => ({ own, workspace: await this.options.workspace(paseo, id) })),
@@ -429,7 +442,7 @@ export class AppGit {
       return chosen?.workspace ?? null;
     } catch (error) {
       this.options.log(logLine`the workspace of a git command of the app is not known: ${failure(error)}`);
-      return null;
+      return "unknown";
     }
   }
 }
@@ -459,10 +472,11 @@ const SSH_REFUSED = [
 const SSH_ENDED = /^fatal: (?:Could not read from remote repository\.|unable to fork)$/m;
 
 /** Why git failed: what kept it without access when it failed at the access, else that it is git's own error. */
-function failedBecause(stderr: string, ready: AppGitReady, workspace: LaunchWorkspace | null): string {
+function failedBecause(stderr: string, ready: AppGitReady, workspace: FoundWorkspace): string {
   if (SSH_ENDED.test(stderr) && SSH_REFUSED.some((line) => line.test(stderr))) return APP_GIT_REFUSED.ssh;
   const refusal = HTTP_REFUSED.map((line) => line.exec(stderr)).find((found) => found !== null);
   if (!refusal) return APP_GIT_REFUSED.failed;
+  if (workspace === "unknown") return APP_GIT_REFUSED.unknownWorkspace;
   if (workspace === null) return APP_GIT_REFUSED.noWorkspace;
   if (workspace.untrusted) return APP_GIT_REFUSED.untrusted;
   if (ready.notSetUp) return APP_GIT_REFUSED.notSetUp;

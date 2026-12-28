@@ -9,7 +9,7 @@
 - Two services with an identical host pattern entry (`host:port`, port 443 when omitted) cannot share a
   session. The settings and the panel do not let you switch on the second single service and say why, also when
   another window assigned the first one meanwhile. A service that a whole bundle brings in is left out when it
-  shares a host with a service already assigned, also when it joins the bundle later; the bundle and the panel
+  shares a host with a service already assigned, also when it joins the bundle later; its own row and the bundle's
   name it.
 - A session holds at most 50 services, and an assignment at most 50 entries; a whole bundle counts as one.
 - Whole bundles are matched by name: after renaming a bundle in Infisical, switch it on again under its new name.
@@ -205,7 +205,8 @@ In box mode, pull, push and fetch from the app run in the project's box ([Securi
 - The app's ahead and behind can be about 18 minutes old. *Refresh* does not fetch: Paseo only reads the local state
   again. A pull or push runs at once.
 - For a folder Paseo lists no workspace for, Git runs without a session: public repositories work, others fail with a
-  sentence.
+  sentence. The same when Paseo's list of workspaces cannot be read or has more than 10,000; the sentence then says that
+  the workspace could not be looked up.
 - After a start of the plugin it knows Paseo's projects only once an app is connected or something has started: Paseo
   gives a plugin nothing to ask it with before that. A connected app says so by itself, also after a restart of the
   plugin, so a click works without opening a tab first. Until then a pull or push (one through Paseo's CLI, say) fails

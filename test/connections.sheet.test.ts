@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
+import { keptOn, projectWrite } from "../client/box-kept";
 import { connectionsModel, type Inputs } from "../client/connections-model";
+import { SETTINGS_TEXTS, updateChanged } from "../client/settings-update";
 import {
   addServiceWorded,
   agentOptions,
@@ -1187,7 +1189,7 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
     ),
     plant(
       "const [details, setDetails] = useState(false);",
-      "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(props.updates, jobStatus, close, reads.remove);",
+      "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(props.updates, props, jobStatus, close, reads.remove);",
     ),
     // Another project's route or entry: the ends swapped, a tick's project as the sheet's, an id of another source.
     plant(remove, "writes.messages((doc) => removeRoute(doc, tick.id, id))"),
@@ -1309,6 +1311,27 @@ function unlockedWrites(code: string): string[] {
     .filter(({ element }) => !lockedBy(element.attributes))
     .map(({ element, value }) => `${element.tag}: ${value}`);
 }
+
+test("B51: a service added in the sheet clears what the project's row in Boxes says of its services, and one refused says so there", async () => {
+  const host = "host-connections";
+  const unsaved = () => [...keptOn(host).tab.unsaved].map(([key, { said }]) => [key, said]);
+  const problem: AddServiceProblem = { kind: "not-in-catalog", service: "gone" };
+  let written: Promise<unknown> = Promise.resolve();
+  type Vault = (change: (doc: object) => { values: object; problem: AddServiceProblem | null }) => void;
+  const writes = mounted<unknown[], { vault: Vault }>(SHEET, "useSheetWrites", {
+    ...{ projectWrite, updateChanged, addServiceWorded, SETTINGS_TEXTS },
+    useDialogWrite: () => ({ busy: false, send: (run: () => Promise<boolean>) => void (written = run()) }),
+    useToast: () => ({ error: () => undefined }),
+  });
+  const updates = { vault: async (change: (doc: object) => object) => (change({}), true) };
+  const { vault } = writes(updates, { hostId: host, projectId: "p-shop" }, null, assert.fail, assert.fail);
+  vault((values) => ({ values, problem }));
+  await written;
+  assert.deepEqual(unsaved(), [["services:p-shop", CONNECTION_TEXTS.sheet.addRefused(problem)]]);
+  vault((values) => ({ values, problem: null }));
+  await written;
+  assert.deepEqual(unsaved(), []);
+});
 
 test("D4: while a write of the sheet runs, and while the job is turned off, every control of the sheet that writes is locked", () => {
   const code = readFileSync(join(ROOT, SHEET), "utf8");

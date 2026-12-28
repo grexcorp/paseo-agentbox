@@ -107,8 +107,11 @@ test("L1: every More is the one panel: inset by the card's padding, on the card'
       ["theme", theme],
     ]),
   ];
-  assert.deepEqual(drawn("client/boxes-screen.tsx", "Opened"), panelOf("row.facts", "shared.theme"));
-  assert.deepEqual(drawn("client/boxes-screen.tsx", "ProjectFacts"), panelOf("all"));
+  assert.deepEqual(drawn("client/boxes-screen.tsx", "Opened"), panelOf("row.facts"));
+  assert.deepEqual(drawn("client/project-sheet.tsx", "Sheet"), [
+    ...panelOf("facts"),
+    ...panelOf("newAgents(account, theme)"),
+  ]);
   // Scheduled runs: what a schedule's row opens, with something to look at or without; Messages: what works, and the
   // faint line over each line of Settings, a panel without a fact.
   assert.deepEqual(drawn("client/sb-runs-screen.tsx", "RunFacts"), panelOf("facts"));
@@ -372,12 +375,12 @@ test("the web announces what is selected and what is checked: a switch of severa
   assert.deepEqual(checked.map(String).sort(), [...ticks, '"radio",chosen', '"switch",on']);
 });
 
-/** The pieces a More's lines may be handed to: the panel, and the one that draws it in Boxes. */
-const MORE_PIECES = new Set(["Facts", "ProjectFacts"]);
+/** The piece a More's lines may be handed to: the panel. */
+const MORE_PIECES = new Set(["Facts"]);
 
 /**
  * Where a client file of the screens with a More reads a More's lines (Boxes' `BoxRow.facts`, a list of `Fact`), found
- * by type, other than to hand them to `Facts` or `ProjectFacts`: a const may hold them, a null check may test them, their
+ * by type, other than to hand them to `Facts`: a const may hold them, a null check may test them, their
  * number may be read and a list of facts may be built from them (a spread, `push`). Anything else draws a More of its own.
  */
 function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): string[] {
@@ -480,24 +483,27 @@ const TAB_DRAWINGS = (): string[] =>
 test("L1: the More check finds a More's lines drawn by hand or handed elsewhere", () => {
   // A More's lines drawn by hand in Boxes, or one of them read beside the panel.
   const boxes = readFileSync(join(CLIENT, "boxes-screen.tsx"), "utf8");
-  const byHand = "<Facts facts={row.facts} theme={shared.theme} />";
+  const byHand = "<Facts facts={row.facts} theme={theme} />";
   assert.ok(boxes.includes(byHand));
-  const outside = "<Facts facts={all} theme={theme} />";
-  assert.ok(boxes.includes(outside));
+  const outside = "{facts.length > 0 ? <Facts facts={facts} theme={theme} /> : null}";
+  const sheet = readFileSync(join(CLIENT, "project-sheet.tsx"), "utf8");
+  assert.ok(sheet.includes(outside));
   const program = clientProgram(
     new Map([
       [
         join(CLIENT, "boxes-screen.tsx"),
-        boxes
-          .replace(byHand, "<View>{row.facts.map((fact) => <Text key={fact.label}>{fact.label}</Text>)}</View>")
-          .replace(outside, "<Text>{facts[0]?.label}</Text>\n      " + outside),
+        boxes.replace(byHand, "<View>{row.facts.map((fact) => <Text key={fact.label}>{fact.label}</Text>)}</View>"),
       ],
+      [join(CLIENT, "project-sheet.tsx"), sheet.replace(outside, "<Text>{facts[0]?.label}</Text>\n      " + outside)],
     ]),
   );
-  const found = morePanels(program, [clientFile(program, "boxes-screen.tsx")]);
+  const found = morePanels(program, [
+    clientFile(program, "boxes-screen.tsx"),
+    clientFile(program, "project-sheet.tsx"),
+  ]);
   assert.deepEqual(
     found.map((f) => f.replace(/:\d+:/, ":")),
-    ["boxes-screen.tsx: row.facts", "boxes-screen.tsx: facts"],
+    ["boxes-screen.tsx: row.facts", "project-sheet.tsx: facts"],
   );
 });
 
@@ -519,8 +525,9 @@ test("L1: no hand-drawn More line: every More panel in Boxes, Connections, Sched
     ),
     [],
   );
-  // The piece that hands a More's lines on draws them as one Facts.
-  assert.equal(component("ProjectFacts", "boxes-screen.tsx").match(/<Facts\b/g)?.length, 1);
+  // A project's sheet draws the lines of a box, shared over two of its rows, as one Facts, and its account as another.
+  assert.ok(files.includes("project-sheet.tsx"));
+  assert.equal(component("Sheet", "project-sheet.tsx").match(/<Facts\b/g)?.length, 2);
 });
 
 /** Every style key named `key` under `node`, however quoted. */
@@ -1481,7 +1488,7 @@ function marklessPieces(file: string, code: string): string[] {
   });
 }
 
-test("L4: an account's name stands with its mark: as a row's mark on the Claude accounts tab, and as the account piece in the Boxes fact Claude account", () => {
+test("L4: an account's name stands with its mark: as a row's mark on the Claude accounts tab, and as the account piece in what a project's sheet says of its account", () => {
   // Each account's row: its own mark in the list's slot for it, its name beside it, both from the account's view.
   const accounts = nodesIn(functionIn("client/claude-screen.tsx", "Accounts"))
     .filter(ts.isObjectLiteralExpression)
@@ -1495,27 +1502,44 @@ test("L4: an account's name stands with its mark: as a row's mark on the Claude 
     jsxIn(functionIn("client/list.tsx", "LeadSlot"), "AccountMark").map((e) => Object.fromEntries(e.attributes)),
     [{ mark: "lead.account", theme: "theme" }],
   );
-  const facts = component("ProjectFacts", "boxes-screen.tsx");
+  const facts = component("newAgents", "project-sheet.tsx");
+  assert.match(facts, /value: <AccountPiece mark=\{mark\} name=\{title\} how=\{how\} theme=\{theme\} \/>/);
+  assert.match(facts, /const \{ mark, title, how \} = account;/);
+  assert.doesNotMatch(facts, /value: title/);
+  // The sheet's closed row has its mark in the list's slot too, as its line names it.
   assert.match(
-    facts,
-    /value: <AccountPiece mark=\{claude\.mark\} name=\{claude\.title\} how=\{claude\.how\} theme=\{theme\} \/>,/,
+    component("Sheet", "project-sheet.tsx"),
+    /account\.kind === "account" \? \{ account: account\.mark \} :/,
   );
-  assert.doesNotMatch(facts, /value: claude\.title/);
-  // No piece anywhere is drawn without its mark; the check finds one, as in Boxes' facts.
+  // No piece anywhere is drawn without its mark; the check finds one, as in the sheet's facts.
   assert.deepEqual(
     sourcesIn(["client"]).flatMap(([file, code]) => marklessPieces(file, code)),
     [],
   );
-  const screen = readFileSync(join(CLIENT, "boxes-screen.tsx"), "utf8");
+  const screen = readFileSync(join(CLIENT, "project-sheet.tsx"), "utf8");
   for (const broken of ["mark={null}", "mark={undefined}", ""]) {
-    const code = screen.replace("<AccountPiece mark={claude.mark} ", `<AccountPiece ${broken} `);
+    const code = screen.replace("<AccountPiece mark={mark} ", `<AccountPiece ${broken} `);
     assert.notEqual(code, screen);
-    assert.equal(marklessPieces("boxes-screen.tsx", code).length, 1, broken);
+    assert.equal(marklessPieces("project-sheet.tsx", code).length, 1, broken);
   }
   // The piece draws the mark whenever it has one.
   assert.match(
     component("AccountPiece", "visuals.tsx"),
     /\{mark !== null \? <AccountMark mark=\{mark\} theme=\{theme\} \/> : null\}/,
+  );
+});
+
+test("L5: the rows of a project's sheet take a phone's lines where the window is a phone's, as no page around a dialog says so", () => {
+  const page = functionIn("client/visuals.tsx", "DialogPage");
+  assert.deepEqual(
+    jsxIn(page, "PhoneContext.Provider").map((p) => p.attributes.get("value")),
+    ["width < PHONE_MAX"],
+  );
+  assert.match(printed(page), /const \{ width \} = useWindowDimensions\(\)/);
+  const pages = jsxIn(functionIn("client/project-sheet.tsx", "Sheet"), "DialogPage");
+  assert.deepEqual(
+    pages.map((p) => jsxIn(p.node, "List").length),
+    [1],
   );
 });
 
@@ -2617,7 +2641,7 @@ test("L26: a list's row is as Paseo's settings row, with one place each for its 
   );
   // Rows without a chevron keep its room beside a pill or a switch as beside a button, so all of them end at one edge.
   assert.match(
-    functionIn("client/list.tsx", "List").getText(),
+    functionIn("client/list.tsx", "endsOf").getText(),
     /\(row\.action \|\| row\.pill \|\| row\.toggle\) && opens\(row\)/,
   );
   assert.match(row, /\(action \|\| pill \|\| toggle\) && chevrons/);
@@ -2845,7 +2869,7 @@ test("L27: a dialog's facts are the lines of a More panel at the dialog's own ed
   );
   assert.deepEqual(stacked, [
     ["client/box-files-screen.tsx", " stacked"],
-    ["client/boxes-screen.tsx", " stacked={ports.length > 1}"],
+    ["client/box-work.tsx", " stacked={ports.length > 1}"],
   ]);
 });
 

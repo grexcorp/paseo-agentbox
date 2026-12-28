@@ -9,7 +9,7 @@ npm run typecheck
 npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
 npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone; -- --half=others or --half=costs runs one of the two, --half=others --part=1/3 one of three parts of the first
 npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures; for a machine with memory to spare
-npm run test:before-push -- test/<file>.test.ts ...  # the same, one file at a time, for a machine others share; at most 2 GB, about 5 minutes
+npm run test:before-push -- test/<file>.test.ts ...  # those files alone, one at a time, under the lock, for a machine others share; CI runs the tree checks
 npm run test:box-mode # the real daemon in box mode, and a built-in box's seccomp profile, against a real rootless Podman (test/box-mode/); CI's job box-mode-tests, not npm test
 npm run test:box-mode:moved # the same daemon tests of PN01 to PN05 on a host box mode's setup moved (setup.sh on), then off and the old daemon's start (scripts/box-mode-moved.sh); CI's job box-mode-moved
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
@@ -18,18 +18,22 @@ npm run check         # format:check, typecheck, lint, test and smoke (smoke hol
 ```
 
 Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each change, and before a push
-`npm run test:before-push -- test/<file>.test.ts ...` with the test files you changed: it runs them and every tree
-check, one file at a time. On a machine with memory to spare (it can take over 2.5 GB; never in the agent's box,
-which every session shares), `npm run test:touched` does the same with several files at once. A tree check is a test
+`npm run test:before-push -- test/<file>.test.ts ...` with the test files you changed and those of the code you changed:
+it runs them one at a time, without the tree checks, which CI runs on every pull request; one that turns red there is
+fixed and run alone. On a machine with memory to spare (never in the agent's box, which every session shares),
+`npm run test:touched` runs the files and every tree check, several at once. A tree check is a test
 file that reads the repo's folders rather than one module (the fixed waits, the test names in the docs, the
 import allowlist and the others of that kind), so a change anywhere can break it. `scripts/tree-checks.mjs` finds
 them from their code, with no list to keep; each new one stands in a file of tree checks alone, named `.tree` ("Where
 tests live" below), so no file of slow tests runs along for one check of a few milliseconds. It prints one line per file, pass or FAIL, then only the failing tests
 with their message, so its output needs no filter. Outside CI `npm run test:touched` and `npm test` (so also `scripts/seed-sweep.sh`)
 refuse to start with less than 8 GB of available memory (`scripts/many-tests-guard.mjs`);
-`TESTS_DESPITE_LOW_MEMORY=1` before the command runs them anyway, only on a machine no other session uses. Every run under the lock of `scripts/locked.sh` may first wait
-for another session's run: start it with a long timeout (ten minutes) or in the background; a run that stops after
-120 s was most likely still waiting for the lock. The full suite, the build check and the stress run
+`TESTS_DESPITE_LOW_MEMORY=1` before the command runs them anyway, only on a machine no other session uses. `scripts/locked.sh` lets several runs go side by side, as
+many as its slots and the free memory hold, and says so when a run waits; `--alone` is for a run of many test files,
+which takes the machine for itself. It ends a run that goes on past a time limit, with exit code 124
+(`AGENTBOX_LOCK_SECONDS` sets another; its comment names the defaults). A run may still wait first: start it in the
+background or with a long timeout, and put the commands of one step into one call
+(`scripts/locked.sh bash -c '...'`), so they wait once; they share one time limit. The full suite, the build check and the stress run
 are left to CI: on every pull request it runs each part of `npm run check` in one of several parallel jobs (each half
 of `npm test` alone, the one without cost checks in parts; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
 agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode-tests` runs it on every pull request, on

@@ -17,7 +17,9 @@ import type {
   UsageSourceRegistration,
 } from "@getpaseo/plugin/server";
 import { settingsDefinition as messagesDefinition } from "../shared/switchboard/settings";
+import { splitModelRef } from "../shared/paseo-values";
 import { PASEO_CALLS, type PaseoCalls } from "../server/stop";
+import { creations, messages } from "./paseo-receipts";
 import { tempDir } from "./temp-dir";
 
 /** The Paseo the fake follows: the version of `@getpaseo/plugin` in package.json (pinned in sb-fake-host). */
@@ -75,7 +77,8 @@ type FakeCalls = {
 };
 
 export type TimelineItem =
-  | { type: "user_message"; text: string }
+  /** `clientMessageId`: the ID it was sent with, which a history Paseo reads anew from Claude has lost. */
+  | { type: "user_message"; text: string; clientMessageId?: string }
   | { type: "assistant_message"; text: string }
   | { type: "reasoning"; text: string }
   | {
@@ -128,6 +131,8 @@ export interface FakeAgent {
    */
   internal?: boolean;
   timeline: TimelineEntry[] | "unreadable";
+  /** Of its history: another one once Paseo built that anew, so a cursor of the one before is stale. */
+  epoch?: string;
   /** For agents the plugin created: the `env` the `agent.open.before` hooks produced. */
   env?: Record<string, string>;
 }
@@ -145,6 +150,8 @@ export interface FakeWorkspace {
   background?: boolean;
   /** What Paseo's descriptor says goes on in it, a subagent that outlives its chat's turn included; `done` unless set. */
   status?: "needs_input" | "failed" | "running" | "waiting" | "attention" | "done";
+  /** When something last happened in it, in milliseconds; 0 unless set. */
+  activeAt?: number;
 }
 
 /** A workspace of project `projectId` named `projectName` (the project's display name), not archived. */
@@ -353,6 +360,43 @@ export function createHost() {
   const placement_: { created: ((options: any) => FakeProject | null) | null } = { created: null };
   let createdCount = 0;
 
+  /**
+   * Awaited in a create asked with a key (`idempotencyKey`): `before` while Paseo makes the agent and nobody knows it
+   * yet, `after` once it is saved and the creation has not ended. One that throws fails the creation there, one that
+   * waits leaves it under way.
+   */
+  const creating = { before: () => Promise.resolve(), after: () => Promise.resolve() };
+  /**
+   * Awaited in a send with a message ID: `before` until Paseo keeps the message, `after` once the agent has it and
+   * Paseo has not written that down yet.
+   */
+  const sending = { before: () => Promise.resolve(), after: () => Promise.resolve() };
+  const created = creations((id) => agents.has(id));
+  const sent = messages({
+    ready: (id) => {
+      const a = agents.get(id);
+      return a !== undefined && a.running !== true && a.pendingPermissions.length === 0;
+    },
+    deliver: ({ agentId, messageId, text }) => {
+      const a = known(agentId);
+      // As Paseo: a message sent without `unarchive: false`, which its client cannot say, opens an archived agent again.
+      a.archivedAt = null;
+      if (a.timeline !== "unreadable")
+        a.timeline.push({ item: { type: "user_message", text, clientMessageId: messageId } });
+    },
+    // By its ID, or as the last message of a user when that has none (agent/agent-messages/internal/submitted.ts).
+    shows: ({ agentId, messageId, text }) => {
+      const timeline = agents.get(agentId)?.timeline ?? [];
+      if (timeline === "unreadable") return false;
+      const users = timeline.flatMap(({ item }) => (item.type === "user_message" ? [item] : []));
+      const last = users.at(-1);
+      const byText = last !== undefined && last.clientMessageId === undefined && last.text.trim() === text.trim();
+      return byText || users.some((item) => item.clientMessageId === messageId);
+    },
+    before: () => sending.before(),
+    after: () => sending.after(),
+  });
+
   /** The reloads and sends Paseo completed: a call is recorded in `calls` before it may fail. */
   const completed = new WeakSet<PacedCall>();
   /** Every call the plugin made, in order. */
@@ -484,7 +528,12 @@ export function createHost() {
       if (value === null) delete metadata[key];
       else metadata[key] = structuredClone(value);
   };
-  const refresh = (a: FakeAgent | undefined) => (a ? { agent: snapshot(a), project: placement(a) } : null);
+  /**
+   * As Paseo 0.22.4 (session.ts `handleFetchAgent`): no agent either for one in a workspace without a project, as a
+   * plugin's client doesn't say that it knows those (plugins/plugin-process.ts).
+   */
+  const refresh = (a: FakeAgent | undefined) =>
+    a && workspaces.get(a.workspaceId ?? "")?.projectId !== null ? { agent: snapshot(a), project: placement(a) } : null;
 
   function agentRef(id: string) {
     return {
@@ -525,6 +574,8 @@ export function createHost() {
         // As Paseo: an archived agent keeps its first `archivedAt` and stays readable
         // (session.ts:3957-3991, agent/lifecycle-command.ts:224-233).
         a.archivedAt ??= "2026-12-04T09:00:00.000Z";
+        // What waits for an archived agent is withdrawn (agent/agent-messages/delivery.ts `clearRecipient`).
+        sent.withdraw(id);
         return { archivedAt: a.archivedAt };
       },
       /**
@@ -532,9 +583,10 @@ export function createHost() {
        * As Paseo 0.18.2 (session.ts:9560-9607): a send without a sending agent and with
        * `activeTurnBehavior: "queue"` is queued behind a running turn or an open permission, which
        * stays open; any other send interrupts or steers, clears open permissions and unarchives
-       * (agent/agent-prompt.ts:440-448). The fake never delivers what it queued.
+       * (agent/agent-prompt.ts:440-448). The fake never delivers what it queued, but a message sent with an ID, which
+       * Paseo knows again (`paseo-receipts.ts`): `messages.deliver`.
        */
-      async send(text: string, options?: { activeTurnBehavior?: string; sourceAgentId?: string }) {
+      async send(text: string, options?: { activeTurnBehavior?: string; sourceAgentId?: string; messageId?: string }) {
         const call: HostCall = {
           op: "agent.send",
           id,
@@ -548,6 +600,12 @@ export function createHost() {
         await settle(call);
         const busy = a.running === true || a.pendingPermissions.length > 0;
         const queued = options?.activeTurnBehavior === "queue" && options.sourceAgentId === undefined;
+        if (queued && options.messageId !== undefined) {
+          const { activeTurnBehavior, messageId } = options;
+          await sent.accept({ agentId: a.id, messageId, text, activeTurnBehavior });
+          completed.add(call);
+          return;
+        }
         if (!queued) {
           violations.push({
             id,
@@ -587,18 +645,33 @@ export function createHost() {
         },
       },
       timeline: {
-        async refetch(options: { direction?: string; limit?: number; wholeTurns?: boolean } = {}) {
+        async refetch(
+          options: {
+            direction?: string;
+            limit?: number;
+            wholeTurns?: boolean;
+            cursor?: { epoch: string; seq: number };
+          } = {},
+        ) {
           const call: HostCall = { op: "agentTimeline.refetch", id, arg: { ...options } };
           calls.push(call);
           const a = known(id);
           if (a.timeline === "unreadable") throw new Error("timeline unavailable");
           await gate(call.op);
           await settle(call);
-          assert.equal(options.direction ?? "tail", "tail", "the fake host serves tail pages only");
+          const direction = options.direction ?? "tail";
+          assert.ok(
+            direction === "tail" || (direction === "before" && options.cursor),
+            "tail pages, or those before one",
+          );
           // An archived agent stays readable. Paseo 0.18.2 reloads it in history mode and rebuilds
           // its timeline from the provider's history without turn IDs (session.ts:8983-9010,
           // agent/agent-manager.ts:249, :4442-4448, :5459-5478 `replayProviderHistoryEntry`).
-          const rows = a.archivedAt ? a.timeline.map(({ item }): TimelineEntry => ({ item })) : a.timeline;
+          const all = a.archivedAt ? a.timeline.map(({ item }): TimelineEntry => ({ item })) : a.timeline;
+          // As Paseo 0.22.4 (agent/timeline/internal/fetch-page.ts): a cursor of another epoch gets the tail, `reset`.
+          const epoch = a.epoch ?? "e1";
+          const stale = direction === "before" && options.cursor!.epoch !== epoch;
+          const rows = direction === "before" && !stale ? all.slice(0, options.cursor!.seq - 1) : all;
           const limit = Math.max(1, options.limit ?? rows.length);
           let start = Math.max(0, rows.length - limit);
           if (options.wholeTurns) {
@@ -608,15 +681,15 @@ export function createHost() {
             requestId: "r",
             agentId: id,
             agent: snapshot(a),
-            direction: "tail",
+            direction,
             projection: "projected",
-            epoch: "e1",
-            reset: false,
-            staleCursor: false,
+            epoch,
+            reset: stale,
+            staleCursor: stale,
             gap: false,
-            window: { minSeq: 0, maxSeq: rows.length, nextSeq: rows.length + 1 },
-            startCursor: null,
-            endCursor: null,
+            window: { minSeq: 0, maxSeq: all.length, nextSeq: all.length + 1 },
+            startCursor: rows.length > 0 ? { epoch, seq: start + 1 } : null,
+            endCursor: rows.length > 0 ? { epoch, seq: rows.length } : null,
             hasOlder: start > 0,
             hasNewer: false,
             entries: rows.slice(start).map((row, i) => ({
@@ -636,10 +709,84 @@ export function createHost() {
     };
   }
 
+  /**
+   * Makes the agent `id` and opens its session. `keyed`: for a create asked with a key, which Paseo can be asked for
+   * once more, so nobody finds the agent before it is made whole, and none is made once the daemon died.
+   */
+  async function makeAgent(
+    id: string,
+    options: any,
+    selection: string,
+    keyed?: { alive(): boolean } & typeof creating,
+  ): Promise<void> {
+    const project = placement_.created
+      ? placement_.created(structuredClone(options))
+      : projectForDirectory(options.cwd);
+    let workspaceId: string | undefined;
+    if (project) {
+      workspaceId = `ws-${id}`;
+      workspaces.set(workspaceId, {
+        id: workspaceId,
+        projectId: project.projectId,
+        projectName: project.name,
+        cwd: options.cwd,
+        archivedAt: null,
+      });
+    }
+    const agent: FakeAgent = {
+      id,
+      workspaceId,
+      cwd: options.cwd,
+      provider: splitModelRef(selection)!.provider,
+      title: options.title ?? null,
+      labels: { ...(options.labels ?? {}) },
+      metadata: structuredClone(options.metadata ?? {}),
+      archivedAt: null,
+      pendingPermissions: [],
+      background: options.background === true,
+      timeline: options.prompt !== undefined ? [prompt(options.prompt)] : [],
+    };
+    if (!keyed) agents.set(id, agent);
+    // As Paseo: creating an agent opens its session, which runs `agent.open.before` while the
+    // create call is still waiting. Paseo registers the agent only after its open (0.21.2
+    // agent-manager.js:1407-1458, `registerSession` after `buildLaunchContext`), so an open that
+    // fails leaves no agent behind.
+    const opening = openSession({
+      agentId: id,
+      workspaceId: workspaceId ?? "",
+      provider: agent.provider,
+      cwd: agent.cwd,
+      reason: "create",
+      purpose: "interactive",
+      title: agent.title,
+      background: agent.background,
+      labels: { ...agent.labels },
+      metadata: structuredClone(agent.metadata),
+      tools: [],
+      env: {},
+      mcpServers: [],
+      capabilities: CAPABILITIES,
+    });
+    let answered: Record<string, any>;
+    try {
+      answered = await opening;
+      await keyed?.before();
+    } catch (error) {
+      agents.delete(id);
+      failedOpens.add(id);
+      throw error;
+    }
+    agent.env = answered.env;
+    if (!keyed) return;
+    if (!keyed.alive()) return;
+    agents.set(id, agent);
+    await keyed.after();
+  }
+
   const paseo = {
     agents: {
       ref: agentRef,
-      async create(options: any) {
+      async create({ onEvent, ...options }: any) {
         // As Paseo's client: `config.provider` must be "provider/model", the title 1 to 200 characters.
         const selection = String(options?.config?.provider ?? "");
         const slash = selection.indexOf("/");
@@ -649,66 +796,20 @@ export function createHost() {
           if (options.title !== undefined && (options.title.trim().length < 1 || options.title.trim().length > 200))
             throw new Error("Agent title must be 1-200 characters");
         });
-        createdCount++;
-        const id = `created-${createdCount}`;
-        const project = placement_.created
-          ? placement_.created(structuredClone(options))
-          : projectForDirectory(options.cwd);
-        let workspaceId: string | undefined;
-        if (project) {
-          workspaceId = `ws-${id}`;
-          workspaces.set(workspaceId, {
-            id: workspaceId,
-            projectId: project.projectId,
-            projectName: project.name,
-            cwd: options.cwd,
-            archivedAt: null,
-          });
+        const { idempotencyKey: key, agentId, ...rest } = options;
+        if (key === undefined) {
+          const id = `created-${++createdCount}`;
+          await makeAgent(id, options, selection);
+          return agentRef(id);
         }
-        const agent: FakeAgent = {
-          id,
-          workspaceId,
-          cwd: options.cwd,
-          provider: selection.slice(0, slash),
-          title: options.title ?? null,
-          labels: { ...(options.labels ?? {}) },
-          metadata: structuredClone(options.metadata ?? {}),
-          archivedAt: null,
-          pendingPermissions: [],
-          background: options.background === true,
-          timeline: options.prompt !== undefined ? [prompt(options.prompt)] : [],
-        };
-        agents.set(id, agent);
-        // As Paseo: creating an agent opens its session, which runs `agent.open.before` while the
-        // create call is still waiting. Paseo registers the agent only after its open (0.21.2
-        // agent-manager.js:1407-1458, `registerSession` after `buildLaunchContext`), so an open that
-        // fails leaves no agent behind.
-        const opening = openSession({
-          agentId: id,
-          workspaceId: workspaceId ?? "",
-          provider: agent.provider,
-          cwd: agent.cwd,
-          reason: "create",
-          purpose: "interactive",
-          title: agent.title,
-          background: agent.background,
-          labels: { ...agent.labels },
-          metadata: structuredClone(agent.metadata),
-          tools: [],
-          env: {},
-          mcpServers: [],
-          capabilities: CAPABILITIES,
+        await created.create({
+          key,
+          agentId,
+          request: { ...rest, agentId },
+          onEvent,
+          make: (alive) => makeAgent(agentId, options, selection, { alive, ...creating }),
         });
-        let opened: Record<string, any>;
-        try {
-          opened = await opening;
-        } catch (error) {
-          agents.delete(id);
-          failedOpens.add(id);
-          throw error;
-        }
-        agent.env = opened.env;
-        return agentRef(id);
+        return agentRef(agentId);
       },
       async list(options: any = {}) {
         await take({ op: "agents.list", arg: structuredClone(options) });
@@ -750,20 +851,33 @@ export function createHost() {
       },
     },
     workspaces: {
-      /** The workspaces not archived, background ones only with `includeBackground`, in pages as Paseo's `fetch_workspaces_request` gives them: of one, so who reads only the first misses the second. */
-      async list(options?: { page?: { limit?: number; cursor?: string }; filter?: { includeBackground?: boolean } }) {
+      /**
+       * The workspaces not archived, background ones only with `includeBackground`, in pages as Paseo's
+       * `fetch_workspaces_request` gives them: of one, so who reads only the first misses the second. As Paseo 0.22.4
+       * (workspace-directory.ts `listFetchEntries`): without a sort the last active first, ties by ID; the cursor names
+       * the last one read by its place in that order.
+       */
+      async list(options: Parameters<PaseoCalls["workspaces"]["list"]>[0] = {}) {
         await take({ op: "workspaces.list" });
-        const hidden = options?.filter?.includeBackground !== true;
-        const open = [...workspaces.values()].filter((ws) => ws.archivedAt === null && !(hidden && ws.background));
-        const limit = Math.min(options?.page?.limit ?? 200, 1);
-        const offset = Number(options?.page?.cursor ?? 0);
-        const hasMore = open.length > offset + limit;
+        const { key, direction } = options.sort?.[0] ?? { key: "activity_at", direction: "desc" };
+        assert.ok(key === "activity_at" || key === "project_id", "the fake host sorts by activity or project only");
+        type Place = [number | string, string];
+        const place = (ws: FakeWorkspace): Place =>
+          key === "activity_at" ? [ws.activeAt ?? 0, ws.id] : [(ws.projectId ?? "").toLowerCase(), ws.id];
+        const order = ([x, xId]: Place, [y, yId]: Place) =>
+          x === y ? xId.localeCompare(yId) : x < y === (direction === "asc") ? -1 : 1;
+        const after = options.page?.cursor === undefined ? null : (JSON.parse(options.page.cursor) as Place);
+        const hidden = options.filter?.includeBackground !== true;
+        const rest = [...workspaces.values()]
+          .filter((ws) => ws.archivedAt === null && !(hidden && ws.background))
+          .filter((ws) => after === null || order(place(ws), after) > 0)
+          .sort((x, y) => order(place(x), place(y)));
+        const page = rest.slice(0, Math.min(options.page?.limit ?? 200, 1));
+        const hasMore = rest.length > page.length;
         return {
           requestId: "r",
-          entries: open
-            .slice(offset, offset + limit)
-            .map((ws) => ({ id: ws.id, projectId: ws.projectId, workspaceDirectory: ws.cwd })),
-          pageInfo: { nextCursor: hasMore ? String(offset + limit) : null, prevCursor: null, hasMore },
+          entries: page.map((ws) => ({ id: ws.id, projectId: ws.projectId, workspaceDirectory: ws.cwd })),
+          pageInfo: { nextCursor: hasMore ? JSON.stringify(place(page.at(-1)!)) : null, prevCursor: null, hasMore },
         };
       },
       ref(id: string) {
@@ -1040,6 +1154,26 @@ export function createHost() {
     providers,
     daemonConfig,
     placement: placement_,
+    creating,
+    sending,
+    /** What Paseo keeps of the creates and sends it knows again (`paseo-receipts.ts`), and what becomes of it. */
+    receipts: {
+      /** The daemon dies and starts again: what it was making is gone, what it had kept to deliver it delivers. */
+      async daemonDies(): Promise<void> {
+        created.daemonDies();
+        await sent.daemonDies();
+      },
+      /** Paseo forgets the creations that ended and the messages it delivered. */
+      forget(): void {
+        created.forget();
+        sent.forget();
+      },
+      /** Delivers what waits for the agent `id`, once its turn has ended. */
+      deliver: (id: string) => sent.deliver(id),
+      waiting: () => sent.waiting(),
+      /** Drops what waits for the agent `id`, as Paseo does once it is archived or deleted. */
+      withdraw: (id: string) => sent.withdraw(id),
+    },
     fail,
     hang,
     late,

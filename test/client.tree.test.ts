@@ -21,9 +21,9 @@ test("B18: the screen sends an action only as a request the view model made, thr
       .sort();
   // Only the view model makes the request type.
   assert.deepEqual(where(/as (unknown as )?TabRequest\b/), ["boxes-view.ts"]);
-  // The action call is made in the screen, once, with a parameter of that type.
-  assert.deepEqual(where(/\bboxActionRpc\b/), ["boxes-screen.tsx"]);
-  const screen = readFileSync(join(dir, "boxes-screen.tsx"), "utf8");
+  // The action call is made in one place, for the Boxes tab and a project's sheet, once, with a parameter of that type.
+  assert.deepEqual(where(/\bboxActionRpc\b/), ["box-work.tsx"]);
+  const screen = readFileSync(join(dir, "box-work.tsx"), "utf8");
   assert.equal(screen.match(/useRpc\(boxActionRpc\)/g)?.length, 1);
   assert.equal(screen.match(/\bact\(/g)?.length, 1);
   assert.match(screen, /\(request: TabRequest\)[^]*?\bact\(request\)/);
@@ -40,8 +40,9 @@ test("B18: the screen sends an action only as a request the view model made, thr
   assert.match(screen, /\n  send\(request: TabRequest\): void;\n/);
   const handed = [...screen.matchAll(/\bsend=\{(.*?)\}/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(handed)], ["(r) => void send(r)"]);
-  // The tab has no select: nothing chosen in a list can make a request.
+  // Neither there nor in the tab is a select: nothing chosen in a list can make a request.
   assert.doesNotMatch(screen, /<SettingsSelect\b/);
+  assert.doesNotMatch(readFileSync(join(dir, "boxes-screen.tsx"), "utf8"), /<SettingsSelect\b/);
 });
 
 test("B9: box fields are shown as plain text only, and links open only through openPreview and openDocs", () => {
@@ -55,7 +56,7 @@ test("B9: box fields are shown as plain text only, and links open only through o
     const handed = code.replace(/^import [^;]+;$/gm, "").match(/\w+\([^()]*, openExternalUrl\)/g) ?? [];
     for (const call of handed) assert.match(call, /^(openPreview|openDocs)\(/, file);
   }
-  assert.match(readFileSync(join(dir, "boxes-screen.tsx"), "utf8"), /openPreview\([^,]+, openExternalUrl\)/);
+  assert.match(readFileSync(join(dir, "box-work.tsx"), "utf8"), /openPreview\([^,]+, openExternalUrl\)/);
   assert.match(readFileSync(join(dir, "setup-section.tsx"), "utf8"), /openDocs\([^,]+, openExternalUrl\)/);
 });
 
@@ -175,7 +176,7 @@ test("G7: nothing on the box action path reads the groups; the daemon only regis
   const maker = view.match(/function request\([^]*?\n\}/)?.[0] ?? "";
   assert.ok(maker.length > 0);
   assert.doesNotMatch(maker, /group|saved|memberOf/i);
-  const screen = read("client/boxes-screen.tsx");
+  const screen = read("client/box-work.tsx");
   const sender = screen.match(/async function send\([^]*?\n {2}\}/)?.[0] ?? "";
   assert.ok(sender.length > 0);
   assert.doesNotMatch(sender, /group|saved|memberOf/i);
@@ -207,7 +208,7 @@ test("the tabs and the overview read the box list through one hook: one query, o
     );
   assert.deepEqual(calling("useRpc", named("boxesRpc")), ["box-list.ts"]);
   assert.deepEqual(calling("useQuery", keyed), ["box-list.ts"]);
-  assert.deepEqual(calling("useBoxList"), ["boxes-screen.tsx", "connections-page.tsx", "overview.tsx"]);
+  assert.deepEqual(calling("useBoxList"), ["box-work.tsx", "connections-page.tsx", "overview.tsx"]);
 });
 
 test("one home per text: Add an account, the Claude accounts title and Services are each written once", () => {
@@ -312,7 +313,7 @@ test("a change of several steps is built with allOrNone: outside shared/box-grou
   assert.deepEqual(found("return allOrNone((d) => addGroup(d, name, id), (d) => moveKey(d, key, id))(latest);"), []);
   const files = sourcesIn(["client", "shared"]);
   assert.ok(
-    files.some(([f]) => f === "client/box-groups-dialogs.ts") && files.some(([f]) => f === "client/boxes-screen.tsx"),
+    files.some(([f]) => f === "client/box-groups-dialogs.ts") && files.some(([f]) => f === "client/box-work.tsx"),
   );
   for (const [file, source] of files.filter(([f]) => f !== "shared/box-groups.ts")) {
     assert.deepEqual(severalChanges(file, source, changes), [], file);
@@ -331,11 +332,11 @@ test("A8: one composition: a client file switches a service on only through swit
     );
   assert.deepEqual(
     calls("setSingleService").map(([file, args]) => [file, args[2]]),
-    [["client/bundle-picker.tsx", "false"]],
+    [["client/assigned-services-view.ts", "false"]],
   );
   assert.deepEqual(
     calls("switchServiceOn").map(([file]) => file),
-    ["client/bundle-picker.tsx"],
+    ["client/assigned-services-view.ts"],
   );
   // The sheet's write, and its preview, which tries the write on the document as read.
   assert.deepEqual(

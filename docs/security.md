@@ -306,7 +306,7 @@ new way for anything. Of a box in which Linux ended programs as memory ran out, 
 there were, not which; for that the daemon keeps their number, when it first saw it and the box's limit then, in memory
 only (invariant B44).
 
-An opened row of the *Boxes* tab says what listens at the box's preview ports. Every connected app can ask for that: it
+The row *Box* of a project's sheet, or the opened row of a box without a project, says what listens at the box's preview ports. Every connected app can ask for that: it
 gets the port numbers something listens on in the box, and whether the box alone reaches them, never which program it is.
 The daemon looks with one `podman exec` as the box's user, whose words are fixed but for the box's name, and takes only
 what has the form of the kernel's list (invariant B49).
@@ -641,7 +641,7 @@ holds the files and programs, the filter the rest:
   - Each call has a session of its own, revoked as soon as git ends, the app gives up or 110 seconds are over. While
     Infisical does not answer it does not start; where Agent Vault is not set up, git runs in the box without a session. A
     folder of or inside an untrusted workspace, of whatever
-    project, and one Paseo lists no workspace for get no session.
+    project, one Paseo lists no workspace for and one whose workspace could not be looked up get no session.
   - The token is in the plugin's memory and in the environment of the starter and of git in the box: never in the
     wrapper, an argument, the log or an answer.
 - A connected app holds a subscription to the plugin open (`client/connected.ts`). It carries no data and only gives the

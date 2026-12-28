@@ -108,6 +108,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   daemon writes into `PASEO_HOME` at each start (`packages/server/src/server/local-credential.ts`): the plugin
   relies on both, since the CLI gets only `PATH`, `HOME` and `PASEO_HOME`. A new variable the CLI needs for these
   commands is a finding.
+- **Paseo, lists read in pages** (`server/paged-list.ts`: all open agents by `created_at`, all workspaces by
+  `project_id`, the agents since a time by `created_at` descending; invariants Q13, BM8, as of 0.22.4)
+  (premise `paged-list-order`: `packages/server/src/server/workspace-directory.ts`,
+  `packages/server/src/server/agent/directory.ts`, `packages/server/src/server/pagination/sortable-pager.ts`): without
+  a `sort` both lists go by the last activity, so an entry moves while they are read; with one, ties go by ID and the
+  cursor names the place of the last entry read (`compareWithCursor`). A sort key taken away
+  (`FETCH_AGENTS_SORT_KEYS`, `FETCH_WORKSPACES_SORT_KEYS`), or a cursor that counts entries instead, is a finding.
 - **Paseo CLI, its home folder** (`server/paseo-cli.ts`, invariant PC2, as of 0.22.4) (premise `cli-home`:
   `packages/client/src/node/transport.ts`): the CLI asks for the home folder (`homedir()`) whenever it reaches the
   daemon over a Unix socket, so without `HOME` it fails for a uid without a passwd entry; in box mode `HOME` is
@@ -420,6 +427,16 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/src/server/agent/providers/claude/runtime-safety.ts`). While neither a process nor the daemon has told of
   any, the snapshot has no `backgroundWork`, and reading the list fails (`readAgentBackgroundWork` in `session.ts`). A
   reopening that no longer waits, other IDs for the daemon's work, or a list that answers otherwise is a finding.
+- **Paseo, a create and a message known again** (the start of a queue's chat: `server/queue/start.ts`, Q9 to Q12, as of
+  0.22.4): a create asked again with its `agentId` and `idempotencyKey` joins the one under way or answers with its chat,
+  is refused with another request, and says in its last event whether it ended for good (`outcomeUnknown`); a message
+  with a known `messageId` is not delivered again (premise `creates-and-messages-known-again`:
+  `packages/server/src/server/creation/index.ts`, `packages/server/src/server/message-receipts/index.ts`,
+  `packages/server/src/server/agent/agent-messages/delivery.ts`, `packages/client/src/creation/index.ts`).
+  `test/paseo-receipts.test.ts` runs both against the pinned package. `fetch_agent` answers null for a chat it doesn't
+  have and for one in a workspace without a project, and the chat's timeline then fails with exactly
+  `Agent not found: <id>` (`handleFetchAgent`, `loadAgentHistory`), the only error taken for "no such chat".
+  Receipts Paseo forgets are a finding: how long it keeps them decides what *Try Again* may do.
 - **Paseo, scheduled runs** (the Switchboard part's stage 1: `server/switchboard/run-decision.ts`, `stage1.ts`,
   `writes.ts`; its reads in `reads.ts`): `agent.turn.after` with the agent's `background`, `parentAgentId` and
   `metadata`, the `turnId` and `outcome.kind` (anything but `completed` keeps a run); the labels Paseo gives a
