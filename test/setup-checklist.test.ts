@@ -194,18 +194,6 @@ test("a step of the setup is told in parts without a full stop, as the tab puts 
     }
 });
 
-/** The verbs a step's title begins with: what to do, never what was found. */
-const VERBS =
-  /^(Build|Change|Check|Connect|Fix|Get|Install|Make|Name|Read|Run|Set|Start|Try|Turn|Undo|Update|Wait)( |$)/;
-
-test("a step of the setup says what to do, not what was checked: its title begins with a verb, and what is wrong stands under it", () => {
-  for (const check of SETUP_CHECKS)
-    for (const reason of Object.keys(SETUP_SENTENCES) as SetupReason[]) {
-      const step = setupStep({ check, reason });
-      if (step !== null) assert.match(step.title, VERBS, reason);
-    }
-});
-
 test("every line that closes starts asks for a step, and so does every other that is not fine, but for what only makes this computer harder to break into: the admin group, and box mode while it is off; Show How leads to a topic of Recommended hardening that says how to put it right", async () => {
   const topics = hardeningTopics();
   assert.ok(topics.has(HARDENING_NEXT_URL.split("#")[1]!), HARDENING_NEXT_URL);

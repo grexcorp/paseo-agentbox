@@ -243,7 +243,7 @@ export type SetupStepAct =
 export interface SetupStep {
   /** What to do, a verb and a thing, also where only reading again helps: what is wrong stands in `why`. */
   title: string;
-  /** Why, one sentence. */
+  /** Why, one sentence: what is wrong first, then where to read more of it. */
   why?: string;
   /** What it means as long as it is open; not said where the line closes every start (`SETUP_CLOSED` is, there). */
   means?: string;
@@ -260,12 +260,13 @@ export interface SetupStep {
 /** Said in the step of a line that closes every start. */
 export const SETUP_CLOSED = "Agents can't start until then";
 
-const LOG_SAYS_WHY = "The daemon log says why";
-const VAULT_SAYS_WHY = "The Agent Vault tab says why";
+/** A step's `why`: what is wrong, then where it says why. */
+const logSaysWhy = (wrong: string) => `${wrong}, the daemon log says why`;
+const VAULT_SAYS_WHY = "It doesn't answer, the Agent Vault tab says why";
 const CONNECT: SetupStep = { title: "Connect Agent Vault", means: "Agents get no services yet", act: "connect" };
 const noAnswer = (more: string): SetupStep => ({
   title: "Check Podman",
-  why: "It doesn't answer, the daemon log says why",
+  why: logSaysWhy("It doesn't answer"),
   more,
   act: "again",
 });
@@ -304,7 +305,11 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
     why: `The box image needs version ${LEAST_PODMAN.join(".")} or later`,
     act: "docs",
   },
-  programRefused: { title: "Make a program safe to start", why: "The daemon log says which and why", act: "docs" },
+  programRefused: {
+    title: "Make a program safe to start",
+    why: "One isn't, the daemon log says which and why",
+    act: "docs",
+  },
   imageReady: NO_STEP,
   imageBuilding: {
     title: "Build the box image",
@@ -323,7 +328,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
     why: "It downloads software, so you're asked first",
     act: "build",
   },
-  imageNotBuildable: { title: "Fix the box image's build", why: LOG_SAYS_WHY, act: "docs" },
+  imageNotBuildable: { title: "Fix the box image's build", why: logSaysWhy("It can't be built"), act: "docs" },
   noBoxOverview: noAnswer(SETUP_SENTENCES.noBoxOverview),
   infisicalReady: NO_STEP,
   infisicalNotSetUp: CONNECT,
@@ -354,12 +359,12 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
     act: "again",
   },
   agentToolsOff: NO_STEP,
-  agentToolsOn: { title: "Turn off Paseo's agent tools", act: "docs" },
+  agentToolsOn: { title: "Turn off Paseo's agent tools", why: "They let agents reach other projects", act: "docs" },
   agentToolsUnknown: { title: "Read Paseo's settings again", why: "They couldn't be read", act: "again" },
   // Passes by itself once Paseo has looked, unless it finds a provider that gets the tools.
   agentToolsLoading: {
     title: "Wait for Paseo to find its providers",
-    why: "Or turn off Paseo's agent tools",
+    why: "It's still looking, or turn off its agent tools",
     act: "docs",
   },
   adminGroupNone: NO_STEP,

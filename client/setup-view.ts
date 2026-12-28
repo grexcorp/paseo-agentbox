@@ -206,14 +206,14 @@ export function setupView(
     return { ...UNREAD, steps, next: nextOf(steps), notes: notesOf(sent, steps, null), summary: words.reading };
   }
   if (answer.state === "failed") {
-    const line: RowLine = list.state === "failed" ? { text: words.boxesFailedToo } : {};
+    const { title, why, both } = words.checkAgain;
     // The image can be built all the same: its step comes from the box list.
     const steps: SetupStepView[] = [
       {
         key: "failed",
         tone: "danger",
-        title: words.failed,
-        line,
+        title,
+        line: { text: list.state === "failed" ? both : why },
         button: buttonOf("again"),
         keeps: false,
         opens: null,
@@ -386,8 +386,8 @@ const unreadBoxes = (list: Known<BoxesResult>): SetupStepView[] =>
         {
           key: "boxes",
           tone: "danger",
-          title: BOX_TEXTS.setup.boxesFailed,
-          line: {},
+          title: BOX_TEXTS.setup.readBoxes.title,
+          line: { text: BOX_TEXTS.setup.readBoxes.why },
           button: buttonOf("again"),
           keeps: false,
           opens: null,

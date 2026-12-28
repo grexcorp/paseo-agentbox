@@ -596,10 +596,16 @@ export const BOX_TEXTS = {
     checks: "Setup checks",
     /** The Overview's sentence while the checks are read. */
     reading: "Checking the setup",
+    /** The Overview's sentence while the checks can't be read. */
     failed: "The setup couldn't be checked",
-    /** The step while the app itself could not read the box list, and what `failed` adds when neither could be read. */
-    boxesFailed: "The boxes couldn't be read",
-    boxesFailedToo: "The boxes couldn't be read either",
+    /** The step while the app itself could not read the checks; `both` where it could not read the box list either. */
+    checkAgain: {
+      title: "Check the setup again",
+      why: "It couldn't be checked",
+      both: "It couldn't be checked, nor could the boxes be read",
+    },
+    /** The step while the app itself could not read the box list alone. */
+    readBoxes: { title: "Read the boxes again", why: "They couldn't be read" },
     /**
      * The last row: every check with nothing to do, opened its sentences; with steps left (`left`) it is the rest.
      * Where not each of them is fine (`fine`), what is not only hardens this computer further: what is needed is set up.
