@@ -742,7 +742,8 @@ holds the files and programs, the filter the rest:
   (`server/app-git.ts`) over a Unix socket in the daemon's own `TMPDIR` (mode 700), which no box mounts, and the plugin
   runs them in the project's box through its own starter:
   - Only the forms Paseo uses run (`server/app-git-form.ts`), their arguments built anew; anything else is refused. A
-    force push is one of them only with a lease on the branch it pushes, so it replaces nothing but what the app saw.
+    remote goes by its name in the repository, never by an address or a path out of the folder. A force push is one of
+    them only with a lease on the branch it pushes, so it replaces nothing but what the app saw.
   - The project is the one whose folder, or whose worktrees folder, holds the working folder with its links resolved.
     What `.git` says never counts, so a `gitdir:` into another project reaches neither its box nor its session.
   - Hooks, credential helpers and `core.sshCommand` of the repository run in the box, as they do for an agent there.

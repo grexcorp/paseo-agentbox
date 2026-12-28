@@ -1,9 +1,11 @@
 // The forms of Paseo's own fetch, pull and push that box mode runs in a project's box (server/app-git-form.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fc from "fast-check";
 import { appGitForm } from "../server/app-git-form";
 import { propertyOptions } from "./property";
+import { tempDir } from "./temp-dir";
 
 /** The pairs Paseo 0.23.0 puts before every git command (INJECTED_GIT_CONFIG_ENTRIES). */
 const INJECTED = ["-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
@@ -45,6 +47,56 @@ test("app git form: the background fetch becomes a plain fetch without maintenan
         ...["fetch", "--no-write-fetch-head", "--prune", "--no-recurse-submodules", remote],
       ],
     });
+});
+
+test("app git form: a remote may have any name git gives one, and none that is an option, an address or a path out of the folder", () => {
+  const repo = tempDir("av-app-git-form-");
+  const git = (...args: string[]) => spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+  assert.equal(git("init", "-q").status, 0);
+  const forms = (name: string) => [
+    ["fetch", "--prune", name],
+    ["fetch", name, "a:a"],
+    ["push", "-u", name, "refs/heads/a"],
+    [...BACKGROUND.slice(0, -1), name],
+  ];
+  const names = ["origin", "a.b_c-d", "team/fork", "a.", "me@fork", "@", "a+b", "+a", "büro", "x=y", "#1", "a'b$c"];
+  for (const name of names) {
+    const added = git("remote", "add", "--", name, "https://git.example.com/a.git");
+    assert.equal(added.status, 0, added.stderr);
+    for (const args of forms(name)) assert.ok(appGitForm(args)?.argv.includes(name), args.join(" "));
+  }
+  const refused = [
+    "",
+    "a b",
+    "a..b",
+    "a/",
+    "/a",
+    "a//b",
+    ".",
+    "..",
+    "./a",
+    "../a",
+    "a/../b",
+    "~/a",
+    "a~b",
+    "a\\b",
+    "a\nb",
+  ];
+  const addresses = [
+    "https://git.example.com/a",
+    "git@git.example.com:a",
+    "host:a",
+    "ext::sh",
+    "file:///srv/a",
+    "/srv/a",
+  ];
+  for (const name of [...refused, ...addresses]) {
+    assert.notEqual(git("remote", "add", "--", name, "https://git.example.com/a.git").status, 0, name);
+    for (const args of forms(name)) assert.equal(appGitForm(args), null, JSON.stringify(args));
+  }
+  // Git gives a remote this name too, but as an argument it is an option.
+  for (const name of ["-a", "--all", "--upload-pack=x"])
+    for (const args of forms(name)) assert.equal(appGitForm(args), null, args.join(" "));
 });
 
 test("app git form: every other command, option, config pair, remote or ref is refused", () => {
@@ -127,6 +179,7 @@ test("app git form: of random arguments only a listed form gets through, and non
       "ext::sh",
       "https://git.example.com/a",
       "--",
+      "me@fork",
       "-C",
       "clone",
     ),
@@ -136,7 +189,7 @@ test("app git form: of random arguments only a listed form gets through, and non
     .tuple(fc.constantFrom(...CLICKS.map(([, args]) => args), BACKGROUND), fc.nat(5), word, fc.boolean())
     .map(([args, at, extra, insert]) => args.toSpliced(at, insert ? 0 : 1, extra));
   const ref = String.raw`(?![-+.])[^\s:~^?*[\\\x00-\x1f\x7f]+`;
-  const remote = String.raw`[A-Za-z0-9_][A-Za-z0-9._/-]*`;
+  const remote = String.raw`(?![-/.])[^\s:~^?*[\\\x00-\x1f\x7f]+`;
   const oid = "(?:[0-9a-f]{40}|[0-9a-f]{64})";
   const allowed = [
     /^pull( --rebase)?$/,

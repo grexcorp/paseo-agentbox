@@ -173,7 +173,8 @@ Which repository in the data roots it may read and write: BM43.
 
 ### BM8
 
-Paseo's fetch, pull and push never run git on the host: only the forms Paseo uses run, in the box of the project whose
+Paseo's fetch, pull and push never run git on the host: only the forms Paseo uses run, for a remote of any name git gives
+one but never an option or an address, in the box of the project whose
 folder or worktree the call comes from, never in one a link or a `gitdir:` names. Each has a session of its own that
 ends with git, with its client or after 110 seconds; its token is in no argument, log or answer, and the wrapper and its
 client never get it. An untrusted or unknown workspace gets no session. Paseo's list of workspaces is read whole, by
@@ -200,7 +201,8 @@ tab opened.
   wrapper: a fetch, pull or push never runs git here, and without the plugin it fails with one sentence" in
   `test/box-mode-git-wrapper.test.ts`
 - "app git form: each form Paseo uses is taken and built again without Paseo's pairs", "app git form: the background
-  fetch becomes a plain fetch without maintenance, as the box's older git takes it", "app git form: every other
+  fetch becomes a plain fetch without maintenance, as the box's older git takes it", "app git form: a remote may have any
+  name git gives one, and none that is an option, an address or a path out of the folder", "app git form: every other
   command, option, config pair, remote or ref is refused", "app git form: of random arguments only a listed form gets
   through, and none of its words is an option of the input" in `test/app-git-form.test.ts`
 - "the app's pull and push run in the project's box, each with a session of its own that ends with it, also in a

@@ -36,15 +36,19 @@ const backgroundArgv = (remote: string) => [
   ...["fetch", "--no-write-fetch-head", "--prune", "--no-recurse-submodules", remote],
 ];
 
-/** A remote's name: no option, no path that leaves the folder, no address (which needs a `:`). */
-const remoteName = (text: string | undefined): text is string =>
-  text !== undefined && /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/.test(text) && !text.includes("..");
-
 /** A ref or branch name as `git check-ref-format` takes it, and with no `+` or `-` first. */
 const refName = (text: string | undefined): text is string =>
   text !== undefined &&
   /^[^\s\p{Cc}~^:?*[\\]+$/u.test(text) &&
   !/^[-+]|\.\.|@\{|^@$|\/\/|^\/|\/$|\.$|(?:^|\/)\.|\.lock(?:\/|$)/.test(text);
+
+/**
+ * A remote's name as git takes it, by the refs it would have (`valid_remote_name` in git's `remote.c`): no address,
+ * which needs a `:` or begins with `/`, and no path that leaves the folder. Nor an option, which git alone would let a
+ * name be.
+ */
+const remoteName = (text: string | undefined): text is string =>
+  text !== undefined && !text.startsWith("-") && refName(`refs/remotes/${text}/HEAD`);
 
 /** The form of `args`, git's arguments as Paseo gave them; null for anything else. Pure. */
 export function appGitForm(args: readonly string[]): AppGitForm | null {
