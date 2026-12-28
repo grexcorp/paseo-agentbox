@@ -197,6 +197,7 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
       boxes: { memoryNow: () => wired("box", async () => world.box) },
       accounts: {
         roomForStart: () => wired("account", async () => world.account),
+        chatToCome: () => undefined,
         seesTo: (id) => world.seesTo.get(id) ?? null,
         gatewaySet: () => world.gateway,
         label: (name) => `Account ${name}`,

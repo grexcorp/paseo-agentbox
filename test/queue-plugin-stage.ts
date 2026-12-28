@@ -39,11 +39,15 @@ interface World {
   memory: { free: number; all: number };
   /** How much of the Claude account's limits is used, `none` for an answer without a number of them. */
   used: string | null;
+  /** Whether the account at `url` is at its limit for a check with `model`. */
+  refuses: (url: string, model: string | undefined) => boolean;
 }
 
 export interface Options {
   settings?: Partial<QueueSettings>;
   boxMode?: boolean;
+  /** The Claude accounts, the first one in use, and whether agents are switched between them. */
+  claude?: { accounts: readonly string[]; autoSwitch: boolean };
   /** How the queue in the file came to be: `start` reserves the first entry's start. */
   made?: readonly Made[];
   /** Before the plugin starts. */
@@ -62,6 +66,7 @@ export type Outside = {
 /** The plugin with a queue in its file, on a daemon that is in box mode or not. */
 export async function plugin(t: TestContext, options: Options = {}) {
   const { settings = ON, boxMode = true, made: how = [add("a")], first = () => {} } = options;
+  const { accounts, autoSwitch } = options.claude ?? { accounts: ["a"], autoSwitch: false };
   const root = realpathSync(tempDir("av-queue-"));
   const project = join(root, "projects", "a");
   for (const dir of [project, join(root, "homes")]) mkdirSync(dir, { recursive: true });
@@ -70,8 +75,9 @@ export async function plugin(t: TestContext, options: Options = {}) {
     {
       gatewayUrl: "https://gateway.example.com/{account}",
       probe: false,
-      accounts: [{ name: "a", label: "", tokenCreated: "", autoSelect: true }],
+      accounts: accounts.map((name) => ({ name, label: "", tokenCreated: "", autoSelect: true })),
       activeAccount: "a",
+      autoSwitch,
     },
   );
   h.projects.set("prj-a", { projectId: "prj-a", name: "Alpha", rootPath: project });
@@ -107,7 +113,7 @@ export async function plugin(t: TestContext, options: Options = {}) {
   const logs: string[] = [];
   const env = builtInEnv();
   const run = env.XDG_RUNTIME_DIR!;
-  const world: World = { memory: { free: 9 * GB, all: 20 * GB }, used: "0.1" };
+  const world: World = { memory: { free: 9 * GB, all: 20 * GB }, used: "0.1", refuses: () => false };
   const guard = netGuardFixture(true);
   const chat: FakeAgent = {
     id: CHAT,
@@ -136,13 +142,14 @@ export async function plugin(t: TestContext, options: Options = {}) {
     hostMemory: () => world.memory,
     boxCgroups: join(run, "cgroup"),
     netGuardPaths: guard,
-    claudeProbe: async () => {
+    claudeProbe: async (url, _signal, model) => {
       const reset = String(Math.round(clock.wall().getTime() / 1000) + 7_200);
-      const { used } = world;
+      const full = world.refuses(url, model);
+      const used = full ? "1" : world.used;
       return {
-        status: 200,
+        status: full ? 429 : 200,
         headers: {
-          "anthropic-ratelimit-unified-status": "allowed",
+          "anthropic-ratelimit-unified-status": full ? "rejected" : "allowed",
           ...(used !== null && {
             "anthropic-ratelimit-unified-5h-utilization": used,
             "anthropic-ratelimit-unified-5h-reset": reset,
@@ -175,7 +182,7 @@ export async function plugin(t: TestContext, options: Options = {}) {
     advance(BEAT_MS);
     await until(() => asked() >= before + 1, "the next look");
   };
-  return { h, file, data, seeded, logs, advance, entry, state, queue, look, reads: () => reads };
+  return { h, world, file, data, seeded, logs, advance, entry, state, queue, look, reads: () => reads };
 }
 export type On = Awaited<ReturnType<typeof plugin>>;
 

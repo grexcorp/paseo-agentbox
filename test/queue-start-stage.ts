@@ -42,6 +42,8 @@ export function stage() {
   let tooLate: (() => void)[] = [];
   /** Answers given right before the time limit. */
   let justInTime: (() => void)[] = [];
+  /** The model the accounts part goes by for the first open of each chat, as it was told. */
+  const toCome = new Map<string, string>();
   let cutOff = () => {};
   /** The chats the owner deleted, as they were then. */
   const deleted: FakeAgent[] = [];
@@ -102,6 +104,7 @@ export function stage() {
       store,
       paseo: () => ({ agents }),
       time: { deadline: (ms) => Deadline.start(ms, clock) },
+      accounts: { chatToCome: (id, model) => void (model === null ? toCome.delete(id) : toCome.set(id, model)) },
     });
     return {
       store,
@@ -169,6 +172,7 @@ export function stage() {
     on,
     fates,
     calls,
+    toCome,
     deleted,
     run,
     restart,

@@ -71,16 +71,24 @@ function stage(
     workspace: async () => ({ projectId: "prj_1", projectName: "Alpha", untrusted: false }),
     probe,
   });
+  /** The chats Paseo has: it registers a new one only after its first open. */
+  const chats = new Set<string>();
   const agent = (id: string) => ({
-    refresh: async () => ({ agent: { id, model: MODEL, archivedAt: null, lastUserMessageAt: null } }),
+    refresh: async () =>
+      chats.has(id) ? { agent: { id, model: MODEL, archivedAt: null, lastUserMessageAt: null } } : null,
   });
   const paseo = { agents: { ref: agent } } as unknown as PaseoCalls;
-  const open = (agentId: string) =>
-    accounts.accountForOpen(
+  /** The chat opens; a new one is created, by who names its model first as the queue does. */
+  const open = async (agentId: string) => {
+    if (!chats.has(agentId)) accounts.chatToCome(agentId, MODEL);
+    const opened = await accounts.accountForOpen(
       paseo,
       { agentId, workspaceId: "ws-a", provider: "claude", purpose: "interactive" },
       lifetime.deadline(OPEN_ACCOUNT_MS),
     );
+    chats.add(agentId);
+    return opened;
+  };
   const room = (model = MODEL, agentId: string | null = null) => accounts.roomForStart("prj_1", model, agentId);
   /** All that a move, a wait or a word to the owner would show in. */
   const traces = () => {

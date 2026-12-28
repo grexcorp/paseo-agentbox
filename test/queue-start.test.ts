@@ -321,9 +321,11 @@ test("Q11: a no for good from Paseo is spent: Try Again takes new IDs and the se
   const refused = await on.entry();
   assert.ok(refused?.state === "notStarted");
   assert.equal(refused.detail, "Invalid mode 'default' for provider 'claude'.");
+  assert.equal(on.toCome.size, 0, "nothing came of the chat, so no model is kept for it");
   on.host.creating.before = () => Promise.resolve();
   assert.equal(outcomeOf(await on.start(again(1, { ...ORDER, mode: "acceptEdits" }))), "works");
   const { agentId, mode } = startOf(await on.entry());
+  assert.deepEqual([...on.toCome], [[agentId, ORDER.model]]);
   assert.notEqual(agentId, refused.start.agentId);
   assert.equal(mode, "acceptEdits");
   await assertHome(on, "after the no");

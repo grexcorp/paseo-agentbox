@@ -96,7 +96,7 @@ export interface PlannerDeps {
   settings: QueueSettingsHandle;
   setup: (paseo: PaseoCalls) => Promise<readonly SetupLine[]>;
   boxes: Pick<Boxes, "memoryNow">;
-  accounts: Pick<ClaudeAccounts, "roomForStart" | "seesTo" | "gatewaySet" | "label">;
+  accounts: Pick<ClaudeAccounts, "roomForStart" | "chatToCome" | "seesTo" | "gatewaySet" | "label">;
   log: (line: LogText) => void;
   /** The wall clock in ms. */
   now?: () => number;
@@ -160,7 +160,7 @@ export class QueuePlanner {
       return this.#paseo;
     };
     this.#store = deps.store ?? new QueueStore(deps.data, lifetime, { now: this.#now });
-    this.#starter = new QueueStarter({ store: this.#store, paseo, time });
+    this.#starter = new QueueStarter({ store: this.#store, paseo, time, accounts });
     this.#room = new QueueRoom({ time, paseo, boxes, accounts, ...(deps.memory ? { host: deps.memory } : {}) });
     this.#watch = new QueueWatch({ paseo, time, accounts });
     if (this.#here !== "here") return;

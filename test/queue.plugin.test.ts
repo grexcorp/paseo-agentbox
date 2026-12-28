@@ -171,3 +171,15 @@ test("Q20: in the whole plugin a start that was cut off makes no second chat and
   assert.equal(there.h.agents.size, 2);
   silent(there);
 });
+
+test("C17: a chat of the queue opens with the account that was found to have room for it", async (t) => {
+  // Account a has room, but not for the queue's model.
+  const on = await plugin(t, {
+    claude: { accounts: ["a", "b"], autoSwitch: true },
+    first: ({ world }) => (world.refuses = (url, model) => url.includes("/a/") && model === ON.model),
+  });
+  await until(() => on.state() === "working", "the entry started");
+  const [chat] = on.h.agents.values();
+  assert.equal(chat?.env?.CLAUDE_GATEWAY_ACCOUNT, "b");
+});
+

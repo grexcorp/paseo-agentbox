@@ -9,6 +9,8 @@ limit of one model shows.
 The model an agent is judged for comes from one function, `modelFor` in `server/claude-accounts.ts`: what Paseo said
 last, else the one the waiting agent stopped with (kept on disk), else the model of its move while that holds; so a
 restart, which forgets what Paseo said, keeps it; a source check fails when other code reads `agentModels`.
+At the first open of a new chat Paseo doesn't know the chat yet, so nothing says its model: the queue names it before
+it asks for the chat (`chatToCome`, C17); a chat started by hand opens by the general check alone.
 For a model, `stateFor` reads only the checks with it that told its limit (`limitChecks`; a failed check tells
 nothing, see [failed-check-as-room.md](failed-check-as-room.md)): a limit that ended since counts as unchecked for that model, and a limit found with the
 model holds while the general check is stale or failed; at both a general limit and the model's own, the one that ends
@@ -24,4 +26,5 @@ when there is none.
   later one, when moving and waiting, and only the agent moves while the account serves other models" over generated readings, and the lint rules `invariant/c10-model-for`
   ([lint-rules/c10-model-for.mjs](../../lint-rules/c10-model-for.mjs)) and `invariant/c10-agent-models`
   ([lint-rules/c10-agent-models.mjs](../../lint-rules/c10-agent-models.mjs)): no code but `modelFor` reads `agentModels`
+- "C17: a chat of the queue opens with the account that was found to have room for it" (`test/queue.plugin.test.ts`)
 - the tests of C7, C8 and C11 that name a model's own limit (after a restart, after its reset, after a failed check)

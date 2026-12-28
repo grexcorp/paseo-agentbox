@@ -731,6 +731,16 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   }
 
   /**
+   * A chat is about to be created with `model` (as Paseo names it), or with null: nothing came of it. Paseo knows a new
+   * chat only once its first open is through, so that open finds no model (`learnModel`) but this one.
+   */
+  function chatToCome(agentId: string, model: string | null): void {
+    const checked = modelOfAgent({ model });
+    if (checked) agentModels.set(agentId, checked);
+    else agentModels.delete(agentId);
+  }
+
+  /**
    * What ended the wait `waiting` of an agent without a hook telling this plugin, as it was off then: Paseo's snapshot of
    * the agent says it was archived, or that someone wrote to it since; or Paseo has no such agent. Null when nothing did,
    * `unread` when Paseo does not say in time. A message of the plugin's own that Paseo refused (`tried`) is nobody's
@@ -1650,6 +1660,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   return {
     accountForOpen,
     roomForStart,
+    chatToCome,
     seesTo,
     gatewaySet,
     label,

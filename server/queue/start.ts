@@ -23,6 +23,7 @@
 import { messageOf } from "../../shared/one-line";
 import { modelRef } from "../../shared/paseo-values";
 import { QUEUE_LIMITS } from "../../shared/queue-status";
+import type { ClaudeAccounts } from "../claude-accounts";
 import { DeadlineError, type Deadline } from "../deadline";
 import { SerialQueue } from "../host-lock";
 import type { Lifetime } from "../lifetime";
@@ -122,6 +123,8 @@ export interface StarterDeps {
   /** The plugin's own client of Paseo, asked for at each call; one that throws counts as Paseo not asked. */
   paseo: () => Pick<PaseoCalls, "agents">;
   time: Pick<Lifetime, "deadline">;
+  /** Told of the model of a chat before it is asked for, so that it opens with the account that has room for it. */
+  accounts: Pick<ClaudeAccounts, "chatToCome">;
   limits?: Partial<StartLimits>;
 }
 
@@ -129,14 +132,16 @@ export class QueueStarter {
   readonly #store: QueueStore;
   readonly #paseo: () => Pick<PaseoCalls, "agents">;
   readonly #time: Pick<Lifetime, "deadline">;
+  readonly #accounts: StarterDeps["accounts"];
   readonly #limits: StartLimits;
   /** One start or look at a time: a look never judges a start that is under way. */
   readonly #line = new SerialQueue();
 
-  constructor({ store, paseo, time, limits }: StarterDeps) {
+  constructor({ store, paseo, time, accounts, limits }: StarterDeps) {
     this.#store = store;
     this.#paseo = paseo;
     this.#time = time;
+    this.#accounts = accounts;
     this.#limits = { ...START_LIMITS, ...limits };
   }
 
@@ -206,10 +211,14 @@ export class QueueStarter {
       // One that may have had its task and is gone is not asked for again: should Paseo have forgotten its creation, it
       // would make the chat anew.
       if (chat.is === "none" && !entry.start.sent) {
+        this.#accounts.chatToCome(agentId, entry.start.model);
         const created = await this.#create(time, entry);
         // Asked after the create, whatever it answered: only then does "none" say anything about it.
         chat = await this.#chat(time, agentId);
-        if (created.is === "over" && chat.is === "none") return spent(entry, created.detail);
+        if (created.is === "over" && chat.is === "none") {
+          this.#accounts.chatToCome(agentId, null);
+          return spent(entry, created.detail);
+        }
         if (created.is !== "made")
           return chat.is === "there"
             ? unclear(agentId, START_TEXTS.notSent)
