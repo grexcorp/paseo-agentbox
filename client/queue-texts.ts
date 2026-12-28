@@ -45,8 +45,12 @@ export const QUEUE_TEXTS = {
     title: "Set up the queue",
     turnOn: "Turn on the queue",
     ready: "Nothing starts until you add an entry",
-    starts: (entry: string) => `${entry} starts as soon as there is room`,
-    goesOn: "The queue goes on with its open entries",
+    /** A queue that is off doesn't say whether it is paused too, and turned on it stays so. */
+    starts: (entry: string) => `${entry} starts as soon as there is room, unless the queue is paused`,
+    goesOn: "The queue goes on with its open entries, unless it is paused",
+    waitsForYou: "The open entries wait for you, so nothing starts yet",
+    stopped: (cause: string) => `${cause}, so nothing starts yet`,
+    unread: "It's not known yet which entries are open",
     choose: (what: readonly string[]) => `Choose ${listOf(what.map((one) => `a ${one}`))} first`,
   },
 

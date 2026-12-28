@@ -513,16 +513,70 @@ test("QT4: the queue can be turned on once nothing is to be done first and all t
   assert.deepEqual(turnOnView({ ...off, first: ["gateway"] }, true), { hint: "Do the step above first", ready: false });
 });
 
+/** The daemon doesn't say of a queue that is off whether it is paused too. */
+const STARTS = (entry: string) => `${entry} starts as soon as there is room, unless the queue is paused`;
+
 test("QT4: beside Turn On stands which entry starts then, and that nothing does only where none is open", () => {
   const hint = (over: Partial<QueueStatus>) => turnOnView(status({ state: "off", ...over }), true).hint;
   const nextUp = [ROWS[0]!, waiting({ why: "off" }), waiting({ why: "notFirst", number: 8 }, 9)];
-  const goesOn = "The queue goes on with its open entries";
+  const goesOn = "The queue goes on with its open entries, unless it is paused";
   assert.equal(hint({ entries: [] }), "Nothing starts until you add an entry");
   // As after Reset…, which leaves the entries: the model stands there as Paseo's default.
-  assert.equal(hint({ missing: ["model"], entries: nextUp }), "#8 Newsletter form starts as soon as there is room");
-  assert.equal(hint({ entries: nextUp, cause: { why: "notStarted", number: 3 } }), goesOn, "something is in its way");
+  assert.equal(hint({ missing: ["model"], entries: nextUp }), STARTS("#8 Newsletter form"));
+  const failed: Cause = { why: "notStarted", number: 3 };
+  assert.equal(hint({ entries: nextUp, cause: failed }), "#3 Cart totals didn't start, so nothing starts yet");
   assert.equal(hint({ entries: ROWS }), goesOn, "the one that waits does so for another one");
-  assert.equal(hint({ entries: null, cause: { why: "unreadable" } }), goesOn, "nobody knows that none is open");
+  assert.equal(hint({ entries: null, cause: { why: "unreadable" } }), "The queue can't be read, so nothing starts yet");
+  assert.equal(hint({ entries: null }), "It's not known yet which entries are open");
+});
+
+test("QT4: what stands beside Turn On holds after the press, also of a queue that is paused, stopped or waits for its owner", () => {
+  const start = ["start", { do: "works", agentId: "chat" }] as const;
+  const rests = [...start, { do: "yourTurn", agentId: "chat", why: "rests" }] as const;
+  const failed = { do: "notStarted", agentId: "chat", outcome: "failed", detail: null } as const;
+  const waits = "The open entries wait for you, so nothing starts yet";
+  const cases: [string, Parameters<typeof told>, boolean, string, QueueStatus["state"], WaitReason["why"] | null][] = [
+    ["next", [newEntry("a")], false, STARTS("#1 a"), "running", "next"],
+    ["paused", [newEntry("a"), { do: "pause", paused: true }], false, STARTS("#1 a"), "paused", "paused"],
+    [
+      "not started",
+      [newEntry("a"), newEntry("b", "none"), "start", failed],
+      false,
+      "#1 a didn't start, so nothing starts yet",
+      "stopped",
+      "stopped",
+    ],
+    ["unsaved", [newEntry("a")], true, "The queue can't be saved, so nothing starts yet", "stopped", "stopped"],
+    ["skipped", [newEntry("a"), newEntry("b"), ...SKIPPED], false, waits, "running", "skipped"],
+    ["rests", [newEntry("a"), newEntry("b"), ...rests], false, waits, "running", "after"],
+    [
+      "works, paused",
+      [newEntry("a"), newEntry("b"), ...start, { do: "pause", paused: true }],
+      false,
+      "The queue goes on with its open entries, unless it is paused",
+      "paused",
+      "after",
+    ],
+  ];
+  for (const [name, steps, unsaved, hint, state, why] of cases) {
+    const { facts, queue } = told(...steps);
+    const says = (on: boolean) => {
+      const values = queueSettingsSchema.parse({ on, projectId: "p", model: on ? "m" : null, mode: "acceptEdits" });
+      const now = {
+        ...facts,
+        settings: { is: "read", revision: "1", values } as const,
+        held: { is: "read", queue, unsaved } as Facts["held"],
+        projects: [{ id: "p", name: "web-shop", folder: "/srv/web-shop" }],
+      };
+      return queueStatus(now, (account) => account);
+    };
+    // As after Reset…: the model stands there as Paseo's default.
+    assert.equal(setsUp(says(false)), true, name);
+    assert.deepEqual(turnOnView(says(false), true), { hint, ready: true }, name);
+    const after = says(true);
+    const waiting = after.entries!.find((entry) => entry.state === "waiting");
+    assert.deepEqual([after.state, waiting?.reason.why ?? null], [state, why], name);
+  }
 });
 
 test("QT1: the head says that not everything could be read, of what the tab should show alone", () => {
@@ -720,7 +774,7 @@ test("QT6: the dialogs say who waits for whom after the press, as the daemon doe
 });
 
 /** The entries as the daemon tells them of the queue `steps` made; `start` reserves the start of the next one. */
-function told(...steps: (Step | "start")[]): { queue: Queue; entries: EntryStatus[] } {
+function told(...steps: (Step | "start")[]): { queue: Queue; facts: Facts; entries: EntryStatus[] } {
   const ids = { agentId: "chat", key: "key" };
   const queue = steps.reduce<Queue>((before, step) => {
     const made =
@@ -743,7 +797,7 @@ function told(...steps: (Step | "start")[]): { queue: Queue; entries: EntryStatu
     restsUntil: null,
     now: NOW,
   };
-  return { queue, entries: queueStatus(facts, (account) => account).entries! };
+  return { queue, facts, entries: queueStatus(facts, (account) => account).entries! };
 }
 const newEntry = (title: string, waits: "above" | "none" = "above") =>
   ({ do: "add", title, text: `Do ${title}.`, waits }) as const;

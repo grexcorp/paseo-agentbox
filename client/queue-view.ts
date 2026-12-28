@@ -220,11 +220,14 @@ export function turnOnView(status: QueueStatus, model: boolean): { hint: string;
 
 /** What starts once the queue is on: *Reset…* leaves the entries, so there may be some already. */
 function onceOn({ entries, cause }: QueueStatus): string {
-  const { ready, starts, goesOn } = T.setUp;
-  if (entries?.length === 0) return ready;
+  const { ready, starts, goesOn, waitsForYou, stopped, unread } = T.setUp;
+  if (cause !== null) return stopped(causeText(cause, entries));
+  if (entries === null) return unread;
+  if (entries.length === 0) return ready;
   // Only the next one waits for nothing but the queue.
-  const next = entries?.find((entry) => entry.state === "waiting" && entry.reason.why === "off");
-  return next === undefined || cause !== null ? goesOn : starts(nameOf(next));
+  const next = entries.find((entry) => entry.state === "waiting" && entry.reason.why === "off");
+  if (next !== undefined) return starts(nameOf(next));
+  return entries.some(({ state }) => state === "starting" || state === "working") ? goesOn : waitsForYou;
 }
 
 // ---- The entries ----

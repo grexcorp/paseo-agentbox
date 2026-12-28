@@ -107,14 +107,16 @@ In an app that gives a tab no way to a chat, no button leads to one.
 ### QT4
 
 What is to be done in another tab first stands above everything, and what the daemon would refuse then can't be pressed.
-Beside *Turn On* stands what starts then, as *Reset…* leaves the entries.
+Beside *Turn On* stands what starts then, as *Reset…* leaves the entries, or what keeps everything from starting. The daemon
+doesn't say of a queue that is off whether it is paused too, so what would start is said to do so unless it is paused.
 A closed entry says how and when, and which one still holds its task.
 
 **Test:**
 
 - In `test/queue-view.test.ts`: "QT4: what is to be done first is told in its order, and locks what the daemon refuses", "QT4:
   the queue can be turned on once nothing is to be done first and all three are chosen, the model also as shown", "QT4:
-  beside Turn On stands which entry starts then, and that nothing does only where none is open", "QT4: the closed
+  beside Turn On stands which entry starts then, and that nothing does only where none is open", "QT4: what
+  stands beside Turn On holds after the press, also of a queue that is paused, stopped or waits for its owner", "QT4: the closed
   entries say how and when, the newest first, and which still hold their task"
 
 ### QT5
