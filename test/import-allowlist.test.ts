@@ -1427,6 +1427,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SAVE_TEXTS",
       "SUMMARY_TEXTS",
       "asWritten",
+      "headCount",
       "quoted",
       "sentences",
       "titleCase",

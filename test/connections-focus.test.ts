@@ -323,10 +323,10 @@ test("what the middle shows of the example host: who may message it and whom it 
     ]);
   };
   assert.deepEqual(rows("p-shop"), [
-    ["Can be messaged by · 2", ["blog", "It doesn't have the messages service"], "research-notes"],
-    ["Can use · 4", "bundle observability", "github", "messages", "stripe"],
+    ["Can be messaged by\u00a0·\u00a02", ["blog", "It doesn't have the messages service"], "research-notes"],
+    ["Can use\u00a0·\u00a04", "bundle observability", "github", "messages", "stripe"],
     [
-      "Can message · 3",
+      "Can message\u00a0·\u00a03",
       ["p-gone", "Paseo no longer lists the receiving project"],
       "research-notes",
       "Within this project",
@@ -334,8 +334,8 @@ test("what the middle shows of the example host: who may message it and whom it 
   ]);
   assert.deepEqual(rows("p-billing"), [
     ["Can be messaged by", "No project yet"],
-    ["Can use · 1", "stripe"],
-    ["Can message · 1", ["research-notes", "This route has more than one rule, so none applies; remove one"]],
+    ["Can use\u00a0·\u00a01", "stripe"],
+    ["Can message\u00a0·\u00a01", ["research-notes", "This route has more than one rule, so none applies; remove one"]],
   ]);
 });
 

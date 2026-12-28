@@ -7,7 +7,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { ROUTE_LOOKS } from "../client/sb-routes";
-import { DISCLOSURE_TEXTS, PILL_WORDS, SAVE_TEXTS, titleCase } from "../client/ui-texts";
+import { BOX_TEXTS } from "../client/boxes-texts";
+import { CONNECTION_TEXTS } from "../client/connections-texts";
+import { THREADS_TEXTS } from "../client/sb-threads-view";
+import { DISCLOSURE_TEXTS, headCount, PILL_WORDS, SAVE_TEXTS, titleCase } from "../client/ui-texts";
 import { CLIENT, clientProgram } from "./client-program";
 import { functionIn, jsxIn, nodesIn, parseSource, printed } from "./source-code";
 import { ROOT } from "./sources";
@@ -807,6 +810,16 @@ test("F16: a pill says one of eleven words, in sentence case; what is fine has n
   assert.deepEqual(
     green.filter((said) => !said.endsWith('"Active"')),
     [],
+  );
+});
+
+test("L8: the number after a section's title never stands alone on a line: it is held to the title's last word, and without anything under it there is none", () => {
+  assert.equal(headCount("Customer portal", 13), "Customer portal\u00a0·\u00a013");
+  assert.equal(headCount("Customer portal", 0), "Customer portal");
+  // Every head with a number is written by it.
+  assert.deepEqual(
+    [CONNECTION_TEXTS.page.groupTitle, THREADS_TEXTS.section, BOX_TEXTS.groupHead],
+    Array(3).fill(headCount),
   );
 });
 

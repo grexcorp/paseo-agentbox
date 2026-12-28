@@ -2359,11 +2359,11 @@ test("with groups: a section per group that holds a row, in the order made, with
     groups(saved, ["g2"]),
   );
   assert.deepEqual(sectionsOf(view), [
-    ["Clients · 2", false, ["Research notes", "worker"]],
-    ["Personal · 1", true, ["Odd"]],
+    ["Clients\u00a0·\u00a02", false, ["Research notes", "worker"]],
+    ["Personal\u00a0·\u00a01", true, ["Odd"]],
     // Archive holds only a row that is gone: its membership is kept, but there is nothing to show.
     // A membership to a group that is gone is ignored.
-    ["Other · 3", false, ["Web shop", "Billing A", "Billing B"]],
+    ["Other\u00a0·\u00a03", false, ["Web shop", "Billing A", "Billing B"]],
   ]);
   assert.deepEqual(
     view.sections.map((s) => [s.id, s.said.length]),
@@ -2379,7 +2379,7 @@ test("with groups: a section per group that holds a row, in the order made, with
   const all = groupDoc([["g1", "Clients"]], { "box:web-shop": "g1", "box:research-notes": "g1" });
   assert.deepEqual(
     sectionsOf(boxesView(PROJECTS, answer([]), NO_TAB_STATE, groups(all))).map((s) => s[0]),
-    ["Clients · 2"],
+    ["Clients\u00a0·\u00a02"],
   );
   // No group holds a row: the two sections as without groups.
   const empty = groupDoc([["g3", "Archive"]], { "box:gone": "g3" });
@@ -3024,8 +3024,8 @@ test("without a box overview the opened rows keep Move to Group, and a row's gro
   const view = (saved: BoxGroups) => boxesView(PROJECTS, FAILED, NO_TAB_STATE, groups(saved));
   assert.deepEqual(view(EMPTY_GROUPS).projects.map(moveOf), ["Move to Group…", "Move to Group…"]);
   assert.deepEqual(sectionsOf(view(groupDoc([["g1", "Clients"]], { "box:web-shop": "g1" }))), [
-    ["Clients · 1", false, ["Web shop"]],
-    ["Other · 1", false, ["Research notes"]],
+    ["Clients\u00a0·\u00a01", false, ["Web shop"]],
+    ["Other\u00a0·\u00a01", false, ["Research notes"]],
   ]);
 });
 

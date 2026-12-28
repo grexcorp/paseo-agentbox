@@ -1106,7 +1106,7 @@ test("N4: the page opens as it was left on its host, and every change of what is
 
 test("N5: the number after a title is that of the lines under it, for a group of the list and a list of the picture alike; without any there is none", () => {
   const { groupTitle } = CONNECTION_TEXTS.page;
-  assert.deepEqual([groupTitle("Work", 13), groupTitle("Can use", 0)], ["Work · 13", "Can use"]);
+  assert.deepEqual([groupTitle("Work", 13), groupTitle("Can use", 0)], ["Work\u00a0·\u00a013", "Can use"]);
   const heads = jsxIn(functionIn(PICKS, "Picks"), "Words").filter(
     (e) => e.attributes.get("accessibilityRole") === '"header"',
   );

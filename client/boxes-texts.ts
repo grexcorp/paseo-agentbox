@@ -21,7 +21,7 @@ import {
 } from "../shared/box-updates";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { count, listOf } from "./count";
-import { quoted, RAN_OUT, SUMMARY_TEXTS, titleCase } from "./ui-texts";
+import { headCount, quoted, RAN_OUT, SUMMARY_TEXTS, titleCase } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -545,7 +545,7 @@ export const BOX_TEXTS = {
   /** Own groups: they only sort this list. */
   other: "Other",
   /** A section's head: the group's name and how many rows it holds. */
-  groupHead: (name: string, n: number) => `${name} · ${n}`,
+  groupHead: headCount,
   groupsUnreadable: "The saved groups can't be read",
   groupsUnread: "The groups couldn't be read just now",
   groupsMissing: "The list shows no groups",

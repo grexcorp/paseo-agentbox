@@ -5,7 +5,7 @@ import type { AddServiceProblem } from "../shared/assignment";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 
 import { count } from "./count";
-import { DISCLOSURE_TEXTS, quoted, titleCase } from "./ui-texts";
+import { DISCLOSURE_TEXTS, headCount, quoted, titleCase } from "./ui-texts";
 import { tabTitle, type TabId } from "./nav";
 
 /** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
@@ -88,7 +88,7 @@ export const CONNECTION_TEXTS = {
     to: "Can message",
     users: "Used by",
     noProject: "No project yet",
-    groupTitle: (title: string, n: number) => (n === 0 ? title : `${title} · ${n}`),
+    groupTitle: headCount,
     showMore: (n: number) => `Show ${n} more`,
     boxFails: "Its box doesn't work",
     gone: "Not in Agent Vault any more",

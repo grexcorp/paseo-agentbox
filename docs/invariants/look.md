@@ -215,16 +215,15 @@ in the theme's border by hand, found with the type checker through any name that
 
 ### L8
 
-A folding section's count is the count pill after its title (`CountPill`); its quiet text reads at
-4.5:1 or more on the pill in every Paseo theme.
-A section of the plugin's one list (L26) and a group of Connections' list have no pill in their head: the count follows
-the title after a dot (*Clients · 4*), in the title's own quiet text.
+No head has a pill for its count: in a section of the plugin's one list (L26) and in a group of Connections' list the
+count follows the title after a dot (*Clients · 4*), in the title's own quiet text. It is held to the title's last word
+(`headCount` in `client/ui-texts.ts`), so where a long title breaks the number never stands alone on a line; without
+anything under the title there is none.
 
 **Test:**
 
-- "L8: a folding section's count is the count pill after its title"
-- in `test/visuals.test.ts`: "in every Paseo theme a count pill's quiet text is readable on the pill's raised surface
-  (4.5:1 or more)"
+- In `test/ui-texts.test.ts`: "L8: the number after a section's title never stands alone on a line: it is held to the
+  title's last word, and without anything under it there is none"
 
 ### L9
 
