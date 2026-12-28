@@ -326,14 +326,34 @@ export function report(scratch: string, prefixTable: string, pulls: Pulls): stri
   return lines.join("\n");
 }
 
+/** Whether a job GitHub calls cancelled ran past its time limit; only the runner's annotation (untitled) says so. */
+function ranOver(job: Job, runs: StressRuns): boolean {
+  return runs
+    .annotations(job.id)
+    .some((a) => !a.title && a.message?.startsWith("The job has exceeded the maximum execution time"));
+}
+
 /**
  * What a finished run says of the stress job: red with its red jobs, green when every one passed, else undefined (a
- * job cancelled or skipped, or none of that name, is no answer). The matrix names its jobs `stress (...)`.
+ * job cancelled before its time limit or skipped, or none of that name, is no answer). Throws when only a cancelled
+ * job's annotations could tell and GitHub does not give them; in a run red anyway that job is listed with the red ones.
+ * The matrix names its jobs `stress (...)`.
  */
-function stressOf(jobs: Job[]): { red: Job[] } | undefined {
+function stressOf(jobs: Job[], runs: StressRuns): { red: Job[] } | undefined {
   const stress = jobs.filter((job) => job.name === "stress" || job.name.startsWith("stress ("));
   const red = stress.filter((job) => job.conclusion === "failure" || job.conclusion === "timed_out");
-  if (red.length > 0) return { red };
+  const unread: Job[] = [];
+  let failure: unknown;
+  for (const job of stress.filter((job) => job.conclusion === "cancelled")) {
+    try {
+      if (ranOver(job, runs)) red.push(job);
+    } catch (error) {
+      unread.push(job);
+      failure = error;
+    }
+  }
+  if (red.length > 0) return { red: [...red, ...unread] };
+  if (unread.length > 0) throw failure;
   return stress.length > 0 && stress.every((job) => job.conclusion === "success") ? { red } : undefined;
 }
 
@@ -350,7 +370,7 @@ function redTests(job: Job, runs: StressRuns): string[] {
     .filter((a) => a.annotation_level === "notice")
     .map(seedIn)
     .find(Boolean);
-  // The runner's own annotation (the step's exit code) has no title.
+  // The runner's own annotations (the step's exit code, the time limit) have no title.
   const tests = annotations.filter((a) => a.annotation_level === "failure" && a.title);
   if (tests.length === 0) return [row([`(GitHub names no test for the job ${job.name})`, "", ""])];
   return tests.map((test) => row([test.title!, test.path, seedIn(test) ?? jobSeed ?? ""]));
@@ -368,7 +388,7 @@ export function stressReport(runs: StressRuns): string {
     for (const run of all) {
       // A fork's pull request from a branch named main is listed too, and is not main's.
       if (run.status !== "completed" || run.event === "pull_request") continue;
-      const stress = stressOf(runs.jobs(run.id));
+      const stress = stressOf(runs.jobs(run.id), runs);
       if (!stress) continue;
       last ??= { run, red: stress.red };
       if (stress.red.length === 0) {
