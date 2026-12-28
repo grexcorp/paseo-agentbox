@@ -1799,7 +1799,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: the way up ends at the places, and a folder is called as its place or by its name"
   - "B43: an upload asks before it takes the place of a listed file, and Delete says what goes, each with every name"
   - "B43: what is marked goes only to another folder of its place, and never into itself"
-  - "B43: what is marked can be downloaded once it is only files; else the screen names Compress… instead, and an app that can't save offers nothing"
+  - "B43: what is marked can be downloaded once it is only files; else the screen names both steps with Compress…, or says that a thing can't be downloaded, and an app that can't save offers nothing"
   - "B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used"
   - "B43: many entries are asked for again and again until all are dealt with, and Cancel ends between two calls"
   - "B43: of several uploads a file that is refused holds up none after it, and Cancel and a lost answer end them all"

@@ -102,7 +102,11 @@ export const FILES_TEXTS = {
   progress: (percent: number) => `${percent}%`,
   /** One of several files, after its name. */
   nth: (nth: number, of: number) => `${nth} of ${of}`,
-  onlyFiles: "To download these, press Compress…",
+  /** Why what is marked can't be downloaded, in place of the folder's path. */
+  notDownloaded: {
+    folders: "Compress…, then download the archive",
+    others: "Sockets, pipes and devices can't be downloaded",
+  },
   /**
    * After any download: a browser may ask, or refuse, from the second file since the page was loaded on. Until it is
    * allowed there, it holds back every later one, one alone too, and tells the page nothing of it.
@@ -333,8 +337,10 @@ export function markedDownload(
   transfers: boolean,
 ): { ready: boolean; why: string | null } | null {
   if (!transfers) return null;
-  const files = marked.every(({ kind }) => kind === "file");
-  return { ready: files && marked.length > 0, why: files ? null : FILES_TEXTS.onlyFiles };
+  const T = FILES_TEXTS.notDownloaded;
+  const some = (...kinds: FileKind[]) => marked.some(({ kind }) => kinds.includes(kind));
+  const why = some("other") ? T.others : some("folder", "link") ? T.folders : null;
+  return { ready: why === null && marked.length > 0, why };
 }
 
 const ARCHIVE = ".tar.gz";

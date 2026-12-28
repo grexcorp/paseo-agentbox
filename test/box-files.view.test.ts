@@ -207,16 +207,20 @@ test("B43: what is marked goes only to another folder of its place, and never in
   assert.equal(FILES_TEXTS.carried(carried.entries.slice(1)), "Move “x”");
 });
 
-test("B43: what is marked can be downloaded once it is only files; else the screen names Compress… instead, and an app that can't save offers nothing", () => {
+test("B43: what is marked can be downloaded once it is only files; else the screen names both steps with Compress…, or says that a thing can't be downloaded, and an app that can't save offers nothing", () => {
   const marked = (...kinds: FileKind[]): Marked[] => kinds.map((kind, i) => ({ name: `${i}`, kind }));
-  const why = "To download these, press Compress…";
+  const steps = "Compress…, then download the archive";
+  const never = "Sockets, pipes and devices can't be downloaded";
   assert.deepEqual(markedDownload(marked("file"), true), { ready: true, why: null });
   assert.deepEqual(markedDownload(marked("file", "file"), true), { ready: true, why: null });
   assert.deepEqual(markedDownload([], true), { ready: false, why: null });
-  for (const kind of ["folder", "link", "other"] as const)
-    assert.deepEqual(markedDownload(marked("file", kind), true), { ready: false, why }, kind);
+  for (const kind of ["folder", "link"] as const)
+    assert.deepEqual(markedDownload(marked("file", kind), true), { ready: false, why: steps }, kind);
+  // An archive leaves a socket out, so Compress… is no way for these, whatever else is marked.
+  for (const kinds of [["other"], ["file", "other"], ["folder", "other"]] as const)
+    assert.deepEqual(markedDownload(marked(...kinds), true), { ready: false, why: never }, kinds.join());
   assert.equal(markedDownload(marked("file", "folder"), false), null);
-  assert.ok(why.includes(FILES_TEXTS.pack) && why.length <= 80);
+  assert.ok(steps.startsWith(FILES_TEXTS.pack) && Math.max(steps.length, never.length) <= 80);
 });
 
 test("B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used", () => {
