@@ -38,6 +38,7 @@ import {
   nextOf,
   settingSaid,
   setsUp,
+  saidHolds,
   statusSaid,
   statusView,
   unreadIn,
@@ -289,6 +290,11 @@ function Status({
   const info = useAbout(T.status, T.info, entries?.length === 0 && closed?.length === 0, theme);
   const working = presses.work?.place === "status" ? presses.work.word : null;
   const { press } = view;
+  const { notes, dismiss } = presses;
+  useEffect(() => {
+    const said = notes.get("status");
+    if (said !== undefined && !saidHolds(said, press)) dismiss("status");
+  }, [notes, press, dismiss]);
   const facts: Fact[] = [...view.facts];
   if (view.account !== null) {
     const { name, title, how } = view.account;

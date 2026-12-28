@@ -118,10 +118,13 @@ A closed entry says how and when, and which one still holds its task.
 
 Every answer to a press has a sentence where it was pressed, and only one that went through has none.
 *Read Again* went through only once the queue could be read.
+That it still can't be read or saved goes with the button it asks to press, as the queue also gets there by itself.
 
 **Test:**
 
 - "QT5: every answer to a press has a sentence of the design under its row, and only one that went through has none" in
+  `test/queue-view.test.ts`
+- "QT5: that the queue still can't be read or saved is said only as long as its row offers that press" in
   `test/queue-view.test.ts`
 - "QT5: Read Again went through only where the queue could be read then" in `test/queue-read.test.ts`
 

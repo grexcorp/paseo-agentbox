@@ -1353,6 +1353,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "nextOf",
       "queuePart",
       "removeFacts",
+      "saidHolds",
       "setsUp",
       "settingSaid",
       "skipText",

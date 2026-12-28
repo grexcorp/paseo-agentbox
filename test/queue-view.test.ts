@@ -18,6 +18,7 @@ import {
   queuePart,
   reasonText,
   removeFacts,
+  saidHolds,
   setsUp,
   settingSaid,
   skipText,
@@ -614,6 +615,19 @@ test("QT5: every answer to a press has a sentence of the design under its row, a
     dialogSaid(refused("stale"), "edit"),
     "The queue changed in another window and was read again. Your text is still here.",
   );
+});
+
+test("QT5: that the queue still can't be read or saved is said only as long as its row offers that press", () => {
+  for (const [answer, press] of [
+    [{ is: "unreadable" }, "readAgain"],
+    [{ is: "unsaved" }, "saveAgain"],
+  ] as const) {
+    const said = statusSaid(answer, press)!;
+    assert.equal(saidHolds(said, press), true, press);
+    for (const now of ["pause", "resume", "turnOn", null] as const) assert.equal(saidHolds(said, now), false, press);
+  }
+  // What became of a change stays until it is read: the row offers another press by then.
+  assert.equal(saidHolds(statusSaid({ is: "unsaved" }, "pause")!, "saveAgain"), true);
 });
 
 const line = (...of: [number, string, EntryStatus | null][]): EntryStatus[] =>

@@ -444,6 +444,8 @@ export function closedViews({ closed, now }: Pick<QueueStatus, "closed" | "now">
 export interface Said {
   tone: "warning" | "danger";
   text: string;
+  /** The press of the status row it asks for once more: with that button it goes too. */
+  again?: StatusPress;
 }
 
 /** What to say of `answer` to a press of an entry's button, null for nothing: its row shows what became of it. */
@@ -498,15 +500,23 @@ export function statusSaid(answer: QueueAnswer, press: StatusPress | "turnOff"):
     case "refused":
       return { tone: "warning", text: T.refused[answer.why] };
     case "unsaved":
-      return { tone: "danger", text: press === "saveAgain" ? A.stillUnsaved : A.unsavedHere(label) };
+      return press === "saveAgain"
+        ? { tone: "danger", text: A.stillUnsaved, again: press }
+        : { tone: "danger", text: A.unsavedHere(label) };
     case "unknown":
       return { tone: "warning", text: A.unknownHere(label) };
     case "unreadable":
-      return { tone: "warning", text: press === "readAgain" ? A.stillUnread : A.unreadable };
+      return press === "readAgain"
+        ? { tone: "warning", text: A.stillUnread, again: press }
+        : { tone: "warning", text: A.unreadable };
     default:
       return { tone: "warning", text: A[answer.is] };
   }
 }
+
+/** Whether `said` still holds where the status row now offers `press`: the queue is read and saved again by itself too. */
+export const saidHolds = ({ again }: Said, press: StatusPress | null): boolean =>
+  again === undefined || again === press;
 
 /** What a dialog says of an `answer` that left it open; `typed`: something the owner typed stands in it. */
 export function dialogSaid(answer: QueueAnswer, dialog: "add" | "edit" | "other"): string | null {
