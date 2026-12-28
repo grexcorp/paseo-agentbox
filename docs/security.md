@@ -589,9 +589,9 @@ holds the files and programs, the filter the rest:
 - **Nothing beyond files**: the filter is there for that code. Git and all it starts make no socket (so reach neither
   the network, the Podman service nor the daemon), send no signal, touch no other process, make no namespace, mount or
   shared memory, empty no file outside the repository and make none writable for everyone (also where `core.sharedRepository`
-  asks for it: Git goes on, and the mode stays); what is refused is one table, `box-mode/git-seccomp.mjs`. That script makes the
-  two filter files and is in the npm package too: `node box-mode/git-seccomp.mjs --check`, run in the package's folder,
-  compares them byte for byte and writes nothing. What such code can still do is below.
+  asks for it: Git goes on, and the mode stays); what is refused is one table, `box-mode/git-seccomp.mjs`. That script
+  makes the two filter files and is in the npm package too: `node box-mode/git-seccomp.mjs --check`, run in the
+  package's folder, compares them byte for byte and writes nothing. What such code can still do is below.
 - **Read and write** only the repository of the folder git runs in, and write it only when it lies in a data root other
   than the box homes' folder. Which one that is the wrapper decides from the folder alone: the nearest folder with a
   `.git`, at or above it. A `.git` file counts only when the git folder it names names that folder back, as a worktree's

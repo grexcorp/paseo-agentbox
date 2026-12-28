@@ -10,7 +10,7 @@
 // the filter takes from git, and from all it starts, what git does not need and what reaches past its files: Landlock
 // holds the files, but no socket, no signal, no file's owner or mode, and no way to open a file without reading or writing
 // it. What is not named here stays allowed.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Each call that is refused (EPERM), with its number on x86_64 and on aarch64; null where there is none. */
@@ -170,7 +170,7 @@ function isFilter(path, filter) {
   }
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.meta.filename)) {
   const args = process.argv.slice(2);
   const check = args.length === 1 && args[0] === "--check";
   if (args.length > 0 && !check) {

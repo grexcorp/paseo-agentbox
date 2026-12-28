@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitFilter, LAST_KNOWN, LOOKED_AT, MACHINES, REFUSED } from "../box-mode/git-seccomp.mjs";
 import { withPackageCopy } from "../scripts/package-copy.mjs";
@@ -45,13 +45,15 @@ test("git seccomp: the filter files are what box-mode/git-seccomp.mjs writes, on
 
 test("git seccomp: whoever has only the npm package can make the filters again: --check compares, writes nothing and fails on another byte", async () => {
   await withPackageCopy(ROOT, async (copy) => {
-    /** Runs the package's own script, and gives its exit code. */
-    const run = (...args: string[]): Promise<number> =>
+    /** Runs the package's own script, called in `folder`, and gives its exit code. */
+    const runIn = (folder: string, ...args: string[]): Promise<number> =>
       new Promise((resolve) => {
-        execFile(process.execPath, [join(copy, "box-mode", "git-seccomp.mjs"), ...args], (error) =>
+        execFile(process.execPath, [join(copy, folder, "git-seccomp.mjs"), ...args], (error) =>
           resolve(error === null ? 0 : Number(error.code)),
         );
       });
+    const run = (...args: string[]): Promise<number> => runIn("box-mode", ...args);
+    symlinkSync(join(copy, "box-mode"), join(copy, "linked"));
     const path = (machine: string) => join(copy, "box-mode", `git-seccomp.${machine}.bpf`);
     assert.equal(await run("--check"), 0);
     for (const machine of NAMES) {
@@ -59,6 +61,7 @@ test("git seccomp: whoever has only the npm package can make the filters again: 
       other[other.length - 1]! ^= 1;
       writeFileSync(path(machine), other);
       assert.equal(await run("--check"), 1, machine);
+      assert.equal(await runIn("linked", "--check"), 1, `${machine}: called through a link`);
       assert.ok(readFileSync(path(machine)).equals(other), `${machine}: --check wrote the file`);
       rmSync(path(machine));
       assert.equal(await run("--check"), 1, `${machine}: no file`);
