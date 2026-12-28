@@ -112,7 +112,7 @@ export class KeyFolder {
   async readHosts<T>(uid: number | undefined, parse: (text: string) => T | null): Promise<T | null> {
     const path = join(this.#dir, HOSTS_FILE);
     if (!((await checkFolder(this.#data.dir, uid, false)) && (await checkFolder(this.#dir, uid, true)))) return null;
-    await this.#data.removeCutOff(path).catch(() => undefined);
+    await this.#data.removeCutOff([path]).catch(() => undefined);
     const text = await readPrivateFile(path, uid, MAX_HOSTS_FILE_BYTES);
     if (text === null) return null;
     const hosts = parse(text);
