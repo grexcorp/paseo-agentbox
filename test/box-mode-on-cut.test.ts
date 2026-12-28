@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { BOXES_FOLDER, CREATING_FILE, DATA_FOLDER, RECORD_FILE } from "../shared/box-record";
+import { BOXES_FOLDER, CREATING_FILE, DATA_FOLDER, NO_BOX, RECORD_FILE } from "../shared/box-record";
 import { changing, contents, cuts, host, keptCopies, pathsIn, setupToCut } from "./box-mode-cut";
 import { PATCHED_FILES } from "./box-mode-install";
 import {
@@ -39,7 +39,7 @@ const [OLD_BOX, LEFT_BOX] = ["a".repeat(64), "b".repeat(64)];
 const boxesFile = (m: Machine) => join(m.dir, "boxes-there");
 const oldUnitLink = (m: Machine) => join(unitsDir(m), OLD_UNIT);
 
-function record(home: string, box: string, project: string): void {
+function record(home: string, box: string, project: string | null): void {
   const folder = join(home, DATA_FOLDER, BOXES_FOLDER, box);
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, RECORD_FILE), JSON.stringify({ port: 47100, project, worktrees: null }));
@@ -263,21 +263,28 @@ test("setup B271: a box the old daemon made after on was cut off stays with its 
     const home = join(m.paseoHome, DATA_FOLDER, BOXES_FOLDER, "mine", "home");
     mkdirSync(home);
     writeFileSync(join(home, "chat"), "a chat since\n");
-    const [mine, boxModes] = ["c".repeat(64), "d".repeat(64)];
+    // The shared box, which a start without a project made.
+    record(m.paseoHome, NO_BOX, null);
+    const sharedHome = join(m.paseoHome, DATA_FOLDER, BOXES_FOLDER, NO_BOX, "home");
+    mkdirSync(sharedHome, { recursive: true });
+    const [mine, boxModes, sharedBox] = ["c".repeat(64), "d".repeat(64), "e".repeat(64)];
     appendFileSync(
       boxesFile(m),
-      `${mine} paseo-agentbox-mine ${home}\n${boxModes} paseo-agentbox-other ${m.boxHomes}/other\n`,
+      `${mine} paseo-agentbox-mine ${home}\n${boxModes} paseo-agentbox-other ${m.boxHomes}/other\n${sharedBox} paseo-agentbox-${NO_BOX} ${sharedHome}\n`,
     );
     const copied = existsSync(join(state, "home"));
     const off = setup(m, ["off"]);
     assert.equal(off.status, 0, `${at}: ${off.stderr}`);
     const there = readFileSync(boxesFile(m), "utf8");
     assert.ok(there.includes(mine), `${at}: the box made since stays`);
+    assert.ok(there.includes(sharedBox), `${at}: the shared box made since stays`);
     assert.ok(there.includes(OLD_BOX), `${at}: the box from before stays`);
     assert.ok(!there.includes(boxModes), `${at}: the box of box mode goes`);
     // PASEO_HOME comes back as `on` copied it: what was written there since lies in the folder aside.
-    const names = off.stdout.includes("these boxes stay, but their homes went aside with PASEO_HOME: mine. ");
+    const names = off.stdout.includes("these boxes stay, but their homes went aside with PASEO_HOME: mine none. ");
     assert.equal(names, copied, `${at}: ${off.stdout}`);
+    // The tab offers neither Delete Box nor Create Box for the shared one.
+    assert.equal(off.stdout.includes("for the shared box none choose Set Up Again"), copied, `${at}: ${off.stdout}`);
     if (copied) met.aside++;
     else {
       met.kept++;

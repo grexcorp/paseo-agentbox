@@ -1300,10 +1300,14 @@ identity. What is left there goes with the plugin's next start or the next delet
 second; one under way for another project is refused as `otherProject`, another job on the box as `busy`. A `new` with a project for the name `none` is refused (`invalid`).
 The neutral box `none` is made only for a start without a project, never from the tab's *Create Box*: no project folder
 mounted, the box home its working folder (`--workdir=/home/node`), the home given to the box's user, no rights step
-and no history link; its record keeps the project as null. *Set Up Again* makes it the same way.
+and no history link; its record keeps the project as null. *Set Up Again* makes it the same way. With a container but no
+record (its data went aside with `PASEO_HOME`, BM39) *Set Up Again* refuses, until a start without a project, which fails at
+the container's name, has written the record.
 
 **Test:**
 
+- "B33 box mode: a shared box whose record and home are gone, but not its container, is set up again once a start
+  without a project came, as setup.sh off says" (also outside box mode) (`test/box-cut-off.test.ts`)
 - "B33: a start without a project makes the neutral box: no project folder, its home the working folder, no rights step
   and no history link; Set Up Again keeps it so", "B33: the tab's Create Box never makes the neutral box without a
   project", "B33: a creation marks the box with the daemon's pid and start time while it runs and leaves `missing` when

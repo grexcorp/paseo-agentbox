@@ -21,7 +21,7 @@ import { Lifetime } from "../server/lifetime";
 import { holderOf, holds } from "../server/lock-reader.mjs";
 import { outside } from "../server/log-text";
 import { asideName, BOX_HOME, containerName } from "../server/podman-boxes";
-import { OTHER_PROJECTS_DATA, PODMAN_STEP_REFUSED, type BoxJob } from "../shared/box-actions";
+import { NO_BOX, OTHER_PROJECTS_DATA, PODMAN_STEP_REFUSED, type BoxJob } from "../shared/box-actions";
 import type { BoxUpdateInput } from "../shared/box-updates";
 import { agreeToBuilds, NO_UNIT, nodeFolder, podmanFolder } from "./box-fixtures";
 import { profileOf, until } from "./harness";
@@ -286,7 +286,7 @@ function world() {
     const act = async (request: Record<string, unknown>): Promise<BoxJob> => {
       assert.deepEqual(boxes.act({ name: BOX, ...request }, list), { ok: true });
       await quiet();
-      const job = (await boxes.answer()).jobs.find(({ name }) => name === BOX);
+      const job = (await boxes.answer()).jobs.find(({ name }) => name === (request.name ?? BOX));
       assert.ok(job);
       return job;
     };
@@ -847,6 +847,29 @@ for (const boxMode of [false, true])
     const p = w.start(boxMode);
     assert.equal((await p.create(OWN)).state, "done", p.logs.join("\n"));
     assert.deepEqual(fs.readdirSync(theBox(w, "running")), []);
+    p.end();
+  });
+
+for (const boxMode of [false, true])
+  test(`B33${boxMode ? " box mode" : ""}: a shared box whose record and home are gone, but not its container, is set up again once a start without a project came, as setup.sh off says`, async () => {
+    const w = world();
+    const p = w.start(boxMode);
+    const at = { folder: null, projectId: null, cwd: BOX_HOME, workdir: BOX_HOME };
+    const begin = async () => {
+      await p.boxes.prepareStart("test", { box: NO_BOX, ...at, projects: async () => [], forFile: false });
+      await p.quiet();
+      return (await p.boxes.answer()).jobs.find(({ name }) => name === NO_BOX)?.state;
+    };
+    assert.equal(await begin(), "done", p.logs.join("\n"));
+    fs.rmSync(join(w.root, "data", "boxes", NO_BOX), { recursive: true });
+    fs.rmSync(join(w.homes, NO_BOX), { recursive: true, force: true });
+    assert.equal((await p.act({ action: "renew", name: NO_BOX })).state, "failed");
+    assert.equal(await begin(), "failed");
+    assert.equal((await p.act({ action: "renew", name: NO_BOX })).state, "done", p.logs.join("\n"));
+    assert.deepEqual(
+      w.containers().map(({ name, state }) => [name, state]),
+      [[containerName(NO_BOX), "running"]],
+    );
     p.end();
   });
 

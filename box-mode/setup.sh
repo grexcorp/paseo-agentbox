@@ -248,7 +248,10 @@ STAT
     podman ps -a --no-trunc --filter label=paseo-agentbox.box --format '{{.ID}} {{.Names}}'
   }
 
-  REMOVE_FAILED="Box mode setup: could not remove every box made in box mode; it keeps its name, so where a box of that name cannot be made, delete it on the Boxes tab without its chats, then choose Create Box; for the shared box none choose Set Up Again."
+  # The way out of a container that keeps its box's name. The tab neither deletes nor creates the shared box, and Set Up
+  # Again needs its record, which a start writes also when it then meets the container.
+  FREE_NAME="on the Boxes tab without its chats, then choose Create Box; for the shared box none choose Set Up Again, and where that fails, start an agent without a project once and choose it again."
+  REMOVE_FAILED="Box mode setup: could not remove every box made in box mode; it keeps its name, so where a box of that name cannot be made, delete it $FREE_NAME"
 
   # Removes the containers of the ids $1; the box homes stay.
   remove_boxes() {
@@ -281,7 +284,7 @@ STAT
 $there
 BOXES
     [ -z "$lost" ] ||
-      tell "Box mode setup: these boxes stay, but their homes went aside with PASEO_HOME:$lost. Delete each on the Boxes tab without its chats, then choose Create Box."
+      tell "Box mode setup: these boxes stay, but their homes went aside with PASEO_HOME:$lost. Delete each $FREE_NAME"
     remove_boxes "${made# }" && [ "$untold" = 0 ]
   }
 
@@ -292,7 +295,7 @@ BOXES
     told=$(printf '%s\n' "$there" | box_records left "$home" "$handed") || return 1
     kept=$(printf '%s\n' "$told" | sed -n 's/^keep //p' | tr '\n' ' ')
     [ -z "$kept" ] ||
-      tell "Box mode setup: these boxes stay, as setup cannot tell that box mode made them: ${kept% }. Where one cannot be used, delete it on the Boxes tab without its chats, then choose Create Box; for the shared box none choose Set Up Again."
+      tell "Box mode setup: these boxes stay, as setup cannot tell that box mode made them: ${kept% }. Where one cannot be used, delete it $FREE_NAME"
     remove_boxes "$(printf '%s\n' "$told" | sed -n 's/^remove //p')"
   }
 
