@@ -243,7 +243,7 @@ export type SetupStepAct =
 export interface SetupStep {
   /** What to do, a verb and a thing, also where only reading again helps: what is wrong stands in `why`. */
   title: string;
-  /** Why, one sentence; where it names a place to read more, what is wrong first. */
+  /** The quiet line, one sentence: never only where to read why or what else would do. */
   why?: string;
   /** What it means as long as it is open; not said where the line closes every start (`SETUP_CLOSED` is, there). */
   means?: string;

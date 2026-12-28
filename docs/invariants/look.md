@@ -770,8 +770,8 @@ out. A screen not yet moved to `SPACE` is named in the test with how many it may
 What a list and a dialog say is short, so it is read.
 A row's title has at most 40 characters and its quiet line at most 80, names someone gave left out; the line is one
 thought without its full stop, or two sentences each with it.
-A step of the setup says what to do in its title and why in its quiet line; where that line names a place to read more, it
-says first what is wrong.
+A step of the setup begins its title with a verb, and its quiet line never says only where to read why or what else would
+do.
 A dialog says what happens in at most two sentences; what more there is to know before the press (how long it takes,
 what stays, what goes) stands under them as facts (`DialogFacts`), each a label and a few words, on a phone the label
 above them; without one there is no line. A list of names, which may be long, is under its label everywhere and scrolls by itself (`DIALOG_NAMES`).
