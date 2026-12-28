@@ -7,7 +7,7 @@ import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, symlinkSync, write
 import { dirname, join } from "node:path";
 import { EMPTY, MAX_FILE_BYTES } from "../server/queue/format";
 import { placesHeld, type Answers } from "../server/queue/rules";
-import type { Held } from "../server/queue/store";
+import { WRITE_LIMIT_MS, type Held, type Outcome } from "../server/queue/store";
 import { manualClock } from "./manual-clock";
 import { add, again, begin, disk, line, make, next, noStart, ORDER, queueOf, ROOM, type Disk } from "./queue-fixtures";
 
@@ -311,4 +311,143 @@ test("Q6: Try Again hands the same start out once more, and says so", async () =
   const third = await begin(store, again(1));
   assert.notEqual(third.entry.start.agentId, agentId);
   assert.notEqual(third.entry.start.key, first.entry.start.key);
+});
+
+/** Turns of the event loop until `done`: the files of a test need real ones. */
+async function until(done: () => boolean, what: string): Promise<void> {
+  const began = performance.now();
+  while (!done()) {
+    assert.ok(performance.now() - began < 20_000, what);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+test("Q2: the queue as it is can be saved once more after a write that failed, and starts go on", async () => {
+  const on = disk();
+  const store = on.open();
+  const queue = await make(store, add("a"));
+  const { writes } = on;
+  assert.deepEqual(await store.saveAgain(), { is: "same", queue });
+  assert.equal(on.writes, writes, "nothing is written while nothing failed");
+  for (const fate of ["fails", "landsAndFails"] as const) {
+    on.fates.push("fails", fate);
+    assert.equal((await store.change(1, add("b"))).is, "unsaved");
+    assert.equal((await store.saveAgain()).is, "unsaved");
+    assert.deepEqual(store.held, { is: "read", queue, unsaved: true });
+    assert.deepEqual(await store.saveAgain(), { is: "saved", queue }, "revision and all");
+    assert.deepEqual([store.held, on.queue()], [{ is: "read", queue, unsaved: false }, queue]);
+  }
+  await begin(store, next(1));
+});
+
+test("Q16: a write that never answers holds nobody up: who asked hears it in time, no other begins, and its end counts", async () => {
+  for (const [fate, left] of [
+    ["hangs", ["1 settled", "2 entry 1"]],
+    ["hangsAndFails", ["1 settled"]],
+  ] as const) {
+    const on = disk();
+    const { clock, advance, pending } = manualClock();
+    const store = on.open(clock);
+    const queue = await make(store, add("a"));
+    on.fates.push(fate);
+    let made: Outcome | undefined;
+    void store.change(1, add("b")).then((outcome) => (made = outcome));
+    await until(() => on.writes === 2 && pending() === 1, "the write is under way");
+    advance(WRITE_LIMIT_MS);
+    await until(() => made !== undefined, "the change is answered");
+    assert.equal(made?.is, "unknown");
+    assert.deepEqual(await store.read(), { is: "read", queue, unsaved: true });
+    assert.equal((await store.change(1, add("c"))).is, "unsaved");
+    assert.equal((await store.saveAgain()).is, "unsaved");
+    const refused = await store.start(1, next(1), () => ROOM, noStart);
+    assert.ok(refused.is === "refused" && refused.refusal.why === "held");
+    assert.equal(on.writes, 2, "none begins beside it, as it could land after a newer one");
+
+    assert.equal(on.letGo(), 1);
+    await until(() => store.held === null, "its end is heard");
+    const held = await store.read();
+    assert.ok(held.is === "read");
+    assert.deepEqual([line(held.queue), held.unsaved], [left, fate === "hangsAndFails"]);
+    if (held.unsaved) assert.equal((await store.saveAgain()).is, "saved");
+    await begin(store, next(1));
+  }
+});
+
+test("Q16: a start whose write ends too late is handed out to nobody and taken back once it lands", async () => {
+  const on = disk();
+  const { clock, advance, pending } = manualClock();
+  const store = on.open(clock);
+  await make(store, add("a"));
+  on.fates.push("hangs");
+  const start = store.start(1, next(1), () => ROOM, noStart);
+  await until(() => on.writes === 2 && pending() === 1, "the write is under way");
+  advance(WRITE_LIMIT_MS);
+  assert.equal((await start).is, "unknown");
+  assert.deepEqual(line(await queueOf(store)), ["1 settled"]);
+  on.letGo();
+  await until(() => on.writes === 3, "it is taken back");
+  const { revision, entries } = await queueOf(store);
+  assert.deepEqual([revision, entries[0]?.state], [3, "waiting"], "no revision comes twice with another queue");
+  assert.deepEqual(on.queue(), await queueOf(store));
+  await begin(store, next(1));
+});
+
+test("Q17: of two processes on one folder only the first reads and writes the queue, until it has ended or given it up", async () => {
+  for (const how of ["gives up", "killed"] as const) {
+    const on = disk();
+    const old = on.open();
+    const { revision } = await make(old, add("a"));
+    on.together = true;
+    const young = on.open();
+    const { writes } = on;
+    assert.deepEqual(await young.read(), { is: "elsewhere" });
+    assert.deepEqual(await young.readAgain(), { is: "elsewhere" });
+    assert.deepEqual(await young.change(revision, add("b")), { is: "elsewhere" });
+    assert.deepEqual(await young.saveAgain(), { is: "elsewhere" });
+    assert.deepEqual(await young.start(revision, next(1), () => ROOM, noStart), { is: "elsewhere" });
+    assert.equal(on.writes, writes);
+    await begin(old, next(1));
+
+    if (how === "gives up") {
+      await old.close();
+      assert.deepEqual(line(await queueOf(young)), ["1 starting"]);
+      assert.deepEqual(await old.read(), { is: "elsewhere" }, "for good");
+      assert.deepEqual(await old.start(2, again(1), () => ROOM, noStart), { is: "elsewhere" });
+    } else {
+      on.together = false;
+      assert.deepEqual(line(await queueOf(on.open())), ["1 starting"]);
+    }
+  }
+});
+
+test("Q17: the file is given up only once a write that takes too long has ended", async () => {
+  const on = disk();
+  const { clock, advance, pending } = manualClock();
+  const old = on.open(clock);
+  await make(old, add("a"));
+  on.fates.push("hangs");
+  const change = old.change(1, add("b"));
+  await until(() => on.writes === 2 && pending() === 1, "the write is under way");
+  advance(WRITE_LIMIT_MS);
+  await change;
+  const closed = old.close();
+  on.together = true;
+  const young = on.open();
+  assert.equal((await young.read()).is, "elsewhere");
+  on.letGo();
+  await closed;
+  assert.deepEqual(line(await queueOf(young)), ["1 settled", "2 entry 1"]);
+});
+
+test("Q17: of processes that ask at the same time one at most has the file, and one of them comes to it", async () => {
+  for (let round = 0; round < 20; round++) {
+    const on = disk();
+    on.together = true;
+    const stores = [on.open(), on.open(), on.open()];
+    const first = await Promise.all(stores.map((store) => store.read()));
+    assert.ok(first.filter((held) => held.is === "read").length <= 1);
+    const then = [];
+    for (const store of stores) then.push((await store.read()).is);
+    assert.equal(then.filter((is) => is === "read").length, 1, then.join(", "));
+  }
 });

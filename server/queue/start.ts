@@ -170,7 +170,7 @@ export class QueueStarter {
   look(): Promise<Settled | null> {
     return this.#line.run(async () => {
       const held = await this.#store.read();
-      if (held.is === "unreadable") return null;
+      if (held.is !== "read") return null;
       const entry = held.queue.entries.find((e) => e.state === "starting" || e.state === "notStarted");
       if (entry === undefined || (entry.state === "notStarted" && entry.outcome === "spent")) return null;
       const step = await this.#within(this.#limits.lookMs, (time) => this.#whatBecame(time, entry));
@@ -401,7 +401,7 @@ export class QueueStarter {
   async #write(step: Step): Promise<Outcome> {
     for (;;) {
       const held = await this.#store.read();
-      if (held.is === "unreadable") return held;
+      if (held.is !== "read") return held;
       const made = await this.#store.change(held.queue.revision, step);
       if (made.is !== "refused" || made.refusal.why !== "stale") return made;
     }

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { DataFolder } from "../server/data-dir";
 import { Deadline } from "../server/deadline";
 import type { Entry, Order, Queue } from "../server/queue/format";
+import { QueueHolder } from "../server/queue/holder";
 import type { Answers, StartStep, Step } from "../server/queue/rules";
 import { QueueStore, type StartOrder } from "../server/queue/store";
 import type { Clock } from "../server/time";
@@ -23,8 +24,11 @@ export const ROOM: Answers = {
 
 export const ORDER: Order = { projectId: "prj_1", folder: "/srv/project-a", model: "claude-opus-5", mode: "default" };
 
-/** What happens to a write: `cutBefore` and `cutAfter` end the process there, so nothing of it is heard again. */
-export type Fate = "lands" | "fails" | "cutBefore" | "cutAfter" | "landsAndFails";
+/**
+ * What happens to a write: `cutBefore` and `cutAfter` end the process there, so nothing of it is heard again; one that
+ * `hangs` goes on only once it is let go (`letGo`), after which it `lands` or, `hangsAndFails`, fails.
+ */
+export type Fate = "lands" | "fails" | "cutBefore" | "cutAfter" | "landsAndFails" | "hangs" | "hangsAndFails";
 
 /** Never settles: what a process that ended answers. */
 const never = <T>() => new Promise<T>(() => undefined);
@@ -32,6 +36,10 @@ const never = <T>() => new Promise<T>(() => undefined);
 /** A folder on the disk, with the fates of the writes to come (`fates`, then `lands`) and what runs right before each. */
 export function disk(root = tempDir("queue-")) {
   const fates: Fate[] = [];
+  let held: (() => void)[] = [];
+  /** The process opened last, by the name its file carries: all before it have ended, unless they run `together`. */
+  let opened = 0;
+  let live = new Set<string>();
   const self = {
     dir: join(root, "agentbox"),
     path: join(root, "agentbox", "queue", "queue.json"),
@@ -39,6 +47,10 @@ export function disk(root = tempDir("queue-")) {
     writes: 0,
     /** Awaited before a write, once it is under way. */
     before: () => Promise.resolve(),
+    /** Whether the processes opened from now on run beside the ones before. */
+    together: false,
+    /** Lets the writes that hang go on. How many there were. */
+    letGo: () => held.splice(0).map((go) => go()).length,
     /** Called when the process ends in a write. */
     cut: () => {},
     /** What the file holds, null for none. */
@@ -51,15 +63,23 @@ export function disk(root = tempDir("queue-")) {
         self.writes++;
         await self.before();
         const fate = fates.shift() ?? "lands";
-        if (fate === "fails") throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+        if (fate === "hangs" || fate === "hangsAndFails") await new Promise<void>((go) => held.push(go));
+        if (fate === "fails" || fate === "hangsAndFails")
+          throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
         const answer = fate === "cutBefore" ? undefined : await write();
         if (fate === "landsAndFails") throw Object.assign(new Error("the disk went away"), { code: "EIO" });
-        if (fate === "lands") return answer as T;
+        if (fate === "lands" || fate === "hangs") return answer as T;
         self.cut();
         return never<T>();
       };
       const time = { deadline: (ms: number) => Deadline.start(ms, clock) };
-      return new QueueStore(new DataFolder(self.dir, { land }), time, { now });
+      const name = `process ${++opened}`;
+      live = new Set(self.together ? [...live, name] : [name]);
+      const holder = new QueueHolder(new DataFolder(self.dir, { land: (write) => write() }), {
+        me: () => name,
+        alive: (text) => live.has(text),
+      });
+      return new QueueStore(new DataFolder(self.dir, { land }), time, { now, holder });
     },
   };
   return self;
