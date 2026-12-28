@@ -356,8 +356,9 @@ export class QueuePlanner {
   // ---- The look ----
 
   get #here(): Here {
-    if (!this.#deps.boxMode) return "boxMode";
-    return this.#deps.host.ownPaseoComes ? "here" : "paseo";
+    // Paseo first: box mode helps nobody on one that is too old.
+    if (!this.#deps.host.ownPaseoComes) return "paseo";
+    return this.#deps.boxMode ? "here" : "boxMode";
   }
 
   get #queue(): Queue | null {

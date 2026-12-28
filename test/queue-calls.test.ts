@@ -127,6 +127,10 @@ test("Q24: without box mode, or with a Paseo that gives the plugin no client of 
   await allGet(await stage(t, { own: false }), { is: "refused", why: "paseo" }, "an older Paseo");
 });
 
+  // Nothing there helps but a newer one, so it is told first.
+  const both = await stage(t, { boxMode: false, own: false });
+  await allGet(both, { is: "refused", why: "paseo" }, "an older Paseo without box mode");
+  assert.deepEqual((await both.read()).first, ["paseo"]);
 test("Q24: while the setup closes starts, or doesn't say whether it does, no change goes through", async (t) => {
   const closed = await stage(t, { first: ({ guard }) => rmSync(guard.rules) });
   await allGet(closed, { is: "refused", why: "setup" }, "the network guard is missing");

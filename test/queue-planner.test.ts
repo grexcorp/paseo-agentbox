@@ -59,6 +59,8 @@ test("Q19: off, outside box mode or without a client of its own it reads nothing
     [{ ...ON, on: false }, {}, ["settings"]],
     [ON, { boxMode: false }, []],
     [ON, { own: false }, []],
+    // Without both it is Paseo that is told: no other step helps on one that is too old.
+    [ON, { boxMode: false, own: false }, []],
   ] as const) {
     const on = stage(settings, options);
     await on.quiet();
@@ -69,7 +71,7 @@ test("Q19: off, outside box mode or without a client of its own it reads nothing
     if (asked.length > 0) continue;
     assert.deepEqual(await on.run((planner) => planner.press(0, { do: "pause", paused: true })), { is: "notHere" });
     const { state, first } = await on.status();
-    assert.deepEqual([state, first], ["notHere", ["boxMode" in options ? "boxMode" : "paseo"]]);
+    assert.deepEqual([state, first], ["notHere", ["own" in options ? "paseo" : "boxMode"]]);
     assert.deepEqual([on.calls, on.on.text()], [[], null]);
   }
 });

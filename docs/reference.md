@@ -634,7 +634,8 @@ The tab holds a list of tasks for one project. The plugin gives each of them a c
 the host and the Claude account have room: a chat started late finds a full account or too little memory less often.
 
 **What it needs.** Box mode, a setup that closes no starts, a Claude gateway that answers how much of an account is used, and
-a Paseo that gives a plugin a client of its own. On an older Paseo the tab says which version it needs and offers nothing.
+a Paseo that gives a plugin a client of its own. On an older Paseo the tab says which version it needs and offers nothing,
+also without box mode.
 Whatever else is missing stands above everything as *To do first*, each step with the tab it is done in.
 
 **Turn it on.** Choose the project, the model and the mode, then press *Turn On*. The mode says what a chat may do without
