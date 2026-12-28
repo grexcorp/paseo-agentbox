@@ -30,18 +30,21 @@ import { component } from "./connections.fixtures";
 import {
   childrenOf,
   commentedOut,
+  drawnIn,
   functionIn,
   holderOf,
   importGraph,
   initializers,
   jsx,
   jsxIn,
+  mounted,
   nodesIn,
   objectOf,
   parseSource,
   printed,
   propertyName,
   returnedJsx,
+  type Drawn,
 } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 import { themeColorsAt } from "./theme-colors-check";
@@ -1945,6 +1948,7 @@ test("L26: a press on a row's words reaches the row on the web too: a style ther
       .map((view) => objectOf(view.values.get("style")).get("pointerEvents"));
   assert.deepEqual(taking(functionIn("client/list.tsx", "Row"), "WordSlot"), ['"auto"']);
   assert.deepEqual(taking(functionIn("client/list.tsx", "Row"), "Toggle"), ['"auto"']);
+  assert.deepEqual(taking(functionIn("client/list.tsx", "Row"), "Cross"), ['"auto"']);
   assert.deepEqual(taking(functionIn("client/claude-screen.tsx", "KeptAgents"), "Button"), ['"auto"']);
 });
 
@@ -2640,9 +2644,9 @@ test("L26: a list's row is as Paseo's settings row, with one place each for its 
   // Rows without a chevron keep its room beside a pill or a switch as beside a button, so all of them end at one edge.
   assert.match(
     functionIn("client/list.tsx", "endsOf").getText(),
-    /\(row\.action \|\| row\.pill \|\| row\.toggle\) && opens\(row\)/,
+    /\(row\.action \|\| row\.pill \|\| row\.toggle \|\| row\.cross\) && opens\(row\)/,
   );
-  assert.match(row, /\(action \|\| pill \|\| toggle\) && chevrons/);
+  assert.match(row, /\(action \|\| pill \|\| toggle \|\| cross\) && chevrons/);
   // The chevron points right while closed and where a press leads elsewhere, down while open.
   assert.deepEqual(
     jsxIn(functionIn("client/list.tsx", "Chevron"), "Icon").map((i) => i.attributes.get("name")),
@@ -2694,6 +2698,29 @@ test("L26: a row that is marked for what is done with several is one checkbox, i
     jsxIn(parseSource(file, code), "TickBox").map((b) => `${file} ${b.attributes.get("on")}`),
   );
   assert.deepEqual(boxes, ["client/list.tsx tick.on"]);
+});
+
+test("L26: a row's cross stands before the chevron, says in full what goes, is as big as a finger needs, and keeps the keyboard's focus while it takes no press", () => {
+  const row = functionIn("client/list.tsx", "Row").getText();
+  assert.ok(row.indexOf("<Toggle") < row.indexOf("<Cross") && row.indexOf("<Cross") < row.indexOf("<Chevron"));
+  const theme = { colors: { foregroundMuted: "muted" }, fontSize: {} };
+  const cross = mounted<[object], Drawn>("client/list.tsx", "Cross", {
+    ...{ TARGET, ROW, useControlSizing: () => "touch" },
+    typeScale: () => ({ px: (size: number) => size }),
+    ...{ quietTextColor: () => "quiet", mutedTextColor: () => "muted" },
+  });
+  let pressed = 0;
+  const drawn = (busy: boolean) =>
+    drawnIn(cross({ cross: { label: "Take x from y", busy, onPress: () => pressed++ }, theme }), "Pressable")[0]!.props;
+  const free = drawn(false);
+  assert.equal(free.accessibilityLabel, "Take x from y");
+  const style = (free.style as (state: { pressed: boolean }) => Record<string, unknown>)({ pressed: false });
+  assert.deepEqual([style.width, style.height], [44, 44]);
+  (free.onPress as () => void)();
+  const busy = drawn(true);
+  assert.equal(busy.onPress, undefined);
+  assert.deepEqual([busy["aria-disabled"], "disabled" in busy], [true, false]);
+  assert.equal(pressed, 1);
 });
 
 const DISTANCE =

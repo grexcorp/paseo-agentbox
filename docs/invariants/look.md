@@ -733,6 +733,10 @@ What there is to explain about a section stands behind an info sign after its ti
 open where there is nothing else to show yet (the steps to a first schedule).
 A row may have a switch in its button's place (`RowSwitch`): the word for all of them stands once over their column
 (`over`), and a screen reader reads each with its full name.
+A row may end with a cross (`RowCross`), before its chevron, where a press takes away at once what the row stands for and
+the page offers *Undo* for it: always there, never only under the pointer, so it works by touch and by keyboard, and read
+aloud in full (*Take stripe from web-shop*). What a finger hits of it makes no row higher; while it takes no press it is
+not disabled, so the keyboard's focus stays on it.
 Where several rows are marked for one press (`RowTick`), each is one checkbox, pressed over its whole line, with the
 tick (`TickBox`) at its end in the chevron's place, so its mark and texts stay where they are. How many are marked and
 what can be done with them stands in one row above them.
@@ -753,7 +757,8 @@ out.
   pill, its button and its chevron, and one main button at most, that of the row the list names", "L26: a list's switch
   stands at the row's end with its full name read aloud, its word once over the column and never read; an explanation
   stands behind the info sign after a section's title", "L26: a row that is marked for what is done with several is one
-  checkbox, its tick at the row's end where a chevron stands else", "L26: the distance check
+  checkbox, its tick at the row's end where a chevron stands else", "L26: a row's cross stands before the chevron, says in
+  full what goes, is as big as a finger needs, and keeps the keyboard's focus while it takes no press", "L26: the distance check
   finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
   pass", "L26: a screen takes its distances from SPACE and writes none of its own",
   "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it",

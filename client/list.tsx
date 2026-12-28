@@ -83,6 +83,17 @@ export interface RowSwitch {
   onChange(on: boolean): void;
 }
 
+/** A cross at a row's end, before its chevron: a press takes at once what the row stands for, and the page offers *Undo*. */
+export interface RowCross {
+  /** Read aloud in full, what goes from whom, as nothing else on it says so. */
+  label: string;
+  /** It takes no press now, while a change is under way: it stays where it is, with the keyboard's focus on it. */
+  busy: boolean;
+  onPress(): void;
+  /** The cross itself, for a screen that moves the keyboard's focus there. */
+  held?: Ref<View>;
+}
+
 /** Whether a row is marked for what is done with several at once: a tick at its end, in the chevron's place. */
 export interface RowTick {
   on: boolean;
@@ -107,6 +118,7 @@ export type ListRow = {
   pill?: { word: PillWord; tone: Tone } | null;
   action?: RowAction | null;
   toggle?: RowSwitch | null;
+  cross?: RowCross | null;
   /**
    * Always shown under the row, also while it is closed, such as an account's limits; it brings its own padding. A
    * press on it is one on the row, but on what takes one itself.
@@ -497,7 +509,7 @@ function endsOf(rows: readonly ListRow[], room: readonly ButtonWords[]): { width
   return {
     widths: buttonRoom([...rows.flatMap((row) => (row.action ? [row.action] : [])), ...room]),
     // Where a row of the list has a chevron too, what ends the rows without one keeps its room, so all end at one edge.
-    chevrons: rows.some((row) => (row.action || row.pill || row.toggle) && opens(row)),
+    chevrons: rows.some((row) => (row.action || row.pill || row.toggle || row.cross) && opens(row)),
   };
 }
 
@@ -662,7 +674,7 @@ function Row({
   const shown = open || held;
   const scale = typeScale(theme.fontSize);
   const sizing = useControlSizing();
-  const { action, pill, toggle, tick } = row;
+  const { action, pill, toggle, cross, tick } = row;
   const pressed = opens(row) || tick !== undefined;
   const press = (state: { pressed: boolean }) =>
     ({
@@ -792,6 +804,12 @@ function Row({
               />
             </View>
           ) : null}
+          {cross ? (
+            // What a finger hits of it makes no row higher.
+            <View style={{ marginVertical: -ROW_PADDING, marginLeft: SPACE.s, pointerEvents: "auto" }}>
+              <Cross cross={cross} theme={theme} />
+            </View>
+          ) : null}
           {tick ? (
             <View style={{ marginLeft: SPACE.m, pointerEvents: "none" }}>
               <TickBox on={tick.on} theme={theme} />
@@ -801,7 +819,7 @@ function Row({
             <View style={{ marginLeft: SPACE.m, marginRight: -ROW.chevronOut, pointerEvents: "none" }}>
               <Chevron down={shown} theme={theme} />
             </View>
-          ) : (action || pill || toggle) && chevrons ? (
+          ) : (action || pill || toggle || cross) && chevrons ? (
             <View style={{ width: SPACE.m + scale.px(ROW.chevron) - ROW.chevronOut }} />
           ) : null}
         </View>
@@ -817,6 +835,34 @@ function Row({
 }
 
 const nothing = () => undefined;
+
+/** A row's cross (`RowCross`). While it is busy it is not `disabled`, which would take the keyboard's focus off it (`HeadPress`). */
+function Cross({ cross, theme }: { cross: RowCross; theme: PluginTheme }) {
+  const target = TARGET[useControlSizing()];
+  return (
+    <Pressable
+      ref={cross.held}
+      accessibilityRole="button"
+      accessibilityLabel={cross.label}
+      accessibilityState={{ disabled: cross.busy }}
+      aria-disabled={cross.busy}
+      onPress={cross.busy ? undefined : cross.onPress}
+      style={({ pressed }) => ({
+        width: target,
+        height: target,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: pressed && !cross.busy ? 0.6 : 1,
+      })}
+    >
+      <Icon
+        name="X"
+        size={typeScale(theme.fontSize).px(ROW.chevron)}
+        color={cross.busy ? mutedTextColor(theme.colors) : quietTextColor(theme.colors)}
+      />
+    </Pressable>
+  );
+}
 
 /** A row's mark in its slot, so the text of every row starts at one edge, whatever the mark's own size. */
 function LeadSlot({ lead, theme }: { lead: RowLead; theme: PluginTheme }) {

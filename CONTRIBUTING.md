@@ -232,6 +232,10 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      long (`ROW`).
    - **Lists:** a `Section` with a `List`, all rows alike: a mark, a name, one quiet line under it and at the right at
      most one pill and one small button, or a switch whose word stands once over their column, never under the text.
+   - **Taking away in place:** a quiet cross stands at the row's right end, before its chevron, always in sight; a press
+     takes away at once what the row stands for, and the page says so with *Undo* (*Connections*, N18). It asks first
+     only where something goes that *Undo* doesn't bring back or that no other row says: agents at work that lose
+     access, a route's own settings.
    - **Cards** hold rows of one kind, never only a button, nor only an explanation: that opens from the info sign after
      a section's title. The lines in a card are never stronger than its edge (L7).
    - **Steps** of a setup say what to do, not what was checked: the title is a verb and a thing, the quiet line one
