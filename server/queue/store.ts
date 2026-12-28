@@ -168,7 +168,8 @@ export class QueueStore {
   async close(): Promise<void> {
     this.#closed = true;
     await this.#turns.idle();
-    await this.#late;
+    // The end of one may begin the next: a start that landed late is taken back.
+    while (this.#late !== null) await this.#late;
     await this.#holder.release();
   }
 

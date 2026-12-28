@@ -439,6 +439,30 @@ test("Q17: the file is given up only once a write that takes too long has ended"
   assert.deepEqual(line(await queueOf(young)), ["1 settled", "2 entry 1"]);
 });
 
+test("Q17: the file is given up only once what takes a late start back has ended too", async () => {
+  const on = disk();
+  const { clock, advance, pending } = manualClock();
+  const old = on.open(clock);
+  await make(old, add("a"));
+  on.fates.push("hangs", "hangs");
+  const start = old.start(1, next(1), () => ROOM, noStart);
+  await until(() => on.writes === 2 && pending() === 1, "the reservation is under way");
+  advance(WRITE_LIMIT_MS);
+  assert.equal((await start).is, "unknown");
+  let closed = false;
+  const closing = old.close().then(() => (closed = true));
+  on.letGo();
+  await until(() => on.writes === 3 && on.hanging() === 1 && pending() === 1, "it landed and is taken back");
+  advance(WRITE_LIMIT_MS);
+  on.together = true;
+  const young = on.open();
+  for (let i = 0; i < 5; i++) assert.equal((await young.read()).is, "elsewhere", "the old one still writes");
+  assert.equal(closed, false);
+  on.letGo();
+  await closing;
+  assert.deepEqual(line(await queueOf(young)), ["1 settled"]);
+});
+
 test("Q17: of processes that ask at the same time one at most has the file, and one of them comes to it", async () => {
   for (let round = 0; round < 20; round++) {
     const on = disk();
