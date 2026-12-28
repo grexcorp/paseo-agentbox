@@ -133,7 +133,8 @@ before one running low. Its project's account comes before both when that is ano
   switches names a waiting agent's switch once, also where a change of the settings stops its first try to go on", "C5:
   Recent switches says that a waiting agent went on where its project is already, also where the plugin's stop came into
   its first try", "C5: Recent switches has no second line for a waiting agent that goes on with the account an open moved
-  it to"
+  it to", "C5: a waiting agent Paseo refuses to open waits no more, also where a change or the plugin's stop comes as its
+  switch is recorded"
 - "with the timed checks off, an account checked long ago is checked again before an agent at its limit is left waiting,
   or opens on a full account"
 - "C5: an open that finds its account full gets one with room, checked first when its last check is old, whether the limit

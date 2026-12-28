@@ -906,14 +906,17 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           // has no line, as the one that ends the wait writes it; and none is needed where the agent's last line since it
           // waits names this account: an open made that switch, or the move of an earlier try to go on.
           const left = without?.from ?? waiting.from;
-          const stopped = () =>
+          // A failure ends the wait, and is told, only while the decision holds; otherwise the agent,
+          // not told, keeps the wait it has, for the next resume or the next start: the log says which.
+          const stale =
             outcome.kind === "stale" ? outcome.why : outcome.kind === "failed" ? staleBecause(decision, true) : null;
-          const waitsOn = stopped() !== null && store.waitingOf(agentId) === waiting;
+          const waitsOn = stale !== null && store.waitingOf(agentId) === waiting;
           const last = store.switches().findLast((event) => event.agentId === agentId && event.at >= waiting.since);
-          if (left !== account && (made || (!waitsOn && last?.to !== account))) {
-            const continued = outcome.kind === "done";
-            await step(
-              "resume: record the move",
+          // The line and the end of the wait in one run of code, so nothing that comes while they are written makes an
+          // ended wait go on after all.
+          const writes: Promise<unknown>[] = [];
+          if (left !== account && (made || (!waitsOn && last?.to !== account)))
+            writes.push(
               store.addSwitch({
                 at,
                 agentId,
@@ -922,24 +925,20 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
                 to: account,
                 reason: "limit",
                 ...(made?.failed ? { failed: made.failed } : {}),
-                continued,
+                continued: outcome.kind === "done",
               }),
             );
-          }
-          // A failure ends the wait, and is told, only while the decision holds; otherwise the agent,
-          // not told, keeps the wait it has, for the next resume or the next start: the log says which.
-          const stale = stopped();
+          if (outcome.kind === "failed" && !stale) writes.push(leave(decision));
+          await step("resume: record the outcome", Promise.all(writes));
           if (stale) {
-            const still = store.waitingOf(agentId) === waiting;
             log(
-              still
+              waitsOn
                 ? logLine`agent ${outside(agentId)} keeps waiting for a Claude account: ${outside(stale)}`
                 : logLine`agent ${outside(agentId)} is not told to go on: ${outside(stale)}`,
             );
             continue;
           }
           if (outcome.kind === "failed") {
-            await step("resume: off the waiting list", leave(decision));
             log(
               logLine`agent ${outside(agentId)} could go on with Claude account ${outside(account)} but could not be opened again and told to: ${failure(outcome.error)}`,
             );

@@ -3625,6 +3625,54 @@ test("C5: Recent switches says that a waiting agent went on where its project is
   );
 });
 
+test("C5: a waiting agent Paseo refuses to open waits no more, also where a change or the plugin's stop comes as its switch is recorded", async () => {
+  for (const how of ["a change of the settings", "the plugin's stop"]) {
+    let stopped: Promise<void> | undefined;
+    let recorded = 0;
+    const run: ReturnType<typeof start> = start(
+      { autoSwitch: true },
+      {
+        awaited: async (step) => {
+          if (step !== "resume: record the outcome" || recorded++ > 0) return;
+          if (how === "the plugin's stop") stopped = run.stop();
+          else await changeSettings(run, { projectAccounts: { "prj-b": "b" } });
+        },
+      },
+    );
+    const { h } = run;
+    await waitsBehindItsProject(run);
+    const sent = h.sent.length;
+    const agents = h.paseo.agents;
+    const ref = agents.ref;
+    let tries = 0;
+    agents.ref = (id: string) => ({
+      ...ref(id),
+      reload: () => (tries++ === 0 ? Promise.reject(new Error("the agent can't be opened again")) : ref(id).reload()),
+    });
+    gateway.answers.b = usage(0.1, 0.1, 200, wallOf(run));
+    await h.rpc("agentbox.claude.check", {}).catch(() => {});
+    await until(() => recorded > 0, `${how}: the switch is recorded`);
+    await stopped;
+    // The same plugin looks at the waiting agents again, or the next start does.
+    const next = stopped
+      ? start({ autoSwitch: true }, { dataDir: run.dataDir, wall: run.clock.clock.wall().getTime() })
+      : run;
+    if (stopped) next.h.agent("agent-1");
+    await next.h.rpc("agentbox.claude.check", {});
+    const { waiting, switches } = await next.h.rpc("agentbox.claude.status", {});
+    await next.stop();
+    assert.deepEqual(waiting, [], how);
+    assert.equal(next.h.sent.length, stopped ? 0 : sent, `${how}: not told to go on after all`);
+    assert.deepEqual(
+      switches
+        .filter((s: SwitchEvent) => s.agentId === "agent-1")
+        .map((s: SwitchEvent) => [s.from, s.to, s.reason, s.continued]),
+      [["a", "b", "limit", false]],
+      how,
+    );
+  }
+});
+
 test("C5: Recent switches has no second line for a waiting agent that goes on with the account an open moved it to", async () => {
   const run = start({ autoSwitch: true, accounts: THREE });
   const { h } = run;
