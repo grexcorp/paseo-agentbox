@@ -346,7 +346,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   imageFailed:
     "the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.",
   worktreesInProject:
-    "this project's box still mounts its worktrees folder inside the project folder, which is not safe, so nothing starts. Open its row in the Boxes tab and choose Set Up Again….",
+    "this project's box still mounts its worktrees folder inside the project folder, which is not safe, so nothing starts. Open the project in the Boxes tab and choose Set Up Again… under More.",
   buildNotAllowed: BUILD_IMAGE_FIRST.replace(/^Agentbox: /, ""),
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
   portTaken:

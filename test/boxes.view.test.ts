@@ -797,7 +797,7 @@ test("B197: a further preview port that is taken names the other way out, a lowe
     ).projects[0]!.notices.map((n) => n.text);
   const start = "Couldn't set up “web-shop”: another program or box uses its preview port";
   assert.deepEqual(says(27101), [
-    `${start} 27101. Stop that one or set fewer preview addresses below, then try again.`,
+    `${start} 27101. Stop that one or set fewer preview addresses in the Boxes tab, then try again.`,
   ]);
   assert.deepEqual(says(47100), [`${start} 47100. Stop that one, then try again.`]);
 });
@@ -1057,7 +1057,7 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
   assert.deepEqual(outcome({ action: "start", state: "failed", reason: WORKTREES_IN_PROJECT }), [
     [
       "danger",
-      "Couldn't start “research-notes”: its worktrees folder lies inside the project folder and is still mounted on its own, which is not safe. Open its row and choose Set Up Again… to fix this.",
+      "Couldn't start “research-notes”: its worktrees folder lies inside the project folder and is still mounted on its own, which is not safe. Choose Set Up Again… under the project's More to fix this.",
     ],
   ]);
   // B168: a home no record gives to a project, a container of the name there, the preview port in use: each says what
@@ -1071,7 +1071,7 @@ test("B19: a finished job's outcome as one sentence under its row; the fixed rea
   assert.deepEqual(outcome({ action: "new", state: "failed", reason: BOX_NAME_TAKEN }), [
     [
       "danger",
-      "Couldn't create “research-notes”: a box of this name is there already. If no chat starts in it, open its row, choose Delete Box… and keep its chats, then choose Create Box.",
+      "Couldn't create “research-notes”: a box of this name is there already. If no chat starts in it, choose Delete Box… under the project's More and keep its chats, then choose Create Box.",
     ],
   ]);
   assert.deepEqual(outcome({ action: "renew", state: "failed", reason: PREVIEW_PORT_TAKEN, port: 47102 }), [
@@ -1139,7 +1139,7 @@ test("a box the answer names as mounting old attachment folders says on its row 
     [
       [
         "warning",
-        "Files attached in the app don't reach “web-shop”. Open its row and choose Set Up Again… to fix this.",
+        "Files attached in the app don't reach “web-shop”. Choose Set Up Again… under the project's More to fix this.",
       ],
     ],
   );
@@ -1154,6 +1154,32 @@ test("a box the answer names as mounting old attachment folders says on its row 
     }),
   );
   assert.deepEqual(row(busy, "Web shop").notices, []);
+});
+
+test("a notice names where its button stands: for a project's box the row More of its sheet, for a box without a project its own row in the list", () => {
+  const worktrees = (name: string) => job(name, { action: "start", state: "failed", reason: WORKTREES_IN_PROJECT });
+  const failed = (name: string, reason: BoxJob["reason"]) => job(name, { action: "new", state: "failed", reason });
+  const said = (jobs: BoxJob[], boxes = jobs.map(({ name }) => box(name)), attachmentsOld: string[] = []) => {
+    const view = boxesView(PROJECTS, answer(boxes, { jobs, attachmentsOld }));
+    return [...view.projects, ...view.others].flatMap((r) =>
+      r.notices.map(({ text }) => [r.projectId === null, text] as const),
+    );
+  };
+  const inSheet = /under the project's More/;
+  const inList = /[Oo]pen its row/;
+  const all = [
+    ...said([worktrees("web-shop"), worktrees("elsewhere")]),
+    ...said([], [box("web-shop"), box("elsewhere")], ["web-shop", "elsewhere"]),
+    ...said([failed("web-shop", BOX_NAME_TAKEN), failed("elsewhere", BOX_NAME_TAKEN), failed(NO_BOX, BOX_NAME_TAKEN)]),
+  ];
+  assert.equal(all.length, 7);
+  for (const [inPlace, text] of all) {
+    assert.match(text, inPlace ? inList : inSheet);
+    assert.doesNotMatch(text, inPlace ? inSheet : inList);
+  }
+  // It shows in every tab the sheet opens from, so it names the tab the setup is in.
+  const image = said([job("web-shop", { action: "renew", state: "failed", reason: BUILD_NOT_ALLOWED })])[0]![1];
+  assert.match(image, /Press Build Image… in the setup of the Boxes tab/);
 });
 
 test("a notice closed with ✕ stays closed, its reason still in the opened row; the box's next job brings its own", () => {
