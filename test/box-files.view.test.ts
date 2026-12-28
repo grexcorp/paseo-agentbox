@@ -207,9 +207,9 @@ test("B43: what is marked goes only to another folder of its place, and never in
   assert.equal(FILES_TEXTS.carried(carried.entries.slice(1)), "Move “x”");
 });
 
-test("B43: what is marked can be downloaded once it is only files; else the screen names Compress… for the rest, and an app that can't save offers nothing", () => {
+test("B43: what is marked can be downloaded once it is only files; else the screen names Compress… instead, and an app that can't save offers nothing", () => {
   const marked = (...kinds: FileKind[]): Marked[] => kinds.map((kind, i) => ({ name: `${i}`, kind }));
-  const why = "Only files download as they are; Compress… packs the rest";
+  const why = "To download these, press Compress…";
   assert.deepEqual(markedDownload(marked("file"), true), { ready: true, why: null });
   assert.deepEqual(markedDownload(marked("file", "file"), true), { ready: true, why: null });
   assert.deepEqual(markedDownload([], true), { ready: false, why: null });

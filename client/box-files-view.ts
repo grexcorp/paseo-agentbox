@@ -102,7 +102,7 @@ export const FILES_TEXTS = {
   progress: (percent: number) => `${percent}%`,
   /** One of several files, after its name. */
   nth: (nth: number, of: number) => `${nth} of ${of}`,
-  onlyFiles: "Only files download as they are; Compress… packs the rest",
+  onlyFiles: "To download these, press Compress…",
   /** After several downloads: the browser may hold back all but the first, and tells the page nothing of it. */
   browserAsks: "If any are missing, let this page download several files in your browser.",
   newFolderDialog: {
