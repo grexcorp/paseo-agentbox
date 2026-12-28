@@ -23,11 +23,13 @@ import { useSetup } from "./setup-read";
 import { setupView } from "./setup-view";
 import { useTabProjects } from "./tab-projects";
 import { useClaudeStatus } from "./claude-status";
-import { BOXES_KEY, CLAUDE_STATUS_KEY, SB_SCHEDULES_KEY, SETUP_KEY } from "./keys";
+import { BOXES_KEY, CLAUDE_STATUS_KEY, QUEUE_KEY, SB_SCHEDULES_KEY, SETUP_KEY } from "./keys";
+import { useQueueAsItIs } from "./queue-read";
+import { queuePart } from "./queue-view";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { useCatalog } from "./service-list";
 import { MESSAGES_KEYS, useMessagesReads } from "./sb-messages-reads";
-import { known } from "./sb-route-reads";
+import { known, latest } from "./sb-route-reads";
 import { loaded, type Known } from "./known";
 import { messagesTile, runsTile, unreadTiles, type SbTile } from "./sb-messages-view";
 import { useNav } from "./nav";
@@ -39,7 +41,7 @@ import { AttentionCard, Button, Prose } from "./visuals";
 import { messageOf } from "../shared/one-line";
 
 /** Every query the rows read, by its key: what Check Again reads again. */
-const OVERVIEW_KEYS = [...MESSAGES_KEYS, SB_SCHEDULES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, BOXES_KEY];
+const OVERVIEW_KEYS = [...MESSAGES_KEYS, SB_SCHEDULES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, BOXES_KEY, QUEUE_KEY];
 
 /** The welcome, once per device until hidden. */
 function Intro({ onDone, theme }: { onDone(): void } & Pick<PluginSurfaceProps, "theme">) {
@@ -161,6 +163,7 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
   const setupNow = steady(setup.query, setup.answer);
   const boxes = useBoxList(host.id);
   const boxesNow = steady(boxes.query, boxes.answer);
+  const queue = useQueueAsItIs();
   const { projects } = useTabProjects(host.id);
   const intro = useDeviceSetting("introDone");
   const vault = connectionState(
@@ -180,7 +183,7 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
     saved.state !== "reading" &&
     claudeRead &&
     !sb.reading &&
-    [catalog, setup.query, boxes.query].every((query) => query.isFetched);
+    [catalog, setup.query, boxes.query, queue].every((query) => query.isFetched);
   const stood = useStood(read);
   const reading = !read && !stood;
   // The welcome stands as soon as this device's settings are read, never above rows that stand already without it.
@@ -193,6 +196,7 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
       vault: saved.state === "reading" ? READING_PART : vaultPart(vault, saved.state),
       claude: claudeRead ? claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()) : READING_PART,
       boxes: boxesPart(setupView(setupNow, boxesNow), setupNow.state, boxesNow),
+      queue: queuePart(steady(queue, latest(queue))),
       runs: runs!,
       messages: messages!,
     },

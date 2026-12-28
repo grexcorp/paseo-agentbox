@@ -22,11 +22,11 @@ interface Voice {
 /** How long a host may take to answer; the screen says then that it can't be read, and asks again. */
 const ANSWER_MS = 10_000;
 
-/** What `ask` answers; throws what it throws, or when it takes too long. */
-export async function inTime<T>(ask: () => Promise<T>): Promise<T> {
+/** What `ask` answers; throws what it throws, or when it takes longer than `ms`. */
+export async function inTime<T>(ask: () => Promise<T>, ms = ANSWER_MS): Promise<T> {
   let end: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, fail) => {
-    end = setTimeout(() => fail(new Error("no answer in time")), ANSWER_MS);
+    end = setTimeout(() => fail(new Error("no answer in time")), ms);
   });
   return Promise.race([ask(), late]).finally(() => clearTimeout(end));
 }

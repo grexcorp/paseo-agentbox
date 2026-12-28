@@ -83,18 +83,34 @@ export type FieldStyle = Omit<TextStyle, "fontSize" | "lineHeight" | "height" | 
   maxHeight?: never;
 };
 
+/** Above and below the text of a field with several lines. */
+const LINES_PADDING = 8;
+/** What a field of so many lines has over one with one: their height, and where its text starts. */
+const tallOf = (lines: number | undefined, { baseLine }: TypeScale) =>
+  lines === undefined
+    ? {}
+    : ({
+        height: lines * baseLine + 2 * LINES_PADDING + 2,
+        lineHeight: baseLine,
+        paddingVertical: LINES_PADDING,
+        textAlignVertical: "top",
+      } as const);
+
 export interface FieldProps extends Omit<TextInputProps, "style"> {
   theme: PluginTheme;
   /** Outlined in the danger color while what it holds is refused. */
   error: boolean;
+  /** So many lines high, for a text of any length, which scrolls inside; without it the field has one line. */
+  lines?: number;
   style?: FieldStyle;
 }
 
 /**
- * A one-line text field of the dialogs and the Connections sheet; its text size and height grow with the Interface
- * size, and it is as high as a finger needs where touch leads (`fieldOf`).
+ * A text field of the dialogs and the Connections sheet, of one line or of several (`lines`); its text size and height
+ * grow with the Interface size, and it is as high as a finger needs where touch leads (`fieldOf`).
  */
-export function Field({ theme, error, style, ...props }: FieldProps) {
+export function Field({ theme, error, lines, style, ...props }: FieldProps) {
+  const scale = typeScale(theme.fontSize);
   const frame = {
     borderRadius: SMALL_RADIUS.field,
     borderWidth: 1,
@@ -103,7 +119,8 @@ export function Field({ theme, error, style, ...props }: FieldProps) {
     color: theme.colors.foreground,
     paddingHorizontal: 12,
   };
-  return <TextInput {...props} style={fieldStyleOf(style, frame, typeScale(theme.fontSize), useControlSizing())} />;
+  const field = fieldStyleOf(style, frame, scale, useControlSizing());
+  return <TextInput {...props} multiline={lines !== undefined} style={{ ...field, ...tallOf(lines, scale) }} />;
 }
 
 export interface SearchFieldProps extends Omit<TextInputProps, "style" | "onFocus" | "onBlur"> {

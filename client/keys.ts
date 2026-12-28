@@ -29,6 +29,9 @@ export const BOX_SNAPSHOTS_KEY = ["agentbox", "box-snapshots"];
 export const boxSnapshotsKey = (box: string) => [...BOX_SNAPSHOTS_KEY, box];
 /** The setup checklist of the Boxes tab. */
 export const SETUP_KEY = ["agentbox", "setup"];
+/** The queue of tasks as the daemon says it is, for the Queue tab and the Overview; `queueTextKey` is one entry's whole task. */
+export const QUEUE_KEY = ["agentbox", "queue"];
+export const queueTextKey = (number: number) => ["agentbox", "queue-text", number];
 /** Paseo's schedule list as the Switchboard part reads it, for the Scheduled runs tab. */
 export const SB_SCHEDULES_KEY = ["agentbox", "sb", "schedules"];
 /** The Switchboard part's reads for the Messages tab and the Overview (the threads also for the threads screen): where the job is, the listener, the token, the routes' notes, the threads. */

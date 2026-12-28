@@ -930,17 +930,20 @@ export type PlaceButton = Omit<Parameters<typeof IconButton>[0], "theme">;
 /** A row of a `PlaceList`. */
 export interface PlaceRow {
   key: string;
-  /** Its place in the order, from 1; null for what stands outside it. */
-  place: number | null;
-  mark: Mark;
+  /** Its place in the order, from 1; null for what stands outside it, left out where the rows have numbers of their own. */
+  place?: number | null;
+  /** The account's; a row without one starts at the dialog's edge. */
+  mark?: Mark;
   title: string;
+  /** In bold, such as the one row that is moved among others that stand still. */
+  strong?: boolean;
   line: string | null;
   buttons: readonly PlaceButton[];
 }
 
 /**
- * The rows of a dialog that puts things in order: each with its place, its mark, its name over a quiet line, and icon
- * buttons that move it. Its rows have the height and the lines of a `List`'s, without its card, as the dialog is one.
+ * The rows of a dialog that puts things in order: each with its place and its mark where it has them, its name over a
+ * quiet line, and icon buttons that move it. Its rows have the height and the lines of a `List`'s, without its card, as the dialog is one.
  */
 export function PlaceList({ rows, theme }: { rows: readonly PlaceRow[]; theme: PluginTheme }) {
   const minHeight = ROW.minHeight[useControlSizing()];
@@ -948,7 +951,7 @@ export function PlaceList({ rows, theme }: { rows: readonly PlaceRow[]; theme: P
   const quiet = quietTextColor(theme.colors);
   return (
     <View>
-      {rows.map(({ key, place, mark, title, line, buttons }, i) => (
+      {rows.map(({ key, place, mark, title, strong = false, line, buttons }, i) => (
         <View
           key={key}
           style={{
@@ -958,17 +961,32 @@ export function PlaceList({ rows, theme }: { rows: readonly PlaceRow[]; theme: P
             ...(i > 0 ? cardDivider(theme, "paseo") : {}),
           }}
         >
-          <Words
-            theme={theme}
-            size="small"
-            line="small"
-            style={{ width: px(24), color: quiet, fontVariant: ["tabular-nums"] }}
+          {place === undefined ? null : (
+            <Words
+              theme={theme}
+              size="small"
+              line="small"
+              style={{ width: px(24), color: quiet, fontVariant: ["tabular-nums"] }}
+            >
+              {place === null ? "" : String(place)}
+            </Words>
+          )}
+          {mark === undefined ? null : <AccountMark mark={mark} theme={theme} />}
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              marginLeft: mark === undefined ? 0 : SPACE.m,
+              paddingVertical: SPACE.s,
+            }}
           >
-            {place === null ? "" : String(place)}
-          </Words>
-          <AccountMark mark={mark} theme={theme} />
-          <View style={{ flex: 1, minWidth: 0, marginLeft: SPACE.m, paddingVertical: SPACE.s }}>
-            <Words theme={theme} size="base" line="base" style={{ color: theme.colors.foreground }}>
+            <Words
+              theme={theme}
+              size="base"
+              line="base"
+              weight={strong ? "semibold" : undefined}
+              style={{ color: theme.colors.foreground }}
+            >
               {title}
             </Words>
             {line === null ? null : (

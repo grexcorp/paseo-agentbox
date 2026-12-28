@@ -916,9 +916,10 @@ test("the card line check finds the theme's border however it is written, and on
 /** The line a client file's cards take (L7): the strong line, Paseo's border, or, in a file both kinds reach, the tab's as passed on. */
 type LineKind = "strong" | "paseo" | "shared";
 
-/** The tab screens, each with the line its cards take: Boxes, a box's files and snapshots, Connections, Scheduled runs, Messages, the threads screen and Resources are made of plugin cards alone. */
+/** The tab screens, each with the line its cards take: Boxes, Queue, a box's files and snapshots, Connections, Scheduled runs, Messages, the threads screen and Resources are made of plugin cards alone. */
 const SCREENS: Record<string, "strong" | "paseo"> = {
   "client/boxes-screen.tsx": "strong",
+  "client/queue-screen.tsx": "strong",
   "client/box-files-screen.tsx": "strong",
   "client/snapshots-screen.tsx": "strong",
   "client/connections-page.tsx": "strong",

@@ -38,6 +38,7 @@ const PARTS: Record<OverviewTab, OverviewPart> = {
   vault: part("vault"),
   claude: part("claude"),
   boxes: part("boxes"),
+  queue: part("queue"),
   runs: part("runs"),
   messages: part("messages"),
 };
@@ -180,6 +181,7 @@ test("F23: with everything there the overview names no next step, also with Clau
       ["vault", null, null],
       ["claude", "Not set up", null],
       ["boxes", null, null],
+      ["queue", "Off", null],
       ["runs", "Off", null],
       ["messages", "Off", null],
     ],
@@ -275,7 +277,7 @@ test("L28: the overview's rows are grey until each read they go by has answered 
   assert.deepEqual(initializers(screen, "reading").map(printed), ["!read && !stood"]);
   // Answered or failed: a list that answers that it has nothing yet holds nothing back.
   assert.deepEqual(initializers(screen, "read").map(printed), [
-    'saved.state !== "reading" && claudeRead && !sb.reading && [catalog, setup.query, boxes.query].every((query) => query.isFetched)',
+    'saved.state !== "reading" && claudeRead && !sb.reading && [catalog, setup.query, boxes.query, queue].every((query) => query.isFetched)',
   ]);
   // A read no row goes by holds nothing back either: the accounts' state without an account, and what a tile that says
   // something without it (messages off) could ask for.

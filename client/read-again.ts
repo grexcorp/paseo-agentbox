@@ -182,8 +182,11 @@ export async function readAgain(
   return kept;
 }
 
-/** Check Again for a screen that shows the queries under `keys`: what it says, and its press. */
-export function useReadAgain(keys: readonly QueryKey[]): ReadAgainView & { press(): void } {
+/**
+ * Check Again for a screen that shows the queries under `keys`: what it says, and its press. `lacking`: an answer that was
+ * read says itself that something it should tell could not be read.
+ */
+export function useReadAgain(keys: readonly QueryKey[], lacking = false): ReadAgainView & { press(): void } {
   const client = useQueryClient();
   const getCatalog = useRpc(catalogRpc);
   const reads = useCallback((changed: () => void) => onReads(client, changed), [client]);
@@ -204,5 +207,5 @@ export function useReadAgain(keys: readonly QueryKey[]): ReadAgainView & { press
         setReading(false);
       });
   };
-  return { ...readAgainView(reading, at, failed, Date.now()), press };
+  return { ...readAgainView(reading, at, failed || lacking, Date.now()), press };
 }

@@ -4,9 +4,10 @@ import { GB } from "../shared/box-memory";
 import { behind, movedTo, takenOut, type LineWaits } from "../shared/queue-order";
 import { clock, dayClock } from "./clock";
 import { listOf } from "./count";
+import type { Known } from "./known";
 import type { ListRow, RowLine } from "./list";
 import type { OverviewPart } from "./overview-view";
-import { QUEUE_TEXTS } from "./queue-texts";
+import { numberSign, QUEUE_TEXTS } from "./queue-texts";
 
 /*
  * What the Queue tab says of the daemon's status (`QueueStatus` in shared/queue-status.ts), without React. It finds
@@ -44,10 +45,10 @@ const when = (at: number, now: number) => (Math.abs(now - at) < 6 * DAY ? clock(
 
 type Entries = readonly Pick<EntryStatus, "number" | "title">[];
 /** An entry as its row names it. */
-export const nameOf = ({ number, title }: Pick<EntryStatus, "number" | "title">) => `#${number} ${title}`;
+export const nameOf = ({ number, title }: Pick<EntryStatus, "number" | "title">) => `${numberSign(number)} ${title}`;
 const named = (entries: Entries | null, number: number) => {
   const entry = entries?.find((e) => e.number === number);
-  return entry === undefined ? `#${number}` : nameOf(entry);
+  return entry === undefined ? numberSign(number) : nameOf(entry);
 };
 
 // ---- The status ----
@@ -167,6 +168,12 @@ function roomFacts(status: QueueStatus): Pick<StatusView, "facts" | "account"> {
   }
 }
 
+/** Whether something the tab should show of the queue could not be read, which its head says. */
+export const unreadIn = ({ cause, measuredAt, allKnown }: QueueStatus): boolean =>
+  cause !== null && NO_NUMBERS.some((why) => why === cause.why)
+    ? cause.why === "unreadable" || cause.why === "settingsUnread" || cause.why === "settingsInvalid"
+    : measuredAt !== null && !allKnown;
+
 /** The steps to be done in another tab before anything can start, and the tab each is done in. */
 export function firstSteps({ first }: Pick<QueueStatus, "first">) {
   const steps = first.flatMap((step) =>
@@ -187,6 +194,15 @@ export const setsUp = ({ state, missing, settings, entries, closed }: QueueStatu
   (state === "off" &&
     settings.is === "read" &&
     (missing.length > 0 || (entries !== null && closed !== null && entries.length + closed.length === 0)));
+
+/** What stands under *Turn on the queue*, and whether it can be turned on; `model`: whether the tab shows one as chosen. */
+export function turnOnView(status: QueueStatus, model: boolean): { hint: string; ready: boolean } {
+  const { steps, doFirst } = firstSteps(status);
+  const missing = status.missing.filter((what) => what !== "model" || !model);
+  const { choose, ready } = T.setUp;
+  if (steps.length > 0) return { hint: doFirst, ready: false };
+  return { hint: missing.length > 0 ? choose(missing) : ready, ready: missing.length === 0 };
+}
 
 // ---- The entries ----
 
@@ -374,6 +390,13 @@ export function entryView(entry: EntryStatus, status: QueueStatus, names: Names)
     }
   }
 }
+
+/** The same row in an app that gives a tab no way to a chat: nothing in it can be pressed for one. */
+export const withoutChat = (view: EntryView): EntryView => ({
+  ...view,
+  press: view.press === "openChat" ? null : view.press,
+  presses: view.presses.filter((press) => press !== "openChat"),
+});
 
 /**
  * The entry whose button is the main one of the list: the one that stops the queue, else the first that waits for the
@@ -605,8 +628,11 @@ export function skipText(entry: EntryStatus): { text: string; facts: readonly Te
 // ---- The Overview ----
 
 /** The Overview's row: what the tab would say first. */
-export function queuePart(status: QueueRead): OverviewPart {
+export function queuePart(answer: Known<QueueRead>): OverviewPart {
   const O = T.overview;
+  if (answer.state === "reading") return { line: O.checking, tone: "muted", pill: "Checking" };
+  if (answer.state === "failed") return { line: O.unread, tone: "danger", pill: "Not working" };
+  const status = answer.value;
   const { state, entries, settings } = status;
   if (status.first.includes("paseo")) return { line: T.needsPaseo, tone: "muted", pill: "Off" };
   if (settings.is === "read" ? setsUp(status) : state === "notHere")

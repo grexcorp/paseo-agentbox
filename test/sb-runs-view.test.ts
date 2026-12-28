@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
+import { QUEUE_PUSH_KIND } from "../shared/queue-rpc";
 import { RUNS_BACK_DAYS, SCHEDULE_PUSH_KIND, SCHEDULE_AGENT, type ScheduleListRow } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
@@ -747,9 +748,12 @@ test("RT3: the push about a schedule an agent set up opens the Messages tab; any
   });
   openPushTab(event({ kind: SCHEDULE_PUSH_KIND }));
   assert.deepEqual(opened, ["messages"]);
+  // One of the queue of tasks without a chat to open leads to the Queue tab.
+  openPushTab(event({ kind: QUEUE_PUSH_KIND }));
+  assert.deepEqual(opened, ["messages", "queue"]);
   for (const data of [undefined, {}, { kind: "report" }] as (Record<string, string> | undefined)[])
     assert.throws(() => openPushTab(event(data)));
-  assert.deepEqual(opened, ["messages"]);
+  assert.deepEqual(opened, ["messages", "queue"]);
 });
 
 // ---- the writes: on the document as saved by then, safe on any of them ---------------------------------------------

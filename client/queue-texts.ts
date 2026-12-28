@@ -1,6 +1,7 @@
 import { QUEUE_LIMITS } from "../shared/queue-status";
 import type { QueueRefusal } from "../shared/queue-rpc";
 import { count, listOf } from "./count";
+import { quoted } from "./ui-texts";
 
 /*
  * Every word of the Queue tab. An entry is named by its number and title as its row shows it (`#3 Cart totals`); what a
@@ -9,6 +10,8 @@ import { count, listOf } from "./count";
 
 /** Where the plugin's data folder has the queue, as docs/reference.md names it. */
 const FILE = "queue/queue.json";
+/** An entry's number as every place writes it. */
+export const numberSign = (number: number) => "#n".replace("n", String(number));
 export const NEEDED_PASEO = "0.23.0";
 
 export const QUEUE_TEXTS = {
@@ -58,8 +61,8 @@ export const QUEUE_TEXTS = {
   /** What stops the queue, or keeps an entry waiting, the same words in both places. */
   causes: {
     notStarted: (entry: string) => `${entry} didn't start`,
-    startUnclear: (number: number) => `It's not clear whether #${number} started`,
-    unclear: (number: number) => `It's not clear whether #${number} finished`,
+    startUnclear: (number: number) => `It's not clear whether ${numberSign(number)} started`,
+    unclear: (number: number) => `It's not clear whether ${numberSign(number)} finished`,
     settingsUnread: "The settings can't be read",
     settingsInvalid: "The settings can't be read",
     choices: "Its project, model or mode isn't chosen",
@@ -281,9 +284,9 @@ export const QUEUE_TEXTS = {
     move: { confirm: "Move", busy: "Moving…" },
     skip: { confirm: "Skip", busy: "Skipping…" },
     remove: { confirm: "Delete Entry", busy: "Deleting…" },
-    moveTitle: (name: string) => `Move ${name}`,
-    skipTitle: (name: string) => `Skip ${name}`,
-    removeTitle: (name: string) => `Delete ${name}?`,
+    moveTitle: (name: string) => `Move ${quoted(name)}`,
+    skipTitle: (name: string) => `Skip ${quoted(name)}`,
+    removeTitle: (name: string) => `Delete ${quoted(name)}?`,
     name: "Title",
     nameExample: "e.g. Cart totals",
     task: "Task",

@@ -146,6 +146,7 @@ test("L1: a More line that leads to another tab is pressed as a whole, read with
       .map((p) => [file, objectOf(p.initializer).get("label"), objectOf(p.parent).get("label")]),
   );
   assert.deepEqual(jumps, [
+    ["client/queue-screen.tsx", "CONNECTION_TEXTS.openIn(T.facts.openIn)", "T.facts.account"],
     ["client/sb-runs-screen.tsx", 'CONNECTION_TEXTS.openIn("connections")', "RUNS_TEXTS.facts.setUpBy"],
   ]);
   assert.equal(CONNECTION_TEXTS.openIn("connections"), "Open in Connections");
@@ -461,9 +462,10 @@ function morePanels(program: ts.Program, files: readonly ts.SourceFile[]): strin
   );
 }
 
-/** The screens whose More panels the check reads: Boxes, a box's files and snapshots, Connections, Scheduled runs, Messages and the threads screen. */
+/** The screens whose More panels the check reads: Boxes, Queue, a box's files and snapshots, Connections, Scheduled runs, Messages and the threads screen. */
 const MORE_SCREENS = [
   "client/boxes-screen.tsx",
+  "client/queue-screen.tsx",
   "client/box-files-screen.tsx",
   "client/snapshots-screen.tsx",
   "client/connections-page.tsx",

@@ -22,7 +22,10 @@ import {
   skipText,
   statusSaid,
   statusView,
+  turnOnView,
+  unreadIn,
   waitsOf,
+  withoutChat,
   type EntryPress,
   type Names,
   type StatusPress,
@@ -463,6 +466,43 @@ test("QT4: what is to be done first is told in its order, and locks what the dae
   );
 });
 
+test("QT4: the queue can be turned on once nothing is to be done first and all three are chosen, the model also as shown", () => {
+  const off = status({ state: "off" });
+  assert.deepEqual(turnOnView(off, false), { hint: "Nothing starts until you add an entry", ready: true });
+  assert.deepEqual(turnOnView({ ...off, missing: ["model"] }, false), { hint: "Choose a model first", ready: false });
+  assert.equal(turnOnView({ ...off, missing: ["model"] }, true).ready, true, "Paseo's default stands there as chosen");
+  assert.deepEqual(turnOnView({ ...off, missing: ["model", "mode"] }, true), {
+    hint: "Choose a mode first",
+    ready: false,
+  });
+  assert.deepEqual(turnOnView({ ...off, first: ["gateway"] }, true), { hint: "Do the step above first", ready: false });
+});
+
+test("QT1: the head says that not everything could be read, of what the tab should show alone", () => {
+  assert.equal(unreadIn(status()), false);
+  assert.equal(unreadIn(status({ allKnown: false })), true);
+  assert.equal(unreadIn(status({ allKnown: false, measuredAt: null })), false, "nothing was measured so far");
+  for (const why of ["unreadable", "settingsUnread", "settingsInvalid"] as const)
+    assert.equal(unreadIn(stopped({ why })), true, why);
+  // The numbers are not shown beside this one, so nothing is missing.
+  assert.equal(unreadIn({ ...stopped({ why: "elsewhere" }), allKnown: false }), false);
+});
+
+test("QT3: in an app that gives a tab no way to a chat no button leads to one, and every other one stays", () => {
+  const now = status();
+  for (const row of ROWS) {
+    const view = entryView(row, now, NAMES);
+    const bare = withoutChat(view);
+    assert.ok(bare.press !== "openChat" && !bare.presses.includes("openChat"), row.title);
+    assert.deepEqual({ ...bare, press: null, presses: [] }, { ...view, press: null, presses: [] });
+    assert.deepEqual(
+      bare.presses,
+      view.presses.filter((press) => press !== "openChat"),
+    );
+  }
+  assert.equal(entryView(ROWS[0]!, now, NAMES).press, "openChat");
+});
+
 test("QT4: the closed entries say how and when, the newest first, and which still hold their task", () => {
   const closed: QueueStatus["closed"] = [
     { number: 1, title: "Login page", text: null, how: "merged", at: at(10, 2) },
@@ -625,7 +665,7 @@ test("QT6: the dialogs say who waits for whom after the press, as the daemon doe
 
 test("QT7: the Overview's row says of the queue what its tab says", () => {
   const part = (over: Partial<QueueStatus>) => {
-    const { line, pill } = queuePart({ ...status(over), looking: false });
+    const { line, pill } = queuePart({ state: "read", value: { ...status(over), looking: false } });
     return [line, pill];
   };
   const quiet = [ROWS[1]!];

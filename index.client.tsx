@@ -31,6 +31,7 @@ import {
 import { Overview } from "./client/overview";
 import { Page } from "./client/visuals";
 import { VaultPanel } from "./client/panel";
+import { QueueScreen } from "./client/queue-screen";
 import { ResourcesScreen } from "./client/resources-screen";
 import { RESOURCES_TEXTS } from "./client/resources-texts";
 import { SbMessagesScreen } from "./client/sb-messages-screen";
@@ -44,6 +45,7 @@ const TAB_SCREENS: Record<Exclude<TabId, "connections">, (props: PluginSurfacePr
   vault: SettingsScreen,
   claude: ClaudeScreen,
   boxes: BoxesScreen,
+  queue: QueueScreen,
   runs: SbRunsScreen,
   messages: SbMessagesScreen,
 };
@@ -174,8 +176,8 @@ export default function contribute(client: PluginClientContext) {
       onSelect: ({ openScreen }) => openScreen({ screenId: RESOURCES_SCREEN }),
     }),
   );
-  // The push about a schedule an agent set up opens the tab `SCHEDULE_PUSH_TAB` (client/nav.tsx); any other push
-  // throws there, so Paseo falls back to its own target.
+  // The pushes that open a tab (`PUSH_TABS` in client/nav.tsx); any other push throws there, so Paseo falls back to its
+  // own target.
   removers.push(client.onNotificationOpen(openPushTab));
   // Apps older than this API have no row badges.
   if (client.addWorkspaceRowBadgeItem) {

@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { cappedRecord } from "../shared/capped";
+import { QUEUE_PUSH_KIND } from "../shared/queue-rpc";
 import { SCHEDULE_PUSH_KIND } from "../shared/switchboard/rpc";
 import { collapsedSchema } from "./collapsed";
 
@@ -24,6 +25,7 @@ export const SETTINGS_TABS = [
   { id: "vault", title: "Agent Vault", icon: "KeyRound" },
   { id: "claude", title: "Claude accounts", icon: "Users" },
   { id: "boxes", title: "Boxes", icon: "Boxes" },
+  { id: "queue", title: "Queue", icon: "ListOrdered" },
   { id: "runs", title: "Scheduled runs", icon: "CalendarClock" },
   { id: "messages", title: "Messages", icon: "MessagesSquare" },
 ] as const;
@@ -46,10 +48,17 @@ export const tabTitle = (id: TabId): string => SETTINGS_TABS.find((tab) => tab.i
 /** The tab the push about a schedule an agent set up opens: the Messages tab, the home of messages and schedules set by agents. */
 export const SCHEDULE_PUSH_TAB: TabId = "messages";
 
+/** The tab a push opens, by the `kind` in its data. */
+const PUSH_TABS: ReadonlyMap<unknown, TabId> = new Map([
+  [SCHEDULE_PUSH_KIND, SCHEDULE_PUSH_TAB],
+  [QUEUE_PUSH_KIND, "queue"],
+]);
+
 /**
- * The client's handler of a tapped push (`client.onNotificationOpen`, as Switchboard's): the push about a
- * schedule an agent set up opens `SCHEDULE_PUSH_TAB`, which no declarative target can. Any other push (a
- * report run's) throws here, so Paseo falls back to its own target (the run's agent).
+ * The client's handler of a tapped push (`client.onNotificationOpen`, as Switchboard's): the push about a schedule an
+ * agent set up and one of the queue of tasks that has no chat to open lead to their tab, which no declarative target
+ * can. Any other push (a report run's, one of the queue with a chat) throws here, so Paseo falls back to its own target
+ * (the run's agent).
  */
 export function openPushTab({
   event,
@@ -58,8 +67,9 @@ export function openPushTab({
   event: { data: Readonly<Record<string, unknown>> | undefined };
   openSettings(id: string): void;
 }): void {
-  if (event.data?.kind !== SCHEDULE_PUSH_KIND) throw new Error("not a push about a schedule set by an agent");
-  openSettings(SCHEDULE_PUSH_TAB);
+  const tab = PUSH_TABS.get(event.data?.kind);
+  if (tab === undefined) throw new Error("not a push that opens a tab");
+  openSettings(tab);
 }
 
 /**
