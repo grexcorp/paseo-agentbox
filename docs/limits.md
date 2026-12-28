@@ -21,6 +21,7 @@
 - <a id="huge-old-chats"></a>A message to a closed chat makes Paseo read the whole conversation before it answers, and
   Claude Code then reads it once more. With a huge one the app may show *No response to send_agent_message_request after
   150000ms*. The message arrives all the same and the chat answers later: don't send it again, or the chat gets it twice.
+  Only a daemon that ends while it still reads loses it ([Paseo's issue](https://github.com/getpaseo/paseo/issues/15145)).
   We measured Paseo 0.23.0 alone at 10 seconds for 400 MB in 62,000 entries and 55 in 395,000, more on a busy computer.
   Paseo reads an archived chat twice, and compacting a chat doesn't shorten the read. A new chat for the next task does.
 - The starts of an agent's process ask the plugin over a socket in its data folder. Linux takes no socket path over 107
