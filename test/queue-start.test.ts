@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Entry } from "../server/queue/format";
 import { QUEUE_LABEL, START_LIMITS, START_TEXTS, taskText } from "../server/queue/start";
-import { answer, prompt } from "./fake-host";
+import { answer, prompt, type FakeAgent } from "./fake-host";
 import { queueOf, ROOM, type Fate as WriteFate } from "./queue-fixtures";
 import {
   again,
@@ -404,7 +404,7 @@ test("Q11: a chat in another project gets no task and is archived; Try Again mak
   for (const fate of ["comes", "breaks", "deaf"] as const) {
     const on = await oneWaiting();
     on.host.placement.created = () => ELSEWHERE;
-    on.fates.push("comes", "comes", fate);
+    on.fates.push("comes", "comes", "comes", fate);
     assert.equal(outcomeOf(await start(on)), fate === "comes" ? "spent" : "unclear");
     if (fate !== "comes") assert.equal(outcomeOf(await tryAgain(on)), "spent", "archived by then");
     const [away] = chatsOf(on, "A", ELSEWHERE.projectId);
@@ -414,6 +414,31 @@ test("Q11: a chat in another project gets no task and is archived; Try Again mak
     assert.equal(outcomeOf(await tryAgain(on)), "works");
     await assertHome(on, `archive ${fate}`);
   }
+});
+
+test("Q12: a chat in another project is archived only when nobody ever wrote to it, all of it was read and nothing runs in it; else it stays, and Skip is the way out", async () => {
+  const cases: [string, (agent: FakeAgent) => unknown][] = [
+    ["the owner wrote", (agent) => (agent.timeline = [prompt("Hello?"), answer("Hello.")])],
+    ["at work", (agent) => (agent.running = true)],
+    ["unreadable", (agent) => (agent.timeline = "unreadable")],
+  ];
+  for (const [what, change] of cases)
+    for (const when of ["at the first start", "before Try Again"]) {
+      const on = await oneWaiting();
+      on.host.placement.created = () => ELSEWHERE;
+      const now = () => void change([...on.host.agents.values()][0]!);
+      if (when === "at the first start") on.host.creating.after = async () => now();
+      else on.fates.push("lost");
+      assert.equal(outcomeOf(await start(on)), "unclear", `${what} ${when}`);
+      const { agentId } = startOf(await on.entry());
+      if (when !== "at the first start") now();
+      assert.equal(outcomeOf(await tryAgain(on)), "unclear", `${what} ${when}`);
+      assert.equal(startOf(await on.entry()).agentId, agentId);
+      assert.equal((await on.skip(1))?.tidied, "left", `${what} ${when}`);
+      assert.equal(on.host.agents.get(agentId)?.archivedAt, null, `${what} ${when}`);
+      assert.equal(on.host.agents.size, 1);
+      assert.equal(tasksOf(on, TASK), 0);
+    }
 });
 
 // ---- Whether the task is there ----

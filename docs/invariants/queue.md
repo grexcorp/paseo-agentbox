@@ -215,7 +215,7 @@ else it is unclear, and *Try Again* goes on from what is there.
 
 An entry is `spent`, so that *Try Again* takes new IDs and the settings of now, only when Paseo said that the creation
 ended without a chat, or that it was cut off, and has no chat with the ID when asked right after; or when the chat was
-made in another project, got no task and is archived.
+made in another project, got no task and is archived (Q12).
 Paseo's word is what it reports of the creation (`outcomeUnknown`), not the words of its error; that there is no chat
 with the ID is its one sentence for this ID (`Agent not found: <id>`), and any other error is not known.
 A chat Paseo names no project for, or hides, is no chat in another project and not a missing one: it gets no task, and
@@ -243,14 +243,18 @@ A create Paseo refuses without such a word (a chat deleted since, a key asked wi
 *Try Again* sends the task only once the chat's whole history was read and shows it neither by its message's ID nor by
 exactly its text; a history that can't be read whole sends nothing.
 So it is not sent twice either when Paseo has forgotten the message.
-A skipped entry's chat is archived only once its whole history shows no message of anyone and nothing runs in it.
+A chat that is not to be used, a skipped entry's or one made in another project, is archived only once its whole history
+shows no message of anyone and nothing runs in it.
+Else it stays open; an entry whose chat is in another project then stays unclear, and *Skip* is the way out.
 
 **Test:**
 
 - "Q12: a task Paseo has forgotten is not sent again while the history shows it, by its ID or by its text", "Q12: a task
   Paseo has forgotten is not sent while its history can't be read whole", "Q12: a history that changed while it was read
   is not read whole", "Q12: the owner's own messages are no task: the task is sent behind them", "Q12: Skip archives the
-  chat only when nobody ever wrote to it, all of it was read and nothing runs in it" in `test/queue-start.test.ts`
+  chat only when nobody ever wrote to it, all of it was read and nothing runs in it", "Q12: a chat in another project is
+  archived only when nobody ever wrote to it, all of it was read and nothing runs in it; else it stays, and Skip is the
+  way out" in `test/queue-start.test.ts`
 - "Paseo and the fake, a message: …" in `test/paseo-receipts.test.ts`
 - "Q9 to Q12 over random starts, looks, Try Again, Skip, cuts, restarts, and a Paseo that is slow, silent, refuses or
   forgets: …" in `test/queue-start.properties.test.ts`

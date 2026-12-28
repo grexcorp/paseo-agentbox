@@ -63,7 +63,7 @@ export const START_TEXTS = {
   notSent: "There's a chat, but it got no task yet.",
   noProject: "Paseo didn't say which project the chat is in, so it got no task.",
   elsewhere: "The chat was made in another project, so it was archived without its task.",
-  elsewhereOpen: "The chat was made in another project and got no task. It isn't known whether it was archived.",
+  elsewhereOpen: "The chat was made in another project and got no task. It may still be open.",
 } as const;
 
 /** The end of every task. A change of it makes a task sent before the change another message to Paseo. */
@@ -187,9 +187,7 @@ export class QueueStarter {
     const closed = made.is === "saved" ? made.queue.closed.find((c) => c.number === number) : undefined;
     // Only an entry closed as not started keeps its text.
     if (closed === undefined || closed.text === null) return { made, tidied: Promise.resolve("none") };
-    const tidied = this.#line.run(() =>
-      this.#within(this.#limits.lookMs, (time) => this.#archiveEmpty(time, closed.agentId)),
-    );
+    const tidied = this.#line.run(() => this.#within(this.#limits.lookMs, (time) => this.#tidy(time, closed.agentId)));
     return { made, tidied };
   }
 
@@ -215,8 +213,7 @@ export class QueueStarter {
       }
       if (chat.projectId === null) return notStarted(agentId, "unclear", START_TEXTS.noProject);
       if (chat.projectId !== entry.start.projectId) {
-        const gone = chat.archived || (await this.#archive(time, agentId));
-        return gone
+        return (await this.#archiveEmpty(time, agentId, chat))
           ? notStarted(agentId, "spent", START_TEXTS.elsewhere)
           : notStarted(agentId, "unclear", START_TEXTS.elsewhereOpen);
       }
@@ -353,8 +350,13 @@ export class QueueStarter {
     }
   }
 
-  /** Whether the chat is archived now. */
-  async #archive(time: Deadline, agentId: string): Promise<boolean> {
+  /**
+   * Archives a chat that is not to be used, `chat` as just looked at, but only when nobody ever wrote to it and nothing
+   * runs in it: else it is someone's by now. Whether it is archived.
+   */
+  async #archiveEmpty(time: Deadline, agentId: string, chat: Extract<Chat, { is: "there" }>): Promise<boolean> {
+    if (chat.archived) return true;
+    if (chat.atWork || !(await this.#history(time, agentId, null)).empty) return false;
     try {
       await time.run(this.#limits.callMs, () => this.#paseo().agents.ref(agentId).archive());
       return true;
@@ -363,14 +365,11 @@ export class QueueStarter {
     }
   }
 
-  /** Archives the chat of a skipped entry when nobody ever wrote to it and nothing runs in it. */
-  async #archiveEmpty(time: Deadline, agentId: string): Promise<Tidied> {
+  /** Tidies the chat of a skipped entry away. */
+  async #tidy(time: Deadline, agentId: string): Promise<Tidied> {
     const chat = await this.#chat(time, agentId);
     if (chat.is === "none") return "none";
-    if (chat.is === "unknown" || chat.atWork) return "left";
-    if (chat.archived) return "archived";
-    const { empty } = await this.#history(time, agentId, null);
-    return empty && (await this.#archive(time, agentId)) ? "archived" : "left";
+    return chat.is === "there" && (await this.#archiveEmpty(time, agentId, chat)) ? "archived" : "left";
   }
 
   /** `work` under a deadline of its own. */
