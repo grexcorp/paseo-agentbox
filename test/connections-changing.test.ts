@@ -230,7 +230,14 @@ test("a route with an agent of its own or archiving asks first and names them; k
   await one.cut(ROUTE);
   assert.deepEqual(one.asked, []);
   const { question, close } = one.ask()!;
-  assert.equal(question.title, "Remove the Route From “web-shop” to “research-notes”?");
+  // Both names stand in the text: a phone cuts a title that is too long.
+  assert.deepEqual(
+    [question.title, question.text],
+    [
+      "Remove This Route?",
+      "web-shop can't message research-notes any more. Set again later, the route starts the usual agent. Undo brings these settings back.",
+    ],
+  );
   assert.deepEqual(
     question.facts.map(({ label }) => label),
     [CONNECTION_TEXTS.sheet.agent, CONNECTION_TEXTS.sheet.archive],

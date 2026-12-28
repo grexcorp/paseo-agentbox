@@ -201,7 +201,7 @@ test("a route goes with its settings named, and one that can't work is not offer
   assert.equal(by.decide(message("p-shop", "p-gone"), true).no, CONNECTION_TEXTS.sheet.notListed);
   assert.equal(
     makes(example({}), message("p-shop", "p-shop"), false).says,
-    "Agents of web-shop can't message each other any more",
+    "Agents of web-shop can't message each other",
   );
   // A doubled rule: it is set, never works, and goes whole.
   const doubled = example();

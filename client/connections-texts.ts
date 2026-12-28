@@ -171,9 +171,9 @@ export const CONNECTION_TEXTS = {
     goes: "Taken away",
     taking: titleCase("Taking Away…"),
     /** The question before a route goes with settings of its own. */
-    askRoute: (p: string, to: string) => `Remove the Route From ${quoted(p)} to ${quoted(to)}?`,
-    askWithin: (p: string) => `Remove the Route Within ${quoted(p)}?`,
-    askRouteText: "Set again later, the route starts the usual agent. Undo brings these settings back.",
+    askRoute: titleCase("Remove This Route?"),
+    askRouteText: (says: string) =>
+      `${says}. Set again later, the route starts the usual agent. Undo brings these settings back.`,
     /** The projects a service or an account may be given to, or that may message a project. */
     chooseUse: (service: string) => `Choose Who Uses ${quoted(service)}`,
     chooseAccount: (account: string) => `Choose Who Runs With ${quoted(account)}`,

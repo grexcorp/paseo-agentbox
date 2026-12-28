@@ -115,7 +115,7 @@ export interface Deciding {
   /** The whole bundles a project gets a service through, in their order. */
   bundlesFor(project: string, service: string): string[];
   /** The question before a change that takes more than it says (`working`: how many agents are at work, null: not known). */
-  question(c: Connection, what: Pick<Making, "loses" | "lost">, working: number | null): Question;
+  question(c: Connection, what: Pick<Making, "says" | "loses" | "lost">, working: number | null): Question;
   /** The services agents at work lose once `write` is made on the settings as read (`stillAssigned`, as the plugin decides it). */
   losing(write: Write): string[];
 }
@@ -337,17 +337,16 @@ export function deciding(inputs: ChangeInputs): Deciding {
     says,
     nameOf,
     bundlesFor,
-    question: (c, { loses, lost }, working) => {
-      const p = nameOf(c.project);
+    question: (c, { says, loses, lost }, working) => {
       if (c.kind !== "message")
         return {
-          title: T.ask(p),
+          title: T.ask(nameOf(c.project)),
           text: T.working(working),
           facts: [{ label: T.goes, value: loses.join(", ") }],
           confirm: T.confirm,
         };
-      const title = c.to === c.project ? T.askWithin(p) : T.askRoute(p, nameOf(c.to));
-      return { title, text: T.askRouteText, facts: lost, confirm: CONNECTION_TEXTS.sheet.askRemove };
+      // Both names stand in the text: a phone cuts a long title.
+      return { title: T.askRoute, text: T.askRouteText(says), facts: lost, confirm: CONNECTION_TEXTS.sheet.askRemove };
     },
     losing: (write) =>
       write.part === "services" && vault !== null ? lostBy(write.project, tried(write, null).entries) : [],
