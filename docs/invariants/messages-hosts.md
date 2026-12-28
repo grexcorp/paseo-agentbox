@@ -45,7 +45,8 @@ A pairing starts with an offer: this host's key, stored at once, so a restart do
 An offer that ran out counts as none at once and leaves the file with the next change.
 The other host's key is taken only on a living offer; the same key a second time changes nothing, another key or a host
 paired under another number is refused as already paired.
-An unpair deletes the keys, and a `HostLink` taken before signs and checks nothing from then on.
+An unpair deletes the keys of whatever the file holds under that pairing, also of an offer that ran out, and a
+`HostLink` taken before signs and checks nothing from then on.
 Paired hosts and living offers together are at most `MAX_HOSTS` (20).
 Changes run one after another, each after its `KeyCheck` at its turn (SK7); one that is refused or fails leaves the file
 and the entries held as they were, and once the stop is over nothing is written (P3).
@@ -56,6 +57,8 @@ and the entries held as they were, and once the stop is over nothing is written 
 - "the same key a second time changes nothing; another key, or the same host under another number, is already paired"
 - "what the app shows of a pairing is its state, both public keys, both host IDs, name, address, service and time"
 - "an unpair deletes the keys from the file at once, and a paired host taken before signs and checks nothing any more"
+- "an unpair deletes the key of an offer that ran out from the file too, after its check, and a clock set back does not
+  bring it back"
 - "at most … hosts are paired and offered together; offers that ran out make room"
 - "a host that cannot be stored is refused and nothing changes: a value malformed, too long or missing, a field more,
   the host itself"

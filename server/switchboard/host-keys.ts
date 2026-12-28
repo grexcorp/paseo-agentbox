@@ -213,10 +213,13 @@ export class HostKeys {
     });
   }
 
-  /** Deletes the pairing or offer `pairing` with its keys; one not known here changes nothing. */
+  /**
+   * Deletes the pairing or offer `pairing` with its keys, also an offer that ran out but is still in the file; one the
+   * file does not hold changes nothing.
+   */
   unpair(pairing: string, check: KeyCheck): Promise<void> {
     return this.#change(async (entries) => {
-      if (!entries.has(pairing)) return;
+      if (!this.#entries.has(pairing)) return;
       await this.#write(check, new Map([...entries].filter(([id]) => id !== pairing)));
     });
   }

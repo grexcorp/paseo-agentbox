@@ -125,6 +125,23 @@ test("an unpair deletes the keys from the file at once, and a paired host taken 
   assert.deepEqual(a.keys.known(), []);
 });
 
+test("an unpair deletes the key of an offer that ran out from the file too, after its check, and a clock set back does not bring it back", async () => {
+  const a = await startHost("srv_a");
+  await a.keys.offer(PAIRING, allowed);
+  a.now = new Date(a.now.getTime() + OFFER_LIFETIME_MS);
+  await assert.rejects(
+    a.keys.unpair(PAIRING, () => Promise.reject(new Error("refused by the check"))),
+    /refused by the check/,
+  );
+  assert.equal(a.privateKeys().length, 1);
+  await a.keys.unpair(PAIRING, allowed);
+  assert.equal(a.text(), '{"v":1,"hosts":[]}');
+  a.now = new Date(a.now.getTime() - 1000);
+  assert.deepEqual(a.keys.known(), []);
+  await a.start();
+  assert.deepEqual(a.keys.known(), []);
+});
+
 test(`at most ${MAX_HOSTS} hosts are paired and offered together; offers that ran out make room`, async () => {
   const [a, b] = await pairedHosts();
   for (let n = 2; n <= MAX_HOSTS; n++) await a.keys.offer(id(n), allowed);

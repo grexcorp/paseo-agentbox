@@ -3,7 +3,7 @@
 // for each host which pairings stand (`server/switchboard/host-keys.ts`, `host-letters.ts`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import fc from "fast-check";
 import { HostKeys, OFFER_LIFETIME_MS, type KnownHost } from "../server/switchboard/host-keys";
 import { readLetter, readLetterAnswer, letterAnswer, signedLetter } from "../server/switchboard/host-letters";
@@ -47,6 +47,12 @@ const pairs = (a: number, b: number, id: string): Event[] => [
   { do: "accept", host: a, other: b, pairing: id, end: "lands" },
   { do: "accept", host: b, other: a, pairing: id, end: "lands" },
 ];
+/** An offer that nobody answered in time, then unpaired. */
+const unpairsLate = (a: number, id: string): Event[] => [
+  { do: "offer", host: a, pairing: id, end: "lands" },
+  { do: "wait", minutes: 10 },
+  { do: "unpair", host: a, pairing: id, end: "lands" },
+];
 /** Random events, now and then a whole pairing among them, which single events seldom make. */
 const events = fc
   .array(
@@ -63,7 +69,10 @@ const events = fc
   )
   .map((parts) => parts.flat());
 
-/** What the model knows of one pairing on one host; its own public key is learned from the host, as it is random. */
+/**
+ * What the model knows of one pairing on one host; its own public key is learned from the host, as it is random. A
+ * host's model holds what its file does: an offer that ran out stays until the next change is written.
+ */
 type Model = Map<string, { made: number; publicKey: string; peer: string | null; peerKey: string | null }>;
 
 const living = (model: Model, now: number): Model =>
@@ -77,6 +86,12 @@ const shown = (known: KnownHost[]) =>
     e.state === "paired" ? e.peerKey : null,
   ]);
 const expected = (model: Model) => [...model].map(([id, e]) => [id, e.publicKey, e.peer, e.peerKey]);
+/** The same rows as the file has them, without the public key, which the file does not hold. */
+const inFile = (host: TestHost): unknown[][] => {
+  if (!existsSync(host.file)) return [];
+  const { hosts } = JSON.parse(host.text()) as { hosts: Array<{ pairing: string; peer?: string; peerKey?: string }> };
+  return hosts.map((e) => [e.pairing, e.peer ?? null, e.peerKey ?? null]);
+};
 const sorted = (rows: unknown[][]) => rows.map((row) => JSON.stringify(row)).sort();
 
 test("SH2, SH3, SH4: after any offers, pairings, unpairs, restarts, cut writes and half files, each host holds what its file holds, and a letter is read exactly where both hosts are paired with each other's keys", async () => {
@@ -152,7 +167,7 @@ test("SH2, SH3, SH4: after any offers, pairings, unpairs, restarts, cut writes a
                 models[e.host] = model;
               }
             }
-          } else if (entry === undefined)
+          } else if (!models[e.host]!.has(e.pairing))
             await on.keys.unpair(e.pairing, () => Promise.reject(new Error("nothing to write")));
           else if (await change(on, e.end, (check) => on.keys.unpair(e.pairing, check))) {
             model.delete(e.pairing);
@@ -164,7 +179,9 @@ test("SH2, SH3, SH4: after any offers, pairings, unpairs, restarts, cut writes a
           const rows = sorted(expected(living(models[i]!, now)));
           assert.deepEqual(sorted(shown(h.keys.known())), rows, `${h.id} holds what the model says`);
           const opened = await HostKeys.open(h.folder, () => h.now);
-          assert.deepEqual(sorted(shown(opened.known())), rows, `${h.id}'s file holds what the model says`);
+          assert.deepEqual(sorted(shown(opened.known())), rows, `${h.id}'s file opens as the model says`);
+          const kept = [...models[i]!].map(([id, m]) => [id, m.peer, m.peerKey]);
+          assert.deepEqual(sorted(inFile(h)), sorted(kept), `${h.id}'s file holds no more and no less`);
         }
         for (const [i, from] of hosts.entries()) {
           for (const id of PAIRINGS) {
@@ -200,8 +217,8 @@ test("SH2, SH3, SH4: after any offers, pairings, unpairs, restarts, cut writes a
         }
       }
     }),
-    // One run with a pairing for certain, whatever the seed and the number of runs.
-    { ...params, examples: [[pairs(0, 1, PAIRINGS[0]!)]] },
+    // A pairing, and an unpair of an offer that ran out, for certain, whatever the seed and the number of runs.
+    { ...params, examples: [[pairs(0, 1, PAIRINGS[0]!)], [unpairsLate(0, PAIRINGS[0]!)]] },
   );
   assert.ok(letters > 0, "the runs read letters");
 });
