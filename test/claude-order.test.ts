@@ -188,6 +188,37 @@ test("C7: the account named as free first may be the project's own, also where t
   assert.equal(resumeAccount({ ...judged, histories: histories("aB") })?.account, "a");
 });
 
+test("C7: the account named as free first may be the project's own, never chosen by itself, that the agent left in the last 30 minutes", () => {
+  const s = neverBy(settings("ab"), "a");
+  const override = { account: "b", from: "a", at: NOW, until: NOW + HOUR, order: ["a"], own: false, fixed: false };
+  const st = standing(s, "p", { left: { a: NOW }, override: { ...override, projectId: "p" } });
+  const at = NOW + 10 * MINUTE;
+  const free = NOW + SWITCH_COOLDOWN_MS;
+  const b = check(1, NOW + 4 * HOUR, at);
+  for (const [a, when] of [
+    [check(1, NOW + HOUR, at), NOW + HOUR],
+    [check(1, NOW + 15 * MINUTE, at), free],
+    [check(0.2, NOW + HOUR, at), free],
+  ] as const) {
+    const judged = { standing: st, autoSwitch: true, accounts: s.accounts, from: "b" };
+    const decision = decideSwitch({ ...judged, histories: { a: [a], b: [b] }, now: at });
+    assert.deepEqual(decision.kind === "all-full" && decision.firstFree, { name: "a", at: when });
+    const then = { a: [check(0.1, when + HOUR, when)], b: [b] };
+    assert.equal(
+      resumeAccount({ ...judged, histories: then, now: when })?.account,
+      "a",
+      "it goes on with the one named",
+    );
+  }
+  // One whose check failed tells nothing of when it is free, so the notice names the one that does.
+  const failed: Reading = { at, kind: "error", error: "timeout", status: null, retryAt: null };
+  const decision = decideSwitch({
+    ...{ standing: st, autoSwitch: true, accounts: s.accounts, from: "b", now: at },
+    histories: { a: [failed], b: [b] },
+  });
+  assert.deepEqual(decision.kind === "all-full" && decision.firstFree, { name: "b", at: NOW + 4 * HOUR });
+});
+
 test("C5: a waiting agent whose own move was taken off does not go on with its project's account within 30 minutes of leaving it", () => {
   const s = settings("ab");
   const after = (minutes: number) =>

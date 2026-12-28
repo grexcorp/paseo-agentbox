@@ -695,14 +695,17 @@ function moveOff(
   }
   // One it was moved off counts once it may go back there and the account has room, the later of the two.
   const soon = away.flatMap(({ name, at }) => {
+    if (name === home) return [];
     const only = accounts.filter((a) => a.name === name);
     const alone = recommend(only, histories, now, [], view, order.names);
     if (alone.kind === "pick") return [{ name, at }];
     return alone.firstFree === null ? [] : [{ name, at: Math.max(at, alone.firstFree.at) }];
   });
   // Its project's account is taken once it is free also where it may not be chosen by itself.
-  if (other?.state.kind === "limited" && !isAway.has(other.name))
-    soon.push({ name: other.name, at: other.state.until });
+  if (other?.state.kind === "limited" || other?.state.kind === "ok") {
+    const back = away.find(({ name }) => name === other.name)?.at ?? now;
+    soon.push({ name: other.name, at: other.state.kind === "ok" ? back : Math.max(back, other.state.until) });
+  }
   const first = [...soon, ...(pick.firstFree ? [pick.firstFree] : [])].sort((a, b) => a.at - b.at)[0];
   return { move: null, firstFree: first ?? null };
 }
