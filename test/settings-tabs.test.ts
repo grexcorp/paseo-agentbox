@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { runInThisContext } from "node:vm";
 import ts from "typescript";
 import { SCHEDULE_PUSH_KIND } from "../shared/switchboard/rpc";
 import {
@@ -16,8 +17,10 @@ import {
   tabTitle,
   type TabId,
 } from "../client/nav";
+import type { ListRow } from "../client/list";
 import { TARGET } from "../client/shapes";
 import { typeScale } from "../client/type-scale";
+import { TAB_FAILED_TEXTS } from "../client/ui-texts";
 import { drawnIn, functionIn, jsxIn, mounted, nodesIn, objectOf, parseSource, type Drawn } from "./source-code";
 import { ROOT } from "./sources";
 
@@ -135,7 +138,7 @@ test("L30: the page shows every tab by its title, the chosen one's screen under 
   assert.deepEqual(outside, []);
 });
 
-test("L30: a line that leads to another tab changes the page it stands on and begins at its top, with the focus on the tab's part; only where a page can't be scrolled so it opens anew", () => {
+test("L30: a line that leads to another tab changes the page it stands on and never opens it once more; where a page can be scrolled so, its bar comes into sight and the focus goes to the tab's part", () => {
   const web = page(true);
   navIn(web.draw()).openTab("vault");
   web.draw();
@@ -147,9 +150,76 @@ test("L30: a line that leads to another tab changes the page it stands on and be
   // The Connections page is a page of its own.
   navIn(web.draw()).openTab("connections");
   assert.deepEqual([web.chosen.get(), web.outside], ["vault", ["connections"]]);
+  // The phone app changes it in place too: a second page over this one would show the same tab when going back.
   const phone = page(false);
   navIn(phone.draw()).openTab("vault");
-  assert.deepEqual([phone.outside, phone.done], [["vault"], []]);
+  assert.equal(barOf(phone.draw()).chosen, "vault");
+  assert.deepEqual([phone.chosen.get(), phone.outside, phone.done], ["vault", [], []]);
+});
+
+test("L30: a tab that fails while it is drawn leaves the bar in place: its part alone says so with a way to try again, and another tab, or this one tried again, is drawn anew", () => {
+  // The page draws the chosen tab's screen, and it alone, in the piece that catches, one of its own for each tab.
+  const { chosen, draw, done } = page(true);
+  const caught = () => {
+    const drawn = draw();
+    const [whole, one] = [drawnIn(drawn, "Caught"), drawnIn(drawn, "Caught")[0]!];
+    assert.equal(whole.length, 1);
+    assert.deepEqual([drawnIn(one, chosen.get()).length, drawnIn(one, "Segments").length], [1, 0]);
+    return one.props;
+  };
+  assert.equal(caught().key, "settings");
+  chosen.choose("vault");
+  assert.equal(caught().key, "vault");
+  // Tried again, the button that was pressed is gone: the focus goes to the tab's part.
+  (caught().onAgain as () => void)();
+  draw();
+  assert.deepEqual(done, ["focused in place", "scrolled"]);
+
+  // React hands a failure below it to `getDerivedStateFromError` and draws the piece with the state that gives.
+  const piece = nodesIn(parseSource(PAGE, readFileSync(join(ROOT, PAGE), "utf8"))).find(
+    (n): n is ts.ClassDeclaration => ts.isClassDeclaration(n) && n.name?.text === "Caught",
+  );
+  const { outputText } = ts.transpileModule(`(${piece!.getText()})`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React, jsxFactory: "element" },
+  });
+  type Piece = { state: object; props: object; render(): unknown };
+  const Caught = (
+    runInThisContext(`(({ Component, element, TabFailed }) => ${outputText.trim().replace(/;$/, "")})`) as (
+      scope: object,
+    ) => (new () => Piece) & { getDerivedStateFromError(error: unknown): object }
+  )({
+    Component: class {
+      state = {};
+      setState(next: object) {
+        this.state = { ...this.state, ...next };
+      }
+    },
+    element: (tag: string, props: object) => ({ tag, props }),
+    TabFailed: "TabFailed",
+  });
+  const it = new Caught();
+  let again = 0;
+  it.props = { theme: "theme", children: "the tab", onAgain: () => again++ };
+  assert.equal(it.render(), "the tab");
+  it.state = Caught.getDerivedStateFromError(new Error("no"));
+  const failed = it.render() as { tag: string; props: { theme: string; onAgain(): void } };
+  assert.deepEqual([failed.tag, failed.props.theme], ["TabFailed", "theme"]);
+  failed.props.onAgain();
+  assert.deepEqual([it.render(), again], ["the tab", 1]);
+
+  // What stands there then: one row that says it, whose button tries again.
+  let pressed = 0;
+  const drawn = mounted<[object], Drawn>(PAGE, "TabFailed", { TAB_FAILED_TEXTS })({
+    theme: {},
+    onAgain: () => pressed++,
+  });
+  const rows = drawnIn(drawn, "List")[0]!.props.rows as ListRow[];
+  assert.deepEqual(
+    rows.map(({ title, line, action }) => [title, line?.text, action?.label]),
+    [["This tab can't be shown", "Something went wrong here; the other tabs still work", "Try Again"]],
+  );
+  rows[0]!.action!.onPress();
+  assert.equal(pressed, 1);
 });
 
 test("L30: the arrow keys go from tab to tab and around, Home and End to the first and the last; every other key, and a key with another held, is left to the app", () => {

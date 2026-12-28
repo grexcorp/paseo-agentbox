@@ -231,7 +231,7 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      value, a switch, a chevron) ends at one. Text keeps clear of the button beside it and wraps before its line gets
      long (`ROW`).
    - **Tabs** of the settings page are the plugin's own bar (`client/settings-tabs.tsx`, L30): all in sight at any width,
-     breaking into lines where they don't fit one.
+     breaking into lines where they don't fit one. It stays also when a tab fails: only that tab's place says so.
    - **Paseo's rows** (`SettingsRow`, `SettingsSelect`, `SettingsSwitch`, `SettingsInput`) come from
      `client/paseo-rows.tsx`, never from Paseo directly, and stand in the plugin's own card and section: only so each has
      its 16 of padding wherever Paseo puts the page (L29).

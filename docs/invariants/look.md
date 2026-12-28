@@ -360,7 +360,7 @@ set from it, or in the callback of `import().then`). A value handed on under a n
 counted at the file that imports it. No group may use `react-native-svg` or an intrinsic element (`<svg>`,
 `<path>`): the client draws with plain views. A name can have one home inside its group: `Animated` only in
 `client/soft.tsx` (L11), so no screen and no other building block starts a move; Paseo's settings rows only in
-`client/paseo-rows.tsx` (L29); React Native's `Easing` is listed for
+`client/paseo-rows.tsx` (L29); React's `Component` only in `client/settings-tabs.tsx` (L30); React Native's `Easing` is listed for
 no group. The lists hold today's imports; narrowing them is how a screen loses a raw value. Screens reach no radius and
 no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `cardLineColor`, `faintLineColor`,
 `openCardEdge`, `themeLineColor` or `strongerColors`, only the edges block without its `cardDivider`, `quietTextColor`
@@ -879,8 +879,11 @@ draws from the second page on, cuts off the tabs that don't fit. Every tab is in
 doesn't fit one line, it breaks into more. It keeps clear of what stands above and below it.
 Every way to a tab (`openTab`, the panel, a tapped push, the Connections page) chooses the tab and opens that page, also
 when the page is open already. The chosen tab is kept for each host as long as the app runs; the first is the *Overview*.
-A line that leads from one tab to another changes the page it stands on, whose bar comes into sight again where it was
-not; only where the page can't be scrolled so (the phone app) it opens anew. A line there to the Connections page opens that.
+A line that leads from one tab to another changes the page it stands on and never opens it once more: every page of a
+host draws its one chosen tab, so going back from a second one would show the same tab again. On the web the bar comes
+into sight again where it was not, and the focus goes to the tab's part; the phone app gives a plugin no way to do either.
+A line there to the Connections page opens that.
+A tab that fails while it is drawn takes neither the bar nor another tab with it: its part alone says so, with *Try Again*.
 The bar is a tab list to a screen reader and what stands under it the chosen tab's part. On the web the Tab key reaches the
 chosen tab, the arrow keys go to the next and the one before, around at the ends, and Home and End to the first and the
 last. A tab is as wide chosen as not, so choosing one moves none.
@@ -892,8 +895,10 @@ last. A tab is as wide chosen as not, so choosing one moves none.
   with that tab, also when the page is open already, and each host keeps its own; the first tab is the Overview",
   "L30: the entry hands every way to a tab to the one that knows the tab: the panel, the push and the page itself",
   "L30: the page shows every tab by its title, the chosen one's screen under it, read as that tab's part; a press
-  chooses another", "L30: a line that leads to another tab changes the page it stands on and begins at its top, with
-  the focus on the tab's part; only where a page can't be scrolled so it opens anew", "L30: the arrow keys go from tab
+  chooses another", "L30: a line that leads to another tab changes the page it stands on and never opens it once more;
+  where a page can be scrolled so, its bar comes into sight and the focus goes to the tab's part", "L30: a tab that
+  fails while it is drawn leaves the bar in place: its part alone says so with a way to try again, and another tab, or
+  this one tried again, is drawn anew", "L30: the arrow keys go from tab
   to tab and around, Home and End to the first and the last; every other key, and a key with another held, is left to
   the app", "L30: every tab is in sight at any width: a row of segments breaks into lines, and a segment is as wide
   chosen as not, so choosing one moves none"

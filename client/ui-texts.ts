@@ -97,6 +97,13 @@ export const LIST_TEXTS = {
   tones: { success: "OK", warning: "Check", danger: "Problem", muted: "Unknown" },
 } as const;
 
+/** What stands in a settings tab's place when it failed while it was drawn (`client/settings-tabs.tsx`). */
+export const TAB_FAILED_TEXTS = {
+  title: "This tab can't be shown",
+  line: "Something went wrong here; the other tabs still work",
+  again: "Try Again",
+} as const;
+
 /** The words of a tab's summary line (`SummaryLine` in client/visuals.tsx), the same in every tab. */
 export const SUMMARY_TEXTS = {
   updated: (time: string) => `Updated ${time}`,

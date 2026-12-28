@@ -331,9 +331,12 @@ function usesIn(
  * The More line's measures are `client/visuals.tsx`'s, which draws every More line (`Facts`, `LearnMore`), so no other
  * building block sizes a view as one. Paseo's frame for a page of HTML draws the curves of the Connections page and
  * nothing else, so only `client/connections-frame.tsx` takes it (N12). Paseo's settings rows stand on the card's edge in
- * some of its places, so only `client/paseo-rows.tsx` takes them, which gives each the padding it lacks (L29).
+ * some of its places, so only `client/paseo-rows.tsx` takes them, which gives each the padding it lacks (L29). React hands
+ * a failed drawing to a class alone, so `client/settings-tabs.tsx`, which keeps the bar of tabs through it, takes React's
+ * `Component`, and no other piece is a class (L30).
  */
 const ONE_HOME: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  react: { Component: "client/settings-tabs.tsx" },
   "react-native": { Animated: "client/soft.tsx" },
   "@getpaseo/plugin/client/ui": {
     HtmlFrame: "client/connections-frame.tsx",
@@ -864,6 +867,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "@tanstack/react-query": ["useQuery", "useQueryClient"],
     react: [
       "Children",
+      "Component",
       "Fragment",
       "ReactElement",
       "ReactNode",
@@ -1498,6 +1502,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "RAN_OUT",
       "SAVE_TEXTS",
       "SUMMARY_TEXTS",
+      "TAB_FAILED_TEXTS",
       "asSentence",
       "asWritten",
       "headCount",
