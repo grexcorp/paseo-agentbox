@@ -278,7 +278,13 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   const renamed = (of: At, name: string) => {
     const now: Lead = (was) => renamedIn(was, of, name);
     renames.current.push(now);
-    setOutcomes((all) => all.map((one) => ({ ...one, ...led(one, now), archive: one.archive && now(one.archive) })));
+    // The box gives no name that is taken, so what was told of one with this name before is about what is gone.
+    const gone = (was: At | null) => isWithin(was, now(of));
+    setOutcomes((all) =>
+      all
+        .filter(({ folder, on, archive }) => !gone(folder) && !gone(on) && !gone(archive))
+        .map((one) => ({ ...one, ...led(one, now), archive: one.archive && now(one.archive) })),
+    );
     setMoving((what) => what && { ...what, ...led(what, now) });
     setCarried((what) => what && carriedRenamed(what, of, name));
     setDialog((open) => {

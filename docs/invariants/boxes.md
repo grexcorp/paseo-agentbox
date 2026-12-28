@@ -1799,7 +1799,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   `PACK_NAMED_MAX` names a reason, each at most `PACK_NAME_CHARS` of its end, and counts the rest; the screen says it under the
   folder's row, beside what became of any other action, until it is dismissed or the folder left, deleted or moved away. Once a folder is
   renamed, what is told of it or a folder in it, what is on its way out of it, an open dialog and the screen itself have its new
-  name (`renamedIn`), and so do the progress, the outcome and the next request of an action that began before the rename ended. A marked entry that itself went before `tar` came
+  name (`renamedIn`), and so do the progress, the outcome and the next request of an action that began before the rename ended.
+  What was told of an entry that had this name before, and is gone, is told no more. A marked entry that itself went before `tar` came
   to it (`gone`), what `tar` can't read, a word of it the program doesn't know, and sockets alone are a refusal, without an archive. A pipe and a
   device are in the archive as such. One that holds everything has the plain answer.
 - **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
@@ -1886,6 +1887,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: a rename that ends while entries are deleted leads how that goes on, what becomes of it and its next request to the new name"
   - "B43: a rename that ends while files are moved, uploaded or downloaded leads the next request to the new name"
   - "B43: a rename that ends while a dialog is open or another rename runs gives what they are about its new name"
+  - "B43: once a file takes the name of one that is gone, what was told of that one is told no more, and each notice is dismissed alone"
   - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"
   - "B43: a file goes up and comes down part by part, unchanged, an empty one too"
   - "B43: an upload that is refused, given up or fails leaves nothing of it in the box; a refused name or size is never sent"

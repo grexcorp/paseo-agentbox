@@ -899,6 +899,42 @@ test("B43: a rename that ends while a dialog is open or another rename runs give
   assert.equal(open.askedAt()[0], "web");
 });
 
+test("B43: once a file takes the name of one that is gone, what was told of that one is told no more, and each notice is dismissed alone", async () => {
+  const lacks = { ok: true, notWhole: [{ why: "socket", names: ["a.sock"], more: 0 }] };
+  const text = (as: string) => packText(as, lacks.notWhole as NotWhole[])!.text;
+  const screen = filesScreen();
+  screen.go("Project folder");
+  for (const as of ["old", "src"]) {
+    screen.pack(as);
+    await screen.answer("change", lacks);
+  }
+  screen.marked("src", "Delete…");
+  screen.removeMarked();
+  await screen.answer("changeEach", { ok: true, did: 1, stayed: [] });
+  const gone = eachText("remove", [{ name: "src" }], { did: 1, stayed: [], early: null }).text;
+  screen.rename("old", "src");
+  await screen.answer("change", { ok: true });
+  assert.deepEqual(screen.told(), [["This folder", text("old"), gone]]);
+  screen.dismiss("This folder");
+  assert.deepEqual(screen.told(), [["This folder", gone]]);
+  // The same for what became of an action in the row of a file, or in a folder, that went without the screen.
+  const inRow = filesInSrc("log");
+  inRow.remove("old");
+  await inRow.answer("changeEach", { ok: true, did: 1, stayed: [{ name: "old", why: "denied" }] });
+  assert.equal(inRow.told()[0]?.[0], "old");
+  inRow.rename("log", "old");
+  await inRow.answer("change", { ok: true });
+  assert.deepEqual(inRow.told(), []);
+  const inFolder = filesInSrc("log");
+  await inFolder.upload().pick(picked("a", some(1)));
+  inFolder.go("Up to Project folder");
+  await inFolder.answer("write", { ok: true });
+  assert.equal(inFolder.told()[0]?.[0], "src");
+  inFolder.rename("log", "src");
+  await inFolder.answer("change", { ok: true });
+  assert.deepEqual(inFolder.told(), []);
+});
+
 test("B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it", () => {
   const sizes: [number, string][] = [
     [0, "0 bytes"],
