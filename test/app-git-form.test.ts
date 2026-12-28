@@ -60,7 +60,10 @@ test("app git form: a remote may have any name git gives one, and none that is a
     [...BACKGROUND.slice(0, -1), name],
   ];
   const names = ["origin", "a.b_c-d", "team/fork", "a.", "me@fork", "@", "a+b", "+a", "büro", "x=y", "#1", "a'b$c"];
-  for (const name of names) {
+  // Blanks and control characters outside ASCII, which git takes in a branch's name too.
+  const wide = ["a\u00a0b", "a\u3000b", "a\u0085b", "\ufeffa"];
+  for (const name of wide) assert.ok(appGitForm(["fetch", "origin", `${name}:${name}`]), JSON.stringify(name));
+  for (const name of [...names, ...wide]) {
     const added = git("remote", "add", "--", name, "https://git.example.com/a.git");
     assert.equal(added.status, 0, added.stderr);
     for (const args of forms(name)) assert.ok(appGitForm(args)?.argv.includes(name), args.join(" "));
@@ -180,6 +183,7 @@ test("app git form: of random arguments only a listed form gets through, and non
       "https://git.example.com/a",
       "--",
       "me@fork",
+      "a\u00a0b",
       "-C",
       "clone",
     ),
@@ -188,8 +192,8 @@ test("app git form: of random arguments only a listed form gets through, and non
   const mixed = fc
     .tuple(fc.constantFrom(...CLICKS.map(([, args]) => args), BACKGROUND), fc.nat(5), word, fc.boolean())
     .map(([args, at, extra, insert]) => args.toSpliced(at, insert ? 0 : 1, extra));
-  const ref = String.raw`(?![-+.])[^\s:~^?*[\\\x00-\x1f\x7f]+`;
-  const remote = String.raw`(?![-/.])[^\s:~^?*[\\\x00-\x1f\x7f]+`;
+  const ref = String.raw`(?![-+.])[^ :~^?*[\\\x00-\x1f\x7f]+`;
+  const remote = String.raw`(?![-/.])[^ :~^?*[\\\x00-\x1f\x7f]+`;
   const oid = "(?:[0-9a-f]{40}|[0-9a-f]{64})";
   const allowed = [
     /^pull( --rebase)?$/,

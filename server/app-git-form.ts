@@ -36,11 +36,14 @@ const backgroundArgv = (remote: string) => [
   ...["fetch", "--no-write-fetch-head", "--prune", "--no-recurse-submodules", remote],
 ];
 
-/** A ref or branch name as `git check-ref-format` takes it, and with no `+` or `-` first. */
+/**
+ * A ref or branch name as `git check-ref-format` takes it (it refuses ASCII's blank and control characters, no others),
+ * and with no `+` or `-` first.
+ */
 const refName = (text: string | undefined): text is string =>
   text !== undefined &&
-  /^[^\s\p{Cc}~^:?*[\\]+$/u.test(text) &&
-  !/^[-+]|\.\.|@\{|^@$|\/\/|^\/|\/$|\.$|(?:^|\/)\.|\.lock(?:\/|$)/.test(text);
+  /^[!-}\P{ASCII}]+$/u.test(text) &&
+  !/[\^:?*[\\]|^[-+]|\.\.|@\{|^@$|\/\/|^\/|\/$|\.$|(?:^|\/)\.|\.lock(?:\/|$)/.test(text);
 
 /**
  * A remote's name as git takes it, by the refs it would have (`valid_remote_name` in git's `remote.c`): no address,
