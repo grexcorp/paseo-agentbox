@@ -937,7 +937,8 @@ export function DialogText({
  * What more a dialog says before the press, under its sentences: how long it takes, what stays, what goes, as the lines
  * of a More panel at the dialog's own edge. Paseo draws a dialog outside the page, where `usePhone` says nothing, and on
  * a phone as wide as the window, so the window says whether each label stands above its value; `stacked` has it there
- * always, for a value of many lines, beside whose middle the label would stand.
+ * always, for a value of many lines, beside whose middle the label would stand. Without a fact it draws nothing: the line
+ * above the first would stand alone.
  */
 export function DialogFacts({
   facts,
@@ -949,7 +950,9 @@ export function DialogFacts({
   theme: PluginTheme;
 }) {
   const { width } = useWindowDimensions();
-  return <Facts facts={facts} inset={0} narrow={stacked || width < PHONE_MAX} theme={theme} />;
+  return facts.length === 0 ? null : (
+    <Facts facts={facts} inset={0} narrow={stacked || width < PHONE_MAX} theme={theme} />
+  );
 }
 
 /**

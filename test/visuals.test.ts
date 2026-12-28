@@ -690,6 +690,17 @@ test("a More line on a phone has no empty line under its value where its pill or
   assert.deepEqual([lines({ pill: "Off" }), lines({ action: "Change" })], [1, 1]);
 });
 
+test("a dialog without a fact draws no line under its sentences, as the question about a route with nothing left to lose", () => {
+  const draw = mounted<[object], Drawn | null>("client/visuals.tsx", "DialogFacts", {
+    ...{ PHONE_MAX: 600, useWindowDimensions: () => ({ width: 1280 }) },
+  });
+  const facts = (given: object[]) => {
+    const drawn = draw({ facts: given, theme: {} });
+    return drawn === null ? 0 : drawnIn(drawn, "Facts").length;
+  };
+  assert.deepEqual([facts([]), facts([{ label: "Agent", value: "Claude" }])], [0, 1]);
+});
+
 test("the dot of a project's box lies on its mark and takes no room, in the colour of its state, grey while something is under way; without a state there is none", () => {
   const draw = mounted<[object], Drawn>("client/visuals.tsx", "BoxDot", {
     ...{ dotColor, mutedTextColor, typeScale: () => ({ px: (size: number) => size }) },

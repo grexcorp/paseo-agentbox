@@ -772,7 +772,7 @@ A row's title has at most 40 characters and its quiet line at most 80, names som
 thought without its full stop, or two sentences each with it.
 A dialog says what happens in at most two sentences; what more there is to know before the press (how long it takes,
 what stays, what goes) stands under them as facts (`DialogFacts`), each a label and a few words, on a phone the label
-above them. A list of names, which may be long, is under its label everywhere and scrolls by itself (`DIALOG_NAMES`).
+above them; without one there is no line. A list of names, which may be long, is under its label everywhere and scrolls by itself (`DIALOG_NAMES`).
 Its title ends with a question mark only where something is deleted (its button is the red one).
 The two are checked for every text of the Boxes tab and its setup, for the Overview's own and for the Claude accounts tab,
 the first also for that tab's row on the Overview, for the workspace panel and for the Agent Vault tab, and a row's for
@@ -788,6 +788,8 @@ the Resources screen and for what the Messages tab says under its switch; a tab 
 - In `test/boxes.view.test.ts`: "L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the
   quiet line at most 80; one sentence stands without its full stop, two each with it", "L27: a dialog of the Boxes tab
   says what happens in at most two sentences, and its title asks only before something is deleted"
+- In `test/visuals.test.ts`: "a dialog without a fact draws no line under its sentences, as the question about a route
+  with nothing left to lose"
 - In `test/sb-messages-view.test.ts`: "every row under the switch is short enough to read at a glance: a title of at
   most 40 characters, a line of at most 80 with a full stop only between two sentences, and no text speaks of Advanced
   or of a place on the page"
