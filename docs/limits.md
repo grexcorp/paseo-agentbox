@@ -250,8 +250,8 @@ Paseo's update button works in box mode only through box mode's updater ([Setup:
   (the oldest the plugin runs on) and never below the installed version. A nightly only
   with `--allow-nightly` in the unit and by its number. Paseo's button asks for the channel of the installed version:
   from a release for `latest`, from a nightly installed by hand for `nightly`, which the updater never takes, so it
-  refuses. There is no way back to 0.22.4: from 0.23.0 on Paseo keeps its workspaces and agents in `paseo.db`, and 0.22.4
-  does not start on such a `PASEO_HOME`.
+  refuses. Don't go back to 0.22.4 on the same `PASEO_HOME`: 0.23.0 moves the workspaces and chats into `paseo.db` and
+  renames the old files to `*.migrated`, so 0.22.4 finds none of them.
 - It refuses a version the patch does not fit or whose patched port allocator is not in
   `box-mode/allocator-sha256.txt`: until the plugin follows a new Paseo, the button shows that refusal.
 - One request at a time, one line of at most 64 bytes, read within 5 s, 240 s for one update (Paseo waits 300 s), at
