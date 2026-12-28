@@ -299,6 +299,7 @@ test("Q7: each step is taken in its states alone, and refused in every other", (
     close: [{ do: "close", number: 1, how: "merged" }, ["needsYou", "yourTurn"]],
     skip: [{ do: "skip", number: 1, others: "start" }, ["needsYou", "yourTurn", "notStarted"]],
     sends: [sends(1), ["starting"]],
+    continues: [{ do: "continues", agentId: uuid(1) }, []],
     works: [works(1), ["starting", "notStarted", "working", "needsYou", "yourTurn"]],
     needsYou: [{ do: "needsYou", agentId: uuid(1), why: "failed", detail: "x" }, ["working", "needsYou", "yourTurn"]],
     yourTurn: [{ do: "yourTurn", agentId: uuid(1), why: "archived" }, ["working", "needsYou", "yourTurn"]],
@@ -327,6 +328,20 @@ test("Q7: what the owner was told of an entry stays with its state: once each, k
   assert.equal(after(rested, rests(1)), rested, "still at rest");
   for (const step of [works(1), { do: "yourTurn", agentId: uuid(1), why: "gone" }] as const)
     assert.deepEqual(told(after(rested, step, rests(1))), [], "it waits anew");
+});
+
+test("Q7: that an interrupted chat is told to go on stays with that interruption, and goes with the next one", () => {
+  const interrupted = { do: "needsYou", agentId: uuid(1), why: "interrupted", detail: null } as const;
+  const tells: Step = { do: "continues", agentId: uuid(1) };
+  const first = after(inState().working!, interrupted, { do: "told", numbers: [1], what: "now" });
+  const continued = after(first, tells);
+  assert.deepEqual(continued.entries[0], { ...first.entries[0], continued: true });
+  assert.equal(after(continued, tells), continued, "nothing to change");
+  assert.equal(after(continued, interrupted), continued, "still the same one");
+  const again = applyStep(continued, { ...interrupted, anew: true }, 99);
+  assert.ok(again.ok);
+  assert.deepEqual(again.queue.entries[0], { ...first.entries[0], since: 99, told: [] });
+  assert.ok(!("continued" in after(continued, works(1), interrupted).entries[0]!));
 });
 
 test("Q7: that the owner is told of several entries is noted of all of them or of none", () => {

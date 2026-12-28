@@ -139,7 +139,14 @@ export type OwnerStep =
 export type SeenStep =
   /** It has its task: it works. After an unclear start only on proof, the task in the chat's history. */
   | { do: "works"; agentId: string }
-  | { do: "needsYou"; agentId: string; why: "question" | "failed" | "interrupted" | "unclear"; detail: string | null }
+  | {
+      do: "needsYou";
+      agentId: string;
+      why: "question" | "failed" | "interrupted" | "unclear";
+      detail: string | null;
+      /** It was interrupted once more since the entry says so. */
+      anew?: true;
+    }
   | { do: "yourTurn"; agentId: string; why: "rests" | "archived" | "gone" }
   | {
       do: "notStarted";
@@ -153,10 +160,13 @@ export type SeenStep =
 /** The task is about to be sent into the chat: in the file before Paseo is asked to (`Start.sent`). */
 export type SendStep = { do: "sends"; agentId: string };
 
+/** The interrupted chat is about to be told to go on: in the file before Paseo is asked to (`continued`). */
+export type ContinueStep = { do: "continues"; agentId: string };
+
 /** The owner is about to be told `what` of entries that wait for him: in the file before he is, of all or of none. */
 export type ToldStep = { do: "told"; numbers: readonly number[]; what: Told };
 
-export type Step = OwnerStep | SeenStep | SendStep | ToldStep;
+export type Step = OwnerStep | SeenStep | SendStep | ContinueStep | ToldStep;
 
 /**
  * What a start is whose chat can come to nothing more: `spent`, so that *Try Again* takes new IDs and sends the task into
@@ -175,6 +185,7 @@ const FROM = {
   close: ["needsYou", "yourTurn"],
   skip: ["needsYou", "yourTurn", "notStarted"],
   sends: ["starting"],
+  continues: ["needsYou"],
   works: ["starting", "notStarted", "working", "needsYou", "yourTurn"],
   needsYou: ["working", "needsYou", "yourTurn"],
   yourTurn: ["working", "needsYou", "yourTurn"],
@@ -241,14 +252,21 @@ function closed(
 }
 
 /**
- * `queue` with `next` in the place of the entry of its number; unchanged when only its time would differ, and what the
- * owner was told of it: that goes with the state.
+ * `queue` with `next` in the place of the entry of its number; unchanged when only its time would differ, what the owner
+ * was told of it and that its chat was told to go on: these go with the state.
  */
 function replaced(queue: Queue, before: Entry, next: Entry): Decided {
   const told = "told" in before && "told" in next ? { told: before.told } : {};
-  if (sameData({ ...next, since: before.since, ...told }, before)) return { ok: true, queue };
-  return { ok: true, queue: { ...queue, entries: queue.entries.map((e) => (e === before ? next : e)) } };
+  const continued = "continued" in before ? { continued: before.continued } : {};
+  if (sameData({ ...next, since: before.since, ...told, ...continued }, before)) return { ok: true, queue };
+  return put(queue, before, next);
 }
+
+/** `queue` with `next` in the place of `before`. */
+const put = (queue: Queue, before: Entry, next: Entry): Decided => ({
+  ok: true,
+  queue: { ...queue, entries: queue.entries.map((e) => (e === before ? next : e)) },
+});
 
 /** What `step` makes of `queue` at `now`, the wall clock in ms, or why it is refused. */
 export function applyStep(queue: Queue, step: Step, now: number): Decided {
@@ -312,6 +330,7 @@ export function applyStep(queue: Queue, step: Step, now: number): Decided {
       return { ok: true, queue: { ...queue, entries: queue.entries.map((e) => told.get(e) ?? e) } };
     }
     case "sends":
+    case "continues":
     case "works":
     case "needsYou":
     case "yourTurn":
@@ -323,8 +342,14 @@ export function applyStep(queue: Queue, step: Step, now: number): Decided {
       if (!found.ok) return found;
       const { entry } = found;
       if (step.do === "sends") return replaced(queue, entry, { ...entry, start: { ...entry.start, sent: true } });
+      if (step.do === "continues") {
+        if (entry.state !== "needsYou" || entry.why !== "interrupted")
+          return refused({ why: "wrongState", state: entry.state });
+        return entry.continued ? { ok: true, queue } : put(queue, entry, { ...entry, continued: true });
+      }
       const { number, title, text, start } = entry;
-      return replaced(queue, entry, { number, title, text, start, since: now, ...seenAs(step, start) });
+      const next: Entry = { number, title, text, start, since: now, ...seenAs(step, start) };
+      return step.do === "needsYou" && step.anew ? put(queue, entry, next) : replaced(queue, entry, next);
     }
   }
 }

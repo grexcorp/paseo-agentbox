@@ -107,6 +107,9 @@ export class QueueWatch {
     if (begins) return { ...working(agentId, "turn"), sure: false };
     if (last !== "noEnd") return needsYou(agentId, "unclear");
     if (hadTurn(entry) && first) return needsYou(agentId, "interrupted");
+    // Told to go on, and at rest all the same after a restart: interrupted once more.
+    if (first && entry.state === "needsYou" && entry.continued)
+      return seen({ do: "needsYou", agentId, why: "interrupted", detail: null, anew: true });
     // Nothing new of one that needs its owner already.
     if (entry.state === "needsYou" && !hadTurn(entry)) return needsYou(agentId, entry.why, entry.detail);
     return seen({ do: "yourTurn", agentId, why: "rests" });

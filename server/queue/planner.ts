@@ -303,7 +303,8 @@ export class QueuePlanner {
   /**
    * *Continue* of the entry `number`, interrupted by a restart: tells its chat to go on, once however often it is
    * pressed, as Paseo knows the message by its ID. Looks at the chat first; one that isn't interrupted any more is only
-   * noted as it is. `unknown`: Paseo didn't say whether it took the message, and the next look tells.
+   * noted as it is. That it is told is in the file first (`continued`), so a restart that interrupts it before it works is
+   * another interruption, with another ID. `unknown`: Paseo didn't say whether it took the message, and the next look tells.
    */
   goOn(revision: number, number: number): Promise<Outcome | NotTried> {
     return this.#pressed(async () => {
@@ -319,15 +320,10 @@ export class QueuePlanner {
       const sight = await this.#watchOne(entry);
       if (paseo === null || !sight.known)
         return { is: "unknown", error: new Error("Paseo did not say how the chat is") };
-      const now = this.#queue ?? queue;
-      if (
-        !sameData(
-          now.entries.find((e) => e.number === number),
-          entry,
-        )
-      )
-        return { is: "refused", refusal: { why: "stale" }, queue: now };
       const { agentId } = entry.start;
+      const noted = await this.#write({ do: "continues", agentId }, [entry]);
+      if (noted === null) return { is: "refused", refusal: { why: "stale" }, queue: this.#queue ?? queue };
+      if (noted.is !== "saved" && noted.is !== "same") return noted;
       try {
         await this.#life
           .deadline(CONTINUE_MS, this.#life.signal)

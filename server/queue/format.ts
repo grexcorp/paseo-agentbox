@@ -67,7 +67,10 @@ const entrySchema = z.discriminatedUnion("state", [
   /** Reserved: Paseo may have been asked for the chat, or not yet. */
   z.object({ state: z.literal("starting"), ...started }).strict(),
   z.object({ state: z.literal("working"), ...started }).strict(),
-  /** `unclear`: after a restart nothing shows whether the chat's last turn finished. */
+  /**
+   * `unclear`: after a restart nothing shows whether the chat's last turn finished. `continued`: its chat, interrupted by
+   * a restart, is about to be told to go on (*Continue*), so it may have been, whatever became of the send.
+   */
   z
     .object({
       state: z.literal("needsYou"),
@@ -75,6 +78,7 @@ const entrySchema = z.discriminatedUnion("state", [
       why: z.enum(["question", "failed", "interrupted", "unclear"]),
       detail,
       told,
+      continued: z.literal(true).optional(),
     })
     .strict(),
   /** The chat rests (done, or it asks in its text), or the owner archived it, or deleted it (`gone`). */

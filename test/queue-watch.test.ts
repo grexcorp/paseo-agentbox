@@ -95,6 +95,13 @@ test("Q18: a turn without an end is interrupted when this process sees the chat 
     assert.equal(said(await stage(cut).look(as)), "yourTurn: rests");
     assert.equal(said(await stage({ lifecycle: "closed" }).look(as, { first: true })), "yourTurn: rests", "it ended");
   }
+  // One that was told to go on and rests all the same: only a restart makes that another interruption.
+  const continued = { state: "needsYou", why: "interrupted", detail: null, continued: true };
+  for (const first of [true, false]) {
+    const sight = await stage(cut).look(continued, { first });
+    assert.equal(said(sight), "needsYou: interrupted");
+    assert.equal(sight.is === "seen" && "anew" in sight.step, first);
+  }
   for (const why of ["interrupted", "unclear", "failed"])
     for (const first of [true, false])
       assert.equal(said(await stage(cut).look({ state: "needsYou", why, detail: "x" }, { first })), `needsYou: ${why}`);

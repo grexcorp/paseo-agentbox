@@ -17,8 +17,6 @@ Not covered: how a turn ended is read from what Paseo 0.23.0 writes (`turnMetric
 Should Paseo lose that of a turn that ended, the turn counts as one without an end: after a restart of the daemon its
 entry then says *interrupted*, and *Continue* tells the chat to go on once more.
 That a push is due is written before it is sent, so an end of the process between the two loses it.
-An end of the process between Paseo's yes to *Continue* and the note of it leaves the entry *interrupted* until the next
-look.
 
 ### Q16
 
@@ -140,6 +138,9 @@ chat of the queue is; the rest after a start goes on over the restart.
 Chats that go on over a reload are left alone; one whose turn a restart cut off is *interrupted* and holds its place, not
 the queue.
 Nothing tells it to go on but the owner's *Continue*, which reaches the chat once however often it is pressed.
+That it is about to is in the file first (`continued`); when that can't be written nothing is sent.
+A chat that a new process then finds at rest without an end all the same counts as interrupted once more: the next
+*Continue* reaches it again, and its owner is told again.
 While the queue is off, or its settings are not valid, it looks into a start that was cut off, and at the chats, once its
 owner looks (`look`): so its *Starting* ends there too, and *Skip* closes it.
 A chat of which Paseo says nothing for `UNREAD_MS` though it answers else is *unclear*, which its owner can close: nothing
@@ -147,15 +148,17 @@ that is unknown is a dead end.
 
 **Test:**
 
-- "Q20: after a restart nothing starts before Paseo has said how every chat is, and a turn cut off is interrupted", "Q20:
-  a chat that goes on over a reload of the plugin alone is left alone, and one whose turn ended meanwhile rests", "Q20: a
-  restart right after a start doesn't end the rest that follows it", "Q20: Continue tells an interrupted chat to go on,
-  once however often it is pressed, and nothing does it by itself", "Q20: a chat a restart interrupted is told as such
-  also when that couldn't be written at first", "Q20: a start the end of the process cut off is looked into first, holds
-  the queue, and Try Again brings it home", "Q20: a start that was cut off is looked into also while the queue is off or
-  its settings are not valid, once its owner looks", "Q20: a chat Paseo never says anything about, though it answers else, becomes
-  unclear for its owner and is no dead end", "Q20: a chat that works again takes its entry back, and one its owner stopped
-  or archived is his turn" in `test/queue-planner.test.ts`
+- "Q20: after a restart nothing starts before Paseo has said how every chat is, and a turn cut off is interrupted",
+  "Q20: a chat that goes on over a reload of the plugin alone is left alone, and one whose turn ended meanwhile
+  rests", "Q20: a restart right after a start doesn't end the rest that follows it", "Q20: Continue tells an
+  interrupted chat to go on, once however often it is pressed, and nothing does it by itself", "Q20: a chat
+  interrupted once more before it was noted that it goes on can be told to go on again", "Q20: Continue sends nothing
+  while it can't be noted that it does", "Q20: a chat a restart interrupted is told as such also when that couldn't be
+  written at first", "Q20: a start the end of the process cut off is looked into first, holds the queue, and Try Again
+  brings it home", "Q20: a start that was cut off is looked into also while the queue is off or its settings are not
+  valid, once its owner looks", "Q20: a chat Paseo never says anything about, though it answers else, becomes unclear
+  for its owner and is no dead end", "Q20: a chat that works again takes its entry back, and one its owner stopped or
+  archived is his turn" in `test/queue-planner.test.ts`
 - "Q20: in the whole plugin a start that was cut off makes no second chat and sends no second task, and neither a push nor
   a log line holds a title or a text" in `test/queue.plugin.test.ts`
 - "Q16 to Q22 over random presses, chats, room, unknown answers, …" in `test/queue-planner.properties.test.ts`

@@ -148,13 +148,15 @@ What is seen of a chat moves its own entry between working, needing the owner an
 changes a task or a start, and never frees an entry that waits for another.
 What was seen already writes nothing.
 What the owner was told of an entry is kept with its state and gone with it.
+So is that its chat, interrupted, is told to go on.
 
 **Test:**
 
 - "Q7: each step is taken in its states alone, and refused in every other", "Q7: nothing seen of a chat closes its
   entry, changes its task or its start, or frees one that waits for another", "Q7: what was seen already changes
   nothing, so a look at an unchanged chat takes no press its queue", "Q7: what the owner was told of an entry stays with
-  its state: once each, kept while nothing changed, gone with it" in `test/queue-rules.test.ts`
+  its state: once each, kept while nothing changed, gone with it", "Q7: that an interrupted chat is told to go on stays with
+  that interruption, and goes with the next one" in `test/queue-rules.test.ts`
 - "Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: …" in
   `test/queue-store.properties.test.ts`
 
