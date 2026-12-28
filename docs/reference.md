@@ -616,7 +616,7 @@ the *Boxes* tab.
   otherwise, so the bars begin anew each time it is opened, and those of a host that was not among the shown ones too.
 - **More than one host.** Where the app knows several, the screen shows each with its boxes, this one first, and at the
   top you choose one of them instead of *All hosts*. A press on a box opens the *Boxes* tab of its host. A host that is not
-  connected says so, and so does one whose plugin can't be asked: it is not installed or turned off there, an older version, or not
+  connected says so, after at most 10 seconds of *Connecting…*, and so does one whose plugin can't be asked: it is not installed or turned off there, an older version, or not
   allowed in this app. The app asks each host itself, and the plugin tells none of another. Another host's boxes have a plain
   mark instead of their project's icon.
 

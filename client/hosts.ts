@@ -20,7 +20,7 @@ interface Voice {
 }
 
 /** How long a host may take to answer; the screen says then that it can't be read, and asks again. */
-const ANSWER_MS = 10_000;
+export const ANSWER_MS = 10_000;
 
 /** What `ask` answers; throws what it throws, or when it takes too long. */
 export async function inTime<T>(ask: () => Promise<T>): Promise<T> {

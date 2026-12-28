@@ -721,7 +721,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "withDeviceValue",
     ],
     "client/read-again.ts": ["STAYS_UNREAD"],
-    "client/resources-view.ts": ["HostRead", "ShownHost", "resourcesPace", "withAnswer"],
+    "client/resources-view.ts": ["AppHost", "HostRead", "ShownHost", "resourcesPace", "withAnswer"],
     "client/sb-job-reads.ts": ["JobRead", "useJobStatus"],
     "client/sb-messages-view.ts": ["MessagesReads", "listenerPollMs", "serviceNames"],
     "client/known.ts": ["Known", "KnownState", "loaded"],
@@ -815,7 +815,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "Settings",
       "sameProjectAllowed",
     ],
-    "client/hosts.ts": ["inTime", "resourcesOf"],
+    "client/hosts.ts": ["ANSWER_MS", "inTime", "resourcesOf"],
   },
   screens: {
     "@getpaseo/plugin": ["PluginTheme"],
@@ -1315,7 +1315,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/remove-row.tsx": ["RemoveDialog", "RemoveRow"],
     "client/removed-projects.ts": ["goneProjects", "removedProjectsView"],
     "client/resources-picture.tsx": ["ResourcesPicture"],
-    "client/resources-read.ts": ["useResources"],
+    "client/resources-read.ts": ["useHostsTried", "useResources"],
     "client/resources-texts.ts": ["RESOURCES_TEXTS"],
     "client/resources-view.ts": [
       "ALL_HOSTS",

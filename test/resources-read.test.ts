@@ -1,15 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { ANSWER_MS } from "../client/hosts";
 import { oldestRead, readFailed } from "../client/read-again";
-import { hostQuery, hostRead } from "../client/resources-read";
-import { firstRead, hostLine, type ShownHost } from "../client/resources-view";
+import { hostQuery, hostRead, hostsTried, type Tries } from "../client/resources-read";
+import { type AppHost, firstRead, hostLine, hostsView, type ShownHost } from "../client/resources-view";
 import type { Resources } from "../shared/resources";
 import { until } from "./harness";
 
 /*
  * How the Resources screen asks a host again and again (invariant B50), with the query library itself: what stands there
- * while a host is silent, away and back. Each read is begun by hand, as the interval would.
+ * while a host is silent, away and back. Each read is begun by hand, as the interval would. Then what it says of a host
+ * the app tries to reach, with a time given by hand (`hostsTried`).
  */
 
 const numbers = (at: number): Resources => ({
@@ -93,4 +95,92 @@ test("B50: a host the app lost is asked nothing and holds no numbers that would 
     back.after.read.answers.map(({ at }) => at),
     [1_000, 3_000, 60_000],
   );
+});
+
+/**
+ * What the screen says of a host whose state the app gives at these times (in seconds), and in how many ms it looks again
+ * by itself. Nothing but the tries goes from one look to the next, as when the screen was closed in between.
+ */
+function looks(steps: readonly (readonly [at: number, status: AppHost["status"]])[]) {
+  let tries: Tries = new Map();
+  return steps.map(([at, status]) => {
+    const known = [{ serverId: "srv-2", label: "server-b", status }];
+    const tried = hostsTried(known, tries, 1_000_000 + Math.round(at * 1_000));
+    tries = tried.tries;
+    const { link } = hostsView(tried.hosts, { id: "srv-1", label: "server-a" }, "srv-2").shown[0]!;
+    return [link, tried.left];
+  });
+}
+
+test("B50: a host the app can't reach is being connected with only in its first try, for at most 10 seconds, and then not connected until it is", () => {
+  assert.equal(ANSWER_MS, 10_000);
+  // Each try fails and the next begins, without end.
+  assert.deepEqual(
+    looks([
+      [0, "connecting"],
+      [3, "error"],
+      [4, "connecting"],
+      [5, "offline"],
+      [6, "connecting"],
+      [3_600, "connecting"],
+      [3_601, "online"],
+    ]),
+    [["coming", 10_000], ...Array.from({ length: 5 }, () => ["off", null]), ["on", null]],
+  );
+  // No try ever ends; the screen looks again when its time is up, and also after it was closed for long.
+  const endless = [0, 4, 9.999, 10, 11, 3_600].map((at) => [at, "connecting"] as const);
+  const waited = [
+    ["coming", 10_000],
+    ["coming", 6_000],
+    ["coming", 1],
+    ["off", null],
+    ["off", null],
+    ["off", null],
+  ];
+  assert.deepEqual(looks(endless), waited);
+  assert.deepEqual(looks([endless[1]!, endless[5]!]), [waited[0], waited[3]]);
+  // The device's clock set back gives it no new time.
+  assert.deepEqual(
+    looks([
+      [100, "connecting"],
+      [50, "connecting"],
+      [101, "connecting"],
+    ]),
+    [waited[0], waited[3], waited[3]],
+  );
+});
+
+test("B50: a host the app was connected with is given one try of 10 seconds again when it is lost", () => {
+  assert.deepEqual(
+    looks([
+      [0, "error"],
+      [1, "online"],
+      [60, "connecting"],
+      [69, "connecting"],
+      [70, "connecting"],
+      [71, "online"],
+      [80, "error"],
+      [81, "connecting"],
+    ]),
+    [
+      ["off", null],
+      ["on", null],
+      ["coming", 10_000],
+      ["coming", 1_000],
+      ["off", null],
+      ["on", null],
+      ["off", null],
+      ["off", null],
+    ],
+  );
+});
+
+test("B50: each host has a time of its own, the screen looks again at the first that is up, and one taken out of the app is forgotten", () => {
+  const host = (serverId: string) => ({ serverId, label: serverId, status: "connecting" }) as const;
+  const first = hostsTried([host("a")], new Map(), 1_000);
+  const both = hostsTried([host("a"), host("b")], first.tries, 5_000);
+  assert.equal(both.left, 6_000);
+  const later = hostsTried([host("a"), host("b")], both.tries, 11_000);
+  assert.deepEqual([later.hosts.map(({ status }) => status), later.left], [["offline", "connecting"], 4_000]);
+  assert.deepEqual([...hostsTried([host("b")], later.tries, 12_000).tries.keys()], ["b"]);
 });

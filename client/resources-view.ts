@@ -169,7 +169,7 @@ function timesOf(answers: readonly Resources[]): Times | null {
 }
 
 /** A host as the app has it: one it knows, connected or not (`useHosts`). */
-interface AppHost {
+export interface AppHost {
   serverId: string;
   label: string;
   status: "idle" | "connecting" | "online" | "offline" | "error";
