@@ -506,18 +506,29 @@ test("B43: an archive that lacks something says so with its name, what is not in
   );
 });
 
-/** The Files screen itself over the project folder with `src` and `old`; a change waits until the test answers it. */
-function filesScreen() {
-  const waiting: Record<"change" | "changeEach", Array<(answer: object) => void>> = { change: [], changeEach: [] };
-  const wait = (which: keyof typeof waiting) => () => new Promise<object>((go) => waiting[which].push(go));
+/**
+ * The Files screen itself over folders that each hold `src`, `old` and the files `more`; a call that changes, reads or
+ * writes waits until the test answers it.
+ */
+function filesScreen(...more: string[]) {
+  const waiting: Record<"change" | "changeEach" | "read" | "write", Array<(answer: object) => void>> = {
+    ...{ change: [], changeEach: [], read: [], write: [] },
+  };
+  const asked: Array<{ path: string[]; into?: string[] }> = [];
+  const wait = (which: keyof typeof waiting) => (request: { path: string[] }) => {
+    asked.push(request);
+    return new Promise<object>((go) => waiting[which].push(go));
+  };
+  const picks: Array<(files: readonly PickedFile[]) => void> = [];
   const reads = {
     places: { ok: true, places: [{ place: "project", folder: "/projects/web-shop" }] },
-    folder: { ok: true, entries: [file("src", { kind: "folder" }), file("old")], more: 0, unnamable: 0, kept: 0 },
+    folder: listing([file("src", { kind: "folder" }), file("old"), ...more.map((name) => file(name))]).value,
   };
-  const calls = { ...view, ...transfer, known, change: wait("change"), changeEach: wait("changeEach") };
+  const pickFiles = () => new Promise<readonly PickedFile[]>((go) => picks.push(go));
+  const calls = { ...view, ...transfer, pickFiles, known, change: wait("change"), changeEach: wait("changeEach") };
   const draw = mounted<[object], Drawn>("client/box-files-screen.tsx", "Files", {
     ...calls,
-    ...{ filePlacesRpc: null, fileListRpc: null, fileReadRpc: null, fileWriteRpc: null },
+    ...{ filePlacesRpc: null, fileListRpc: null, fileReadRpc: wait("read"), fileWriteRpc: wait("write") },
     ...{ fileChangeRpc: calls.change, fileEntriesRpc: calls.changeEach, useRpc: (call: unknown) => call },
     ...{ BOX_FILES_KEY: "files", FILES_KEYS: [], SPACE: {}, readAgainHead: () => null, useReadAgain: () => null },
     ...{ boxPlacesKey: () => "places", boxFolderKey: () => "folder", useNav: () => ({}) },
@@ -535,6 +546,10 @@ function filesScreen() {
   const dialog = <Props>(tag: string) => drawnIn(shows(), tag)[0]!.props as Props;
   return {
     rows,
+    row,
+    /** The path of the box the last such call named, and where it moves to. */
+    askedAt: () => asked.at(-1)!.path,
+    askedInto: () => asked.at(-1)!.into,
     go: (title: string) => row(title).go!(),
     /** What each row tells, by its title. */
     told: () =>
@@ -563,6 +578,13 @@ function filesScreen() {
         .tick!.onToggle();
       press("1 selected", label);
     },
+    /** *Upload* in the folder shown, and the files the reader picks for it once `pick` is called. */
+    upload() {
+      row("This folder").action!.onPress!();
+      return { pick: async (...files: PickedFile[]) => (picks.shift()!(files), await turn()) };
+    },
+    dialog,
+    press,
     removeMarked: () => dialog<{ remove(): void }>("RemoveModal").remove(),
     moveHere: () => row("Move “src”").action!.onPress!(),
     /** *Rename…* of `title`'s row to `to`, its dialog closed by Cancel while it goes on. */
@@ -711,6 +733,170 @@ test("B43: what is on its way to another folder has its new name there once it i
   screen.rename("old", "new");
   await screen.answer("change", { ok: true });
   assert.deepEqual([carried().title, carried().line?.text], ["Move “new”", FILES_TEXTS.carriedTo.open]);
+});
+
+/** The Files screen in the folder `src` of the project folder. */
+function filesInSrc(...more: string[]) {
+  const screen = filesScreen(...more);
+  screen.go("Project folder");
+  screen.go("src");
+  return { ...screen, lineOf: (title: string) => screen.rows().find((row) => row.title === title)?.line };
+}
+
+test("B43: a rename that ends while entries are deleted leads how that goes on, what becomes of it and its next request to the new name", async () => {
+  const stayed: EachEnded["stayed"] = [{ name: "old", why: "denied" }];
+  const denied = eachText("remove", [{ name: "old" }], { did: 1, stayed, early: null }).text;
+  const busy = { word: FILES_TEXTS.deleting, dot: "busy" };
+
+  // Pressed in an entry's row, how it goes on stays in that row, and so does what became of it.
+  const inRow = filesInSrc();
+  inRow.rename("This folder", "lib");
+  inRow.remove("old");
+  await inRow.answer("change", { ok: true });
+  assert.deepEqual(inRow.lineOf("old"), { state: busy, text: null });
+  await inRow.answer("changeEach", { ok: true, did: 1, stayed });
+  assert.deepEqual(inRow.told(), [["old", denied]]);
+
+  // What is gone is told in the folder it was in, by its new name; the next request names it so, too.
+  const several = filesInSrc();
+  several.rename("This folder", "lib");
+  several.press("This folder", "Select");
+  several.press(FILES_TEXTS.marked(0), FILES_TEXTS.selectAll);
+  several.press("2 selected", "Delete…");
+  several.removeMarked();
+  assert.deepEqual(several.askedAt(), ["src"]);
+  await several.answer("change", { ok: true });
+  await several.answer("changeEach", { ok: true, did: 1, stayed: [] });
+  assert.deepEqual(several.askedAt(), ["lib"]);
+  await several.answer("changeEach", { ok: true, did: 1, stayed: [] });
+  const both = eachText("remove", [{ name: "src" }, { name: "old" }], { did: 2, stayed: [], early: null }).text;
+  assert.deepEqual(several.told(), [["This folder", both]]);
+
+  // The folder shown goes, in one that got a new name meanwhile: the screen goes up to that one.
+  const up = filesInSrc();
+  up.rename("This folder", "lib");
+  up.go("src");
+  up.remove("This folder");
+  await up.answer("change", { ok: true });
+  await up.answer("changeEach", { ok: true, did: 1, stayed: [] });
+  assert.equal(up.lineOf("This folder")?.text, "Project folder / lib");
+  const gone = eachText("remove", [{ name: "src" }], { did: 1, stayed: [], early: null }).text;
+  assert.deepEqual(up.told(), [["This folder", gone]]);
+});
+
+test("B43: a rename that ends while files are moved, uploaded or downloaded leads the next request to the new name", async () => {
+  const twoMarked = (screen: ReturnType<typeof filesInSrc>, label: string) => {
+    screen.press("This folder", "Select");
+    for (const name of ["old", "log"]) screen.row(name).tick!.onToggle();
+    screen.press("2 selected", label);
+  };
+  // Once out of the renamed folder, and once into it.
+  for (const way of ["out", "in"]) {
+    const screen = filesInSrc("log");
+    if (way === "in") screen.go("Up to Project folder");
+    twoMarked(screen, "Move");
+    if (way === "in") screen.go("src");
+    screen.rename("This folder", "lib");
+    if (way === "out") screen.go("Up to Project folder");
+    screen.row("Move 2 entries").action!.onPress!();
+    await screen.answer("change", { ok: true });
+    await screen.answer("changeEach", { ok: true, did: 1, stayed: [] });
+    assert.deepEqual([screen.askedAt(), screen.askedInto()], way === "out" ? [["lib"], []] : [[], ["lib"]]);
+  }
+  // What was told of a moved folder is told no more, also in a folder that got a new name meanwhile.
+  const told = filesInSrc();
+  told.go("src");
+  told.pack("a.tar.gz");
+  told.go("Up to src");
+  await told.answer("change", { ok: true, notWhole: [{ why: "socket", names: ["a.sock"], more: 0 }] });
+  assert.equal(told.told().length, 1);
+  told.marked("src", "Move");
+  told.rename("This folder", "lib");
+  told.go("Up to Project folder");
+  told.moveHere();
+  await told.answer("change", { ok: true });
+  await told.answer("changeEach", { ok: true, did: 1, stayed: [] });
+  const moved = eachText("move", [{ name: "src" }], { did: 1, stayed: [], early: null }).text;
+  assert.deepEqual(told.told(), [["This folder", moved]]);
+
+  const uploads = filesInSrc();
+  uploads.rename("This folder", "lib");
+  await uploads.upload().pick(picked("a", some(1)), picked("b", some(1)));
+  assert.deepEqual(uploads.askedAt(), ["src", "a"]);
+  await uploads.answer("change", { ok: true });
+  await uploads.answer("write", { ok: true });
+  assert.deepEqual(uploads.askedAt(), ["lib", "b"]);
+  const downloads = filesInSrc("log");
+  downloads.rename("This folder", "lib");
+  twoMarked(downloads, FILES_TEXTS.download);
+  assert.deepEqual(downloads.askedAt(), ["src", "old"]);
+  await downloads.answer("change", { ok: true });
+  await downloads.answer("read", { ok: false, why: "gone" });
+  assert.deepEqual(downloads.askedAt(), ["lib", "log"]);
+  // How a download goes on stays in its file's row.
+  const large = filesInSrc();
+  large.rename("This folder", "lib");
+  large.press("old", FILES_TEXTS.download);
+  await large.answer("change", { ok: true });
+  const part = toBase64(new Uint8Array(FILE_PART_BYTES));
+  await large.answer("read", { ok: true, size: 2 * FILE_PART_BYTES, stamp: "1", data: part });
+  const half = { state: { word: FILES_TEXTS.downloading, dot: "busy" }, text: FILES_TEXTS.progress(50) };
+  assert.deepEqual(large.lineOf("old"), half);
+});
+
+test("B43: a rename that ends while a dialog is open or another rename runs gives what they are about its new name", async () => {
+  // Two renames, the outer one's answer first.
+  const two = filesInSrc();
+  two.go("src");
+  two.rename("This folder", "in");
+  two.go("Up to src");
+  two.rename("This folder", "lib");
+  two.go("src");
+  await two.answer("change", { ok: true }, 1);
+  assert.equal(two.lineOf("This folder")?.text, "Project folder / lib / src");
+  await two.answer("change", { ok: true });
+  assert.equal(two.lineOf("This folder")?.text, "Project folder / lib / in");
+
+  // A dialog that is open, and the browser's own to pick files.
+  const open = filesInSrc();
+  open.rename("This folder", "lib");
+  open.press("old", "Delete…");
+  await open.answer("change", { ok: true });
+  open.removeMarked();
+  assert.deepEqual(open.askedAt(), ["lib"]);
+  await open.answer("changeEach", { ok: true, did: 1, stayed: [{ name: "old", why: "denied" }] });
+  type Name = { send(name: string): Promise<unknown>; close(): void };
+  for (const [to, title, label] of [
+    ["docs", "This folder", "New Folder…"],
+    ["app", "old", "Rename…"],
+    ["bin", "2 selected", "Compress…"],
+  ] as const) {
+    open.rename("This folder", to);
+    if (label === "Compress…") {
+      open.press("This folder", "Select");
+      open.press(FILES_TEXTS.marked(0), FILES_TEXTS.selectAll);
+    }
+    open.press(title, label);
+    await open.answer("change", { ok: true });
+    void open.dialog<Name>("NameModal").send("a");
+    assert.equal(open.askedAt()[0], to, label);
+    open.dialog<Name>("NameModal").close();
+    await open.answer("change", { ok: false, why: "exists" });
+  }
+  open.row("2 selected").action!.onPress!();
+  const picking = filesInSrc();
+  const files = picking.upload();
+  picking.rename("This folder", "lib");
+  await picking.answer("change", { ok: true });
+  await files.pick(picked("a", some(1)));
+  assert.deepEqual(picking.askedAt(), ["lib", "a"]);
+  const { pick } = open.upload();
+  open.rename("This folder", "web");
+  await open.answer("change", { ok: true });
+  await pick(picked("old", some(1)));
+  open.dialog<{ replace(): void }>("ReplaceModal").replace();
+  await turn();
+  assert.equal(open.askedAt()[0], "web");
 });
 
 test("B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it", () => {

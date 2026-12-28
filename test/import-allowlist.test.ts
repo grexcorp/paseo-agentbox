@@ -932,6 +932,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/box-files-transfer.ts": [
       "DOWNLOADS_MAX",
       "EachEnded",
+      "Going",
       "Marked",
       "PickedFile",
       "TransferCalls",
