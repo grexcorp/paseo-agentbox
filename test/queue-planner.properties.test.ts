@@ -391,6 +391,8 @@ test("Q16 to Q22 over random presses, chats, room, unknown answers, writes that 
           }
           case "press":
             await on.quiet();
+            // Never in the very moment of what came before: a state is known by when it began.
+            on.process.advance(1);
             on.fates.push(...event.fates);
             on.on.fates.push(...event.disk);
             // Also in the middle of a look.
