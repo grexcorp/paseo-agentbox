@@ -299,11 +299,11 @@ export class BoxCommand {
 
   /**
    * The repository `folder` lies in, by its common Git folder, for the app's background fetch (server/app-git.ts), or
-   * null when Git finds none or it has no remote `origin`. Git as in `gitGlobal`: in box mode the git wrapper, so
+   * null when Git finds none or it has no remote `remote`. Git as in `gitGlobal`: in box mode the git wrapper, so
    * nothing the repository's configuration names runs. It runs in `folder`, as the wrapper goes by the folder and by no
    * `-C`. Never throws.
    */
-  async repoWithOrigin(folder: string): Promise<string | null> {
+  async repoWithRemote(folder: string, remote: string): Promise<string | null> {
     const limits: RunLimits = {
       timeoutMs: GIT_TIMEOUT_MS,
       maxBytes: GIT_OUTPUT_BYTES,
@@ -317,7 +317,7 @@ export class BoxCommand {
       const text = result.ok && result.code === 0 ? result.stdout.trim() : "";
       return text === "" ? null : text;
     };
-    if ((await read("config", "--get", "remote.origin.url")) === null) return null;
+    if ((await read("config", "--get", `remote.${remote}.url`)) === null) return null;
     return read("rev-parse", "--path-format=absolute", "--git-common-dir");
   }
 
