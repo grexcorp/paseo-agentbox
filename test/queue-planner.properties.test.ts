@@ -47,6 +47,7 @@ const LACKS = {
   setup: ({ world }) => (world.setup = [closes()]),
   setupLate: ({ world }) => (world.setup = [closes(true)]),
   projectGone: ({ host }) => host.projects.clear(),
+  projectsUnread: ({ host }) => (host.fail["projects.list"] = true),
 } satisfies Record<string, (on: Stage) => unknown>;
 type Lack = keyof typeof LACKS;
 
@@ -222,6 +223,34 @@ test("Q16 to Q22 over random presses, chats, room, unknown answers, writes that 
         startAllowed(on, id, asked, story);
         asked.add(id);
       });
+      /** The pushes that told something once more; checked after the event, as the plugin catches what a push throws. */
+      const twice: string[] = [];
+      /** What was told of each entry, with the state it was in: that goes only once a state. */
+      const toldOf = new Set<string>();
+      /** The processes that told that the queue stands still, since something may have ended that or begun it anew. */
+      const stopTold = new Set<number>();
+      const mayEnd = (event: Event): boolean =>
+        event.is === "room" ||
+        event.is === "settings" ||
+        event.is === "lets go" ||
+        ("fates" in event && (event.fates.some((f) => f !== "comes") || event.disk.some((f) => f !== "lands")));
+      const news = (key: string) => !toldOf.has(key) && toldOf.add(key);
+      on.onPush((title, process) => {
+        const { entries } = on.queue();
+        const count = /interrupted (\d+) entr/.exec(title)?.[1];
+        const number = /entry (\d+)/.exec(title)?.[1];
+        if (count !== undefined) {
+          const told = entries.filter(
+            (e) => e.state === "needsYou" && e.why === "interrupted" && e.told.includes("now"),
+          );
+          const fresh = told.filter((e) => news(`interrupted ${e.number} ${e.since}`)).length;
+          if (fresh !== Number(count)) twice.push(`${title}, of which ${fresh} are news`);
+        } else if (number !== undefined) {
+          const entry = entries.find((e) => e.number === Number(number));
+          if (!news(`${title} ${entry?.state} ${entry?.since}`)) twice.push(title);
+        } else if (stopTold.has(process)) twice.push(title);
+        else stopTold.add(process);
+      });
       const pick = <T>(of: readonly T[], n: number): T | undefined => of[n % (of.length || 1)];
       const chats = () =>
         (on.on.text() === null ? [] : on.queue().entries).flatMap((e) => {
@@ -239,10 +268,8 @@ test("Q16 to Q22 over random presses, chats, room, unknown answers, writes that 
           assert.ok(tasksOf(on, title) <= 1, `one task of ${title}: ${story()}`);
         }
         assert.equal(host.agents.size + deleted.size >= asked.size - on.creates.length, true);
-        const once = on.pushes.filter((title) => /entry \d/.test(title) && !/interrupted/.test(title));
-        const again = once.filter((title, i) => once.indexOf(title) !== i);
-        // The same entry may stand in the way once more after it was tried again.
-        assert.ok(again.every((title) => /stopped at entry/.test(title) || /waited/.test(title)));
+        assert.deepEqual(twice, [], `told twice: ${story()}`);
+        if (on.on.text() !== null && on.queue().entries.length === 0) stopTold.clear();
         assert.ok(
           on.logs.every((line) => !/Build t|"t\d/.test(line)),
           `no title, no text: ${on.logs.join("\n")}`,
@@ -321,10 +348,12 @@ test("Q16 to Q22 over random presses, chats, room, unknown answers, writes that 
 
       const roomAgain = () => {
         Object.assign(world, stage().world);
+        host.fail["projects.list"] = false;
         host.projects.set("prj_1", { projectId: "prj_1", name: "Alpha", rootPath: "/srv/project-a" });
       };
 
       for (const event of events) {
+        if (mayEnd(event)) stopTold.clear();
         switch (event.is) {
           case "time":
             await on.quiet();
@@ -395,6 +424,7 @@ test("Q16 to Q22 over random presses, chats, room, unknown answers, writes that 
       // Nothing goes wrong any more: the owner does what each entry asks of him, and nothing else is needed.
       await on.quiet();
       roomAgain();
+      stopTold.clear();
       host.agents.delete("by-hand");
       await on.letsGo();
       await on.set({ ...ON, chats: 3 });

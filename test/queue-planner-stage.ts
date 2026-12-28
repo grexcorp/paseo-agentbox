@@ -102,12 +102,16 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
   /** The calls of Paseo and the plugin's other parts, since a test emptied it. */
   const calls: string[] = [];
   let checked = (_id: string) => {};
+  let told = (_title: string, _process: number) => {};
+  /** How many processes there were so far. */
+  let opened = 0;
 
   function open() {
     const { boxMode = true, own = true } = daemon;
     const main = manualClock();
     const file = manualClock();
     const began = wall;
+    const nth = ++opened;
     let gone = false;
     let cut = () => {};
     /** The calls without an answer yet, by when their time is up. */
@@ -175,6 +179,7 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
         notify: (input) =>
           wired("notify", async () => {
             pushes.push(input.title);
+            told(input.title, nth);
             logs.push(JSON.stringify(input));
             return undefined;
           }),
@@ -312,6 +317,8 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
     },
     /** Called at each creation of a chat, with its ID. */
     onCreate: (check: (id: string) => void) => (checked = check),
+    /** Called at each push, with its title and which process sends it. */
+    onPush: (check: (title: string, process: number) => void) => (told = check),
     /** The wall clock, in ms. */
     now: () => running.now(),
     /** The wall clock jumps by `ms`, as nothing waits for it: for what lasts hours. */
