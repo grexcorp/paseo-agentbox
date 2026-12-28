@@ -7,8 +7,10 @@ What the [queue of tasks](queue.md) asks before each start, beside itself.
 In `test/queue-room.test.ts`; nothing of the plugin uses it yet.
 Each question has three answers: room, none with its reason, unknown with why.
 Whatever fails, comes late or makes no sense is unknown, which starts nothing (Q5).
-Asking moves, starts and tells nothing; a check of an account made for it is kept as every check is, and a list of boxes
-or numbers that can't be read are logged as at any other read of them.
+Asking itself moves, starts and tells nothing.
+A check of an account made for it counts like any other: it is kept, and an agent that waited for that account goes on by
+it (C17).
+A list of boxes or numbers that can't be read are logged as at any other read.
 Each question ends within `ROOM_LIMITS.answerMs`, and one without an answer leaves the others theirs.
 
 Not covered: a chat whose turn is over while a subagent of it runs on counts as resting, as Paseo's list doesn't say so.
@@ -52,10 +54,10 @@ that says so, and one in any other state without numbers is unknown.
 **Test:**
 
 - "Q14: the host has room from the memory asked for on, by its number of now; a number that makes no sense is unknown",
-  "Q14: without a stand-in the host's own number is read, which leaves out what the kernel can take back", "Q14: a box
-  that runs needs the memory asked for free, a small one half of what it may use; one at rest has room", "Q14: a box
-  whose numbers are not known is unknown, with why, never one at rest", "Q13 to Q15: a question that gets no answer is
-  unknown once its time is up, and the others keep theirs" in `test/queue-room.test.ts`
+  "Q14: without a stand-in the host's own number is read", "Q14: a box that runs needs the memory asked for free, a
+  small one half of what it may use; one at rest has room", "Q14: a box whose numbers are not known is unknown, with
+  why, never one at rest", "Q13 to Q15: a question that gets no answer is unknown once its time is up, and the others
+  keep theirs" in `test/queue-room.test.ts`
 
 ### Q15
 

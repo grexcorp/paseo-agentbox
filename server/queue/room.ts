@@ -1,7 +1,8 @@
 // Whether there is room for one more chat: the questions of the rules (`Answers` in `rules.ts`) that are asked outside
 // the queue: the Claude account, the chats at work, the box's memory and the host's.
 //
-// Only asks: nothing is moved, started or told to anyone. Each answer is one of three: room, none with its reason,
+// Only asks: that moves and starts nothing and tells nobody. A check of an account made for it counts like any other, so an
+// agent that waited for that account goes on by it (C17). Each answer is one of three: room, none with its reason,
 // or unknown with why, which is never room (docs/classes/unknown-answered-as-settled.md). Whatever fails, comes late or
 // makes no sense is unknown, and every question ends within `ROOM_LIMITS.answerMs`.
 //

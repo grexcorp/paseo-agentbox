@@ -214,7 +214,7 @@ test("Q14: the host has room from the memory asked for on, by its number of now;
     assert.equal(at(free, all).answer, "unknown", `${free} of ${all}`);
 });
 
-test("Q14: without a stand-in the host's own number is read, which leaves out what the kernel can take back", () => {
+test("Q14: without a stand-in the host's own number is read", () => {
   const real = new QueueRoom({} as RoomDeps);
   assert.notEqual(real.hostMemory({ chats: 1, memoryGb: 0 }).answer, "unknown");
   assert.equal(real.hostMemory({ chats: 1, memoryGb: 1e9 }).answer, "none");
