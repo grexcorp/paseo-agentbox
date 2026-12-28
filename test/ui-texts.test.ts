@@ -828,7 +828,7 @@ test("F16: every pill takes its word from the list: a word outside it, or any st
   const errorsOf = (body: string) => {
     const source = [
       'import type { PluginTheme } from "@getpaseo/plugin";',
-      'import { StatusPill, Tile } from "./visuals";',
+      'import { StatusPill } from "./visuals";',
       'import { RoutePill } from "./route-pill";',
       'import type { RoutePill as Pill } from "./connections-list";',
       'import type { ConnectionState } from "./connection-state";',
@@ -848,7 +848,6 @@ test("F16: every pill takes its word from the list: a word outside it, or any st
     'export const a: Pill = { tone: "muted", word: "Closes starts" };',
     'export const a = <RoutePill pill={{ tone: "muted", word: text }} align="flex-start" theme={theme} />;',
     'export const a: ConnectionState["pill"] = "Setup needed";',
-    'export const a = <Tile theme={theme} lines="paseo" icon="X" title="T" line="L" tone="muted" pill="Waits" hint="H" onPress={() => {}} />;',
   ]) {
     assert.notDeepEqual(errorsOf(wrong), [], wrong);
   }

@@ -120,9 +120,8 @@ import { ROOT, sourcesIn } from "./sources";
 import { connectionsModel } from "../client/connections-model";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { inputs as connectionInputs, ROUTES as CONNECTION_ROUTES, stringsIn, valueOf } from "./connections.fixtures";
-import { connectionsView } from "../client/connections-list";
-import { START } from "../client/connections-state";
-import { mapView } from "../client/connections-map";
+import { FIRST, focusView, type Thing } from "../client/connections-focus";
+import { noticesOf } from "../client/connections-list";
 import { sheetView } from "../client/connections-sheet-view";
 import { listenerStatusText, listenerText } from "../server/switchboard/texts";
 import { listenTarget } from "../server/switchboard/listener";
@@ -1907,7 +1906,11 @@ test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, shee
     const messages = { ...valueOf(CONNECTION_ROUTES.messages), activeIn: values.activeIn };
     const given = connectionInputs({ ...CONNECTION_ROUTES, messages: read(messages), jobStatus: status });
     const model = connectionsModel(given);
-    const opened = new Set(model.projects.map((p) => p.id));
+    const things: Thing[] = [
+      ...model.projects.map((p) => ({ kind: "project" as const, key: p.id })),
+      ...(model.entries ?? []).map((e) => ({ kind: "service" as const, key: e.entry })),
+      ...model.accounts.map((a) => ({ kind: "account" as const, key: a.name })),
+    ];
     const sheet = sheetView({
       projectId: "p-shop",
       projects: given.projects,
@@ -1923,13 +1926,8 @@ test("MT1: no surface speaks of Switchboard: Connections (list, map, pills, shee
       catalog: { state: "reading" },
     });
     const surfaces: [string, unknown][] = [
-      [
-        "list",
-        (["projects", "accounts", "services", "routes"] as const).map((pivot) =>
-          connectionsView(model, { ...START, pivot, opened }),
-        ),
-      ],
-      ["map", mapView(model, null)],
+      ["notices", noticesOf(model)],
+      ["page", things.map((chosen) => focusView(model, { state: "reading" }, { ...FIRST, kind: chosen.kind, chosen }))],
       ["pills", model.routes],
       ["sheet", sheet],
       ["jobStatus", [messagesSwitchView(values, status), rowsOf(values, { status }), wholeJobView(values, status)]],

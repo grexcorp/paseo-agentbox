@@ -370,51 +370,6 @@ export function Button({
 }
 
 /**
- * One of a few tiles of which one is chosen (a big number that chooses how a list is sorted), in the colours of a choice
- * (`selectionColors`): chosen, Paseo's accent as its edge over a light tint of it; unchosen, a card with the tab's
- * edge (`lines`), a step darker while pressed. `layout` places it (its share of the line), never its colours; `children`
- * draws its content in the words' colours it is handed.
- */
-export function SelectTile({
-  chosen,
-  lines,
-  accessibilityLabel,
-  layout,
-  onPress,
-  theme,
-  children,
-}: {
-  chosen: boolean;
-  /** The tab's card lines (L7): its unchosen edge. */
-  lines: CardLines;
-  accessibilityLabel: string;
-  layout: Pick<ViewStyle, "flexGrow" | "flexShrink" | "flexBasis" | "minWidth">;
-  onPress(): void;
-  theme: PluginTheme;
-  children(words: { text: string; quiet: string }): ReactNode;
-}) {
-  const colors = selectionColors("tile", chosen, theme.colors);
-  return (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ selected: chosen }}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        ...layout,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
-        ...cardEdge(theme, lines),
-        ...(chosen ? { borderColor: colors.edge } : null),
-        backgroundColor: pressed && !chosen ? theme.colors.surface2 : colors.fill,
-      })}
-    >
-      {children({ text: colors.text, quiet: colors.quiet })}
-    </Pressable>
-  );
-}
-
-/**
  * A row of a few segments of which one is chosen (Projects, Services or Accounts), drawn as Paseo's segmented control:
  * the chosen one a light pill on the grey track, its word in the text colour, the others quiet (`selectionColors`,
  * `segmentTrack`). Paseo's `SettingsSelect` is the choice wherever a whole settings row fits (the Connections sheet,
@@ -451,7 +406,7 @@ export function Segments<T extends string>({
     >
       {options.map((option) => {
         const on = option === chosen;
-        const colors = selectionColors("segment", on, theme.colors);
+        const colors = selectionColors(on, theme.colors);
         return (
           <Pressable
             key={option}
@@ -578,30 +533,7 @@ export function WordSlot({
   );
 }
 
-/**
- * A box's state: a dot (or a spinner while something is under way) and the word, which carries the
- * state, so colour is never the only signal.
- */
-export function StateLine({
-  word,
-  dot,
-  theme,
-}: {
-  word: string;
-  dot: "on" | "off" | "bad" | "busy";
-  theme: PluginTheme;
-}) {
-  return (
-    <View accessible accessibilityLabel={word} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      <StateDot dot={dot} theme={theme} />
-      <Text style={{ color: stateWordColor(dot, theme.colors), fontSize: typeScale(theme.fontSize).small }}>
-        {word}
-      </Text>
-    </View>
-  );
-}
-
-/** The dot of a box's state, or a spinner while something is under way; `StateLine` writes the word beside it. */
+/** The dot of a box's state, or a spinner while something is under way; whoever draws it writes the word beside it. */
 export function StateDot({ dot, theme }: { dot: "on" | "off" | "bad" | "busy"; theme: PluginTheme }) {
   if (dot === "busy") return <ActivityIndicator size={12} color={mutedTextColor(theme.colors)} />;
   return (
@@ -1134,77 +1066,6 @@ function Details({ theme, children }: { theme: PluginTheme; children: ReactNode 
 }
 
 /**
- * A tab as a card that can be pressed: its icon at the title's line, title, one short line, a status pill where the tab
- * has a state, and a chevron, since pressing it opens the tab. No screen draws it: the Overview is a list (L2).
- */
-export function Tile({
-  theme,
-  lines,
-  icon,
-  title,
-  line,
-  tone,
-  pill,
-  hint,
-  onPress,
-}: {
-  theme: PluginTheme;
-  lines: CardLines;
-  icon: string;
-  title: string;
-  line: string;
-  tone: Tone;
-  pill: PillWord | null;
-  hint: string;
-  onPress(): void;
-}) {
-  // On a phone the pill goes under the line, so the line keeps the width whatever the pill says.
-  const phone = usePhone();
-  const scale = typeScale(theme.fontSize);
-  const iconSize = scale.px(20);
-  const pillShown = pill === null ? null : <StatusPill tone={tone} label={pill} theme={theme} />;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={pill === null ? `${title}. ${line}` : `${title}: ${pill}. ${line}`}
-      accessibilityHint={hint}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        padding: ROW_PADDING,
-        ...cardEdge(theme, lines),
-        backgroundColor: pressed ? theme.colors.surface2 : theme.colors.surface1,
-      })}
-    >
-      {/* At the title's line, not in the middle of the card (F11). */}
-      <View style={{ alignSelf: "flex-start", marginTop: Math.max(0, (scale.baseLine - iconSize) / 2) }}>
-        <Icon name={icon} size={iconSize} color={theme.colors.foreground} />
-      </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text
-          style={{
-            color: theme.colors.foreground,
-            fontSize: scale.base,
-            lineHeight: scale.baseLine,
-            fontWeight: WEIGHTS.semibold,
-          }}
-        >
-          {title}
-        </Text>
-        <Text style={{ color: mutedTextColor(theme.colors), fontSize: scale.small, lineHeight: scale.smallLine }}>
-          {line}
-        </Text>
-        {phone && pillShown !== null ? <View style={{ flexDirection: "row", marginTop: 6 }}>{pillShown}</View> : null}
-      </View>
-      {phone ? null : pillShown}
-      <Icon name="ChevronRight" size={scale.base} color={mutedTextColor(theme.colors)} />
-    </Pressable>
-  );
-}
-
-/**
  * A limit as a row: its name, a bar filled to the share used, and a line under it (reset, how
  * long it lasts). The percent and the line say it in words, so the bar is never the only signal.
  */
@@ -1279,109 +1140,6 @@ export function CoverageBand({
       <View style={{ flex: on, backgroundColor: theme.colors.accent }} />
       <View style={{ flex: out, backgroundColor: theme.colors.statusWarning }} />
       <View style={{ flex: Math.max(segments.length - on - out, 0) }} />
-    </View>
-  );
-}
-
-/**
- * A section of a settings page whose rows can be folded away, like a folder: a chevron, the title
- * and a count, drawn like Paseo's section headings (muted, small, the same margins). Pressing the
- * heading folds or opens it; the count shows either way. With `soft`, the rows open and close softly. A `lead` (an
- * account's mark) stands before the title and a `note` after the count, both part of the pressed heading.
- */
-export function FoldingSection({
-  title,
-  count,
-  collapsed,
-  label,
-  onToggle,
-  soft = false,
-  lead,
-  note,
-  theme,
-  children,
-}: {
-  title: string;
-  /** Before the title, such as an account's mark. */
-  lead?: ReactNode;
-  /** After the count, in quiet text, such as that the account is the active one. */
-  note?: string | null;
-  count: number;
-  collapsed: boolean;
-  /** Read out for the heading, such as the title with the count. */
-  label: string;
-  onToggle(): void;
-  /** Opens and closes softly (the sections of Connections' list); else at once. */
-  soft?: boolean;
-  theme: PluginTheme;
-  children: ReactNode;
-}) {
-  const quiet = strongerColors(theme.colors).quietText;
-  const scale = typeScale(theme.fontSize);
-  const sizing = useControlSizing();
-  // What a finger hits is higher than the heading, which is as high as its count (`CountPill`); that room takes none in
-  // the layout, and where it reaches over the edge of the card below, the heading is hit, not the card.
-  const room = Math.max(0, (TARGET[sizing] - scale.px(16)) / 2);
-  return (
-    <View style={{ marginBottom: 24 }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ expanded: !collapsed }}
-        onPress={onToggle}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 6,
-          alignSelf: "flex-start",
-          paddingVertical: room,
-          marginTop: -room,
-          marginBottom: 12 - room,
-          marginLeft: 4,
-          zIndex: 1,
-        }}
-      >
-        <Icon name={collapsed ? "ChevronRight" : "ChevronDown"} size={scale.px(14)} color={quiet} />
-        {lead}
-        <Text style={{ color: quiet, fontSize: scale.small, fontWeight: WEIGHTS.semibold }}>{title}</Text>
-        <CountPill count={count} theme={theme} />
-        {note !== undefined && note !== null ? (
-          <Text style={{ color: quiet, fontSize: scale.small }}>{note}</Text>
-        ) : null}
-      </Pressable>
-      <SoftPart open={!collapsed} still={!soft}>
-        <View style={{ gap: 12 }}>{children}</View>
-      </SoftPart>
-    </View>
-  );
-}
-
-/** A group's count as a small pill after its title: a folding section's, the map card's. */
-export function CountPill({
-  count,
-  accessibilityLabel,
-  theme,
-}: {
-  count: number;
-  accessibilityLabel?: string;
-  theme: PluginTheme;
-}) {
-  const scale = typeScale(theme.fontSize);
-  return (
-    <View
-      accessible={accessibilityLabel !== undefined}
-      accessibilityLabel={accessibilityLabel}
-      style={{ borderRadius: 9999, paddingHorizontal: 6, backgroundColor: theme.colors.surface2 }}
-    >
-      <Text
-        style={{
-          color: strongerColors(theme.colors).quietText,
-          fontSize: scale.small,
-          lineHeight: scale.px(16),
-        }}
-      >
-        {count}
-      </Text>
     </View>
   );
 }
@@ -1596,21 +1354,16 @@ export function ProjectName({
   refs,
   theme,
   value = false,
-  title = false,
 }: {
   project: { id: string; name: string };
   refs: ReadonlyMap<string, ProjectRef>;
   theme: PluginTheme;
   value?: boolean;
-  /** The name as a row's title: the base size, semibold, as the Connections tab's rows have it. */
-  title?: boolean;
 }) {
   const scale = typeScale(theme.fontSize);
-  const style = title
-    ? { color: theme.colors.foreground, fontSize: scale.base, lineHeight: scale.baseLine, fontWeight: WEIGHTS.semibold }
-    : value
-      ? { color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine }
-      : { color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine };
+  const style = value
+    ? { color: theme.colors.foreground, fontSize: scale.small, lineHeight: scale.smallLine }
+    : { color: strongerColors(theme.colors).quietText, fontSize: scale.small, lineHeight: scale.smallLine };
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: PROJECT_MARK.gap, flexShrink: 1, minWidth: 0 }}>
       <ProjectMark id={project.id} refs={refs} theme={theme} />

@@ -356,7 +356,7 @@ test("F19: a failed read of the service list says one plain sentence per kind of
   for (const [failure, raw, sentence, button] of cases) {
     const cat = failedCatalog(failure, raw);
     const head = connectionState(cat, null, null, SET_UP);
-    assert.deepEqual([head.pill, head.hint, head.detail], ["Not working", sentence, raw]);
+    assert.deepEqual([head.pill, head.hint], ["Not working", sentence]);
     const status = row(cat, null, null, SET_UP);
     assert.deepEqual([status.line, status.detail], [sentence, raw]);
     assert.deepEqual(status.button, { ...button, disabled: false });
@@ -552,12 +552,12 @@ test("F20: the tab shows the form exactly while the connection test could only f
   assert.equal(asksToConnect(GIT_WRONG), false);
   const unreadable = failedCatalog({ kind: "unavailable", status: 503 }, "Infisical refused GET /x (HTTP 503)");
   const state = connectionState(unreadable, null, null, SET_UP);
-  assert.deepEqual([state.steps, state.retry, state.complete], [false, true, true]);
+  assert.deepEqual([state.steps, state.complete], [false, true]);
   const noPlugin = connectionState(undefined, "Cannot reach the daemon", null, SET_UP);
-  assert.deepEqual([noPlugin.steps, noPlugin.retry, noPlugin.complete], [false, true, true]);
+  assert.deepEqual([noPlugin.steps, noPlugin.complete], [false, true]);
   for (const cat of [CONNECTED, undefined]) {
     const fine = connectionState(cat, null, null, SET_UP);
-    assert.deepEqual([fine.steps, fine.retry], [false, false]);
+    assert.deepEqual([fine.steps], [false]);
   }
   for (const failed of [null, "Cannot reach the daemon"])
     assert.equal(connectionState(CONNECTED, failed, null, { ...SET_UP, projectId: "" }).complete, false, `${failed}`);
