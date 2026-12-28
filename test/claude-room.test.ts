@@ -150,6 +150,23 @@ test("C17: an answer without the numbers of both limits is unknown, never room",
   assert.equal((await full.room()).answer, "none", "a limit it does name counts");
 });
 
+test("C17: a model no check can be made with is unknown, never room; the general check's own needs no second one", async () => {
+  for (const model of ["opus", "gpt-5", `claude-${"x".repeat(200)}`]) {
+    const { room } = stage();
+    assert.deepEqual(await room(model), { answer: "unknown", account: "a", why: "modelNotChecked" }, model);
+  }
+  assert.equal(
+    (await stage({}, { a: "refuses" }).room("opus")).answer,
+    "none",
+    "a limit of the account counts for all",
+  );
+  for (const model of [PROBE_MODEL, `${PROBE_MODEL}[1m]`]) {
+    const { room, asked } = stage();
+    assert.deepEqual(await room(model), { answer: "room", account: "a" }, model);
+    assert.deepEqual(asked, ["a"]);
+  }
+});
+
 test("C17: without the settings, an account or a gateway address it is unknown, and says which", async () => {
   assert.deepEqual(await stage({ gatewayUrl: "" }).room(), { answer: "unknown", why: "noGateway" });
   assert.deepEqual(await stage({ activeAccount: "" }).room(), { answer: "unknown", why: "noAccount" });

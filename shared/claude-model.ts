@@ -390,6 +390,13 @@ function withoutBracketSuffix(name: string): string {
   return open === -1 ? name : name.slice(0, open);
 }
 
+/** The Claude model id in a model name of Paseo, or null: an alias such as `opus`, another provider's, one too long. */
+export function modelIdOf(name: string): string | null {
+  if (name.length > MODEL_TEXT_MAX) return null;
+  const model = withoutBracketSuffix(name);
+  return MODEL_ID.test(model) ? model : null;
+}
+
 /**
  * The model to check an agent's account with, from Paseo's snapshot of the agent: the model it
  * runs with, else the one it was set to. Null when that is no model id (an alias such as `opus`,
@@ -401,9 +408,8 @@ export function modelOfAgent(agent: {
   runtimeInfo?: { model?: string | null } | null;
 }): string | null {
   for (const raw of [agent.runtimeInfo?.model, agent.model]) {
-    if (!raw || raw.length > MODEL_TEXT_MAX) continue;
-    const model = withoutBracketSuffix(raw);
-    if (model && MODEL_ID.test(model)) return model === PROBE_MODEL ? null : model;
+    const model = modelIdOf(raw ?? "");
+    if (model !== null) return model === PROBE_MODEL ? null : model;
   }
   return null;
 }
