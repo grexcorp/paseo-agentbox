@@ -192,8 +192,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `credentials/fingerprint` (mode 600): a SHA-256 hash of the stored pair, so a pair whose save was cut off
   between the two files is refused rather than used, and the address of the Infisical it was entered for, the only one it
   is sent to ([Security](security.md#client-id-and-secret)).
-- What a save of these three left beside them when the daemon ended in the middle is deleted after the next start, at
-  the latest when it is 10 minutes old.
+- What a save of these three left beside them when the daemon ended in the middle is deleted after the next start, once
+  it is 10 minutes old.
 - `proxy-ca.pem` and `proxy-ca.json`: the CA fetched from the proxy and its fingerprint.
 - `box-proxy-ca.pem`: the certificates of the CA file set by hand, as built-in boxes outside box mode mount them.
 - `box-image/Containerfile`: the box image's Containerfile, written by a build in built-in mode
@@ -275,7 +275,9 @@ as *Client ID file* and *Client secret file* under *More settings* of the form (
 *Credentials*). Each file holds only its value, as Infisical shows it. While these paths are set, the form asks for no client ID and secret; once connected, *Replace* in the same
 row stores new ones in their place, and your files stay in use until the settings name those. When the settings can't be
 written, the new pair is deleted again. One that a closed app or a restart left there stays: the *Credentials* row says it
-isn't in use, and *Delete…* there removes it.
+isn't in use, and *Delete…* there removes it. Where the plugin can't know whether a pair is in use, as the settings can't
+be read or one of the two paths can't be followed (such as a folder the daemon user may not open), the pair stays, and the
+row neither calls it unused nor offers to delete it.
 
 If the daemon later runs as another user, it cannot read the old files, and the plugin refuses a folder that
 belongs to another user rather than writing into it. The app cannot fix that: give the folder to the daemon user

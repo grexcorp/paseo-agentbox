@@ -33,7 +33,10 @@ can read ([Files the plugin keeps](reference.md#files-the-plugin-keeps)); the pl
 file requests](#settings-that-name-an-address-or-a-file) can read them). Until then the
 app holds them in the fields and outside its own state, and empties both once the files hold them. In place of
 credential files you manage it empties them once the settings name the new ones; until then yours stay in use, and new
-ones the settings don't get to name are deleted again or shown as not in use.
+ones the settings don't get to name are deleted again or shown as not in use. Where the plugin can't know whether they
+are in use, they stay and are not shown as unused ([Reference](reference.md#files-the-plugin-keeps)).
+Storing that is cut off in the middle can leave a client ID and the hash of the pair without the secret: they log in
+nowhere, so they stay until the next *Store*.
 
 A test logs in at the Infisical URL typed beside the secret, or, for new credentials of a connected host, at the saved
 one, which the row names: check it before you press. Plain `http://` is refused there but for `localhost`.
