@@ -24,6 +24,9 @@ never that of a missing image or an incomplete setup; it closes starts all the s
 An own Containerfile that could not be read has one too in the box list (`CONTAINERFILE_UNREAD`, `server/box-image.ts`),
 so no box is called out of date for it (B28).
 
+A queue file that is there and cannot be read is `unreadable`, never an empty queue (`server/queue/store.ts`, Q1), and
+a question about room that has no answer is `unknown`, which starts nothing (`noRoom` in `server/queue/rules.ts`, Q5).
+
 **Covered by:**
 
 - LW2: "B238: while Podman does not answer in time every start is refused, also after a good check, and hears that Podman
@@ -41,3 +44,4 @@ so no box is called out of date for it (B28).
   document" (`test/sb-messages-view.test.ts`)
 - "Check Again never passes the list from before off as new: it waits for its own read past the 10 s of a tab's read, and
   says so when that gets no answer" (`test/plugin.test.ts`)
+- Q1 and Q5 (`test/queue-store.test.ts`, `test/queue-rules.test.ts`, `test/queue-store.properties.test.ts`)
