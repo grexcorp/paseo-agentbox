@@ -255,19 +255,28 @@ export function createReads(deps: ReadsDeps): ReadsModule {
         }),
 
       async firstTurn(agentId, turnId) {
+        const { timeline } = paseo.agents.ref(agentId);
         let page: TimelinePage;
+        let first: TimelinePage | null = null;
         try {
           page = await paseoCall(time, () =>
-            paseo.agents
-              .ref(agentId)
-              .timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" }),
+            timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" }),
           );
+          // Paseo cuts a page at 200 entries or 512 KiB, also within a turn (`TIMELINE_PAGE_BUDGET`, 0.23.0): then the
+          // chat's first entry says whether the latest turn began it.
+          if (!page.error && page.hasOlder)
+            first = await paseoCall(time, () =>
+              timeline.refetch({ direction: "after", limit: 1, projection: "projected" }),
+            );
         } catch {
           return { kind: "unreadable" };
         }
-        if (page.error) return { kind: "unreadable" };
+        if (page.error || first?.error) return { kind: "unreadable" };
         // Anything before the latest turn means the run has more than one.
-        if (page.hasOlder) return { kind: "more-than-one-turn" };
+        if (first !== null) {
+          const latest = page.entries.at(-1)?.turnId;
+          if (latest === undefined || first.entries[0]?.turnId !== latest) return { kind: "more-than-one-turn" };
+        }
         // A turn other than the event's: the event's turn is gone or another one took its place.
         if (turnId !== null && page.entries.some((e) => e.turnId !== undefined && e.turnId !== turnId)) {
           return { kind: "more-than-one-turn" };
