@@ -13,8 +13,10 @@
 // message instead of running in the daemon.
 // Usage: node apply-patch.mjs [--check | --backup <folder>] <path to @getpaseo/server>
 // Writes nothing unless every anchor of every file fits exactly and each name below (ONLY) stands only where it may;
-// --check only reports. --backup copies each file as it was into <folder> (its path below dist/server kept) before it
-// writes any: box mode's setup (setup.sh) puts them back on the way back.
+// --check only reports. --backup copies each file as it was into <folder> (its path below dist/server kept), and notes
+// the sums of the patched ones in patched.sha256 beside it, before it writes any: box mode's setup (setup.sh) puts them
+// back on the way back, and tells by the sums a Paseo updated since. Each file is replaced in one step, so a cut leaves
+// it as it was or patched.
 // Exit 1 on any misfit.
 // The pieces of Paseo's code in here, quoted or changed, are from @getpaseo/server, Copyright (c) 2025-present Mohamed
 // Boudra, and stay under the Apache License 2.0; source and changes: THIRD_PARTY_NOTICES.
@@ -29,6 +31,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -683,25 +686,38 @@ if (misfit) {
   process.exit(1);
 }
 if (!check) {
+  const onDisk = (path) => {
+    const fd = openSync(path, "r");
+    fsyncSync(fd);
+    closeSync(fd);
+  };
   if (backup !== undefined) {
     // On the disk, and whole, before it has its name, and that before Paseo's own files are written: `off` puts back
-    // what it finds there, and after a cut a file in it could be empty.
-    const onDisk = (path) => {
-      const fd = openSync(path, "r");
-      fsyncSync(fd);
-      closeSync(fd);
-    };
+    // what it finds there, and after a cut a file in it could be empty. The sums before that name, so there is never a
+    // backup without them.
     const whole = `${backup}.new`;
     rmSync(whole, { recursive: true, force: true });
     for (const file of out.keys()) {
       cpSync(join(root, file), join(whole, file));
       onDisk(join(whole, file));
     }
+    const sums = join(dirname(backup), "patched.sha256");
+    const sum = (text) => createHash("sha256").update(text).digest("hex");
+    writeFileSync(sums, [...out].map(([file, text]) => `${sum(text)}  ./${file}\n`).join(""));
+    onDisk(sums);
+    onDisk(dirname(backup));
     renameSync(whole, backup);
     onDisk(dirname(backup));
   }
+  // Whole and on the disk beside the file first, under the name `off` puts it back by (setup.sh, put_paseo_back).
+  const replace = (path, text) => {
+    const whole = `${path}.box-mode-new`;
+    writeFileSync(whole, text, { mode: statSync(path).mode & 0o777 });
+    onDisk(whole);
+    renameSync(whole, path);
+  };
   // The allocator last: its sha256 stands for the whole patch, so it is patched only once every other file is.
   const files = [...out.keys()].filter((file) => file !== ALLOCATOR).concat(ALLOCATOR);
-  for (const file of files) writeFileSync(join(root, file), out.get(file));
+  for (const file of files) replace(join(root, file), out.get(file));
   console.log("patched all files");
 }

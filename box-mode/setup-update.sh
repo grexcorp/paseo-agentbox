@@ -226,7 +226,6 @@ stage_paseo() {
     cat -- "$work/errors" >&2
     paseo_live=$cli paseo_staged=$stage/lib/node_modules/@getpaseo/cli
     staged_server=$paseo_staged/node_modules/@getpaseo/server
-    note_patched "$staged_server" "$work/patch" || no "cannot note the files the patch changed"
     server=$cli/node_modules/@getpaseo/server
   fi
   allocator_allowed "$staged_server" ||

@@ -165,7 +165,8 @@ STAT
 
   # ---------------------------------------------------------------------------------------------------------- off ---
 
-  # The files of Paseo the patch changed, as `on` patched them, in sha256sum's form; only after the patch was written whole.
+  # The files of Paseo as box mode's patch makes them, in sha256sum's form, for `off` to tell a Paseo updated since. There
+  # before patch-backup is, and that before the first file is patched (apply-patch.mjs).
   patched_sums=$state/patched.sha256
   # The boxes there were before box mode, as `on` listed them (`all_boxes`).
   listed=$state/boxes
@@ -402,7 +403,8 @@ STAT
     [ ! -f "$went_aside" ] || while IFS= read -r folder; do [ ! -d "$folder" ] || printf '%s\n' "$folder"; done <"$went_aside"
   }
 
-  # Whether each of Paseo's files is as the patch left it or as it was before it: `off` was cut off while it put them back.
+  # Whether each of Paseo's files is as the patch makes it or as it was before it: `on` was cut off while it patched them,
+  # or `off` while it put them back.
   half_put_back() {
     while read -r sum file; do
       [ "$({ sha256sum <"$server/dist/server/$file"; } 2>/dev/null | cut -d' ' -f1)" = "$sum" ] ||
@@ -1011,14 +1013,7 @@ $2
 
   # Patches the server $1; the files as they were and the sums of the patched ones go into the folder $2.
   patch_server() {
-    "$node" "$here/apply-patch.mjs" --backup "$2/patch-backup" "$1" >/dev/null && note_patched "$1" "$2"
-  }
-
-  # The files as patched, for `off` to tell an update apart. A patch that stopped halfway leaves no sums, and going
-  # back puts them all back.
-  note_patched() {
-    (cd "$2/patch-backup" && find . -type f) | (cd "$1/dist/server" && xargs sha256sum --) >"$2/patched.sha256.new" &&
-      mv -- "$2/patched.sha256.new" "$2/patched.sha256"
+    "$node" "$here/apply-patch.mjs" --backup "$2/patch-backup" "$1" >/dev/null
   }
 
   # Writes what `off` and `update` read; the file that says box mode is set up is there whole or not at all.
