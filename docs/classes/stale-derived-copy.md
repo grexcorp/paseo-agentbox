@@ -31,8 +31,9 @@ A move to another Claude account holds only while the newest check finds the acc
 (`overrideHolds` in `shared/claude-model.ts`).
 The Files screen holds paths of the box (where it stands, what was told of a folder, what is on its way to another, what a
 dialog is about): once an entry is renamed all of them get its new name in one place (`renamed` in
-`client/box-files-screen.tsx`), and an action that began before asks for its paths by the names of now (`sinceNow`
-there) whenever it uses them.
+`client/box-files-screen.tsx`), and an action that began before asks for the folder it works in by its name of now
+(`sinceNow` there) whenever it uses it. An entry of its own list that is renamed meanwhile it still names as before: the
+box then finds it gone, and leaves it as it is.
 
 **Covered by:**
 
