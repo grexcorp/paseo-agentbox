@@ -2,13 +2,17 @@
 // what is still being written ends without it and says at the project's row in Boxes when it failed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keptOn, projectWrite } from "../client/box-kept";
-import { NO_TAB_STATE } from "../client/boxes-view";
+import { keep, keptOn, projectWrite } from "../client/box-kept";
+import { boxesView, dialogShown, NO_TAB_STATE, type RowAct } from "../client/boxes-view";
+import { loaded } from "../client/known";
 import type { ListRow, RowAction } from "../client/list";
 import { CHANGE_ORDER, orderOffered, SET_OWN_ORDER, USE_ORDER_FOR_ALL } from "../client/order-view";
 import { SHEET_PARTS, type SheetPart } from "../client/project-sheet-view";
+import type { BoxWork } from "../client/box-work";
 import type { SheetState } from "../client/project-sheet";
-import { SETTINGS_TEXTS, updateChanged } from "../client/settings-update";
+import { resetOffered, SETTINGS_TEXTS, updateChanged } from "../client/settings-update";
+import { EMPTY_GROUPS } from "../shared/box-groups";
+import { DEFAULT_BOX_SETTINGS } from "../shared/box-settings";
 import { accountOrder, claudeSettingsSchema, setAccountOrder, setProjectAccount } from "../shared/claude-settings";
 import { assignedServices, settingsSchema } from "../shared/settings";
 import { until } from "./harness";
@@ -158,6 +162,75 @@ test("one dialog at a time: while a dialog of the box or the order is open the s
   const [dialog] = drawnIn(one.render(), "OrderDialog");
   (dialog!.props.close as () => void)();
   assert.equal(one.sheet()!.props.open, true);
+});
+
+test("B51: the sheet waits only for a dialog that is drawn: an order whose accounts can't be read any more is dropped, and so for good", () => {
+  const one = sheetOf("host-order");
+  one.open("account");
+  (one.sheet()!.props.order as () => void)();
+  assert.deepEqual([one.sheet()!.props.open, drawnIn(one.render(), "OrderDialog").length], [false, 1]);
+  for (const status of ["invalid", "error"]) {
+    one.documents.status = status;
+    assert.deepEqual([one.sheet()!.props.open, drawnIn(one.render(), "OrderDialog").length], [true, 0], status);
+  }
+  one.documents.status = "ready";
+  assert.deepEqual([one.sheet()!.props.open, drawnIn(one.render(), "OrderDialog").length], [true, 0]);
+});
+
+/** `useBoxWork` as a tab runs it, with the documents a test answers for. */
+function boxWorkOf() {
+  const documents: Record<"groups" | "settings", { status: string; values: object; reset(): Promise<boolean> }> = {
+    groups: { status: "ready", values: EMPTY_GROUPS, reset: async () => true },
+    settings: { status: "ready", values: DEFAULT_BOX_SETTINGS, reset: async () => true },
+  };
+  const reading = { state: "reading" };
+  const none = () => undefined;
+  const work = mounted<[object], BoxWork>("client/box-work.tsx", "useBoxWork", {
+    ...{ NONE_FOLDED: new Set(), EMPTY_GROUPS, boxesView, dialogShown, loaded, resetOffered, keep },
+    ...{ boxActionRpc: {}, boxUpdateRpc: {}, boxImageBuildRpc: {}, boxModeSetupRpc: {}, boxGroupsDefinition: {} },
+    withoutTaken: (refusals: unknown) => refusals,
+    useQueryClient: none,
+    useRpc: none,
+    useToast: none,
+    useNav: none,
+    useSettingsUpdater: none,
+    useBoxList: () => ({ query: { data: null }, answer: reading, last: reading, pending: new Map() }),
+    useBoxKept: keptOn,
+    useSettings: () => documents.groups,
+    useTabProjects: () => ({ projects: [PROJECT], refs: undefined }),
+    useBoxSettings: () => ({ saved: loaded(documents.settings) }),
+  });
+  const now = () => work({ hostId: "host-work", theme: {} });
+  return {
+    documents,
+    press: (act: RowAct) => now().press(act),
+    /** Whether the sheet makes room, and how many dialogs are drawn. */
+    shown: () => {
+      const { asking, dialogs } = now();
+      return [asking, (dialogs as unknown as Drawn).children.length];
+    },
+  };
+}
+
+test("B51: the sheet makes room for a box's dialog only while it is drawn: one whose document can't be read any more is dropped, and so for good", () => {
+  const asks: readonly ["groups" | "settings", RowAct][] = [
+    ["groups", { kind: "move", group: "box:web-shop", title: "Web shop" }],
+    ["settings", { kind: "memory", name: "web-shop", title: "Web shop" }],
+  ];
+  for (const [needs, act] of asks)
+    for (const status of ["error", "invalid"]) {
+      const work = boxWorkOf();
+      assert.deepEqual(work.shown(), [false, 0]);
+      work.press(act);
+      assert.deepEqual(work.shown(), [true, 1], act.kind);
+      // The other document says nothing of it.
+      work.documents[needs === "groups" ? "settings" : "groups"].status = status;
+      assert.deepEqual(work.shown(), [true, 1], act.kind);
+      work.documents[needs].status = status;
+      assert.deepEqual(work.shown(), [false, 0], `${act.kind} ${status}`);
+      work.documents[needs].status = "ready";
+      assert.deepEqual(work.shown(), [false, 0], "it does not come back unasked");
+    }
 });
 
 test("B51: while a part of a project is written every screen has it as being written; saved from anywhere, the row in Boxes no longer says that it wasn't", async () => {

@@ -2647,11 +2647,23 @@ test("G6: saved groups that cannot be read show as no groups with one plain row;
 test("G6: the Clear Groups dialog is dropped once its offer is gone (cleared, read again or written by another app), so it never reopens unasked; other dialogs stay", () => {
   const clear = { kind: "clearGroups" } as const;
   const edit = { kind: "groups" } as const;
-  assert.equal(dialogShown(clear, CLEAR_OFFER), clear);
-  assert.equal(dialogShown(clear, null), null);
-  assert.equal(dialogShown(edit, null), edit);
-  assert.equal(dialogShown(edit, CLEAR_OFFER), edit);
-  assert.equal(dialogShown(null, CLEAR_OFFER), null);
+  const read = { groups: EMPTY_GROUPS, settings: DEFAULT_BOX_SETTINGS };
+  assert.equal(dialogShown(clear, { ...read, clear: CLEAR_OFFER }), clear);
+  assert.equal(dialogShown(clear, { ...read, clear: null }), null);
+  assert.equal(dialogShown(edit, { ...read, clear: null }), edit);
+  assert.equal(dialogShown(edit, { ...read, clear: CLEAR_OFFER }), edit);
+  assert.equal(dialogShown(null, { ...read, clear: CLEAR_OFFER }), null);
+  // One that changes a document goes with it, and only with its own.
+  const gone = { clear: null, groups: null, settings: null };
+  for (const [kind, needs] of [
+    ["move", "groups"],
+    ["groups", "groups"],
+    ["memory", "settings"],
+  ] as const) {
+    assert.equal(dialogShown({ kind }, { ...gone, ...read, [needs]: null }), null, kind);
+    assert.deepEqual(dialogShown({ kind }, { ...gone, [needs]: read[needs] }), { kind });
+  }
+  assert.deepEqual(dialogShown({ kind: "delete" }, gone), { kind: "delete" });
 });
 
 test("G6: saved groups whose read failed (not invalid) show as no groups with one row that offers to read them again, never to clear them", () => {

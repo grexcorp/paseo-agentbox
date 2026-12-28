@@ -141,13 +141,19 @@ export function ProjectSheet({ hostId, sheet, work, lines, theme }: SheetProps) 
     };
 
   const accounts = claude.status === "ready" ? (claude.values ?? null) : null;
+  // Drawn only while the accounts are readable; else it is dropped, so the sheet never waits for a dialog that isn't there.
+  const orderShown = ordering !== null && accounts !== null;
+  const dropped = ordering !== null && !orderShown;
+  useEffect(() => {
+    if (dropped) setOrdering(null);
+  }, [dropped]);
   return (
     <>
       {at !== null && project !== undefined ? (
         // One dialog at a time: while one of the box's is open the sheet waits behind it, its rows as they are.
         <Sheet
           key={project.id}
-          open={!work.asking && ordering === null}
+          open={!work.asking && !orderShown}
           hostId={hostId}
           project={project}
           sheet={sheet}
@@ -162,7 +168,7 @@ export function ProjectSheet({ hostId, sheet, work, lines, theme }: SheetProps) 
           theme={theme}
         />
       ) : null}
-      {ordering !== null && accounts !== null ? (
+      {orderShown ? (
         <OrderDialog
           project={ordering}
           values={accounts}

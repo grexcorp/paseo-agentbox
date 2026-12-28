@@ -118,7 +118,7 @@ export function useBoxWork({ hostId, theme }: { hostId: string; theme: PluginThe
   const setUpBoxMode = useRpc(boxModeSetupRpc);
   /** Whether the groups are being read again, so their row says so until then. */
   const [groupsAgain, setGroupsAgain] = useState(false);
-  const [dialog, setDialog] = useState<BoxDialog>(null);
+  const [asksFor, setDialog] = useState<BoxDialog>(null);
   // The actions sent are the box list's (`useBoxList`), so the Connections tab shows a box as busy alike; what became
   // of them is the app's too (`client/box-kept.ts`), so the Boxes tab says it wherever it was pressed.
   const { query, answer, last, pending } = useBoxList(hostId);
@@ -296,13 +296,13 @@ export function useBoxWork({ hostId, theme }: { hostId: string; theme: PluginThe
     if (!ok) toast.error(BOX_TEXTS.groupsNotSaved);
     return ok;
   };
-  // The Clear dialog is dropped once its offer is gone (`dialogShown`): cleared, read again, or written by another app;
-  // also after it unmounted during its own reset, so it never reopens unasked. Each render makes a new offer, so this
-  // runs when one comes or goes.
-  const offerGone = clearOffer === null;
+  // The dialog drawn, and so the one a project's sheet makes room for. One whose document can't be drawn from any more is
+  // dropped (`dialogShown`), also after it unmounted during its own write, so it never reopens unasked.
+  const dialog = dialogShown(asksFor, { clear: clearOffer, groups: saved, settings: boxesSet });
+  const dropped = asksFor !== null && dialog === null;
   useEffect(() => {
-    setDialog((d) => dialogShown(d, clearOffer));
-  }, [offerGone]);
+    if (dropped) setDialog(null);
+  }, [dropped]);
 
   /** What a press on a button of a row does. */
   const press = (does: RowAct) => {
