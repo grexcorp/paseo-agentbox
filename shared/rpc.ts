@@ -118,6 +118,8 @@ export const projectStatusSchema = z.object({
   behind: z.object({ agents: z.number().int(), terminals: z.number().int(), services: z.array(z.string()) }).nullable(),
   /** The workspace asked about gets no session until someone allows it. */
   untrusted: z.boolean(),
+  /** The project's agents whose turn runs; null when not asked for (`countAgents`) or when Paseo did not say. */
+  working: z.number().int().nullable(),
 });
 export type ProjectStatus = z.output<typeof projectStatusSchema>;
 /** The status as the daemon answers it: its last error a `LogText`. */
@@ -125,7 +127,12 @@ export type ProjectStatusAnswer = z.input<typeof projectStatusSchema>;
 
 export const statusRpc = defineRpc({
   name: "agentbox.status",
-  input: z.object({ projectId: z.string().min(1), workspaceId: z.string().min(1).optional() }),
+  input: z.object({
+    projectId: z.string().min(1),
+    workspaceId: z.string().min(1).optional(),
+    /** Whether `working` is asked for, which takes a read of Paseo's agent list. */
+    countAgents: z.boolean().optional(),
+  }),
   output: projectStatusSchema,
 });
 

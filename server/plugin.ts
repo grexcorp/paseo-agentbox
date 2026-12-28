@@ -78,6 +78,7 @@ import { Launches } from "./launches";
 import { SetupChecklist, type KernelFacts, type SetupFacts } from "./setup-checklist";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, RpcError, type PaseoCalls, errorText } from "./stop";
+import { workingAgents } from "./working-agents";
 import { AppGit } from "./app-git";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
 import type { HostUser } from "./login-path";
@@ -991,13 +992,18 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     };
   });
 
-  host.handle(statusRpc, async ({ projectId, workspaceId }, { paseo }) => {
+  host.handle(statusRpc, async ({ projectId, workspaceId, countAgents }, { paseo }) => {
+    const working =
+      countAgents === true
+        ? stop.within(5_000, workingAgents(paseo, projectId), timeout(logLine`timeout`)).catch(() => null)
+        : null;
     const vault = connection?.vault;
     if (vault) await stop.within(5_000, vault.catalog.get(60_000), timeout(logLine`timeout`)).catch(() => undefined);
     manager.prune();
     return {
       ...manager.status(projectId, connection),
       untrusted: workspaceId ? await isUntrusted(paseo, workspaceId) : false,
+      working: await working,
     };
   });
 

@@ -632,6 +632,7 @@ test("L27: a row of the Claude accounts tab and of the workspace panel is short:
     restartNeeded: null,
     behind: null,
     untrusted: false,
+    working: null,
   };
   // As the daemon writes them: sentences of any length, which have no room in a quiet line.
   const conflicts = [

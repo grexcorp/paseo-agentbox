@@ -29,6 +29,7 @@ const status = (patch: Partial<ProjectStatus> = {}): ProjectStatus => ({
   restartNeeded: null,
   behind: null,
   untrusted: false,
+  working: null,
   ...patch,
 });
 

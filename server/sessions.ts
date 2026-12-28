@@ -907,7 +907,7 @@ export class SessionManager {
     return { revoked: stale.length - failed, failed: failed + more };
   }
 
-  status(projectId: string, connection: Connection | null): Omit<ProjectStatusAnswer, "untrusted"> {
+  status(projectId: string, connection: Connection | null): Omit<ProjectStatusAnswer, "untrusted" | "working"> {
     const state = this.projects.get(projectId);
     const assigned = connection ? assignedServices(connection.settings, projectId) : [];
     const catalog = connection?.vault?.catalog.snapshot();
