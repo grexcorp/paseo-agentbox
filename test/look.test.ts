@@ -2155,7 +2155,7 @@ test("F20: the Agent Vault tab shows what comes next first: not connected the fo
       [
         '{address("infisicalUrl")}',
         '{address("projectId")}',
-        '{pairLines(pair, connecting, { size: "normal", ownHint: "Client ID and secret are read from the files named under More settings", overOwn: false, locked, theme})}',
+        '{pairLines(pair, connecting, { size: "normal", ownHint: "Client ID and secret are read from the files named under More settings", overOwn: false, lock, locked, theme})}',
         '{address("proxyUrl")}',
         "<ConnectLine>",
       ],

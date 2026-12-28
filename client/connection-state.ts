@@ -549,8 +549,10 @@ export interface ConnectSteps {
   test(entered: EnteredConnection): Promise<ConnectionTestResult>;
   /** Puts the typed pair into files of the daemon, for the Infisical at `infisicalUrl`, where it was tested. */
   store(pair: TypedPair, infisicalUrl: string): Promise<CredentialFiles>;
-  /** Writes the settings with these files; false when they could not be written. */
+  /** Writes the settings with these files; false when they could not be written, or no answer came. */
   write(files: CredentialFiles): Promise<boolean>;
+  /** Has the daemon delete the pair just stored unless the settings name it after all; never rejects. */
+  takeBack(): Promise<void>;
   /** Every step of the test passed; from here on something is written. */
   passed(): void;
 }
@@ -572,7 +574,8 @@ function asSaved({ infisicalUrl, projectId, proxyUrl }: Addresses): Addresses {
  * Connects: tests the values as a save would write them, and only when every step passed puts the pair into its files,
  * then writes the settings. The typed pair is emptied as soon as it is in its files; when the settings can't be written
  * after that, those files stand in for it, so another try needs nothing typed again. In place of files of the user's own
- * (`overOwn`) they can't: the settings name those until they are written, so what is typed stays until then.
+ * (`overOwn`) they can't: the settings name those until they are written, so what is typed stays until then, and what
+ * was stored is taken back.
  */
 export async function connect(
   addresses: Addresses,
@@ -595,8 +598,10 @@ export async function connect(
     return { trouble: notSaved(messageOf(error)), stored: null };
   }
   if (!overOwn) empty();
-  if (!(await steps.write(files)))
+  if (!(await steps.write(files))) {
+    if (overOwn) await steps.takeBack();
     return { trouble: notSaved("The settings couldn't be written"), stored: overOwn ? null : files };
+  }
   empty();
   return { trouble: null, stored: files };
 }

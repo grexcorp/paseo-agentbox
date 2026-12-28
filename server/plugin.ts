@@ -18,6 +18,7 @@ import {
   connectedSubscription,
   credentialsRpc,
   deleteCredentialsRpc,
+  deleteUnusedCredentialsRpc,
   resourcesRpc,
   proxyCaRpc,
   saveCredentialsRpc,
@@ -1211,6 +1212,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       clientSecretFile: credentials.clientSecretFile,
       inUse: s ? credentials.inUse(s) : false,
       setByHand: s ? credentials.setByHand(s) : false,
+      unused: s ? await credentials.unused(s) : false,
     };
   }
 
@@ -1302,6 +1304,43 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }),
   );
 
+  host.handle(deleteUnusedCredentialsRpc, ({ storedAt }) =>
+    credentialChange(async () => {
+      // Paseo reads and writes the settings one after another, so this read knows every save the app got no answer to.
+      const state = await settingsHandle.read();
+      const unused =
+        state.status === "ready" &&
+        (await credentials.unused(state.values as Settings)) &&
+        // The connection of settings changed just now revokes its sessions with the files they named.
+        (!connection || (await credentials.unused(connection.settings))) &&
+        (await credentials.storedAt()) === storedAt;
+      if (!unused) return { removed: false };
+      const removed = await credentials.remove();
+      if (removed) log(logLine`deleted the unused client credentials in ${outside(credentials.dir)}`);
+      return { removed };
+    }),
+  );
+
+  /**
+   * What a save cut off by the end of the process left beside the credential files goes at the start, or in the upkeep
+   * once it is old enough that no other process can still be writing it.
+   */
+  const cutOff = { gone: false, failed: false };
+  async function removeCutOffCredentials(): Promise<void> {
+    if (cutOff.gone || stop.begun) return;
+    try {
+      const { removed, left } = await credentials.removeCutOff();
+      cutOff.gone = left === 0;
+      if (removed > 0) log(logLine`deleted ${outside(removed)} file(s) a cut-off save of the credentials left`);
+    } catch (error) {
+      // The upkeep tries again; the log says it once.
+      if (!cutOff.failed && !stop.begun)
+        log(logLine`could not delete what a cut-off save of the credentials left: ${failure(error)}`);
+      cutOff.failed = true;
+    }
+  }
+  void removeCutOffCredentials();
+
   const upkeepRegistration = stop.own("begin", () => stopUpkeep());
   const upkeep = deps.upkeep?.(upkeepRegistration) ?? upkeepRegistration;
   const stopUpkeep = upkeep.every(deps.pruneIntervalMs ?? 30_000, () => {
@@ -1311,6 +1350,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     void manager.confirmUsed().catch(() => undefined);
     reopener.run();
     leftovers.tick();
+    void removeCutOffCredentials();
     if (inBoxMode) keepNeutral();
   });
 

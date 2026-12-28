@@ -405,6 +405,7 @@ test("a pair typed in place of files the user manages: tested, stored beside the
       h.setSettings({ clientIdFile, clientSecretFile });
       return true;
     },
+    takeBack: async () => assert.fail("the settings were written"),
   };
   const typed = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET };
   // A file stands where the daemon's folder for them would be.

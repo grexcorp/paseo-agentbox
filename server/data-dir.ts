@@ -240,10 +240,20 @@ export class DataFolder {
     });
   }
 
-  /** Deletes what a write of each file left beside it, whole or in part, when the process ended in the middle. */
-  removeCutOff(...paths: string[]): Promise<void> {
+  /**
+   * Deletes what a write of each file left beside it, whole or in part, when the process ended in the middle; with
+   * `before` (epoch ms) only what was last written before it, as a newer one may be a write another process is still at.
+   * Returns how many it deleted, and how many newer ones it left.
+   */
+  removeCutOff(paths: readonly string[], before = Infinity): Promise<{ removed: number; left: number }> {
     return this.landing.land(async () => {
-      for (const path of paths) await removeCutOff(path, this.uid);
+      const sum = { removed: 0, left: 0 };
+      for (const path of paths) {
+        const { removed, left } = await removeCutOff(path, this.uid, before);
+        sum.removed += removed;
+        sum.left += left;
+      }
+      return sum;
     });
   }
 }
@@ -263,7 +273,12 @@ const isWrittenFor = (base: string, name: string): boolean =>
 const COPY_BEFORE_PLACED = /^\.agentbox-[0-9a-f]{16}\.tmp$/;
 
 /** `DataFolder.removeCutOff` for one file: only plain files of the daemon's user `uid`. */
-async function removeCutOff(path: string, uid: number | undefined): Promise<void> {
+async function removeCutOff(
+  path: string,
+  uid: number | undefined,
+  before = Infinity,
+): Promise<{ removed: number; left: number }> {
+  const sum = { removed: 0, left: 0 };
   const names = await readdir(dirname(path)).catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return [];
     throw error;
@@ -272,8 +287,15 @@ async function removeCutOff(path: string, uid: number | undefined): Promise<void
     const left = join(dirname(path), name);
     if (!isWrittenFor(basename(path), name) || underWay.has(left)) continue;
     const st = await lstat(left).catch(() => null);
-    if (st?.isFile() && st.uid === (uid ?? st.uid)) await rm(left, { force: true });
+    if (!st?.isFile() || st.uid !== (uid ?? st.uid)) continue;
+    if (st.mtimeMs >= before) {
+      sum.left++;
+      continue;
+    }
+    await rm(left, { force: true });
+    sum.removed++;
   }
+  return sum;
 }
 
 /** The most bytes of a file one step of a copy moves. */

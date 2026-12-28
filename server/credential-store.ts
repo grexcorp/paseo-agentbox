@@ -2,7 +2,13 @@ import { createHash } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { infisicalUrlProblem, type Settings } from "../shared/settings";
-import { expandPath, readCredentialFiles, readOwnCredentialFiles, type CredentialPair } from "./credentials";
+import {
+  expandPath,
+  readCredentialFiles,
+  readOwnCredentialFiles,
+  type CredentialFiles,
+  type CredentialPair,
+} from "./credentials";
 import type { DataFolder } from "./data-dir";
 import { logLine, outside } from "./log-text";
 import { RpcError } from "./stop";
@@ -13,6 +19,12 @@ const VALUE = /^[\x21-\x7e]+$/;
 
 /** In the fingerprint file, for a pair of an earlier version that belongs to no address known. */
 const NO_ADDRESS = "none";
+
+/**
+ * How long ago the last write to what a save left beside the files must be before a start takes it for cut off: far
+ * longer than a save takes, so a save of another process still under way keeps its files.
+ */
+const CUT_OFF_AFTER_MS = 10 * 60_000;
 
 /** Scheme, host and port of an Infisical URL, spelled one way: what a stored pair belongs to. */
 const addressOf = (infisicalUrl: string): string => new URL(infisicalUrl).origin;
@@ -109,21 +121,56 @@ export class CredentialStore {
     // The files are written first and then moved into place right after one another. A stop that
     // ends the process in between leaves a new file next to an old one; the fingerprint goes first,
     // so such a pair never matches it and is refused (`read`), as is the old pair once the new
-    // fingerprint is in place.
+    // fingerprint is in place. The secret goes last, so it never has its place without the client ID it belongs to.
     await this.folder.writeTogether([
       { path: this.fingerprintFile, content: `${fingerprint(id, secret)}\n${address}\n`, mode: 0o600 },
-      { path: this.clientSecretFile, content: secret + "\n", mode: 0o600 },
       { path: this.clientIdFile, content: id + "\n", mode: 0o600 },
+      { path: this.clientSecretFile, content: secret + "\n", mode: 0o600 },
     ]);
     // What an earlier save cut off by the end of the process left holds a secret too; a deletion tries again.
     await this.folder
-      .removeCutOff(this.clientSecretFile, this.clientIdFile, this.fingerprintFile)
+      .removeCutOff([this.clientSecretFile, this.clientIdFile, this.fingerprintFile])
       .catch(() => undefined);
     return {
       clientIdFile: this.clientIdFile,
       clientSecretFile: this.clientSecretFile,
       storedAt: (await this.storedAt()) ?? new Date(this.now()).toISOString(),
     };
+  }
+
+  /**
+   * Deletes what a save cut off by the end of the process left beside the files; never a file a login reads. Returns how
+   * many it deleted, and how many it left because a save of another process may still be writing them.
+   */
+  removeCutOff(): Promise<{ removed: number; left: number }> {
+    const files = [this.clientSecretFile, this.clientIdFile, this.fingerprintFile];
+    return this.folder.removeCutOff(files, this.now() - CUT_OFF_AFTER_MS);
+  }
+
+  /**
+   * A pair is stored and `settings` lead to neither of its files. A path that cannot be followed for another reason than
+   * that nothing is there may lead to them, so it counts as one that does.
+   */
+  async unused(settings: CredentialFiles): Promise<boolean> {
+    if ((await this.storedAt()) === null) return false;
+    for (const path of [settings.clientIdFile, settings.clientSecretFile])
+      if (path !== "" && (await this.mayLeadHere(path))) return false;
+    return true;
+  }
+
+  /** By the file itself, not its path: a link, a hard link or a mount leads to it too. */
+  private async mayLeadHere(path: string): Promise<boolean> {
+    try {
+      const file = await stat(expandPath(path), { bigint: true });
+      for (const own of [this.clientIdFile, this.clientSecretFile]) {
+        const stored = await stat(own, { bigint: true });
+        if (stored.dev === file.dev && stored.ino === file.ino) return true;
+      }
+      return false;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      return code !== "ENOENT" && code !== "ENOTDIR";
+    }
   }
 
   /**

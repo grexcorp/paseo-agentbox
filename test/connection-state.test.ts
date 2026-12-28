@@ -661,6 +661,7 @@ function daemon(result: ConnectionTestResult, { stores = true, writes = true } =
       seen.written.push(files);
       return writes;
     },
+    takeBack: async () => void calls.push("takeBack"),
   };
   return { calls, seen, steps };
 }
@@ -800,11 +801,11 @@ test("Connect tests the addresses as a save writes them, so no field is blamed f
   );
 });
 
-test("a pair typed in place of files the user manages stays typed until the settings name the stored one: till then those files hold, and another try needs nothing typed again", async () => {
+test("a pair typed in place of files the user manages stays typed until the settings name the stored one: till then those files hold, what was stored is taken back, and another try needs nothing typed again", async () => {
   const locked = daemon(PASSED, { writes: false });
   const pair = typedPair();
   const first = await connect(ADDRESSES, pair, locked.steps, true);
-  assert.deepEqual([locked.calls, pair], [["test", "passed", "store", "write"], typedPair()]);
+  assert.deepEqual([locked.calls, pair], [["test", "passed", "store", "write", "takeBack"], typedPair()]);
   assert.deepEqual([first.trouble?.text, first.stored], ["The settings couldn't be written", null]);
   const again = daemon(PASSED);
   assert.deepEqual(await connect(ADDRESSES, pair, again.steps, true), { trouble: null, stored: FILES });
@@ -920,6 +921,7 @@ const storedIn = (storedAt: string | null): CredentialsStatus => ({
   storedAt,
   inUse: storedAt !== null,
   setByHand: false,
+  unused: false,
 });
 
 test("the client ID and secret are asked for only where they are typed: never while the settings name files of the user's own, nor over stored ones until new ones are typed", () => {

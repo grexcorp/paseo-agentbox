@@ -110,7 +110,15 @@ it last, and a pair that does not match its fingerprint is refused with "The sto
 together; store them again" in the catalog, the status and the connection test, holding neither value. A half-deleted
 pair has a file missing and cannot log in. A pair without a fingerprint is refused the same way: a save writes it first
 and a deletion removes it last, so the plugin never leaves such a pair: only a data folder changed by hand holds one.
-What a save cut off there left beside the files, the client secret in it, goes with the next save and with a deletion.
+What a save cut off there left beside the files, the client secret in it, goes with the next save, with a deletion and
+after the next start: at once when it is 10 minutes old, else as soon as it is, since a newer one may be a save another
+process is still at. The client secret takes its place last, so a cut-off save leaves none in its place without the
+client ID it belongs to; what it leaves there without one is a client ID and the fingerprint.
+A save beside files of the user's own whose settings were not written is taken back by the app, and only the pair just
+stored: it goes only when the settings, read in the turn of a credential change, lead to neither of its files, by the
+file itself and not its path.
+Where nobody asks for that (the app was closed, or no answer came) or that can't be known, the pair stays, and the
+*Credentials* row says it is stored but not in use and deletes it on a press, by the same check.
 The same holds for the proxy CA and its record: a CA file its record does not describe is not used after a restart, unless the record names it as the CA before the changed one.
 Then only the changed CA's file did not land: launches keep the one they had, and the changed one is fetched again at once and told as changed; a launch meanwhile waits for that fetch as for a first one.
 Each file, of a pair or alone, is written beside its place and is on the disk whole before it takes its name (`server/data-dir.ts`).
@@ -121,6 +129,11 @@ Each file, of a pair or alone, is written beside its place and is on the disk wh
 - "a deletion cut off between the two files leaves nothing that logs in"
 - "a pair without a fingerprint is not used, and says so", "what a save cut off by the end of the process left beside
   the files goes with the next save and with a deletion, and nothing else there does" in `test/credentials.test.ts`
+- "B270: Store cut off at any step leaves no secret beside the files after the next start, and no pair out of sight or
+  taken away", "B270: what a save of another process may still be writing stays until it is old", "B270: a pair stored
+  beside the user's own files is taken back when the settings were not written, and those files go on", "B270: a stored
+  pair the settings name by any path to one of its files, or may name, is never taken for unused", "B270: a stored pair
+  stays where the settings can't be read" in `test/credential-cut-off.test.ts`
 - "a CA file its record does not describe is not used after a restart", "a changed CA whose file did not land beside its
   record is told as changed after a restart, also when the record from before could not be brought back or the process
   ended in between", "a launch right after a start that finds only the CA before the changed one waits for the changed
