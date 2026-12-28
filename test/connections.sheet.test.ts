@@ -25,9 +25,10 @@ import {
   toldSays,
   type AgentSchedulesAnswer,
   type SheetInputs,
+  type SheetView,
 } from "../client/connections-sheet-view";
 import { CONNECTION_TEXTS, thought } from "../client/connections-texts";
-import type { ListRow } from "../client/list";
+import type { ListRow, RowAction } from "../client/list";
 import { dayClock } from "../client/clock";
 import { PHASE_TEXTS, phaseWorded } from "../client/sb-phase";
 import { ROUTE_TEXTS } from "../client/sb-routes";
@@ -258,8 +259,9 @@ test("N14: a route's switch is on exactly where the settings allow the route and
 });
 
 test("the closed rows of the project's sheet say whom its agents may message and what doesn't work, and what schedules they may set up: never that something is on while the daemon refuses it all", () => {
-  const says = (patch: object) => {
-    const view = sheet("p-shop", { messages: read(messagesSchema.parse({ ...messagesOf(given()), ...patch })) });
+  const says = (patch: object, more: Partial<Inputs> = {}) => {
+    const messages = read(messagesSchema.parse({ ...messagesOf(given()), ...patch }));
+    const view = sheet("p-shop", { messages, ...more });
     return [messagesSays(view), schedulesSays(view)];
   };
   const within = { allowSameProject: { "p-shop": true } };
@@ -280,12 +282,45 @@ test("the closed rows of the project's sheet say whom its agents may message and
   assert.deepEqual(says(schedules({ ...rules, allowed }))[1], { look: null, text: "On, at most 3 at a time" });
   // Without a complete approval no schedule can be set up.
   for (const none of [[], [{ provider: "claude", mode: "plan" }]])
-    assert.deepEqual(says(schedules({ ...rules, allowed: none }))[1]!.look, "Nothing approved yet");
+    assert.deepEqual(says(schedules({ ...rules, allowed: none }))[1], { look: "Nothing approved yet" });
   for (const off of [{ stage2Enabled: false }, { activeIn: "not-here" }]) {
     const [messages, agents] = says({ ...to("p-notes"), ...schedules({ ...rules, allowed }), ...off });
     assert.deepEqual(messages, { look: null, text: CONNECTION_TEXTS.messagesOff });
     assert.deepEqual(agents, { look: null, text: "Off while messages between projects are off" });
   }
+  // Nor can one in a project without a root path, or while the job isn't done or where it is isn't known.
+  const on = schedules({ ...rules, allowed });
+  const { projects } = given();
+  const rootless = projects.map((p) => (p.id === "p-shop" ? { ...p, rootPath: "" } : p));
+  assert.deepEqual(says(on, { projects: rootless })[1], { look: "No root path: none can be set up" });
+  const job = (state: string) => read({ ...valueOf(JOB_ACTIVE), state }) as Inputs["jobStatus"];
+  assert.deepEqual(says(on, { jobStatus: job("keys-refused") })[1], { look: "Not working" });
+  assert.deepEqual(says(on, { jobStatus: job("inactive") })[1], { text: "Busy" });
+  assert.deepEqual(says(on, { jobStatus: { state: "reading" } })[1], { text: "Checking" });
+  assert.deepEqual(says(on, { jobStatus: { state: "failed" } })[1], { text: "Not checked" });
+  // Off by its own switch, that is what it says.
+  assert.deepEqual(says({}, { projects: rootless, jobStatus: job("keys-refused") })[1], { look: null, text: "Off" });
+});
+
+test("N14: the opened row of the project's schedules says why the daemon takes none now, whatever its rules say: no root path, or the job not done, with the way to the Messages tab", () => {
+  const { projects } = given();
+  const rootless = projects.map((p) => (p.id === "p-shop" ? { ...p, rootPath: "" } : p));
+  const refused = read({ ...valueOf(JOB_ACTIVE), state: "keys-refused" }) as Inputs["jobStatus"];
+  const above = (patch: Partial<Inputs>, more: object = {}) =>
+    openSheet([], more, patch)
+      .aboveSchedules()
+      .map(({ notes, actions }) => [notes, actions.map((action) => action.label)]);
+  const jump = CONNECTION_TEXTS.openIn("messages");
+  assert.deepEqual(above({}), []);
+  assert.deepEqual(above({ projects: rootless }), [
+    [["This project has no root path, so its agents can't set up schedules."], []],
+  ]);
+  assert.deepEqual(above({ jobStatus: refused }), [[[PHASE_TEXTS.keysRefused], [jump]]]);
+  assert.deepEqual(above({ jobStatus: { state: "failed" } }), [[[PHASE_TEXTS.unread], [jump]]]);
+  // While messages are off that is the one sentence.
+  assert.deepEqual(above({ projects: rootless, jobStatus: refused }, { stage2Enabled: false }), [
+    [[PHASE_TEXTS.messagesOff], [jump]],
+  ]);
 });
 
 test("N14: unticking a route asks first and names what goes with it when ticking it again would not bring it back: its own agent, archive when done, a second rule", () => {
@@ -341,8 +376,9 @@ const ruleTo = (toProject: string, patch: object = {}) => ({
  * The messages of p-shop in its sheet run as the app runs them (`mounted`), over a messages document with these rules:
  * what they draw, the document their writes made, and how many they were.
  */
-function openSheet(pairs: object[], more: object = {}) {
+function openSheet(pairs: object[], more: object = {}, patch: Partial<Inputs> = {}) {
   let messages = messagesSchema.parse({ ...messagesOf(given()), pairs, ...more });
+  let schedules: Known<AgentSchedulesAnswer> = read(SCHEDULES);
   let writes = 0;
   const lists = read(LISTS);
   const names = {
@@ -351,16 +387,21 @@ function openSheet(pairs: object[], more: object = {}) {
     notesRead: (notes: unknown) => notes,
     known: (listener: unknown) => listener,
   };
-  const draw = mounted<[object], { messages: { opens: Drawn }; question: Drawn | null }>(SHEET, "useProjectMessages", {
+  interface Shown {
+    messages: { opens: Drawn };
+    schedules: { opens: Drawn };
+    question: Drawn | null;
+  }
+  const draw = mounted<[object], Shown>(SHEET, "useProjectMessages", {
     ...names,
     useNav: () => undefined,
-    useJobStatus: () => JOB_ACTIVE,
+    useJobStatus: () => given(patch).jobStatus,
     usePairNotes: () => given().notes,
     useListenerStatus: () => given().listener,
     useSbLists: () => ({ lists, latest: lists, settled: lists }),
     useSheetReads: () => ({
-      schedules: read(SCHEDULES),
-      schedulesSettled: read(SCHEDULES),
+      schedules,
+      schedulesSettled: schedules,
       instructions: read({ told: "text", text: "" }),
       services: read(CATALOG),
     }),
@@ -375,7 +416,7 @@ function openSheet(pairs: object[], more: object = {}) {
     }),
   });
   const drawn = () => {
-    const { projects, vault } = given();
+    const { projects, vault } = given(patch);
     return draw({
       ...{ projectId: "p-shop", projects, messages: read(messages), vault, refs: new Map(), theme: {} },
       shown: { messages: true, schedules: true },
@@ -403,6 +444,19 @@ function openSheet(pairs: object[], more: object = {}) {
     change: (made: (doc: MessagesSettings) => MessagesSettings) => (messages = made(messages)),
     tick: (id: string) => void press(id),
     within: (on: boolean) => assert.equal(press("p-shop").toggle?.on, !on),
+    /** Paseo's schedule list as it is read from now on. */
+    schedulesRead: (now: Known<AgentSchedulesAnswer>) => (schedules = now),
+    /** Presses Delete… of the schedule `id`. */
+    askDelete: (id: string) => {
+      const [plans] = drawnIn(drawn().schedules.opens, "AgentSchedules");
+      const { view, onDelete } = plans!.props as { view: SheetView; onDelete(line: object): void };
+      onDelete(view.agentSchedules.lines.find((line) => line.id === id)!);
+    },
+    /** What stands above the switch for schedules set by agents. */
+    aboveSchedules: () =>
+      drawnIn(drawn().schedules.opens, "RowMore").map(
+        ({ props }) => props as unknown as { notes: string[]; actions: RowAction[] },
+      ),
     /** The question that stands in place of the sheet, with its two answers; null while the sheet stands. */
     question: () => {
       if (drawn().question === null) return null;
@@ -475,6 +529,28 @@ test("N14: the question about a route goes with the route, and never comes up by
   sheet.change((doc) => ({ ...doc, pairs: [own] }));
   assert.equal(sheet.question(), null);
   assert.equal(sheet.writes(), 0);
+});
+
+test("the question about a schedule goes once Paseo's list, read, holds the schedule no more, and stays while that list can't be read or tells nothing", () => {
+  const sheet = openSheet([]);
+  sheet.askDelete("s1");
+  const said = sheet.question()?.said;
+  assert.equal(said?.[0], T.deleteTitle("nightly s1"));
+  const unread: Known<AgentSchedulesAnswer>[] = [
+    read({ schedules: [], usable: true, listed: false }),
+    read({ schedules: [], usable: false, listed: false }),
+    { state: "failed" },
+    { state: "reading" },
+  ];
+  for (const answer of unread) {
+    sheet.schedulesRead(answer);
+    assert.deepEqual(sheet.question()?.said, said, JSON.stringify(answer));
+  }
+  sheet.schedulesRead(read({ ...SCHEDULES, schedules: [row("s2", "p-notes")] }));
+  assert.equal(sheet.question(), null);
+  // Back in the list, it is asked about no more by itself.
+  sheet.schedulesRead(read(SCHEDULES));
+  assert.equal(sheet.question(), null);
 });
 
 test("no route can be added while the list of rules is full, Paseo's providers are read or can't be, or none is offered; one set can still be unticked", () => {

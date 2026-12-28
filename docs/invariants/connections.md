@@ -446,7 +446,10 @@ or offer none, and a route set can always be removed.
 A switch says neither more nor less than the daemon allows: it is on exactly where the settings allow the route. A route
 the daemon refuses whatever else changes, since its project is no longer listed or has no root path, or since it has two
 rules or an incomplete one, has no switch, which would show it as on, but *Remove* and the reason (`SheetView.refused`).
-The closed rows never say that something is on while the daemon refuses it all (`messagesSays`, `schedulesSays`).
+The closed rows never say that something is on while the daemon refuses it all (`messagesSays`, `schedulesSays`): *May
+message* counts the routes that don't work, and *Schedules set by agents* says *On* only while messages are on, the
+project has a root path, the job is done (`phaseView`) and something complete is approved. What of it is missing it says
+instead, and the opened row says why, for the job with *Open in Messages* (`SheetView.schedulesHeld`).
 A route's opened row holds its agent and the options Paseo offers (a value it no longer offers kept as its own option),
 locked with one sentence while the route has two rules; under the switch for schedules set by agents stand what is
 approved for them, their limits (each kept only as a whole number within its range) and the project's agent schedules
@@ -463,6 +466,8 @@ was: with an agent other than the usual one, with *Archive when done*, with a se
 not known (`tickPress` in `client/connections-sheet-view.ts`). Switching off messages within the project removes a route
 too, and asks the same. Nothing is written before the answer, and the question goes with its route (`askedAbout`), but not
 because Paseo's providers were read meanwhile and nothing would be lost any more: it closes only by an answer.
+The question before a schedule is deleted goes once Paseo's list, read, holds the schedule no more, never because that
+list can't be read.
 The question stands in the sheet's place, and the sheet comes back with its rows as they were.
 Where something is added, the control says why before it is pressed when the write would refuse it: the list of rules,
 the approvals' cap (`MAX_APPROVED`) and the record of projects (`canAddProject`) for messages within the project and for
@@ -473,7 +478,8 @@ and a list read before kept while it is read again; the empty ID a document may 
 is left of it, in Switchboard's summary (the projects it may message and receives from, its switch within it, its schedules set by agents
 with how many Paseo lists of its cap), with *Remove Its Settings*, which waits while Paseo's lists, read again when the
 dialog opens (never an answer from before shown while they are read again, or kept after a read that failed), list the
-project again, list its agent schedules or can't be read.
+project again, list its agent schedules or can't be read. That Paseo no longer lists it the dialog says only while that
+is so, and *Removing…* only while its settings are removed, not while one of its schedules is deleted.
 What agents are told is shown with every address in fixed words (`withoutAddresses`); where they are told nothing, the
 sentence names the server's reason (C-3).
 The sheet finds its switches' routes, its routes' rules and Paseo's providers, models and modes through maps made once per
@@ -492,7 +498,9 @@ Names and fixed words only (N2).
 - "N14: the sheet writes nothing before its question about a route with settings of its own is answered: Cancel leaves
   the route as it is, Remove Route takes that one alone", "N14: switching off messages within the project asks first
   too, where its route has settings of its own", "N14: the question about a route goes with the route, and never comes
-  up by itself once the route is set again" (the sheet run from its source, `mounted` in `test/source-code.ts`)
+  up by itself once the route is set again", "the question about a schedule goes once Paseo's list, read, holds the
+  schedule no more, and stays while that list can't be read or tells nothing" (the sheet run from its source, `mounted`
+  in `test/source-code.ts`)
 - in `test/connections-page.test.ts`: "the question before a route is removed stays until it is answered, also where
   nothing goes with the route any more: Paseo's lists read meanwhile say that it has the usual agent"
 - "no route can be added while the list of rules is full, Paseo's providers are read or can't be, or none is offered;
@@ -509,10 +517,14 @@ Names and fixed words only (N2).
 - "N14: a route's switch is on exactly where the settings allow the route and an agent can be started there, as the
   daemon decides it; a route it always refuses has the reason and Remove instead", "the closed rows of the project's sheet
   say whom its agents may message and what doesn't work, and what schedules they may set up: never that something is on
-  while the daemon refuses it all" (`test/connections.sheet.test.ts`)
+  while the daemon refuses it all", "N14: the opened row of the project's schedules says why the daemon takes none now,
+  whatever its rules say: no root path, or the job not done, with the way to the Messages tab"
+  (`test/connections.sheet.test.ts`)
 - "the project's sheet can do in every state all that the sheet of the Connections page could: the same controls, each
   usable alike and with the same change, and says all it said" (`test/project-messages.test.ts`: every control and
-  sentence of the sheet the Connections page had before, over generated states)
+  sentence of the sheet the Connections page had before, over generated states), "the dialog of a removed project says
+  Removing… only while its settings are removed, not while one of its schedules is deleted", "the dialog of a removed
+  project never says that Paseo no longer lists it once Paseo's list holds it again"
 - "what is left of a project Paseo no longer lists has a dialog of its own; once Paseo lists the project again its sheet
   stands there instead", "the question before a route or a schedule goes stands in the sheet's place, and the sheet comes
   back as it was", "the rows May message and Schedules set by agents read what only they show while they are open, and

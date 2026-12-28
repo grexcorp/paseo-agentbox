@@ -167,6 +167,12 @@ export interface SheetView {
   /** Whether anything can be changed (the job is here). */
   editable: boolean;
   /**
+   * Why the daemon takes no schedule of the project's agents now, whatever its rules say: the project has no root path,
+   * or the job isn't done, or where it is isn't known (the phase's sentence, with a jump). What the closed row says of
+   * it, and the sentence in the opened one; null while neither holds.
+   */
+  schedulesHeld: { says: RowLine; text: string; jump: "messages" | null } | null;
+  /**
    * A project Paseo no longer lists: what is left of it (`summary`) and only Remove Its Settings, waiting while it has
    * agent schedules or they are unread.
    */
@@ -433,6 +439,18 @@ export function sheetView(inputs: SheetInputs): SheetView {
   const limits = Object.hasOwn(messages.agentSchedules, id) ? messages.agentSchedules[id]! : AGENT_SCHEDULE_DEFAULTS;
   const schedulesOn = agentScheduleRules(messages, id) !== null;
   const agentSchedules = scheduleLines(id, inputs.schedules);
+  // While the job isn't done, the word of the Scheduled runs tile, which asks for a look where the job fails.
+  const runs = phase.tiles?.runs ?? null;
+  const schedulesHeld: SheetView["schedulesHeld"] =
+    (project?.rootPath ?? "") === ""
+      ? { says: { look: T.schedulesSay.noRootPath }, text: T.noRootPathHere, jump: null }
+      : phase.note !== null && runs !== null
+        ? {
+            says: runs.tone === "danger" ? { look: runs.pill } : { text: runs.pill },
+            text: phase.note,
+            jump: "messages",
+          }
+        : null;
   const told =
     inputs.instructions.state === "reading"
       ? { hint: T.toldReading, text: null }
@@ -588,6 +606,7 @@ export function sheetView(inputs: SheetInputs): SheetView {
     title: asWritten(title),
     notice,
     editable,
+    schedulesHeld,
     removed: removedProjects(messages, inputs.listsLatest, projects).includes(id)
       ? {
           text: T.removedText,
@@ -637,14 +656,17 @@ export function messagesSays(view: Pick<SheetView, "notice" | "ticks" | "own" | 
   };
 }
 
-/** Whether a project's agents may set up schedules, in one line; the daemon takes none while messages are off or nothing is approved. */
-export function schedulesSays(view: Pick<SheetView, "notice" | "schedulesOn" | "rules">): RowLine {
+/**
+ * Whether a project's agents may set up schedules, in one line: on only where the daemon takes them, so not while
+ * messages are off, the project has no root path, the job isn't done or nothing is approved.
+ */
+export function schedulesSays(view: Pick<SheetView, "notice" | "schedulesOn" | "schedulesHeld" | "rules">): RowLine {
   if (!view.schedulesOn) return { look: null, text: T.schedulesSay.off };
   if (view.notice !== null) return { look: null, text: T.schedulesSay.held };
-  return {
-    look: view.rules.allowed.some(approvedComplete) ? null : T.schedulesSay.nothingApproved,
-    text: T.schedulesSay.on(view.rules.cap),
-  };
+  if (view.schedulesHeld !== null) return view.schedulesHeld.says;
+  return view.rules.allowed.some(approvedComplete)
+    ? { look: null, text: T.schedulesSay.on(view.rules.cap) }
+    : { look: T.schedulesSay.nothingApproved };
 }
 
 /** What the closed rows of its schedules say: the approvals, or that none can be used; the limits; how many there are, or why that is not known. */

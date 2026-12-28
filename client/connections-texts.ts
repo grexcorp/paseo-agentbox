@@ -123,6 +123,8 @@ export const CONNECTION_TEXTS = {
     noTargets: "No other project has a root path, so no route can be set.",
     notListed: "No longer listed by Paseo",
     noRootPath: "No root path: no agent can be started there",
+    /** The same of the sheet's own project, whose schedules start their agents in it. */
+    noRootPathHere: "This project has no root path, so its agents can't set up schedules.",
     full: sentence(ROUTE_WRITE_TEXTS.full),
     listsReading: "Reading Paseo's providers…",
     listsUnread: "Paseo's providers can't be read right now, so no route can be added.",
@@ -137,6 +139,7 @@ export const CONNECTION_TEXTS = {
       off: "Off",
       held: "Off while messages between projects are off",
       on: (cap: number) => `On, at most ${cap} at a time`,
+      noRootPath: "No root path: none can be set up",
       nothingApproved: "Nothing approved yet",
       limits: (cap: number, minutes: number, days: number) =>
         `At most ${cap}, ${count(minutes, "minute")} apart, ending within ${count(days, "day")}`,

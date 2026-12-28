@@ -407,7 +407,7 @@ until a change of the same part is saved, wherever it is made. *Keep Running* an
   and *Use the defaults for new projects*. Switching off a service of a whole bundle keeps the rest of it one by one.
 - **May message:** how many projects its agents may message, and what doesn't work. Opened: a switch for each project
   ([A project's messages](#a-projects-messages)).
-- **Schedules set by agents:** whether its agents may set up schedules, and how many at a time.
+- **Schedules set by agents:** whether its agents may set up schedules, and how many at a time, or what keeps them from it.
 - **More:** what is set up once: the folder, *Set Up Again…*, *Memory…*, *Keep Running*, *Move to Group…* and *Delete Box…*.
 
 Before a change that agents already at work would notice, or not, a quiet line says what happens to them.
@@ -699,7 +699,9 @@ wait; *Done* and the X always work.
   are told*, with every address in it as `<address for agents>`.
 - **Schedules set by agents:** the switch *Agents may set up schedules here*; the providers, models and modes approved
   for them, each with *Remove*, and *Approve* for one more; their limits (each kept when its field is left with a whole
-  number in its range); and the project's current schedules, each with *Delete…*, asked once more.
+  number in its range); and the project's current schedules, each with *Delete…*, asked once more. While none can be set
+  up whatever is set here, since the project has no root path or Agentbox doesn't do the job of messages, a sentence
+  above the switch says so.
 - A project without the messages service gets one sentence above *Add the Service*, which adds that one service to
   its list as the switch under *Services* would, or says why it can't before it is pressed: Agent Vault's catalog is
   read, can't be read or does not list the service, the service shares a host with one the project uses, the project

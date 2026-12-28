@@ -221,10 +221,15 @@ export function useProjectMessages(props: ProjectMessagesProps): ProjectMessages
   useEffect(() => {
     if (gone) setAsked(null);
   }, [gone]);
+  // Only a list that was read can say so: an answer without one holds no lines either.
+  const planned = reads.schedules.state === "read" ? reads.schedules.value : null;
   const over =
     deleting !== null &&
     (view === null ||
-      (reads.schedules.state === "read" && !view.agentSchedules.lines.some((line) => line.id === deleting.id)));
+      (planned !== null &&
+        planned.usable &&
+        planned.listed &&
+        !view.agentSchedules.lines.some((line) => line.id === deleting.id)));
   useEffect(() => {
     if (over) setDeleting(null);
   }, [over]);
@@ -251,25 +256,19 @@ export function useProjectMessages(props: ProjectMessagesProps): ProjectMessages
     if (does?.act === "set") writes.messages((doc) => setRoute(doc, id, tick.id, does.agent));
   };
   const { notice, lacking } = view;
-  const above = (
-    <>
-      {notice === null ? null : (
-        <RowMore
-          notes={[notice.text]}
-          actions={[
-            {
-              label: CONNECTION_TEXTS.openIn(notice.jump),
-              onPress: () => {
-                close();
-                nav.openTab(notice.jump);
-              },
-            },
-          ]}
-          theme={theme}
-        />
-      )}
-    </>
-  );
+  /** Why nothing in a row works now, above what it opens, with its way on. */
+  const above = (why: { text: string; jump: "messages" | null } | null): ReactNode => {
+    if (why === null) return null;
+    const { text, jump } = why;
+    if (jump === null) return <RowMore notes={[text]} actions={[]} theme={theme} />;
+    return (
+      <RowMore
+        notes={[text]}
+        actions={[{ label: CONNECTION_TEXTS.openIn(jump), onPress: () => (close(), nav.openTab(jump)) }]}
+        theme={theme}
+      />
+    );
+  };
   const question =
     asking !== null ? (
       <Dialog title={asking.title} close={answered}>
@@ -312,7 +311,7 @@ export function useProjectMessages(props: ProjectMessagesProps): ProjectMessages
       line: messagesSays(view),
       opens: (
         <>
-          {above}
+          {above(notice)}
           {lacking !== null && service !== null ? (
             <RowMore
               notes={lacking.problem === null ? [lacking.text] : [lacking.text, lacking.problem]}
@@ -346,7 +345,7 @@ export function useProjectMessages(props: ProjectMessagesProps): ProjectMessages
       line: schedulesSays(view),
       opens: (
         <>
-          {above}
+          {above(notice ?? view.schedulesHeld)}
           <AgentSchedules
             view={view}
             projectId={id}
@@ -808,8 +807,12 @@ function Left({
   const { lines: planned, note } = view.agentSchedules;
   return (
     <Dialog title={T.removeTitle(view.title)} close={close}>
-      <DialogText text={T.removedText} theme={theme} />
-      {view.removed === null ? null : <DialogText text={view.removed.summary} tone="quiet" theme={theme} />}
+      {view.removed === null ? null : (
+        <>
+          <DialogText text={T.removedText} theme={theme} />
+          <DialogText text={view.removed.summary} tone="quiet" theme={theme} />
+        </>
+      )}
       {view.notice === null ? null : <DialogText text={view.notice.text} tone="quiet" theme={theme} />}
       {waits === null ? null : <DialogText text={waits} tone="quiet" theme={theme} />}
       {planned.length > 0 ? (
@@ -821,7 +824,8 @@ function Left({
         kind="delete"
         confirm={T.removeSettings}
         disabled={locked || waits !== null || nothing}
-        work={{ word: T.removing, now: writes.busy }}
+        // While it waits, what is written is another change, such as one of the schedules being deleted.
+        work={{ word: T.removing, now: writes.busy && waits === null }}
         onConfirm={() => writes.forget((doc) => withoutProject(doc, id))}
         close={close}
         aside={

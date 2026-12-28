@@ -519,3 +519,33 @@ test("the project's sheet can do in every state all that the sheet of the Connec
     params,
   );
 });
+
+/** The dialog of what is left of a project, drawn over what `useProjectMessages` hands it, and all it says. */
+function leftDrawn(given: { removed: SheetView["removed"]; waits: string | null; busy?: boolean }) {
+  const agentSchedules = { lines: [], note: T.noSchedules };
+  const view = { title: "p-gone", removed: given.removed, notice: null, agentSchedules };
+  const drawn = mounted<[Props], Drawn>(FILE, "Left", { T, CONNECTION_TEXTS, withoutProject })({
+    ...{ view, projectId: "p-gone", waits: given.waits, locked: given.busy === true, onOpen: null, theme: {} },
+    ...{ writes: { busy: given.busy === true }, close: () => undefined },
+  });
+  const [buttons] = drawnIn(drawn, "DialogButtons");
+  return {
+    says: drawnIn(drawn, "DialogText").map(({ props }) => props.text),
+    work: buttons!.props.work,
+  };
+}
+
+test("the dialog of a removed project says Removing… only while its settings are removed, not while one of its schedules is deleted", () => {
+  const removed = { text: T.removedText, summary: "", waits: T.removeWaitsRows };
+  const now = (waits: string | null, busy: boolean) => leftDrawn({ removed, waits, busy }).work;
+  assert.deepEqual(now(T.removeWaitsRows, true), { word: T.removing, now: false });
+  assert.deepEqual(now(null, false), { word: T.removing, now: false });
+  assert.deepEqual(now(null, true), { word: T.removing, now: true });
+});
+
+test("the dialog of a removed project never says that Paseo no longer lists it once Paseo's list holds it again", () => {
+  const again = leftDrawn({ removed: null, waits: T.removeWaitsListed });
+  assert.deepEqual(again.says, [T.removeWaitsListed, T.noSchedules]);
+  const removed = { text: T.removedText, summary: "what is left", waits: null };
+  assert.deepEqual(leftDrawn({ removed, waits: null }).says, [T.removedText, "what is left", T.noSchedules]);
+});
