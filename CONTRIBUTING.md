@@ -335,6 +335,7 @@ meet it, or data or secrets are at risk), or when the same bug shows up in the s
 below that is fixed instance by instance and gets no file in docs/classes/, no test over the class and no source check.
 
 The pull request that meets a class fixes its instance, says "one-off" or "class" and names the siblings it found.
+A known class met at a place its file does not name gets that place added to the file, never a second file.
 What solves the class is not built there: it is proposed as a backlog ticket
 ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) and becomes a pull request of its own once the
 maintainer agrees.

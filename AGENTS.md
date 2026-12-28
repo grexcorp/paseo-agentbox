@@ -29,7 +29,9 @@ Paseo plugin "Agentbox".
   Before each push, a ticket chat runs `npm run format`, the typecheck, the lint and
   `npm run test:before-push -- test/<file>.test.ts ...` with the test files it changed and those of the code it changed.
   The tree checks (test files that read the repo's folders) run in CI on every pull request; one that turns red there is
-  fixed and run alone. While building, one test file alone:
+  fixed and run alone. Two quick checks go along before the push: `test/doc-test-names.test.ts` after a changed test title
+  or invariant, `test/import-allowlist.test.ts` after a new import or a new file in `client/`.
+  While building, one test file alone:
   `scripts/locked.sh node --import tsx --test test/<file>.test.ts`. Never `npm run test:touched` or `npm test`: they
   take the memory every session shares; the full suite runs in CI. Do not wait at the lock for another long local run
   when CI checks the same state. Details: CONTRIBUTING.md, the paragraph after the commands.
@@ -97,6 +99,12 @@ Paseo plugin "Agentbox".
 - Ask the owner only through the question tool, never as plain text at the end of a turn: Paseo shows such a chat as
   finished, not as waiting.
 - Commit at every green intermediate state.
+- Small fixes go together, an exception to one pull request per topic: those that are ready at the same time, such as the
+  findings of one review, make one branch and one pull request, with a commit and one line of its text for each. They get
+  one review and one check of the fixes. What may have to be taken back alone keeps a pull request of
+  its own: a blocker, a fix at logins, secrets, stored data or the CI, and every new feature.
+- End only processes you started yourself, and look at the folder a process runs in before you end it: other sessions run
+  the same commands.
 
 ## Agent skills
 
