@@ -85,7 +85,7 @@ export interface Tick {
   id: string;
   title: string;
   on: boolean;
-  /** The route's pill while it is set; null while it is not (the pill's slot stays). */
+  /** The route's pill while it is set; null while it is not, or works (the pill's slot stays). */
   pill: { tone: Tone; word: PillWord } | null;
   /** Why the route does not work, or why the project is offered only to untick; null otherwise. */
   hint: string | null;

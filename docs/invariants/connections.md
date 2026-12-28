@@ -424,17 +424,17 @@ In the sheet a route's pill stands in a slot as wide as the widest of `ROUTE_WOR
 
 The sheet offers what Switchboard's project sheet did, from the page's model and its own reads: the projects a project
 may message are every other listed project with a root path, then those it has a route to that have none or that Paseo
-no longer lists (only to untick), each ticked while its route is set with the route's pill; no route can be added while
-the list of rules is full, or while Paseo's providers are read, cannot be read or offer none, and a route set can always
-be unticked; Details holds each route out with its agent and the options Paseo offers (a value it no longer offers kept
-as its own option), locked with one sentence while the route has two rules, messages within the project, the limits
-(each kept only as a whole number within its range) and approvals for schedules set by agents, the project's agent
-schedules (with Delete) and what its agents are told; a project without the messages service gets one sentence above
-*Add the Service*, and why it can't be added while Agent Vault's catalog is read or can't be read, or wherever its
-write, tried on the document as read with the catalog and its hosts (`addSingleService`, A8), refuses it: the catalog
-does not list the service, it shares a host with a service the project uses (named by the services, never the host), the
-project's list holds `MAX_ENTRIES` (50) entries, its own or the defaults it follows, or the record of projects with
-their own list is full.
+no longer lists (only to untick), each ticked while its route is set, with the route's pill (none while it works, L17);
+no route can be added while the list of rules is full, or while Paseo's providers are read, cannot be read or offer
+none, and a route set can always be unticked; Details holds each route out with its agent and the options Paseo offers
+(a value it no longer offers kept as its own option), locked with one sentence while the route has two rules, messages
+within the project, the limits (each kept only as a whole number within its range) and approvals for schedules set by
+agents, the project's agent schedules (with Delete) and what its agents are told; a project without the messages service
+gets one sentence above *Add the Service*, and why it can't be added while Agent Vault's catalog is read or can't be
+read, or wherever its write, tried on the document as read with the catalog and its hosts (`addSingleService`, A8),
+refuses it: the catalog does not list the service, it shares a host with a service the project uses (named by the
+services, never the host), the project's list holds `MAX_ENTRIES` (50) entries, its own or the defaults it follows, or
+the record of projects with their own list is full.
 The button says it before it is pressed in the words of the write's toast (`addServiceWorded`), and these name no
 control the sheet does not have: a way on that needs one names the Agent Vault tab.
 Unticking a route asks first, and names what goes with it, where ticking it again would not bring the route back as it
