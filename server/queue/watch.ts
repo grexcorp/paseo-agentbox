@@ -143,7 +143,7 @@ export class QueueWatch {
     let page: Page | null = null;
     for (let read = 0; read < WATCH_LIMITS.pages; read++) {
       const cursor: Page["startCursor"] = page && page.startCursor;
-      const later: Page["entries"][number] | undefined = page?.entries[0];
+      const later: TurnEntry | undefined = page?.entries[0];
       try {
         page = await time.run(WATCH_LIMITS.callMs, () =>
           this.#deps
@@ -162,21 +162,45 @@ export class QueueWatch {
       if (later && (page.reset || page.staleCursor)) return null;
       if (page.error !== null || page.gap || page.staleCursor) return "unread";
       const { entries } = page;
-      if (later) {
-        const turnId = entries.at(-1)?.turnId;
-        if (turnId === undefined || later.turnId === undefined) return "unread";
-        if (turnId !== later.turnId) return "noEnd";
-      }
-      if (entries.length === 0) return "none";
+      const [first, last] = [entries[0], entries.at(-1)];
+      if (first === undefined || last === undefined) return later ? "unread" : "none";
+      // The page before may end with the turn before.
+      if (later && !continuesTurn(last, later)) return "noEnd";
       if (entries.some((entry) => entry.turnMetrics !== undefined)) return "ended";
       if (!page.hasOlder || entries.some(({ item }) => item.type === "assistant_message")) return "noEnd";
       // A prompt with a turn ID may have come into a turn under way; one without begins its turn.
-      if (entries[0]!.turnId === undefined && entries[0]!.item.type === "user_message") return "noEnd";
+      if (first.turnId === undefined && beginsTurn(first.item)) return "noEnd";
       if (page.startCursor === null) return "unread";
     }
     return "unread";
   }
 }
+
+/** What an entry of a chat's history says of its turn. */
+export type TurnEntry = Pick<Page["entries"][number], "item" | "turnId">;
+
+/** The tool calls Paseo makes of a prompt it delivered itself. */
+const DELIVERED: ReadonlySet<string> = new Set([
+  "heartbeat",
+  "agent_message",
+  "agent_finished",
+  "agent_errored",
+  "agent_needs_permission",
+  "agent_closed",
+]);
+
+/** Whether `item` begins a turn where no turn ID says so (Paseo's `isTimelineTurnTrigger`, 0.23.0). */
+const beginsTurn = (item: TurnEntry["item"]): boolean =>
+  item.type === "user_message" ||
+  item.type === "provider_switch" ||
+  (item.type === "tool_call" && DELIVERED.has(item.name));
+
+/**
+ * Whether `next` belongs to the turn of the entry before it, as Paseo tells it (`continuesTimelineTurn`, 0.23.0). Not
+ * every entry has a turn ID: the error Paseo writes after a failed turn has none.
+ */
+export const continuesTurn = (before: TurnEntry, next: TurnEntry): boolean =>
+  before.turnId !== undefined && next.turnId !== undefined ? before.turnId === next.turnId : !beginsTurn(next.item);
 
 const seen = (step: Extract<SeenStep, { do: "needsYou" | "yourTurn" }>): Sight => ({
   is: "seen",

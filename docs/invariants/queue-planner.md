@@ -61,7 +61,7 @@ That a chat works is no proof that its task ran, and that it rests none that it 
 One that came to its end is the owner's turn; a failed one needs him, also the first, right after Paseo took the task;
 one without an end was interrupted if this process sees the chat for the first time, else someone stopped it.
 Paseo's pages cut a long turn (200 entries or 512 KiB), so it is read back to its last answer, never into the turn before
-it; where that can't be told (no turn IDs, or more than `WATCH_LIMITS.pages`), the entry says *unclear*, never
+it, whose end is told as Paseo tells it (`continuesTurn`); a turn of more than `WATCH_LIMITS.pages` says *unclear*, never
 *interrupted*.
 A question, an archived and a deleted chat are told as such, and one the Claude accounts see to after a failed turn
 works on (`seesTo`).
@@ -71,13 +71,15 @@ A sight is written only on the entry it was made of: an older one never puts bac
 **Test:**
 
 - "Q18: a chat at rest is judged by how its last turn ended, whatever its entry says", "Q18: a turn without an end is
-  interrupted when this process sees the chat for the first time, and was stopped by its owner after that", "Q18: a chat
-  that has yet to begin its turn works, for two minutes at most, and that is no sight of it", "Q18: a chat the Claude
-  accounts see to after a failed turn works on, waiting", "Q18: no answer, a late one or an error is unknown, and a chat
-  Paseo hides is judged by its history", "Q18: a history is read once for a turn that ended, and again once the chat
-  changed", "Q18: a turn longer than a page of its history is read back to its last answer, never into the turn before
-  it", "Q18: a history that changes or fails while a long turn is read back says nothing of how it ended",
-  "Q18: every sight of a chat is a step the queue takes in the state it was made in" in `test/queue-watch.test.ts`
+  interrupted when this process sees the chat for the first time, and was stopped by its owner after that", "Q18: a
+  chat that has yet to begin its turn works, for two minutes at most, and that is no sight of it", "Q18: a chat the
+  Claude accounts see to after a failed turn works on, waiting", "Q18: no answer, a late one or an error is unknown,
+  and a chat Paseo hides is judged by its history", "Q18: a history is read once for a turn that ended, and again once
+  the chat changed", "Q18: a turn longer than a page of its history is read back to its last answer, never into the
+  turn before it", "Q18: a turn after an entry without a turn ID, as Paseo writes one after a failed turn, is read as
+  its own", "Q18: where one turn ends and the next begins is told as Paseo tells it", "Q18: a history that changes or
+  fails while a long turn is read back says nothing of how it ended", "Q18: every sight of a chat is a step the queue
+  takes in the state it was made in" in `test/queue-watch.test.ts`
 - "Q18: the first turn that fails needs its owner, though the entry had begun to work, and holds none of the others",
   "Q18: a look that comes to its end late never puts a newer state of the entry back" in `test/queue-planner.test.ts`
 
