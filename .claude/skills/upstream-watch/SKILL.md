@@ -276,17 +276,20 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   page can say so then.
 - **Paseo, the plugin's own client and who called** (`PluginStop` in `server/stop.ts`, `server/caller.ts`, invariants P6
   and P7, docs/limits.md, docs/security.md, read in 0.22.5-nightly.20261227.1)
-  (premise `own-client`: `packages/server/src/server/plugins/plugin-process.ts`,
+  (premise `own-client`: `packages/plugin/src/server/contracts.ts`,
+  `packages/server/src/server/plugins/plugin-process.ts`,
+  `packages/server/src/server/plugins/plugin-process-protocol.ts`,
   `packages/server/src/server/plugins/runtime.ts`, `packages/server/src/server/plugins/publish-order.ts`,
   `packages/server/src/server/authorization/index.ts`): from the nightlies of 0.22.5 on Paseo hands the plugin a client
-  of its own (`paseo` in `PluginServerContext`), which only the plugin's stop closes, while the one an app's call brings
-  ends with that call (`openScopedPaseo`). Paseo takes in the plugin's hooks only once every plugin listed before it has
-  started or failed (`publishPlugin`), gives each plugin 30 s to start and tells the plugin nothing, so without a call of
-  Paseo's the own client counts after `OWN_CLIENT_AFTER_MS`. Every handler gets `account` and `origin`; for a caller Paseo
-  does not know, the account `system` (`SYSTEM_PLUGIN_ACCOUNT`) and an empty origin stand in (`toDaemonCaller`). Only an
-  account with `daemon.manage` may call the plugin's RPCs (`DEFAULT_PLUGIN_RPC_PERMISSIONS`). A finding: the field gone or
-  renamed, the own client closed earlier, another order or start limit, another stand-in, another default permission, and
-  also a signal that Paseo knows the hooks, as the wait can go then.
+  of its own (`paseo: PaseoApi` in `PluginServerContext`), which only the plugin's stop closes (`daemonClient`), while
+  the one an app's call brings ends with that call (`openScopedPaseo`). Paseo takes in the plugin's hooks only once every
+  plugin listed before it has started or failed (`publishPlugin`, which waits for its `publishTurn`), gives each plugin
+  30 s to start and tells the plugin nothing, so without a call of Paseo's the own client counts after
+  `OWN_CLIENT_AFTER_MS`. Every handler gets `account` and `origin`; for a caller Paseo does not know, the account
+  `system` (`SYSTEM_PLUGIN_ACCOUNT`) and an empty origin stand in (`toDaemonCaller`). Only an account with
+  `daemon.manage` may call the plugin's RPCs (`DEFAULT_PLUGIN_RPC_PERMISSIONS`). A finding: the field gone or renamed,
+  the own client closed earlier, another order or start limit, another stand-in, another default permission, and also a
+  signal that Paseo knows the hooks, as the wait can go then.
 - **Paseo, the variables it sets for a start** (`server/start-env.mjs`, invariants OS10 and OS11, as of 0.21.6)
   (premise `start-variables`: `packages/server/src/server/agent/providers/claude/agent.ts`,
   `packages/server/src/server/agent/providers/claude/query.ts`,

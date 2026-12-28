@@ -209,9 +209,10 @@ In box mode, pull, push and fetch from the app run in the project's box ([Securi
 - After a start of the plugin it knows Paseo's projects only once an app is connected or something has started: Paseo
   gives a plugin nothing to ask it with before that. A connected app says so by itself, also after a restart of the
   plugin, so a click works without opening a tab first. Until then a pull or push (one through Paseo's CLI, say) fails
-  with a sentence that says what to do, and nothing is fetched. Agents that wait for a Claude account and messages
-  between agents wait longer: a connected app alone is not enough for them, they go on once something has started or
-  their own tab is read. A Paseo that gives the plugin a client of its own (the nightlies of 0.22.5 do, 0.22.4 does
+  with a sentence that says what to do, and nothing is fetched. For two things a connected app alone is not enough:
+  agents that wait for a Claude account go on once something has started or the *Claude accounts* tab is read, and
+  messages between agents are refused (503, try again later) until an agent was opened or ended a turn, or the
+  *Messages* tab is read. A Paseo that gives the plugin a client of its own (the nightlies of 0.22.5 do, 0.22.4 does
   not) needs no app for any of this: there it is ready a minute after its start at the latest. It waits that minute
   because Paseo does not say when it knows the plugin's hooks, and an agent opened before would start without its box
   and session. Should other plugins listed before it take longer than that to start, such an agent would still do so.
