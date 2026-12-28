@@ -881,7 +881,7 @@ Every way to a tab (`openTab`, the panel, a tapped push, the Connections page) c
 when the page is open already. The chosen tab is kept for each host as long as the app runs; the first is the *Overview*.
 A line that leads from one tab to another changes the page it stands on and never opens it once more: every page of a
 host draws its one chosen tab, so going back from a second one would show the same tab again. On the web the bar comes
-into sight again where it was not, and the focus goes to the tab's part; the phone app gives a plugin no way to do either.
+into sight again where it was not, and the focus goes to the tab's part; in the phone app, where a view can't be scrolled so, the page stays where it is.
 A line there to the Connections page opens that.
 A tab that fails while it is drawn takes neither the bar nor another tab with it: its part alone says so, with *Try Again*.
 The bar is a tab list to a screen reader and what stands under it the chosen tab's part. On the web the Tab key reaches the
