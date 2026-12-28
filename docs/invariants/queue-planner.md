@@ -42,7 +42,7 @@ Each writes a file of its own (`queue-holders/`), which names it by its pid and 
 and only then reads the others: who sees a live one takes its own back, changes nothing and asks again at its next look.
 So of two at the same time one at most goes on.
 A process gives the file up as the last step of its stop, once no write of it is under way any more, the one that takes a
-late start back (Q16) included; one that was killed holds nothing.
+late start back (Q16) included, and none of the settings; one that was killed holds nothing.
 The settings of the queue are changed by the process that has the file alone, also where they are not valid.
 What a write of either file cut off by the end of its process left beside it, with the tasks' texts in it, is deleted by the
 next process as it takes the file.
@@ -54,10 +54,13 @@ next process as it takes the file.
   what takes a late start back has ended too", "Q17: what a write cut off by the end of the process left beside the
   queue's files is gone once the next one has them", "Q17: of processes that ask at the same time one at most has the
   file, and one of them comes to it" in `test/queue-store.test.ts`
-- "Q17: while the old process of a reload still runs the new one starts nothing, and takes over once it has stopped" in
-  `test/queue-planner.test.ts`
+- "Q17: while the old process of a reload still runs the new one starts nothing, and takes over once it has stopped",
+  "Q17: the old process of a reload keeps the queue until its last write of the settings has ended, also past its stop"
+  in `test/queue-planner.test.ts`
 - "Q17: while another process has the queue no change goes through, of its settings neither, also when they are not
   valid" in `test/queue-calls.test.ts`
+- "Q17: the settings' store is done only once its last write has ended, and changes nothing from then on" in
+  `test/queue-settings.test.ts`
 - "Q16 to Q22 over random presses, chats, room, unknown answers, …" in `test/queue-planner.properties.test.ts`
 
 ### Q18

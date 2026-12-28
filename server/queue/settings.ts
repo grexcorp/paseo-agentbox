@@ -35,7 +35,9 @@ export type SettingsOutcome =
   | { is: "unsaved"; error: unknown }
   /** Not known which settings hold. */
   | { is: "unknown"; error: unknown }
-  | { is: "unreadable"; error: unknown };
+  | { is: "unreadable"; error: unknown }
+  /** This process gives the queue up, so another one may change them. */
+  | { is: "elsewhere" };
 
 /** The names a change of the settings goes by. */
 const revisionOf = (text: string | null): string =>
@@ -47,8 +49,9 @@ export class QueueSettingsStore {
   readonly #uid: number | undefined;
   readonly #turns = new SerialQueue();
   readonly #told = new Set<() => void>();
-  /** Whether a write has not ended in time: no other one begins before it has. */
-  #late = false;
+  /** The write that has not ended in time, to its end: no other one begins before it has. */
+  #late: Promise<void> | null = null;
+  #closed = false;
 
   constructor(data: DataFolder, time: Pick<Lifetime, "deadline">, uid = process.getuid?.()) {
     this.#data = data;
@@ -81,7 +84,8 @@ export class QueueSettingsStore {
    */
   change(revision: string, next: QueueSettings): Promise<SettingsOutcome> {
     return this.#turns.run(async () => {
-      if (this.#late) return { is: "unsaved", error: new DeadlineError(SETTINGS_WRITE_MS) };
+      if (this.#closed) return { is: "elsewhere" };
+      if (this.#late !== null) return { is: "unsaved", error: new DeadlineError(SETTINGS_WRITE_MS) };
       let now: SettingsRead;
       try {
         now = await this.read();
@@ -94,6 +98,13 @@ export class QueueSettingsStore {
     });
   }
 
+  /** Changes nothing from the next turn on. Answers once no write is under way, one that takes too long included. */
+  async close(): Promise<void> {
+    this.#closed = true;
+    await this.#turns.idle();
+    await this.#late;
+  }
+
   async #write(before: string, text: string): Promise<SettingsOutcome> {
     const write = this.#data.write(join(this.#data.dir, FOLDER, FILE), text, 0o600).then(
       () => ({ is: "landed" as const }),
@@ -101,9 +112,8 @@ export class QueueSettingsStore {
     );
     const ended = await this.#time.deadline(SETTINGS_WRITE_MS).waitOnce(write, { resolve: { is: "late" as const } });
     if (ended.is === "late") {
-      this.#late = true;
-      void write.then(() => {
-        this.#late = false;
+      this.#late = write.then(() => {
+        this.#late = null;
         this.#tell();
       });
       return { is: "unknown", error: new DeadlineError(SETTINGS_WRITE_MS) };

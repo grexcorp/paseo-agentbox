@@ -568,6 +568,21 @@ test("Q17: while the old process of a reload still runs the new one starts nothi
   assert.deepEqual(await old.planner.press(1, { do: "pause", paused: true }), { is: "stopped" });
 });
 
+test("Q17: the old process of a reload keeps the queue until its last write of the settings has ended, also past its stop", async () => {
+  const on = stage();
+  await on.quiet();
+  await on.add("a");
+  const old = on.beside();
+  const lands = on.settingsHang();
+  await on.stop(old);
+  await on.passes(BEAT_MS);
+  assert.equal((await on.status()).cause?.why, "elsewhere");
+  lands();
+  await on.passes(BEAT_MS);
+  assert.equal((await on.status()).cause, null);
+  assert.deepEqual(on.line(), ["1 working"]);
+});
+
 test("Q21: the stop ends a start under way and writes what is known of it; the next process finds out the rest", async () => {
   const on = stage();
   await on.quiet();

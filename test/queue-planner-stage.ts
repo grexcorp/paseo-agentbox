@@ -95,6 +95,8 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
     values: queueSettingsSchema.parse(settings),
     status: "ready" as "ready" | "invalid",
     tellers: new Set<() => void>(),
+    /** Until when a write of them is under way, as their store tells who closes it. */
+    written: Promise.resolve(),
   };
   let wall = WALL;
   let jumped = 0;
@@ -192,6 +194,7 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
             return { status: "ready", values: structuredClone(doc.values), revision };
           }),
         subscribe: (told) => void doc.tellers.add(told),
+        close: () => doc.written,
       },
       setup: () => wired("setup", async () => structuredClone(world.setup)),
       boxes: { memoryNow: () => wired("box", async () => world.box) },
@@ -357,6 +360,12 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
       await quiet();
     },
     settings: () => doc.values,
+    /** A write of the settings is under way, until what this gives is called. */
+    settingsHang(): () => void {
+      let go = () => {};
+      doc.written = new Promise((resolve) => (go = resolve));
+      return () => go();
+    },
     /** A new process beside the one that runs, which goes on: as Paseo loads the plugin again. Gives the old one. */
     beside(): Process {
       on.together = true;

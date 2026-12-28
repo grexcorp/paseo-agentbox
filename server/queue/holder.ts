@@ -53,7 +53,7 @@ export class QueueHolder {
     return this.#taking;
   }
 
-  /** Gives the file up, for good. Called once nothing of this process writes it any more. */
+  /** Gives the file up, for good. Called once nothing of this process writes it or the settings any more. */
   async release(): Promise<void> {
     this.#released = true;
     await this.#taking?.catch(() => false);

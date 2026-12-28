@@ -84,8 +84,8 @@ const ASK_MS = 15_000;
 /** For *Continue*: Paseo opens a chat whose process has ended before it answers. */
 const CONTINUE_MS = 30_000;
 
-/** The settings as the planner reads them, and hears of a change of them. */
-export type QueueSettingsHandle = Pick<QueueSettingsStore, "read" | "subscribe">;
+/** The settings as the planner reads them, hears of a change of them, and closes them. */
+export type QueueSettingsHandle = Pick<QueueSettingsStore, "read" | "subscribe" | "close">;
 
 export interface PlannerDeps {
   /** Whether the daemon runs in box mode. */
@@ -165,7 +165,11 @@ export class QueuePlanner {
     this.#watch = new QueueWatch({ paseo, time, accounts });
     if (this.#here !== "here") return;
     // The last step: what a start or a press still writes has ended by then, or never will.
-    lifetime.own("report", () => this.#store.close());
+    // The settings first: whoever has the queue's file changes them alone.
+    lifetime.own("report", async () => {
+      await deps.settings.close();
+      await this.#store.close();
+    });
     const looks = () => {
       if (this.#paseo !== null) this.#life.background(() => this.#lookNow());
     };

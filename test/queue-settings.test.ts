@@ -123,3 +123,34 @@ test("Q23: a write without an answer in time is not known, no other begins befor
   const now = await store.read();
   assert.equal(now.status === "ready" && now.values.on, true);
 });
+
+test("Q17: the settings' store is done only once its last write has ended, and changes nothing from then on", async () => {
+  for (const late of [false, true]) {
+    let go = () => {};
+    let writes = 0;
+    const { store, path, advance } = stage(async (write) => {
+      writes++;
+      await new Promise<void>((resolve) => (go = resolve));
+      return write();
+    });
+    const revision = await revisionNow(store);
+    const changed = store.change(revision, ON);
+    await until(() => writes === 1, "the write begins");
+    const waiting = late ? null : store.change(revision, { ...ON, chats: 5 });
+    if (late) {
+      advance(SETTINGS_WRITE_MS);
+      assert.equal((await changed).is, "unknown");
+    }
+    let closed = false;
+    const closing = store.close().then(() => (closed = true));
+    await store.read();
+    assert.equal(closed, false, "the write is still under way");
+    go();
+    await closing;
+    const text = readFileSync(path, "utf8");
+    assert.deepEqual(JSON.parse(text), ON);
+    if (waiting !== null) assert.deepEqual(await waiting, { is: "elsewhere" }, "its turn had not come");
+    assert.deepEqual(await store.change(await revisionNow(store), OFF), { is: "elsewhere" });
+    assert.deepEqual([readFileSync(path, "utf8"), writes], [text, 1]);
+  }
+});
