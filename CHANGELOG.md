@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.1.0-rc.1
+
+A prerelease to try what comes with 1.1.0. It needs **Paseo 0.23.0 or later**: update Paseo first, then the plugin. Don't
+go back to an earlier Paseo afterwards, as 0.23.0 moves your workspaces and chats into a file older ones don't read
+([Limits](docs/limits.md)).
+
+### New
+
+- **The *Queue* tab** starts one chat after another in a project, as soon as the computer has the memory and the Claude
+  account has room. A new entry waits for the one above it until you press *Merged* or *Done* there, or doesn't wait if
+  you say so. It needs box mode and Claude accounts with a gateway, only you can fill it, and it is off until you turn it
+  on ([Reference](docs/reference.md#the-queue-tab)).
+- **One sheet per project.** A press on a project in *Boxes*, *Agent Vault* or *Claude accounts*, or *Change…* on the
+  *Connections* page, opens the same sheet: its box, its Claude account, its services, whom it may message and the
+  schedules its agents may set up.
+- **Connections can be changed on their own page.** A cross or a switch takes or gives one connection, and *Undo* takes
+  the last change back.
+- **Download several files of a box at once.** Files you select in *Files* come to your computer together.
+
+### Better
+
+- **The settings page fits Paseo 0.23.0.** With several hosts connected the rows had no space at their sides and the
+  last tabs were cut off. Every tab is in sight at any width now.
+- **Resources says *Not connected*** for a host that is off, instead of *Connecting…* without end.
+- **Agents that wait for a Claude account** go on at once when you change what they wait for, and take the next account
+  when the one they wait for is refused. Every switch of an account is listed.
+- **Preview on Other Devices…** says what its command does, who can then open the preview and how to end it.
+- **A compressed archive says what it leaves out,** such as files that can't be read.
+
+### Fixed
+
+- **With Paseo 0.23.0 messages between agents and the schedules they set up work again,** and in box mode so do *Push*,
+  *Fetch*, *Sync*, *Pull* with rebase and the removal of a worktree with a submodule.
+- **Creating, setting up again, updating or deleting a box** that is cut off at any step no longer leaves it stuck.
+- **Stored credentials:** what a cut-off *Store* leaves is deleted, and replacing a pair your settings name through a link
+  ends the sessions of the old one. Credential files on a network drive that doesn't answer no longer hold up everything
+  else.
+- **Update All** goes on with the boxes that are left when Paseo restarted in the middle and an agent started first.
+- **Box mode: Fetch and Push** work with every remote name Git allows, such as `me@fork`.
+
+A message to a huge old chat may still show *No response to send_agent_message_request after 150000ms*. It arrives all the
+same, so don't send it again ([why](docs/limits.md#huge-old-chats)).
+
+Install it with `paseo plugin install npm:paseo-agentbox@1.1.0-rc.1`; in box mode run
+`~/.local/lib/paseo-box/box-mode/setup.sh update --version 1.1.0-rc.1` instead
+([what it does](docs/setup.md#box-mode-update)). Your boxes then show *Update available* and go on as they are until you
+update them.
+
 ## 1.0.2
 
 ### New in the Boxes tab
