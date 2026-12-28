@@ -216,7 +216,8 @@ else it is unclear, and *Try Again* goes on from what is there.
 An entry is `spent`, so that *Try Again* takes new IDs and the settings of now, only when Paseo said that the creation
 ended without a chat, or that it was cut off, and has no chat with the ID when asked right after; or when the chat was
 made in another project, got no task and is archived.
-Paseo's word is what it reports of the creation (`outcomeUnknown`), not the words of its error.
+Paseo's word is what it reports of the creation (`outcomeUnknown`), not the words of its error; that there is no chat
+with the ID is its one sentence for this ID (`Agent not found: <id>`), and any other error is not known.
 A chat Paseo names no project for, or hides, is no chat in another project and not a missing one: it gets no task, and
 nothing new is made.
 A create Paseo refuses without such a word (a chat deleted since, a key asked with something else) stays unclear, and
@@ -227,11 +228,13 @@ A create Paseo refuses without such a word (a chat deleted since, a key asked wi
 - "Q11: a no for good from Paseo is spent: Try Again takes new IDs and the settings of now", "Q11: a no whose answer
   came late or was lost is asked for again, and only then spent", "Q11: a no is not spent while Paseo can't be asked for
   the chat, or has one after all", "Q11: a create the daemon died in is spent once Paseo says that nothing came of it",
-  "Q11: a chat Paseo hides is not one it doesn't have: nothing new is made", "Q11: a chat Paseo names no project for is
+  "Q11: a chat Paseo hides is not one it doesn't have: nothing new is made", "Q11: only Paseo's own sentence for this
+  chat says that there's none; any other error of a hidden one is unknown", "Q11: a chat Paseo names no project for is
   not one in another project: it gets no task and stays", "Q11: a chat the owner deleted is not made again, as nobody
   can tell whether it had its task; Skip is the way out", "Q11: a chat in another project gets no task and is archived;
   Try Again makes one anew" in `test/queue-start.test.ts`
-- "Paseo and the fake, a creation: …" in `test/paseo-receipts.test.ts`
+- "Paseo and the fake, a creation: …", "Paseo and the fake: the history of a chat that isn't there fails with the one
+  sentence for its ID" in `test/paseo-receipts.test.ts`
 - "Q9 to Q12 over random starts, looks, Try Again, Skip, cuts, restarts, and a Paseo that is slow, silent, refuses or
   forgets: …" in `test/queue-start.properties.test.ts`
 

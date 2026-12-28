@@ -349,6 +349,29 @@ test("Q11: a chat Paseo hides is not one it doesn't have: nothing new is made", 
   assert.equal((await on.skip(1))?.made.is, "saved");
 });
 
+test("Q11: only Paseo's own sentence for this chat says that there's none; any other error of a hidden one is unknown", async () => {
+  const errors = (id: string) => [
+    "Claude Code executable not found",
+    "Workspace not found: ws-1",
+    `Agent is archived: ${id}`,
+    `Agent not found in storage after detach: ${id}`,
+    "Agent not found: another",
+    "unknown agent",
+  ];
+  for (const nth of errors("").keys()) {
+    const on = await oneWaiting();
+    on.host.placement.created = () => ({ projectId: null as unknown as string, name: "", rootPath: ORDER.folder });
+    // The creation ends as one Paseo doesn't know the outcome of, and its chat is hidden.
+    on.host.creating.after = async () => {
+      on.host.fail["agentTimeline.refetch"] = new Error(errors([...on.host.agents.keys()][0]!)[nth]);
+      throw new Error("went wrong after it");
+    };
+    assert.equal(outcomeOf(await start(on)), "unclear", errors("")[nth]);
+    assert.equal(outcomeOf(await tryAgain(on)), "unclear", errors("")[nth]);
+    assert.equal(on.host.agents.size, 1);
+  }
+});
+
 test("Q11: a chat Paseo names no project for is not one in another project: it gets no task and stays", async () => {
   const on = await oneWaiting();
   on.fates.push("lost");

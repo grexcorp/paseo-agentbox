@@ -3,6 +3,7 @@
 // (`queue-start.test.ts`) refuse and recognise again as Paseo does.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHost } from "./fake-host";
 import { until } from "./harness";
 import { creations, messages, type CreationRequest, type MessageRequest, type Snapshot } from "./paseo-receipts";
 import { tempDir } from "./temp-dir";
@@ -462,3 +463,12 @@ for (const { name, run, ends } of MESSAGES)
     assert.deepEqual(await run(await realPost()), ends, "Paseo itself");
     assert.deepEqual(await run(fakePost()), ends, "the fake");
   });
+
+test("Paseo and the fake: the history of a chat that isn't there fails with the one sentence for its ID", async () => {
+  const { loadAgentHistory } =
+    await import("../node_modules/@getpaseo/server/dist/server/server/agent/agent-loading.js");
+  const nobody = { agentManager: { getAgent: () => null }, agentStorage: { get: async () => null } };
+  const sentence = { message: `Agent not found: ${ID}` };
+  await assert.rejects(loadAgentHistory(ID, nobody as any), sentence, "Paseo itself");
+  await assert.rejects(createHost().paseo.agents.ref(ID).timeline.refetch(), sentence, "the fake");
+});

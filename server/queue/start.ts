@@ -19,7 +19,6 @@
 // under way was cut off; `look` finds out what became of it.
 import { messageOf } from "../../shared/one-line";
 import { modelRef } from "../../shared/paseo-values";
-import { goneFromPaseo } from "../agent-reopen";
 import { DeadlineError, type Deadline } from "../deadline";
 import { SerialQueue } from "../host-lock";
 import type { Lifetime } from "../lifetime";
@@ -280,7 +279,8 @@ export class QueueStarter {
 
   /**
    * Paseo says "no chat" also of one whose workspace is in no project, to a client that does not know such workspaces.
-   * Its history is not held back, so only when Paseo knows none of the chat either is there none.
+   * Its history is not held back, so only when Paseo doesn't know the chat there either is there none. It says so in one
+   * sentence about this ID (`AgentNotFoundError` in its agent/agent-loading.ts); a history has other errors too.
    */
   async #noneAtAll(time: Deadline, agentId: string): Promise<Chat> {
     try {
@@ -289,7 +289,7 @@ export class QueueStarter {
       );
       return { is: "unknown", detail: START_TEXTS.noProject };
     } catch (error) {
-      if (!(error instanceof DeadlineError) && goneFromPaseo(error)) return { is: "none" };
+      if (messageOf(error) === `Agent not found: ${agentId}`) return { is: "none" };
       return { is: "unknown", detail: START_TEXTS.notAsked };
     }
   }

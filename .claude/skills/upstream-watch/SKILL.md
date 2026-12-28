@@ -411,9 +411,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/src/server/creation/index.ts`, `packages/server/src/server/message-receipts/index.ts`,
   `packages/server/src/server/agent/agent-messages/delivery.ts`, `packages/client/src/creation/index.ts`).
   `test/paseo-receipts.test.ts` runs both against the pinned package. `fetch_agent` answers null for a chat it doesn't
-  have and for one in a workspace without a project, and the chat's timeline then fails with "Agent not found"
-  (`handleFetchAgent`, `loadAgentHistory`). Receipts Paseo forgets are a finding: how long it keeps them decides what
-  *Try Again* may do.
+  have and for one in a workspace without a project, and the chat's timeline then fails with exactly
+  `Agent not found: <id>` (`handleFetchAgent`, `loadAgentHistory`), the only error taken for "no such chat".
+  Receipts Paseo forgets are a finding: how long it keeps them decides what *Try Again* may do.
 - **Paseo, scheduled runs** (the Switchboard part's stage 1: `server/switchboard/run-decision.ts`, `stage1.ts`,
   `writes.ts`; its reads in `reads.ts`): `agent.turn.after` with the agent's `background`, `parentAgentId` and
   `metadata`, the `turnId` and `outcome.kind` (anything but `completed` keeps a run); the labels Paseo gives a
