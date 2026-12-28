@@ -1,8 +1,9 @@
 // The conflict check of an assignment: linear in the members and the services chosen, not a walk over every pair of
 // chosen services per member (invariant A9); and the Agent Vault tab's views of a catalog, which look it up through one
-// index per view, not a walk per entry, bundle or row (invariant A11). docs/classes/more-than-linear-work.md.
+// index per view, not a walk per entry, bundle or row (invariant A11), the picker as the flat list draws it
+// (`assignedView`, which makes `pickerView` once; A12). docs/classes/more-than-linear-work.md.
 import { test } from "node:test";
-import { pickerView } from "../client/bundle-picker-view";
+import { assignedView } from "../client/assigned-services-view";
 import {
   bundleEntry,
   bundleGroups,
@@ -244,7 +245,7 @@ test("A11: the Agent Vault tab's bundle count and picker are made in linear time
       "services",
       { at: CATALOGS, ceilingMs: ceilingMs[1] },
       catalog,
-      (c) => pickerView(c, []),
+      (c) => assignedView(c, []),
     );
     linearOnLongList(
       `the picker, a list of its own, catalog ${shape}`,
@@ -254,7 +255,7 @@ test("A11: the Agent Vault tab's bundle count and picker are made in linear time
         const c = catalog(n);
         return { c, entries: assignedServices(vault(c, 1).values, "p0") };
       },
-      ({ c, entries }) => pickerView(c, entries),
+      ({ c, entries }) => assignedView(c, entries),
     );
   }
 });
@@ -281,14 +282,14 @@ test("A11: the Agent Vault tab's picker on a catalog whose bundles share hosts i
     "services",
     { at: LONG_CATALOGS, ceilingMs: 60_000 },
     pairsInAll,
-    (c) => pickerView(c, [bundleEntry("all")]),
+    (c) => assignedView(c, [bundleEntry("all")]),
   );
   linearOnLongList(
     "the picker, bundle all beside a bundle of its own per service",
     "services",
     { at: CATALOGS, ceilingMs: 3000 },
     ownAndAll,
-    (c) => pickerView(c, [bundleEntry("all")]),
+    (c) => assignedView(c, [bundleEntry("all")]),
   );
   linearOnLongList(
     "the picker, 50 single services, each service its own bundle in pairs on one host",
@@ -296,7 +297,7 @@ test("A11: the Agent Vault tab's picker on a catalog whose bundles share hosts i
     { at: CATALOGS, ceilingMs: 3000 },
     ownInPairs,
     (c) =>
-      pickerView(
+      assignedView(
         c,
         range(MAX_ENTRIES).map((i) => name("s", 2 * i)),
       ),
@@ -306,14 +307,14 @@ test("A11: the Agent Vault tab's picker on a catalog whose bundles share hosts i
     "services",
     { at: CATALOGS, ceilingMs: 20_000 },
     rivals,
-    (c) => pickerView(c, both),
+    (c) => assignedView(c, both),
   );
   linearOnLongList(
     "the picker's hints, a whole bundle on one host",
     "services",
     { at: CATALOGS, ceilingMs: 6000 },
     (n) => services(n, "s", "all", () => "h.example"),
-    (c) => pickerView(c, [bundleEntry("all")]),
+    (c) => assignedView(c, [bundleEntry("all")]),
   );
   // One single service and a whole bundle that leaves out every other service: one "Use … instead" row each.
   const leftOutBy = (hosts: string, members: (n: number) => CatalogService[]) => (n: number) => [
@@ -325,7 +326,7 @@ test("A11: the Agent Vault tab's picker on a catalog whose bundles share hosts i
     "services",
     { at: CATALOGS, ceilingMs: 5000 },
     leftOutBy("h.example", (n) => services(n, "m", "all", () => "h.example")),
-    (c) => pickerView(c, ["r-00000", bundleEntry("all")]),
+    (c) => assignedView(c, ["r-00000", bundleEntry("all")]),
   );
   linearOnLongList(
     "the picker's hints, a single service on two hosts and a whole bundle half on each",
@@ -335,7 +336,7 @@ test("A11: the Agent Vault tab's picker on a catalog whose bundles share hosts i
       ...services(Math.ceil(n / 2), "p", "all", () => "h1.example"),
       ...services(Math.floor(n / 2), "q", "all", () => "h2.example"),
     ]),
-    (c) => pickerView(c, ["r-00000", bundleEntry("all")]),
+    (c) => assignedView(c, ["r-00000", bundleEntry("all")]),
   );
   // As many whole bundles as a list holds beside the single service, each leaving out every one of its services.
   const cards = MAX_ENTRIES - 1;
@@ -347,7 +348,7 @@ test("A11: the Agent Vault tab's picker on a catalog whose bundles share hosts i
     leftOutBy("h.example", (n) =>
       services(n, "m", "", () => "h.example").map((s, i) => ({ ...s, bundles: [bundleNames[i % cards]!] })),
     ),
-    (c) => pickerView(c, ["r-00000", ...bundleNames.map(bundleEntry)]),
+    (c) => assignedView(c, ["r-00000", ...bundleNames.map(bundleEntry)]),
   );
 });
 
@@ -371,7 +372,7 @@ test("A11: the Agent Vault tab's picker on a catalog whose whole bundle is a cha
     "services",
     { at: CHAIN_CATALOGS, ceilingMs: 2000 },
     chain,
-    (c) => pickerView(c, [bundleEntry("a")]),
+    (c) => assignedView(c, [bundleEntry("a")]),
   );
   // Single service `r-j` alone in bundle `f-j` on `x{j}`; bundle `a` first has a head `h-j` on `x{j}` and `y{j}`, then
   // the chain whose first member is on every `y{j}`, so each folded card's preview runs the chain again.
@@ -395,7 +396,7 @@ test("A11: the Agent Vault tab's picker on a catalog whose whole bundle is a cha
     "services",
     { at: CHAIN_CATALOGS, ceilingMs: 3000 },
     folded,
-    (c) => pickerView(c, [bundleEntry("a"), ...range(heads).map((j) => name("r", j))]),
+    (c) => assignedView(c, [bundleEntry("a"), ...range(heads).map((j) => name("r", j))]),
   );
 });
 
@@ -440,7 +441,7 @@ test("A11: the Agent Vault tab's picker for a single service on every host besid
     "hosts",
     { at: HOST_SIZES, ceilingMs: 300 },
     wide,
-    (c) => pickerView(c, [name("x", 0)]),
+    (c) => assignedView(c, [name("x", 0)]),
   );
 });
 

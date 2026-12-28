@@ -80,7 +80,8 @@ run of the list (`Expansion` in `shared/assignment.ts`) that runs again only the
 `MAX_PREFER_ROWS` (10) "Use … instead" rows per drawing, each hint one run of its changed list. A chain of clashes can
 make a bundle's preview and each hint a whole run, so the picker is linear in the catalog times a factor that
 `MAX_ENTRIES` and `MAX_PREFER_ROWS` bound, never one per member or bundle; the rows, the count and the picker stand in
-a cost test from `MAX_CATALOG` to thirty times past it, one case to a hundred times (A11).
+a cost test from `MAX_CATALOG` to thirty times past it, one case to a hundred times (A11). The test times the flat list
+that draws the picker (`assignedView` in `client/assigned-services-view.ts`, A12), which walks its services once more.
 Scheduled runs and its tile look a schedule Paseo lists up in the document's schedules through a map made once per view
 (`runsDoc` in `client/sb-runs-view.ts`, `scheduleEntries` in `shared/switchboard/settings.ts`), never by a walk over
 them per schedule, and stand in a cost test (RT7).
