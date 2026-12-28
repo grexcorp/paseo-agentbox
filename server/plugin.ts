@@ -30,6 +30,7 @@ import {
   trustRpc,
   type ConnectionTestAnswer,
 } from "../shared/rpc";
+import { queueChangeRpc, queueRpc, queueSettingsRpc, queueTextRpc } from "../shared/queue-rpc";
 import {
   assignedServices,
   connectionProblems,
@@ -80,6 +81,7 @@ import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, RpcError, type PaseoCalls, errorText } from "./stop";
 import { workingAgents } from "./working-agents";
 import { AppGit } from "./app-git";
+import { QueueCalls } from "./queue/calls";
 import { QueuePlanner, type PlannerDeps } from "./queue/planner";
 import { QueueSettingsStore } from "./queue/settings";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
@@ -466,6 +468,17 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     now,
     ...(deps.hostMemory ? { memory: deps.hostMemory } : {}),
   });
+  const queueCalls = new QueueCalls({
+    planner: queue,
+    settings: queueSettings,
+    accounts: claude,
+    lifetime: stop,
+    log,
+  });
+  host.handle(queueRpc, (asked, caller) => queueCalls.read(asked, caller));
+  host.handle(queueTextRpc, async ({ number }, caller) => ({ text: await queueCalls.text(number, caller) }));
+  host.handle(queueChangeRpc, ({ revision, step }, caller) => queueCalls.change(revision, step, caller));
+  host.handle(queueSettingsRpc, ({ revision, change }, caller) => queueCalls.set(revision, change, caller));
 
   // The starts of an open agent's process that Paseo makes without a hook (server/agent-starts.ts).
   const agentStarts = new AgentStarts({

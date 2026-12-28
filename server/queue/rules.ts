@@ -8,6 +8,7 @@
 // (docs/classes/agent-writable-state.md).
 import { oneLine } from "../../shared/one-line";
 import { boundText, trimAscii } from "../../shared/outside-text";
+import { behind, movedTo, rewaited, takenOut } from "../../shared/queue-order";
 import { sameData } from "../../shared/same-data";
 import {
   CLOSED_KEPT,
@@ -213,54 +214,11 @@ const goodText = (text: string): boolean => text.length <= TEXT_MAX && trimAscii
 const detailOf = (detail: string | null): string | null =>
   detail === null ? null : boundText(oneLine(boundText(detail, 4 * DETAIL_MAX)), DETAIL_MAX);
 
-/** What an entry waits for that is to wait for the one right above it, `above`: for nothing yet when none is there. */
-const behind = (above: Entry | undefined): Waits =>
-  above === undefined ? { on: "settled" } : { on: "entry", number: above.number };
-
-/** `entries` with every entry that waited for `number` waiting for `waits` instead. */
-function rewaited(entries: readonly Entry[], number: number, waits: Waits): Entry[] {
-  return entries.map((e) =>
-    e.state === "waiting" && e.waits.on === "entry" && e.waits.number === number ? { ...e, waits } : e,
-  );
-}
-
-/**
- * `entries` without the waiting `entry`: what waited for it waits for what it waited for itself, or for the one above it
- * when it didn't wait by choice, as that choice was made for this entry alone.
- */
-function takenOut(entries: readonly Entry[], entry: WaitingEntry): Entry[] {
-  const waits = entry.waits.on === "none" ? behind(entries[entries.indexOf(entry) - 1]) : entry.waits;
-  return rewaited(
-    entries.filter((e) => e !== entry),
-    entry.number,
-    waits,
-  );
-}
-
-/**
- * Puts the waiting `entry` at `index` of `entries`, which no longer hold it. Unless it doesn't wait by choice, it joins
- * the line there: it waits for the entry right above it, and the one right below waits for it, if that waited for the
- * same one or for none any more. One that waits for the owner's word after a skip goes on waiting for it.
- */
-function putIn(entries: readonly Entry[], entry: WaitingEntry, index: number): Entry[] {
-  const above = entries[index - 1];
-  const below = entries[index];
-  const rest = entries.slice(index);
-  if (entry.waits.on === "none") return [...entries.slice(0, index), entry, ...rest];
-  const waits = entry.waits.on === "skipped" ? entry.waits : behind(above);
-  if (below?.state === "waiting" && (below.waits.on === "settled" || sameData(below.waits, behind(above))))
-    rest[0] = { ...below, waits: { on: "entry", number: entry.number } };
-  return [...entries.slice(0, index), { ...entry, waits }, ...rest];
-}
-
 /** Moves the waiting `entry` right above the entry `before`, or to the end (null). */
 function moved(queue: Queue, entry: WaitingEntry, before: number | null): Decided {
-  const at = queue.entries.findIndex((e) => e.number === entry.number);
-  if (before === entry.number || (queue.entries[at + 1]?.number ?? null) === before) return { ok: true, queue };
-  const rest = takenOut(queue.entries, entry);
-  const index = before === null ? rest.length : rest.findIndex((e) => e.number === before);
-  if (index === -1) return refused({ why: "unknownEntry" });
-  return { ok: true, queue: { ...queue, entries: putIn(rest, entry, index) } };
+  const entries = movedTo<Entry>(queue.entries, entry, before);
+  if (entries === null) return refused({ why: "unknownEntry" });
+  return { ok: true, queue: entries === queue.entries ? queue : { ...queue, entries } };
 }
 
 /** The queue with the entry `number` closed, and what waited for it waiting for `waits`. */

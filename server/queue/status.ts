@@ -3,7 +3,6 @@
 // and is never told as full, free or done, and what may stay unknown for good says that too (`AccountFact.lasting`).
 import type { QueueSettings } from "../../shared/queue-settings";
 import type {
-  AccountFact,
   Cause,
   EntryStatus,
   FirstStep,
@@ -273,7 +272,8 @@ function entryStatus(facts: Facts, queue: Queue, entry: Entry, cause: Cause | nu
     e.state === "waiting" && e.waits.on === "entry" && e.waits.number === number ? [e.number] : [],
   );
   const base = { number, title, text, since, waitedForBy };
-  if (entry.state === "waiting") return { ...base, state: "waiting", reason: reasonOf(facts, queue, entry, cause) };
+  if (entry.state === "waiting")
+    return { ...base, state: "waiting", waits: entry.waits, reason: reasonOf(facts, queue, entry, cause) };
   const started = startedFacts(entry, facts.chats);
   switch (entry.state) {
     case "starting":

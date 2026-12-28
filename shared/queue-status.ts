@@ -137,11 +137,16 @@ const started = {
   asOf: at.nullable(),
   startedWith: z.object({ projectId: z.string(), model: z.string(), mode: z.string() }),
 };
+/** What it waits for, which says what a move or a deletion makes of the line (`shared/queue-order.ts`). */
+const waitsSchema = z.union([
+  z.object({ on: z.enum(["none", "settled"]) }),
+  z.object({ on: z.enum(["entry", "skipped"]), number }),
+]);
 /** What Paseo or the plugin said of it. */
 const detail = z.string().nullable();
 
 export const entryStatusSchema = z.discriminatedUnion("state", [
-  z.object({ ...entryBase, state: z.literal("waiting"), reason: waitReasonSchema }),
+  z.object({ ...entryBase, state: z.literal("waiting"), waits: waitsSchema, reason: waitReasonSchema }),
   z.object({ ...entryBase, ...started, state: z.literal("starting") }),
   z.object({ ...entryBase, ...started, state: z.literal("working"), doing: z.enum(["turn", "background", "account"]) }),
   z.object({

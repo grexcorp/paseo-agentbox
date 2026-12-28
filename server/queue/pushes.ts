@@ -1,5 +1,6 @@
 // The words of the queue's pushes. They name the project and the number of an entry, never its title or its text, which
 // may hold anything and would show on a locked screen.
+import { QUEUE_PUSH_KIND } from "../../shared/queue-rpc";
 import type { PluginHost } from "../stop";
 import type { WAITS_MS } from "./planner";
 
@@ -36,6 +37,7 @@ export function queuePush(
   return {
     title: text,
     body: BODY[push.what],
-    ...(agentId === null ? {} : { open: { type: "agent" as const, agentId } }),
+    // Without a chat to open it opens the tab (`openPushTab` in client/nav.tsx).
+    ...(agentId === null ? { data: { kind: QUEUE_PUSH_KIND } } : { open: { type: "agent" as const, agentId } }),
   };
 }

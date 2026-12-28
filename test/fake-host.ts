@@ -31,7 +31,7 @@ export const CALL_ENDED =
 
 /** The account Paseo stands in for a caller it does not know, and what it hands on for an owner's app (same version). */
 const SYSTEM_ACCOUNT = { id: "system", service: true, label: "System", permissions: [], metadata: {} };
-const APP_CALLER = {
+export const APP_CALLER = {
   account: {
     id: "owner",
     service: false,
