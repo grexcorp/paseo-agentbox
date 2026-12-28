@@ -169,19 +169,25 @@ one whose token ends within 7 days. The account you put first, for all or for a 
   agents get the new account from their next open on, also after a restart and also once the first account has room
   again. It moves on only when the new account is full too. Its row under *Projects* says where it is and since when, and
   *Back to …* sends it back. Choosing another first account, changing the project's own order, taking the account it is
-  on out of the order or no longer letting that one be chosen automatically ends the move too. Agents without a project share one place. Agents that stop together move their
+  on out of the order or no longer letting that one be chosen automatically ends the move too; taking another account off
+  the list does not. Agents without a project share one place. Agents that stop together move their
   project once.
 - **Only a model at its limit:** when the account has room and only the agent's model is at its own limit there, that
   agent alone is moved, and keeps the new account until it is closed or that one is full too.
 - **Never in a circle:** an agent isn't moved back to an account it was moved off in the last 30 minutes, nor goes on
   there after a wait, but it goes on to the next one at once. Opening it yourself gives it its project's account also
-  within that time.
+  within that time, and so does a change you make that gives its project another first account or ends the move.
 - **All accounts full:** nothing moves. A notification says which account is free first, and how long until then. The
   agent **waits**, also while an account that is not in its order has room: as soon as a check shows that the account it would get at its next open is below its limit (mostly
   the check just after a reset; one older than nine minutes is made anew first, for an agent whose model has limits of
   its own also with that model), the plugin opens it again and sends `Continue.`, and a
   notification says so; if it has to move to another account for this, it opens on the account the notification names.
-  When the agent cannot be opened again, a notification says to open it and send a message. Waiting agents are kept in a
+  When the agent cannot be opened again, a notification says to open it and send a message.
+  When the account it would get is refused, it does not wait for that one without end: it goes on alone with its old
+  account (the one it stopped on, or was moved off) once a check finds room there, and the notification and *Recent
+  switches* say what is wrong with the new one, such as a token that no longer works. Refused means that Claude no longer
+  accepts the token, the Agent Vault session is no longer valid, the Claude service is missing or the gateway doesn't know
+  the account; a check that got no answer or another error says nothing, so the agent waits on. Waiting agents are kept in a
   file, so a restart of the plugin or the daemon does not lose them; after a restart they go on once Paseo has called
   the plugin for anything (an agent, a terminal, a command, the tab), as timers get no access to the agents. Writing to
   the agent (any new turn, also while the plugin still checks after the failed one, also right after a restart) or
@@ -195,7 +201,7 @@ one whose token ends within 7 days. The account you put first, for all or for a 
 - **Every switch is visible:** as a notification that opens the agent (when the agent couldn't be opened again or told to go on,
   it says so and what to do), and in *Recent switches* on the tab (the
   last five; 100 are kept): when, the agent's project (without one, the start of the agent's ID), from which account to
-  which, and whether the agent could be told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
+  which, what was wrong with the first where that was no limit, and whether the agent could be told to go on. A move a waiting agent makes as it goes on is one too. A move whose going on a change stopped
   (a settings change, a message to the agent, closing or archiving it, the plugin's stop) is only in *Recent switches*: no
   notification says it goes on, and the plugin's log says what stopped it. Closing or archiving an agent takes its
   move off. No text of the agent is kept.

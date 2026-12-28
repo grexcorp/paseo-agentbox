@@ -43,6 +43,17 @@ export const CHECK_ERRORS = [
 ] as const;
 export type CheckError = (typeof CHECK_ERRORS)[number];
 
+/**
+ * The errors by which the gateway or Claude refuses an account until someone repairs it: no later check finds it working
+ * by itself. Not those that may pass (no answer, a broken way, an error of the service), which tell nothing of it.
+ */
+const REFUSALS: ReadonlySet<CheckError> = new Set([
+  "token-rejected",
+  "session-invalid",
+  "service-missing",
+  "unknown-account",
+]);
+
 /** One usage check: numbers, or why there are none. Never a text of the answer. */
 export type Reading =
   | {
@@ -624,13 +635,15 @@ export function homeAccount(
   return place !== null && order.first !== null && stands(place, order, accounts) ? place.account : order.first;
 }
 
-/** A move off an account at its limit. */
+/** A move off an account at its limit, or off one that is refused (`failed`). */
 export interface Move {
   account: string;
   from: string;
-  /** When `from` is free again. */
+  /** When `from` is free again; for one that is refused, which no time ends, when the move was made. */
   until: number;
   at: number;
+  /** Why `from` is refused, where that and no limit is why an agent that waited goes on without it (`oldAccount`). */
+  failed?: CheckError;
   /**
    * What moves: the whole `project` (`place`), as its account is at its limit; the one `agent` (`override`), as only its
    * model is, or as the project is elsewhere already; or nothing but the agent back to its project's account (`home`).
@@ -801,12 +814,45 @@ export interface Waiting {
 }
 
 /**
+ * The old account of a waiting agent whose account at its next open, `current`, is refused (`REFUSALS`), with the move that
+ * lets it stay there: the one it stopped on, else the one that its move to `current` left. Null unless that one has room
+ * by a check and may be chosen now, and for one it was moved off in the last 30 minutes. The agent goes alone: its project
+ * stays, as someone has to repair the project's account.
+ */
+function oldAccount(
+  current: string,
+  failed: CheckError,
+  input: Judged & { from: string },
+): { account: string; move: Move } | null {
+  const { standing, accounts, histories, now, from } = input;
+  const { override, place, order } = standing;
+  const view = viewOf(input.model, input.modelChecks);
+  const away = new Set(awayFrom(standing.left, now).map(({ name }) => name));
+  const left = [override, place].flatMap((move) => (move?.account === current ? [move.from] : []));
+  const account = [from, ...left].find((name) => {
+    if (name === current || (name !== from && away.has(name))) return false;
+    // As everywhere, the first account may be one that is never chosen by itself.
+    if (name === order.first) return stateFor(histories, name, now, view).kind === "ok";
+    const only = accounts.filter((a) => a.name === name);
+    return recommend(only, histories, now, [], view, order.names).kind === "pick";
+  });
+  if (account === undefined) return null;
+  const made = { account, from: current, until: now, at: now };
+  const goes: Move["goes"] =
+    account === homeAccount(standing, accounts)
+      ? { with: "home" }
+      : { with: "agent", override: { ...made, ...madeUnder(order) } };
+  return { account, move: { ...made, failed, goes } };
+}
+
+/**
  * The account a waiting agent goes on with now, with the move its open would make to it (kept, so
  * the open after it gets that account), or null while it has to wait: only with automatic switching
  * on, the account it would get as it opens, once that one has room by a check made after the limit
  * (not merely by a reset that passed). `from` is the account it stopped on. Where it would get one it was moved off in
  * the last 30 minutes, as another agent moved the project back there, it goes on with the next one that has room, else it
- * waits until those are over.
+ * waits until those are over. Where that account is refused, so that it would wait without end, it goes on with its old
+ * one once that has room (`oldAccount`).
  */
 export function resumeAccount(input: Judged & { from: string }): { account: string; move: Move | null } | null {
   if (!input.autoSwitch) return null;
@@ -819,7 +865,9 @@ export function resumeAccount(input: Judged & { from: string }): { account: stri
     const { move: next } = moveOff(from, state.kind === "limited" ? state.until : now, input);
     return next && { account: next.account, move: next };
   }
-  return stateFor(histories, account, now, view).kind === "ok" ? { account, move } : null;
+  const state = stateFor(histories, account, now, view);
+  if (state.kind === "error" && REFUSALS.has(state.error)) return oldAccount(account, state.error, input);
+  return state.kind === "ok" ? { account, move } : null;
 }
 
 /** The window lengths, for Paseo's usage cards. */

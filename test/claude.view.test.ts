@@ -817,6 +817,10 @@ test("a switch line names the agent's project and the accounts, and says when th
     switchLine(settings(), { ...event, projectName: null, reason: "open", continued: null }, NOW),
     /Agent agent-12 opened with private, as Work was at its limit\./,
   );
+  assert.match(
+    switchLine(settings(), { ...event, failed: "token-rejected", continued: true }, NOW),
+    /An agent in Demo moved from Work to private, as the check of Work failed \(token no longer works\)\. It went on\./,
+  );
 });
 
 test("the tab lists the last five switches, the newest first, as the daemon hands them out", () => {

@@ -507,7 +507,8 @@ export function switchLine(settings: ClaudeSettings, event: SwitchEvent, now: nu
     return `${clock(event.at, now)}: ${agent} opened with ${to}, as ${from} was at its limit.`;
   const went =
     event.continued === false ? " It couldn't be told to go on: open it and send a message." : " It went on.";
-  return `${clock(event.at, now)}: ${agent} moved from ${from} to ${to} at the limit.${went}`;
+  const why = event.failed ? `, as the check of ${from} failed (${checkErrorShort(event.failed)})` : " at the limit";
+  return `${clock(event.at, now)}: ${agent} moved from ${from} to ${to}${why}.${went}`;
 }
 
 export type WaitingAgent = ClaudeStatus["waiting"][number];

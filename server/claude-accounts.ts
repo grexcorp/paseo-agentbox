@@ -886,6 +886,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
                 from: made.from,
                 to: account,
                 reason: "limit",
+                ...(made.failed ? { failed: made.failed } : {}),
                 continued,
               }),
             );
@@ -911,13 +912,21 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             notify(
               `resume:${agentId}:${waiting.since}`,
               made
-                ? notifications.moveFailed(label(made.from), label(account))
+                ? notifications.moveFailed(label(made.from), label(account), made.failed)
                 : notifications.resumeFailed(label(account)),
               agentId,
             );
             continue;
           }
           log(logLine`agent ${outside(agentId)} goes on with Claude account ${outside(account)}`);
+          if (made?.failed) {
+            notify(
+              `resume:${agentId}:${waiting.since}`,
+              notifications.resumedOld(label(made.from), label(account), made.failed),
+              agentId,
+            );
+            continue;
+          }
           if (made)
             notify(
               `switch:${agentId}:${made.until}`,
