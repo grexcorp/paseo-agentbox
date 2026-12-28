@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type Ref } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View, type TextStyle, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
@@ -114,6 +114,8 @@ export type ListRow = {
   /** Lies over the whole row, right in its box, so what measures it measures the row; it takes no press. */
   spot?: ReactNode;
   notes?: readonly RowNote[];
+  /** What is pressed, for a screen that moves the keyboard's focus there. */
+  press?: Ref<View>;
 } & (
   | { more?: ReactNode; opened?: RowOpened; go?: undefined; tick?: undefined }
   | { more?: undefined; opened?: undefined; go(): void; tick?: undefined }
@@ -288,7 +290,11 @@ export function Section({
   );
 }
 
-/** One press at the right end of a section's head (`HeadAction`): its words, then its icon. */
+/**
+ * One press at the right end of a section's head (`HeadAction`): its words, then its icon. While it is under way a press
+ * does nothing, but it is not `disabled`: a browser takes the keyboard's focus off a button that is, and whoever pressed
+ * it would start again at the top of the page.
+ */
 function HeadPress({
   action,
   words,
@@ -301,18 +307,19 @@ function HeadPress({
   theme: PluginTheme;
 }) {
   const icon = typeScale(theme.fontSize).px(ROW.chevron);
+  const busy = action.busy === true;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={action.said === undefined ? action.label : `${action.label}. ${action.said}`}
-      accessibilityState={{ disabled: action.busy === true, busy: action.busy === true }}
-      disabled={action.busy === true}
-      onPress={action.onPress}
-      style={({ pressed }) => ({ ...target, opacity: pressed ? 0.6 : 1 })}
+      accessibilityState={{ disabled: busy, busy }}
+      aria-busy={busy}
+      onPress={busy ? undefined : action.onPress}
+      style={({ pressed }) => ({ ...target, opacity: pressed && !busy ? 0.6 : 1 })}
     >
       <Text style={words}>{action.said ?? action.label}</Text>
       <View style={{ width: icon, alignItems: "center" }}>
-        {action.busy === true ? (
+        {busy ? (
           <ActivityIndicator size={12} color={mutedTextColor(theme.colors)} />
         ) : (
           <Icon name={action.icon} size={icon} color={quietTextColor(theme.colors)} />
@@ -649,6 +656,7 @@ function Row({
       >
         {tick ? (
           <Pressable
+            ref={row.press}
             accessibilityRole="checkbox"
             accessibilityLabel={row.title}
             accessibilityState={{ checked: tick.on }}
@@ -658,6 +666,7 @@ function Row({
           />
         ) : pressed ? (
           <Pressable
+            ref={row.press}
             accessibilityRole="button"
             accessibilityLabel={row.title}
             {...(row.go === undefined

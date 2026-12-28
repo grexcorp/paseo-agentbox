@@ -516,6 +516,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     react: [
       "Children",
       "ReactNode",
+      "Ref",
       "createContext",
       "isValidElement",
       "useContext",

@@ -905,6 +905,48 @@ test("each row beside the middle is one of the view's, says why it doesn't work 
   assert.equal(rowsOf(SHOWN + 4).length, SHOWN + 4);
 });
 
+test("Show … more puts the keyboard's focus on the first row it brought, since the line that was pressed is gone; drawn anew, or with another thing in the middle, nothing moves it", () => {
+  const SHOWN = ran(initializers(parseSource(PICTURE, code(PICTURE)), "SHOWN")[0]!) as number;
+  const focused: string[] = [];
+  let [effects, reads]: [Array<() => void>, unknown[] | null] = [[], null];
+  const draw = mounted<[object], Drawn>(PICTURE, "Picture", {
+    ...{ T: CONNECTION_TEXTS.page, SHOWN, CARD: "card", openEdge: () => ({}), accountLineColor: () => "" },
+    useSpots: () => ({ frame: null, spots: {}, mark: () => null }),
+    leadOf: () => undefined,
+    cardRows: () => [],
+    // Its one effect, run once every row has its place, as React does.
+    useEffect: (effect: () => void, now: unknown[]) => {
+      if (reads === null || now.some((read, at) => !Object.is(read, reads![at]))) effects.push(effect);
+      reads = now;
+    },
+  });
+  const vault = vaultSchema.parse({
+    ...valueOf(inputs().vault),
+    assignments: { "p-shop": Array.from({ length: SHOWN + 4 }, (_, at) => `service-${at}`) },
+  });
+  const model = connectionsModel(inputs({ vault: read(vault) }));
+  /** The rows of what a project can use, drawn with it in the middle. */
+  const drawn = (key: string): ListRow[] => {
+    const { middle } = focusView(model, UNLISTED, { ...FIRST, chosen: { kind: "project", key } });
+    const lists = drawnIn(draw({ middle, place: { curves: false }, theme: {}, onPick: assert.fail }), "List");
+    const all = lists.map((list) => list.props.rows as ListRow[]);
+    for (const row of all.flat())
+      if (row.press) (row.press as { current: unknown }).current = { focus: () => focused.push(row.title) };
+    const now = effects;
+    effects = [];
+    for (const effect of now) effect();
+    return all[1]!;
+  };
+  drawn("p-shop").at(-1)!.go!();
+  assert.deepEqual(focused, []);
+  const whole = drawn("p-shop");
+  assert.deepEqual(focused, [whole[SHOWN]!.title]);
+  drawn("p-shop");
+  drawn("p-billing");
+  drawn("p-shop");
+  assert.equal(focused.length, 1);
+});
+
 test("N11: what a row beside the middle is measured by fills the row itself, so its curve ends at the row's middle", () => {
   const draw = mounted<[object], Drawn>(PICTURE, "Picture", {
     ...{ T: CONNECTION_TEXTS.page, SHOWN: 5, CARD: "card", openEdge: () => ({}), accountLineColor: () => "" },

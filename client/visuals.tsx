@@ -332,6 +332,7 @@ export function Button({
       accessibilityRole={outside ? "link" : "button"}
       accessibilityLabel={working ? work.word : (accessibilityLabel ?? label)}
       accessibilityState={{ disabled, busy: working, ...(expanded === undefined ? {} : { expanded }) }}
+      aria-expanded={expanded}
       disabled={disabled}
       onPress={press}
       style={{ minHeight: target, marginVertical: (height - target) / 2, justifyContent: "center" }}
@@ -1102,6 +1103,7 @@ function Details({ theme, children }: { theme: PluginTheme; children: ReactNode 
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: shown }}
+        aria-expanded={shown}
         onPress={() => setShown(!shown)}
         style={({ pressed }) => ({
           flexDirection: "row",

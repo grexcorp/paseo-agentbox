@@ -134,6 +134,8 @@ whoever comes back from a tab goes on where they were.
 Hidden behind another screen the page has no width; that divides nothing (N8), so its list and its picture stay scrolled
 to where they were. A list drawn anew, since the page is divided another way, scrolls to its chosen line again
 (`useKeptInSight` in `client/connections-spots.ts`).
+The keyboard's focus stays where someone was: *Show … more* gives it to the first row it brought, and *Check Again* keeps
+it while the page is read (L26).
 
 **Test:**
 
@@ -157,7 +159,9 @@ to where they were. A list drawn anew, since the page is divided another way, sc
   stood, with its line in focus, and one drawn anew, since the page is divided another way, begins at its top and
   scrolls to it again", "N4: the list scrolls to its chosen line also when a search ends, but not with every letter of
   one", "a press on a sentence above the picture opens the tab it names, one on what needs a look puts
-  its project in the middle, and what is typed is what the lists are searched for"
+  its project in the middle, and what is typed is what the lists are searched for", "Show … more puts the keyboard's
+  focus on the first row it brought, since the line that was pressed is gone; drawn anew, or with another thing in the
+  middle, nothing moves it"
 
 ### N5
 

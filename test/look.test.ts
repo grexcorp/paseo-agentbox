@@ -341,6 +341,19 @@ test("the search field shows focus on its round edge, not as a square outline in
   assert.match(search, /outlineWidth: focused \? 1 : 0/);
 });
 
+test("L26: the web announces what is open and what is closed: whatever tells a native reader so by accessibilityState says it by aria-expanded too", () => {
+  // React Native Web drops `accessibilityState`; it makes aria-expanded of the aria prop alone.
+  const given = ({ node }: { node: ts.Node }) =>
+    printed((ts.isJsxElement(node) ? node.openingElement : (node as ts.JsxSelfClosingElement)).attributes);
+  const silent = sourcesIn(["client"]).flatMap(([file, code]) =>
+    jsxIn(parseSource(file, code))
+      .filter((element) => /accessibilityState[^>]*\bexpanded\b/.test(given(element)))
+      .filter((element) => !/aria-expanded/.test(given(element)))
+      .map((element) => `${file}: ${element.tag}`),
+  );
+  assert.deepEqual(silent, []);
+});
+
 test("the web announces what is selected and what is checked: a switch of several sets aria-selected, a toggle, a choice and a route's tick aria-checked, as native gets accessibilityState", () => {
   // React Native Web makes no aria-selected and no aria-checked of accessibilityState; it does of the aria prop.
   const toggle = component("Segments", "visuals.tsx");

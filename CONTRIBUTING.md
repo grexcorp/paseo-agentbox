@@ -242,6 +242,9 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      22 high (L17).
    - **What a press hits** is at least 44 high touch-sized and 24 pointer-sized (`TARGET`), as padding of its own, never a
      `hitSlop`, which the web ignores; that room takes none in the layout (L13).
+   - **Keyboard and screen reader:** the focus stays where someone was: what a section's head does is not disabled while it
+     runs, it only takes no press, and rows that come in place of the line that was pressed get the focus. What opens and
+     closes says which it is on the web too (`aria-expanded`, L26).
    - **Saving:** the save line stands only while something typed is not saved, as the last row of the card with its
      fields; it goes once that is saved or discarded (L20).
    - **Colour** always means something: green runs, yellow asks for a look, red does not work, an account's colour is

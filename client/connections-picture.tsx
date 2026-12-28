@@ -1,4 +1,4 @@
-import { useState, type Ref } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 import { View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { accountLineColor, quietTextColor, routeLineColor } from "./colors";
@@ -44,13 +44,19 @@ export function Picture({ middle, place, refs, theme, card, action, onPick, onCh
   const { frame, spots, mark } = useSpots();
   // The one list shown whole, by its thing too: another thing's lists begin short again.
   const [whole, setWhole] = useState<string | null>(null);
+  // The first row *Show … more* brought takes the keyboard's focus, which stood on the line that is gone.
+  const added = useRef<View>(null);
+  useEffect(() => {
+    if (whole !== null) added.current?.focus();
+  }, [whole]);
   const listOf = (group: Group) => `${middle.thing.kind} ${middle.thing.key} ${group.key}`;
   const shownOf = (group: Group) =>
     group.links.length > SHOWN + 1 && whole !== listOf(group) ? group.links.slice(0, SHOWN) : group.links;
 
   const list = (group: Group) => {
     const shown = shownOf(group);
-    const rows: ListRow[] = shown.map((link) => {
+    const next = whole === listOf(group) ? shown.findIndex((link, at) => at >= SHOWN && link.thing !== null) : -1;
+    const rows: ListRow[] = shown.map((link, at) => {
       const { thing } = link;
       return {
         key: link.key,
@@ -58,6 +64,7 @@ export function Picture({ middle, place, refs, theme, card, action, onPick, onCh
         title: link.title,
         line: { look: link.reason, text: link.about },
         spot: place.curves ? <Spot mark={mark(rowKey(group, link))} /> : undefined,
+        ...(at === next ? { press: added } : {}),
         ...(thing === null ? {} : { go: () => onPick(thing) }),
       };
     });

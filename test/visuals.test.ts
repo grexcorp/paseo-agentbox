@@ -35,13 +35,14 @@ import {
 } from "../client/colors";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { CORNERS, cardDivider, cardEdge, openEdge } from "../client/edges";
-import { SWITCH, TARGET } from "../client/shapes";
+import { ROW, ROW_PADDING, SWITCH, TARGET } from "../client/shapes";
 import { typeScale, UI_BASE } from "../client/type-scale";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT, clientProgram, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
 import {
+  drawnIn,
   functionIn,
   importGraph,
   initializers,
@@ -52,6 +53,7 @@ import {
   parseSource,
   printed,
   returnedJsx,
+  type Drawn,
 } from "./source-code";
 import { ROOT } from "./sources";
 import { themeColorsAt, unwrap } from "./theme-colors-check";
@@ -691,6 +693,59 @@ test("L13: what a press hits of the switch, of a segment and of a section's head
     [room.get("minHeight"), room.get("marginVertical")],
     ["TARGET[sizing]", "(scale.px(ROW.chevron) - TARGET[sizing]) / 2"],
   );
+});
+
+test("L26: a press at the right end of a section's head keeps the keyboard's focus while it runs: it is not disabled, says that it is busy, and a press does nothing until it is done", () => {
+  const presses: string[] = [];
+  const draw = mounted<[object], Drawn>("client/list.tsx", "HeadPress", {
+    ...{ ROW, mutedTextColor: () => "", quietTextColor: () => "", typeScale: () => ({ px: (size: number) => size }) },
+  });
+  const press = (busy: boolean) =>
+    draw({
+      action: { label: "Check Again", icon: "RotateCw", busy, onPress: () => presses.push("read") },
+      ...{ words: {}, target: {}, theme: { colors: {}, fontSize: {} } },
+    }).props as { onPress?: () => void; disabled?: boolean; "aria-disabled"?: boolean; "aria-busy": boolean };
+  const [running, rests] = [press(true), press(false)];
+  // A browser takes the focus off a button that gets disabled, and it does not come back.
+  assert.deepEqual([running.disabled, running["aria-disabled"], running["aria-busy"]], [undefined, undefined, true]);
+  assert.equal(rests["aria-busy"], false);
+  running.onPress?.();
+  assert.deepEqual(presses, []);
+  rests.onPress?.();
+  assert.deepEqual(presses, ["read"]);
+});
+
+test("a More line on a phone has no empty line under its value where its pill or its action is handed in as null", () => {
+  const draw = mounted<[object], Drawn>("client/visuals.tsx", "Facts", {
+    ...{ ROW_PADDING, MORE_GAP: 8, MORE_LINE: 24, CardLinesContext: null },
+    ...{ usePhone: () => true, useContext: () => "strong", cardDivider: () => ({}), spokenLine: () => undefined },
+    ...{ strongerColors: () => ({ quietText: "" }), typeScale: () => ({ small: 12, smallLine: 16 }) },
+  });
+  /** The views under the value's own, in the column a phone stacks a line in. */
+  const lines = (fact: object) => {
+    const [line] = drawnIn(
+      draw({ facts: [{ label: "Account", value: "Work", ...fact }], theme: { colors: {} } }),
+      "FactLine",
+    );
+    return line!.children[0]!.children.filter((child) => child.tag === "View").length - 1;
+  };
+  assert.deepEqual([lines({}), lines({ pill: null }), lines({ pill: null, action: null })], [0, 0, 0]);
+  assert.deepEqual([lines({ pill: "Off" }), lines({ action: "Change" })], [1, 1]);
+});
+
+test("the dot of a project's box lies on its mark and takes no room, in the colour of its state, grey while something is under way; without a state there is none", () => {
+  const draw = mounted<[object], Drawn>("client/visuals.tsx", "BoxDot", {
+    ...{ dotColor, mutedTextColor, typeScale: () => ({ px: (size: number) => size }) },
+  });
+  const dot = (box: object | null) => drawnIn(draw({ box, on: "#fff", theme: { colors: LIGHT } }), "View").slice(1);
+  const styleOf = (state: string) => dot({ dot: state, said: "" })[0]!.props.style as Record<string, unknown>;
+  assert.deepEqual(dot(null), []);
+  for (const state of ["on", "off", "bad"] as const)
+    assert.deepEqual(
+      [styleOf(state).position, styleOf(state).borderColor, styleOf(state).backgroundColor],
+      ["absolute", "#fff", dotColor(state, LIGHT)],
+    );
+  assert.equal(styleOf("busy").backgroundColor, mutedTextColor(LIGHT));
 });
 
 test("L26: where the presses of a section's head break into lines, what a finger hits of two of them does not overlap", () => {
