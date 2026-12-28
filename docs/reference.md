@@ -671,8 +671,9 @@ and has it measure anew when it opens, once a minute, and at *Updated 3:12 PM*. 
 another window was first, nothing is changed, the list is read again, and what you typed stays. When no answer comes, the tab
 says that it isn't known whether it was saved.
 
-**Pushes** come when an entry needs you or stops the queue; they name the project and the entry's number, never its title. The
-settings are saved at once, in [a file of the plugin's own](#files-the-plugin-keeps). What the queue doesn't do:
+**Pushes** come when the queue stands still, when a restart interrupted chats, and when an entry has waited for you for 2 and
+for 24 hours, not when a chat asks its question. They name the project and, where it is about one entry, its number, never
+its title. The settings are saved at once, in [a file of the plugin's own](#files-the-plugin-keeps). What the queue doesn't do:
 [Limits](limits.md#queue-of-tasks); who can change it: [Security](security.md#queue-of-tasks).
 
 ## The Connections page

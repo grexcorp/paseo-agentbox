@@ -98,6 +98,8 @@ The plugin can start chats for a list of tasks one after another, set in the [*Q
 
 - It runs in box mode alone, and only on a Paseo that gives the plugin a client of its own: 0.22.4 gives none, so there the
   queue does nothing.
+- Who signs in to Paseo through a plugin (from 0.23.0 on) can neither see nor change the queue, whatever the account may do:
+  Paseo tells such a call apart from an app's ([Security](security.md#queue-of-tasks)).
 - It starts Claude chats only, as the plugin knows no limits of another provider.
 - It holds starts back; it ends nothing. Room is what is free at the moment of a start: chats at work may need more memory
   together later, and one started by hand between the count and the start makes one more than the limit.

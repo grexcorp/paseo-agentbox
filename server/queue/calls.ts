@@ -1,8 +1,8 @@
-// The calls of the Queue tab (`shared/queue-rpc.ts`), the only way into the queue. The queue starts chats with a text and
+// The calls of the Queue tab (`shared/queue-rpc.ts`), the plugin's only way into the queue. The queue starts chats with a text and
 // a mode by itself, so every change, of an entry or of the settings, passes five checks on the daemon first, in this
 // order, and what one of them can't find out is a no:
 //
-// 1. This host can have a queue: box mode is on, and Paseo gives the plugin a client of its own.
+// 1. This host can have a queue: Paseo gives the plugin a client of its own, and box mode is on.
 // 2. The setup closes no starts, asked for this very call. Paseo's agent tools and the network guard are among its lines.
 // 3. Paseo puts the call down to an app of a person (`refusedCaller`): to no agent, no schedule and no program.
 // 4. The account may manage the daemon.
@@ -11,7 +11,8 @@
 //
 // What this does not show: Paseo names no agent for a call over a connection an agent opened itself, and it puts a call
 // another plugin makes while it handles an app's down to that app. What keeps an agent out is that no box reaches the
-// daemon (docs/security.md, "Queue of tasks"). A read passes 3 and 4, as the tasks are in it.
+// daemon (docs/security.md, "Queue of tasks", which also says that Paseo's own file requests let the daemon's owner past
+// all of this). A read passes 3 and 4, as the tasks are in it.
 //
 // No title and no text of an entry gets into an error, a log line or an answer but those that are asked for them.
 import type { QueueStatus, SettingsNow } from "../../shared/queue-status";
@@ -36,7 +37,10 @@ import type { QueueSettingsStore, SettingsOutcome } from "./settings";
 import type { Outcome } from "./store";
 import { missingChoices } from "./status";
 
-/** The ways an app of a person reaches the daemon, in Paseo's words. Any other, also one not known here, is none. */
+/**
+ * The ways an app of a person reaches the daemon, in Paseo's words. Any other, also one not known here, is none; so is
+ * `plugin`, by which also a person comes who signed in through a plugin (docs/limits.md).
+ */
 const APP_WAYS: readonly string[] = ["direct", "local_ipc", "relay"];
 
 /** Why Paseo's word on who calls (`callerOf`) shows no person at an app with the right to change the queue, or null. */

@@ -2,7 +2,8 @@
 // the plugin's own beside the queue's (`<data dir>/queue/settings.json`, folder 0700, file 0600), read and refused as
 // that one is. Not in a settings document of Paseo's: a document is written by Paseo's own call, which asks nothing of
 // the plugin, so whoever reaches it could turn the queue on, or set it to a mode that asks for nothing, past the checks
-// each change of the queue has to pass (`calls.ts`, docs/security.md).
+// each change of the queue has to pass (`calls.ts`). What reaches this file all the same: docs/security.md, "Queue of
+// tasks".
 //
 // Read anew each time it is asked for; only changes run one after another. A change names the `revision` it was decided
 // on, a hash of the file's text, so one that isn't valid can be named too and put back to the defaults.

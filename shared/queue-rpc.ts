@@ -4,7 +4,7 @@ import { queueSettingsSchema } from "./queue-settings";
 import { queueStatusSchema, waitReasonSchema } from "./queue-status";
 
 /*
- * The calls of the Queue tab: the only way into the queue of tasks. What each may do, and what a change is checked by
+ * The calls of the Queue tab: the plugin's only way into the queue of tasks. What each may do, and what a change is checked by
  * before anything is decided: `server/queue/calls.ts` and docs/security.md, "Queue of tasks".
  */
 

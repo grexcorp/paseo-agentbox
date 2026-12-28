@@ -6,7 +6,8 @@ is), `server/queue/status.ts` (all there is to show), `server/queue/pushes.ts` (
 `shared/queue-settings.ts` (what the owner sets)
 
 Joins the [queue of tasks](queue.md) and the [room](queue-room.md) and hangs them into the plugin.
-An entry gets into the file, and the queue is turned on, only by the calls of [its tab](queue-tab.md).
+In the plugin an entry gets into the file, and the queue is turned on, only by the calls of [its tab](queue-tab.md); Paseo's
+own file requests, open to the daemon's owner, go past it ([Security](../security.md#queue-of-tasks)).
 It is in `test/queue-planner.test.ts`, on a manual clock with a store on a real folder and the fake Paseo host;
 `test/queue-planner.properties.test.ts` checks Q16 to Q22 together over random presses, settings, chats, room, calls and
 writes that fail, hang or are cut off, restarts and reloads; `test/queue.plugin.test.ts` has the whole plugin.
@@ -91,9 +92,9 @@ Where its start would take new IDs and with them the settings of now, it says wh
 no longer has the project or didn't say.
 What isn't known is told as not known, never as room, never as full and never as nothing in the way, and with it whether
 waiting alone can change that: an account whose gateway leaves out the numbers of a limit stays unknown for good.
-
 A queue that goes quiet asks Paseo nothing any more; that is no missing answer: its project keeps its name, and nothing is
 decided by what Paseo said before.
+
 **Test:**
 
 - "Q19: an entry starts a moment after it was added, the next one once the one before is closed and two minutes have
