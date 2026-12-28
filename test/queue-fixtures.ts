@@ -1,0 +1,118 @@
+// What the tests of the queue of tasks share: its store on a folder of its own, whose writes a test holds, fails or
+// cuts, and the steps that bring an entry into a state.
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DataFolder } from "../server/data-dir";
+import { Deadline } from "../server/deadline";
+import type { Entry, Order, Queue } from "../server/queue/format";
+import type { Answers, StartStep, Step } from "../server/queue/rules";
+import { QueueStore, type StartOrder } from "../server/queue/store";
+import type { Clock } from "../server/time";
+import { manualClock } from "./manual-clock";
+import { tempDir } from "./temp-dir";
+
+export const ROOM: Answers = {
+  on: "room",
+  setup: "room",
+  chats: "room",
+  hostMemory: "room",
+  boxMemory: "room",
+  account: "room",
+};
+
+export const ORDER: Order = { projectId: "prj_1", folder: "/srv/project-a", model: "claude-opus-5", mode: "default" };
+
+/** What happens to a write: `cutBefore` and `cutAfter` end the process there, so nothing of it is heard again. */
+export type Fate = "lands" | "fails" | "cutBefore" | "cutAfter" | "landsAndFails";
+
+/** Never settles: what a process that ended answers. */
+const never = <T>() => new Promise<T>(() => undefined);
+
+/** A folder on the disk, with the fates of the writes to come (`fates`, then `lands`) and what runs right before each. */
+export function disk(root = tempDir("queue-")) {
+  const fates: Fate[] = [];
+  const self = {
+    dir: join(root, "agentbox"),
+    path: join(root, "agentbox", "queue", "queue.json"),
+    fates,
+    writes: 0,
+    /** Awaited before a write, once it is under way. */
+    before: () => Promise.resolve(),
+    /** Called when the process ends in a write. */
+    cut: () => {},
+    /** What the file holds, null for none. */
+    text: () => (existsSync(self.path) ? readFileSync(self.path, "utf8") : null),
+    queue: () => JSON.parse(self.text() ?? "null") as Queue | null,
+    /** A store of a new process on this folder. */
+    open(clock: Clock = manualClock().clock, now = () => 1_000) {
+      const land = async <T>(write: () => Promise<T>): Promise<T> => {
+        self.writes++;
+        await self.before();
+        const fate = fates.shift() ?? "lands";
+        if (fate === "fails") throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+        const answer = fate === "cutBefore" ? undefined : await write();
+        if (fate === "landsAndFails") throw Object.assign(new Error("the disk went away"), { code: "EIO" });
+        if (fate === "lands") return answer as T;
+        self.cut();
+        return never<T>();
+      };
+      const time = { deadline: (ms: number) => Deadline.start(ms, clock) };
+      return new QueueStore(new DataFolder(self.dir, { land }), time, { now });
+    },
+  };
+  return self;
+}
+
+export type Disk = ReturnType<typeof disk>;
+
+/** The queue of `store`, which can be read. */
+export async function queueOf(store: QueueStore): Promise<Queue> {
+  const held = await store.read();
+  assert.ok(held.is === "read", "the queue can be read");
+  return held.queue;
+}
+
+/** Makes each step one after another, each on the newest queue, and each must be saved. Gives the last queue. */
+export async function make(store: QueueStore, ...steps: Step[]): Promise<Queue> {
+  let queue = await queueOf(store);
+  for (const step of steps) {
+    const made = await store.change(queue.revision, step);
+    assert.equal(made.is, "saved", `${JSON.stringify(step)}: ${JSON.stringify(made)}`);
+    if (made.is === "saved") queue = made.queue;
+  }
+  return queue;
+}
+
+export const add = (title: string, waits: "none" | "above" = "above"): Step => ({
+  do: "add",
+  title,
+  text: `Build ${title}.`,
+  waits,
+});
+
+/** Starts by `step` with room for it, on the newest queue: the order handed out. */
+export async function begin(store: QueueStore, step: StartStep): Promise<StartOrder> {
+  const { revision } = await queueOf(store);
+  const made = await store.start(
+    revision,
+    step,
+    () => ROOM,
+    (order) => order,
+  );
+  assert.ok(made.is === "begun", JSON.stringify(made));
+  return made.answer;
+}
+
+export const next = (number: number): StartStep => ({ do: "next", number, order: ORDER });
+
+/** What a start that must not begin is handed. */
+export const noStart = (): never => assert.fail("a start was handed out");
+
+/** What each open entry waits for, by its number: `1 none`, `2 entry 1`, or its state once started. */
+export const line = (queue: Queue): string[] =>
+  queue.entries.map((e: Entry) =>
+    e.state !== "waiting"
+      ? `${e.number} ${e.state}`
+      : `${e.number} ${e.waits.on}${"number" in e.waits ? ` ${e.waits.number}` : ""}`,
+  );
