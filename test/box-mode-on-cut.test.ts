@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { BOXES_FOLDER, DATA_FOLDER, RECORD_FILE } from "../shared/box-record";
-import { changing, contents, cuts, host, keptCopies, setupToCut } from "./box-mode-cut";
+import { changing, contents, cuts, host, keptCopies, pathsIn, setupToCut } from "./box-mode-cut";
 import { PATCHED_FILES } from "./box-mode-install";
 import {
   cliFolder,
@@ -242,6 +242,32 @@ test("setup B264: on killed at a step leaves what was kept of that moment", () =
     assert.notEqual(killed.status, 0, wanted.call);
     cut.at(null);
     assert.deepEqual(filesOf(m, m.user), filesOf(m, wanted.folder), wanted.call);
+  }
+});
+
+test("setup B271: the files on tells one mount from two by are gone after the next on, also those of one cut off, and nothing else goes with them", () => {
+  // Before the link is made, then with it, before and after the look at it.
+  for (const point of ["1 before", "1 after", "2 before"]) {
+    const m = host(false);
+    const probes = () => pathsIn(m.user, "-name", "box-mode-probe-*");
+    let first = libDir(m);
+    while (!existsSync(first)) first = dirname(first);
+    // What bears such a name, but is not what setup leaves: a file that holds something, a longer name, a link, a folder.
+    for (const folder of [first, dirname(m.paseoHome)]) {
+      writeFileSync(join(folder, "box-mode-probe-abc123"), "mine\n");
+      writeFileSync(join(folder, "box-mode-probe-abc1234"), "");
+      symlinkSync("nowhere", join(folder, "box-mode-probe-abc124"));
+      mkdirSync(join(folder, "box-mode-probe-abc125"));
+    }
+    const before = probes();
+    const cut = cuts(m, { ln: "*/box-mode-probe-*", rm: "*/box-mode-probe-*" });
+    cut.at(point);
+    assert.notEqual(setupToCut(m, onArgs(m)).status, 0, `${point}: cut off`);
+    cut.at(null);
+    assert.ok(probes().length > before.length, `${point}: leaves a file`);
+    const on = setup(m, onArgs(m));
+    assert.equal(on.status, 0, `${point}: ${on.stderr}`);
+    assert.deepEqual(probes(), before, point);
   }
 });
 

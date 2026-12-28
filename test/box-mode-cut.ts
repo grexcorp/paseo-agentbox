@@ -10,7 +10,7 @@ import { executable, libDir, machine, type Machine, SETUP } from "./box-mode-mac
 import { tempDir } from "./temp-dir";
 
 /** The paths below `folder` that find's `tests` take, sorted. */
-function pathsIn(folder: string, ...tests: string[]): string[] {
+export function pathsIn(folder: string, ...tests: string[]): string[] {
   const found = spawnSync("find", [folder, "-mindepth", "1", ...tests, "-print0"], { encoding: "utf8" });
   assert.equal(found.status, 0, found.stderr);
   return found.stdout.split("\0").slice(0, -1).sort();

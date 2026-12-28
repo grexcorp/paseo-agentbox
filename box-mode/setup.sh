@@ -301,8 +301,16 @@ STAT
     rm -f -- "$probe"
   }
 
+  # Removes what a setup cut off in `linked_folders` left in the folder $1: empty files of yours with the names given there.
+  drop_probes() {
+    find "$1/" -mindepth 1 -maxdepth 1 -type f -size 0 -user "$(id -u)" \
+      \( -name 'box-mode-probe-??????' -o -name 'box-mode-probe-??????-link' \) -delete 2>/dev/null || :
+  }
+
   # Whether the folders $1 and $2 are one mount, as `one_mount` tells it, before there is a $state.
   linked_folders() {
+    drop_probes "$1"
+    drop_probes "$2"
     from=$(mktemp -- "$1/box-mode-probe-XXXXXX" 2>/dev/null) || return 1
     # Another name, as $1 and $2 may be the same folder.
     probe=$2/${from##*/}-link

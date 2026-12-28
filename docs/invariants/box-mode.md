@@ -1288,6 +1288,8 @@ left in `LIB/box-mode` goes before `on` writes its state, and `on` refuses to ru
 it was or patched at any moment, so `off` tells by the sums a Paseo installed or updated since, also after a cut in the
 patch: one that is not patched keeps its files, and with one patched for box mode `off` refuses and says so. While the
 network guard is on, `off` keeps its script in `LIB`, or puts it back before it removes `LIB/state`.
+A file `on` tells one mount from two by, left by a cut in its checks, goes with the next `on` in the same folders: only an
+empty file of yours with the name `on` gives it.
 *Rest window:* at its end `off` renames `LIB/state` away and removes it with box mode's files; cut off there, everything
 is back, and files of box mode may stay in `LIB`, which the next `on` removes. `on` cut off while it replaces
 `LIB/box-mode` leaves the network guard without its script until `on` or `off` runs again. A real power cut is not tested, only the order of the calls.
@@ -1313,7 +1315,9 @@ offers, ends without a `PASEO_HOME`.
   it was, with no chat, setting or box from before lost", "setup B264: on killed at a step leaves what was kept of that
   moment", "setup B264: box mode's files an off cut off at its end left never stand for those of an on cut off after it:
   the off it names runs", "setup B264: the network guard's script on cut off had removed is back before off forgets box
-  mode", "setup B264: a Paseo installed by hand after on was cut off in the patch keeps its files when off runs" in
+  mode", "setup B264: a Paseo installed by hand after on was cut off in the patch keeps its files when off runs", "setup
+  B271: the files on tells one mount from two by are gone after the next on, also those of one cut off, and nothing else
+  goes with them" in
   `test/box-mode-on-cut.test.ts`
 - "setup: after an off that was cut off, on and update name the way out, and off ends it" in
   `test/box-mode-way-back.test.ts`
