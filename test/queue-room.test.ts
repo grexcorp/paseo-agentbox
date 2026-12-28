@@ -66,8 +66,8 @@ const started = (number: number, state: "working" | "yourTurn" | "notStarted", o
   const base = { number, title: "t", text: "x", since: 1 };
   const start = { ...ORDER, agentId: randomUUID(), key: randomUUID(), sent: true };
   if (state === "working") return { ...base, start, state, ...over };
-  if (state === "yourTurn") return { ...base, start, state, why: "rests", ...over };
-  return { ...base, start, state, outcome: "unclear", detail: null, ...over };
+  if (state === "yourTurn") return { ...base, start, state, why: "rests", told: [], ...over };
+  return { ...base, start, state, outcome: "unclear", detail: null, told: [], ...over };
 };
 const queueWith = (...entries: Entry[]): Queue => ({ ...EMPTY, next: 100, entries });
 const chatOf = (entry: Entry): string => ("start" in entry ? entry.start.agentId : assert.fail("not started"));

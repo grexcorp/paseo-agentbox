@@ -23,6 +23,15 @@ export const MAX_FILE_BYTES = 24 * 1024 * 1024;
 const number = z.number().int().positive();
 const at = z.number().int().nonnegative();
 const detail = z.string().max(DETAIL_MAX).nullable();
+/**
+ * What the owner was told of an entry in the state it is in: that it holds the queue up or was interrupted (`now`), and
+ * that it waits for him for so long. Written before he is told, so he is told nothing twice.
+ */
+export const TOLD = ["now", "2h", "24h"] as const;
+const told = z
+  .array(z.enum(TOLD))
+  .max(TOLD.length)
+  .refine((all) => new Set(all).size === all.length);
 
 /** What a chat's start is asked with, from the settings as they were then. */
 export const orderSchema = z
@@ -66,16 +75,23 @@ const entrySchema = z.discriminatedUnion("state", [
       ...started,
       why: z.enum(["question", "failed", "interrupted", "unclear"]),
       detail,
+      told,
     })
     .strict(),
-  /** The chat rests (done, or it asks in its text), or the owner archived it. */
-  z.object({ state: z.literal("yourTurn"), ...started, why: z.enum(["rests", "archived"]) }).strict(),
+  /** The chat rests (done, or it asks in its text), or the owner archived it, or deleted it (`gone`). */
+  z.object({ state: z.literal("yourTurn"), ...started, why: z.enum(["rests", "archived", "gone"]), told }).strict(),
   /**
    * `failed`: Paseo said no and has no chat with the ID. `spent`: as failed, and no chat with the task can come of this ID
    * and key any more, so *Try Again* takes new ones and the settings of then (`spentOutcome` in `rules.ts`). `unclear`: anything else, so there may be a chat, also one that has its task.
    */
   z
-    .object({ state: z.literal("notStarted"), ...started, outcome: z.enum(["failed", "spent", "unclear"]), detail })
+    .object({
+      state: z.literal("notStarted"),
+      ...started,
+      outcome: z.enum(["failed", "spent", "unclear"]),
+      detail,
+      told,
+    })
     .strict(),
 ]);
 
@@ -116,6 +132,9 @@ export type Entry = DeepReadonly<z.output<typeof entrySchema>>;
 export type WaitingEntry = Extract<Entry, { state: "waiting" }>;
 /** An entry with a chat of its own, or one on its way. */
 export type StartedEntry = Exclude<Entry, WaitingEntry>;
+/** An entry that waits for the owner. */
+export type StuckEntry = Extract<Entry, { told: readonly unknown[] }>;
+export type Told = (typeof TOLD)[number];
 export type Closed = DeepReadonly<z.output<typeof closedSchema>>;
 export type Queue = DeepReadonly<z.output<typeof queueSchema>>;
 

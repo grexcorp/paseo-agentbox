@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, writeFileSync } from "node:fs";
 import fc from "fast-check";
-import { EMPTY, parseQueue, type Entry, type Queue, type Waits } from "../server/queue/format";
+import { EMPTY, parseQueue, TOLD, type Entry, type Queue, type Waits } from "../server/queue/format";
 import {
   QUESTIONS,
   type Answers,
@@ -15,8 +15,10 @@ import {
   type SeenStep,
   type StartStep,
   type Step,
+  type ToldStep,
 } from "../server/queue/rules";
 import type { StartOrder } from "../server/queue/store";
+import { sameData } from "../shared/same-data";
 import { propertyOptions } from "./property";
 import { again as tryAgain, disk, next, noStart, ORDER, ROOM, type Fate } from "./queue-fixtures";
 
@@ -55,7 +57,7 @@ function among(queue: Queue, states: readonly Entry["state"][], pick: number): E
 /** Its number, or one that no open entry has. */
 const numberOf = (entry: Entry | undefined): number => entry?.number ?? 1;
 
-type MakeOwner = (queue: Queue, pick: number, other: number) => OwnerStep;
+type MakeOwner = (queue: Queue, pick: number, other: number) => OwnerStep | ToldStep;
 const waitingAt = (queue: Queue, pick: number) => numberOf(among(queue, ["waiting"], pick));
 const OWNER: { weight: number; make: MakeOwner }[] = [
   { weight: 4, make: () => ({ do: "add", title: "t", text: "Build it.", waits: "above" }) },
@@ -72,6 +74,14 @@ const OWNER: { weight: number; make: MakeOwner }[] = [
     }),
   },
   { weight: 2, make: (queue, pick) => ({ do: "remove", number: waitingAt(queue, pick) }) },
+  {
+    weight: 1,
+    make: (queue, pick, other) => ({
+      do: "told",
+      number: numberOf(among(queue, ["yourTurn", "needsYou", "notStarted"], pick)),
+      what: TOLD[other % TOLD.length]!,
+    }),
+  },
   { weight: 1, make: () => ({ do: "pause", paused: true }) },
   { weight: 3, make: () => ({ do: "pause", paused: false }) },
   {
@@ -97,6 +107,7 @@ const WORKS: Seen = (agentId) => ({ do: "works", agentId });
 const RESTS: Seen = (agentId) => ({ do: "yourTurn", agentId, why: "rests" });
 const ARCHIVED: Seen = (agentId) => ({ do: "yourTurn", agentId, why: "archived" });
 const ASKS: Seen = (agentId) => ({ do: "needsYou", agentId, why: "question", detail: "Which?" });
+const GONE: Seen = (agentId) => ({ do: "yourTurn", agentId, why: "gone" });
 const UNCLEAR: Seen = (agentId) => ({ do: "needsYou", agentId, why: "unclear", detail: null });
 const not =
   (outcome: "failed" | "spent" | "unclear"): Seen =>
@@ -107,7 +118,7 @@ const SEEN: Record<Exclude<Entry["state"], "waiting">, Seen[]> = {
   notStarted: [WORKS],
   working: [RESTS, RESTS, RESTS, ARCHIVED, ASKS, ASKS, UNCLEAR],
   needsYou: [WORKS, RESTS, ASKS],
-  yourTurn: [WORKS, ARCHIVED, RESTS],
+  yourTurn: [WORKS, ARCHIVED, GONE, RESTS],
 };
 const ANY_SEEN = Object.values(SEEN).flat();
 const CHATS = ["starting", "notStarted", "working", "needsYou", "yourTurn"] as const;
@@ -244,6 +255,9 @@ function explained(before: Queue, after: Queue, step: Step | StartStep): void {
       const { agentId, key, sent, ...asked } = now.start;
       if (spent) assert.deepEqual([asked, sent], [step.order, false], `the settings of now: ${story()}`);
       else assert.deepEqual(now.start, was.start, `another chat: ${story()}`);
+      const asIs = "told" in was && sameData({ ...now, told: was.told, since: was.since }, was);
+      if (asIs && "told" in now)
+        assert.deepEqual(now.told.slice(0, was.told.length), was.told, `told, then forgotten: ${story()}`);
     }
   }
 }
@@ -307,7 +321,7 @@ test("Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: at
           const now = stored();
           explained(known, now, step);
           if (made !== null) {
-            assert.ok(made.is !== "unreadable" && made.is !== "unknown");
+            assert.ok("queue" in made, made.is);
             assert.deepEqual(now, made.queue, "what is told is what the file holds");
             if (made.is !== "saved") assert.deepEqual(now, known, "nothing changed");
             if (press.old) assert.ok(made.is === "refused" && made.refusal.why === "stale");
