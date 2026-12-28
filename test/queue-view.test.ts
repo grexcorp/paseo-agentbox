@@ -5,9 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { z } from "zod";
 import {
-  aboveOf,
+  addStep,
   closedViews,
   dialogSaid,
+  editStep,
   entrySaid,
   entryView,
   firstSteps,
@@ -20,23 +21,32 @@ import {
   setsUp,
   settingSaid,
   skipText,
+  startOf,
+  startOptions,
   statusSaid,
   statusView,
   turnOnView,
   unreadIn,
-  waitsOf,
+  whole,
   withoutChat,
   type EntryPress,
   type Names,
   type StatusPress,
+  type Typed,
 } from "../client/queue-view";
 import { clock } from "../client/clock";
 import { QUEUE_TEXTS } from "../client/queue-texts";
+import { EMPTY, type Queue } from "../server/queue/format";
+import { REST_MS } from "../server/queue/planner";
+import { applyStart, applyStep, nextUp, type Step } from "../server/queue/rules";
+import { START_LIMITS } from "../server/queue/start";
+import { queueStatus, type Facts } from "../server/queue/status";
 import { GB } from "../shared/box-memory";
 import { queueAnswerSchema, queueRefusalSchema, type QueueAnswer, type QueueRefusal } from "../shared/queue-rpc";
 import { queueSettingsSchema } from "../shared/queue-settings";
 import {
   entryStatusSchema,
+  QUEUE_LIMITS,
   queueStatusSchema,
   standstillSchema,
   UNKNOWN_ACCOUNT,
@@ -46,6 +56,7 @@ import {
   type QueueStatus,
   type WaitReason,
 } from "../shared/queue-status";
+import { next, ORDER, ROOM } from "./queue-fixtures";
 
 const NOW = new Date(2026, 0, 14, 15, 12).getTime();
 const at = (hour: number, minute: number) => new Date(2026, 0, 14, hour, minute).getTime();
@@ -590,6 +601,10 @@ test("QT5: every answer to a press has a sentence of the design under its row, a
     status_({ is: "unsaved" }, "saveAgain"),
     "The queue still can't be saved. Check the disk and the folder, then press Try Again.",
   );
+  assert.equal(
+    status_({ is: "unreadable" }, "readAgain"),
+    "The queue still can't be read. Look at the file, then press Read Again.",
+  );
   assert.equal(dialogSaid({ is: "unsaved" }, "add"), "It couldn't be saved. Your text is still here, so try again.");
   assert.equal(
     dialogSaid({ is: "unknown" }, "add"),
@@ -601,10 +616,6 @@ test("QT5: every answer to a press has a sentence of the design under its row, a
   );
 });
 
-  assert.equal(
-    status_({ is: "unreadable" }, "readAgain"),
-    "The queue still can't be read. Look at the file, then press Read Again.",
-  );
 const line = (...of: [number, string, EntryStatus | null][]): EntryStatus[] =>
   of.map(([number, title, entry]) => ({ ...(entry ?? waiting({ why: "next" })), number, title }));
 const after = (number: number): EntryStatus =>
@@ -648,14 +659,6 @@ test("QT6: the dialogs say who waits for whom after the press, as the daemon doe
     { label: "Waits for it", value: "#9 Order history; then it waits for #7 Checkout texts" },
   ]);
   assert.deepEqual(removeFacts(CHAIN, 9), []);
-  assert.deepEqual(
-    [aboveOf(CHAIN, null), aboveOf(CHAIN, 7), aboveOf([], null)],
-    ["#9 Order history", "#6 Invoice mail", null],
-  );
-  assert.deepEqual(
-    [waitsOf({ on: "entry", number: 3 }), waitsOf({ on: "skipped", number: 3 }), waitsOf({ on: "none" })],
-    ["above", null, "none"],
-  );
   assert.match(skipText(ROWS[0]!).text, /Its chat stays as it is and counts/);
   assert.match(
     skipText({ ...ROWS[0]!, state: "notStarted", why: "failed", detail: null } as EntryStatus).text,
@@ -665,6 +668,131 @@ test("QT6: the dialogs say who waits for whom after the press, as the daemon doe
     skipText({ ...ROWS[0]!, state: "startUnclear", why: "noTask", detail: null } as EntryStatus).facts.length,
     2,
   );
+});
+
+/** The entries as the daemon tells them of the queue `steps` made; `start` reserves the start of the next one. */
+function told(...steps: (Step | "start")[]): { queue: Queue; entries: EntryStatus[] } {
+  const ids = { agentId: "chat", key: "key" };
+  const queue = steps.reduce<Queue>((before, step) => {
+    const made =
+      step === "start"
+        ? applyStart(before, false, ROOM, { ...next(nextUp(before)!.number), order: ORDER }, ids, NOW)
+        : applyStep(before, step, NOW);
+    assert.ok(made.ok, JSON.stringify(step));
+    return made.queue;
+  }, EMPTY);
+  const facts: Facts = {
+    here: "here",
+    settings: status().settings,
+    held: { is: "read", queue, unsaved: false } as Facts["held"],
+    projects: null,
+    projectsBefore: null,
+    gateway: true,
+    chats: new Map(),
+    measured: null,
+    setup: null,
+    restsUntil: null,
+    now: NOW,
+  };
+  return { queue, entries: queueStatus(facts, (account) => account).entries! };
+}
+const newEntry = (title: string, waits: "above" | "none" = "above") =>
+  ({ do: "add", title, text: `Do ${title}.`, waits }) as const;
+/** #1 rests and was skipped, and what waited for it stays: with nothing above it, or with an entry that runs beside. */
+const SKIPPED = [
+  "start",
+  { do: "works", agentId: "chat" },
+  { do: "yourTurn", agentId: "chat", why: "rests" },
+  { do: "skip", number: 1, others: "stay" },
+] as const;
+
+/** What the Edit dialog of `number` offers, the one chosen marked, and what the queue makes of each once it is saved. */
+function editing({ queue, entries }: ReturnType<typeof told>, number: number): string[] {
+  const entry = entries.find((e) => e.number === number)!;
+  const was = { title: entry.title, text: entry.text, start: startOf(entries, number) };
+  const options = startOptions(entries, number);
+  return options.map(({ is, label }) => {
+    const typed: Typed = { ...was, start: is };
+    assert.ok(whole(typed, options), label);
+    const step = editStep(number, typed, was);
+    const sign = was.start === is ? "[x]" : "[ ]";
+    if (step === null) return `${sign} ${label}: as it is`;
+    const made = applyStep(queue, step as Step, NOW);
+    assert.ok(made.ok);
+    const saved = made.queue.entries.find((e) => e.number === number);
+    assert.ok(saved?.state === "waiting");
+    const { waits } = saved;
+    return `${sign} ${label}: ${"number" in waits ? `${waits.on} ${waits.number}` : waits.on}`;
+  });
+}
+
+test("QT6: Edit offers when an entry starts, and names as chosen what it waits for now, also where another entry stands between", () => {
+  assert.deepEqual(editing(told(newEntry("a"), newEntry("b")), 2), [
+    "[x] After #1 a: as it is",
+    "[ ] Doesn't wait, runs beside the others: none",
+  ]);
+  // One that doesn't wait stands between the two.
+  const apart = told(newEntry("a"), newEntry("b"), newEntry("c", "none"), { do: "move", number: 3, before: 2 });
+  assert.deepEqual(editing(apart, 2), [
+    "[x] After #1 a: as it is",
+    "[ ] After #3 c: entry 3",
+    "[ ] Doesn't wait, runs beside the others: none",
+  ]);
+  assert.deepEqual(editing(apart, 3), [
+    "[ ] After #1 a: entry 1",
+    "[x] Doesn't wait, runs beside the others: as it is",
+  ]);
+  assert.deepEqual(editing(told(newEntry("a")), 1), [], "the first of the line waits for nothing already");
+  // A new entry.
+  assert.deepEqual(startOptions(apart.entries, null), [
+    { is: "above", label: "After #2 b" },
+    { is: "none", label: "Doesn't wait, runs beside the others" },
+  ]);
+  assert.deepEqual([startOf([], null), startOptions([], null)], ["above", []]);
+});
+
+test("QT6: an entry whose one before was skipped can be told to start, also as the first of the list, and nothing is chosen for it", () => {
+  const first = told(newEntry("a"), newEntry("b"), ...SKIPPED);
+  assert.deepEqual(editing(first, 2), ["[ ] It may start: settled"]);
+  const second = told(
+    newEntry("a"),
+    newEntry("b"),
+    newEntry("c", "none"),
+    { do: "move", number: 3, before: 2 },
+    ...SKIPPED,
+  );
+  assert.deepEqual(editing(second, 2), ["[ ] After #3 c: entry 3", "[ ] Doesn't wait, runs beside the others: none"]);
+  const typed: Typed = { title: "b", text: "Do b.", start: startOf(first.entries, 2) };
+  assert.equal(whole(typed, startOptions(first.entries, 2)), false, "nothing is chosen for the owner");
+});
+
+test("QT6: what a dialog takes as typed the daemon takes too, and only what was changed is sent", () => {
+  const text = "Do it.";
+  for (const title of ["x".repeat(QUEUE_LIMITS.title), `${"x".repeat(QUEUE_LIMITS.title - 1)}  `, "  a "]) {
+    const typed: Typed = { title, text, start: "above" };
+    assert.ok(whole(typed, []));
+    assert.ok(applyStep(EMPTY, addStep(typed) as Step, NOW).ok, `${title.length} characters`);
+  }
+  assert.equal(whole({ title: "x".repeat(QUEUE_LIMITS.title + 1), text, start: "above" }, []), false);
+  const was = { title: "a", text, start: "now" } as const;
+  assert.equal(editStep(1, { ...was, title: "a " }, was), null);
+  assert.deepEqual(editStep(1, { ...was, title: " b" }, was), { do: "edit", number: 1, title: "b" });
+  assert.deepEqual(editStep(1, { ...was, start: "none" }, was), { do: "edit", number: 1, waits: "none" });
+});
+
+test("QT6: Delete says that what waited for an entry waits for the owner's word then, where that one did", () => {
+  const { queue, entries } = told(newEntry("a"), newEntry("b"), ...SKIPPED, newEntry("c"));
+  const made = applyStep(queue, { do: "remove", number: 2 }, NOW);
+  const left = made.ok ? made.queue.entries[0] : undefined;
+  assert.deepEqual(left?.state === "waiting" && left.waits, { on: "skipped", number: 1 });
+  assert.deepEqual(removeFacts(entries, 2), [{ label: "Waits for it", value: "#3 c; then it waits for your word" }]);
+});
+
+test("QT2: how long a start may take, and how long the queue rests after one, is said as it is set", () => {
+  const starting = entryView({ ...ROWS[1]!, state: "starting" } as EntryStatus, status(), NAMES);
+  assert.equal(starting.line.text, `Takes up to ${START_LIMITS.startMs / 60_000} minutes`);
+  const rests = reasonText({ why: "rests", until: NOW }, status());
+  assert.equal(rests, `The last start was less than ${REST_MS / 60_000} minutes ago`);
 });
 
 test("QT7: the Overview's row says of the queue what its tab says", () => {

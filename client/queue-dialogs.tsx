@@ -3,14 +3,30 @@ import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import { queueTextRpc, type QueueAnswer, type QueueRead, type QueueStep } from "../shared/queue-rpc";
-import { QUEUE_LIMITS, type EntryStatus } from "../shared/queue-status";
+import type { LineWaits } from "../shared/queue-order";
+import type { EntryStatus } from "../shared/queue-status";
+import { sameData } from "../shared/same-data";
 import { mutedTextColor } from "./colors";
 import { listOf } from "./count";
 import { useDialogWrite } from "./dialog-write";
 import { inTime } from "./hosts";
 import { PlaceList, type PlaceButton } from "./list";
 import { QUEUE_TEXTS } from "./queue-texts";
-import { aboveOf, dialogSaid, entryView, moveView, nameOf, removeFacts, skipText, waitsOf } from "./queue-view";
+import {
+  addStep,
+  dialogSaid,
+  editStep,
+  entryView,
+  moveView,
+  nameOf,
+  removeFacts,
+  skipText,
+  startOf,
+  startOptions,
+  tooLong,
+  whole,
+  type Typed,
+} from "./queue-view";
 import { SPACE } from "./shapes";
 import { Choice, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
 import { Field } from "./words";
@@ -96,26 +112,18 @@ const Said = ({ text, theme }: { text: string | null; theme: PluginTheme }) =>
 /** How many lines of a task are in sight; more is scrolled to. */
 const TASK_LINES = 6;
 
-/** What is typed of an entry. `waits` null: not chosen yet. */
-interface Typed {
-  title: string;
-  text: string;
-  waits: "above" | "none" | null;
-}
-
 /** The fields of an entry. `text` null: its task is still read, or can't be. */
 function EntryFields({
   typed,
   text,
-  above,
+  options,
   busy,
   onChange,
   theme,
 }: {
   typed: Typed;
   text: "read" | "reading" | "failed";
-  /** The entry it waits for if it is to wait; null where none is above it, so there is nothing to choose. */
-  above: string | null;
+  options: ReturnType<typeof startOptions>;
   busy: boolean;
   onChange(typed: Typed): void;
   theme: PluginTheme;
@@ -157,15 +165,15 @@ function EntryFields({
           <DialogText text={text === "reading" ? D.taskReading : D.taskHint} tone="quiet" theme={theme} />
         )}
       </Labelled>
-      {above === null ? null : (
+      {options.length === 0 ? null : (
         <Labelled label={D.start} theme={theme}>
-          {(["above", "none"] as const).map((waits) => (
+          {options.map(({ is, label }) => (
             <Choice
-              key={waits}
-              label={waits === "above" ? T.reasons.after(above) : D.beside}
-              chosen={typed.waits === waits}
+              key={is}
+              label={label}
+              chosen={typed.start === is}
               disabled={busy}
-              onChoose={() => onChange({ ...typed, waits })}
+              onChoose={() => onChange({ ...typed, start: is })}
               theme={theme}
             />
           ))}
@@ -175,32 +183,21 @@ function EntryFields({
   );
 }
 
-const tooLong = ({ title, text }: Typed) =>
-  [title.trim().length > QUEUE_LIMITS.title, text.length > QUEUE_LIMITS.text] as const;
-/** Whether an entry can be made of it. */
-const whole = (typed: Typed) => typed.title.trim() !== "" && typed.text.trim() !== "" && !tooLong(typed).includes(true);
-
 function AddDialog(given: Given) {
   const { read, close, theme } = given;
-  const [typed, setTyped] = useState<Typed>({ title: "", text: "", waits: "above" });
+  const entries = read.entries ?? [];
+  const [typed, setTyped] = useState<Typed>({ title: "", text: "", start: startOf(entries, null) });
   const { busy, said, send } = useStep(given, "add");
-  const { title, text } = typed;
+  const options = startOptions(entries, null);
   return (
     <Dialog title={D.add.title} close={() => (busy ? undefined : close())}>
-      <EntryFields
-        typed={typed}
-        text="read"
-        above={aboveOf(read.entries ?? [], null)}
-        busy={busy}
-        onChange={setTyped}
-        theme={theme}
-      />
+      <EntryFields typed={typed} text="read" options={options} busy={busy} onChange={setTyped} theme={theme} />
       <Said text={said} theme={theme} />
       <DialogButtons
         confirm={D.add.confirm}
-        disabled={!whole(typed)}
+        disabled={!whole(typed, options)}
         work={{ word: D.add.busy, now: busy }}
-        onConfirm={() => send({ do: "add", title, text, waits: typed.waits ?? "above" })}
+        onConfirm={() => send(addStep(typed))}
         close={close}
         theme={theme}
       />
@@ -212,15 +209,16 @@ function EditDialog({ opened, entry, ...given }: Given & { opened: EntryStatus; 
   const { read, close, theme } = given;
   const getText = useRpc(queueTextRpc);
   const { number } = entry;
-  const waitsNow = (of: EntryStatus) => (of.state === "waiting" ? waitsOf(of.waits) : "none");
+  const entries = read.entries ?? [];
+  const waitsNow = (of: EntryStatus) => (of.state === "waiting" ? of.waits : null);
   /** What the queue had when it was last shown here; the text is null until it was read. */
-  const [was, setWas] = useState<{ title: string; text: string | null; waits: Typed["waits"] }>({
+  const [was, setWas] = useState<{ title: string; text: string | null; waits: LineWaits | null }>({
     title: opened.title,
     text: null,
     waits: waitsNow(opened),
   });
   const [failed, setFailed] = useState(false);
-  const [typed, setTyped] = useState<Typed>({ title: opened.title, text: "", waits: was.waits });
+  const [typed, setTyped] = useState<Typed>({ title: opened.title, text: "", start: startOf(entries, number) });
   const { busy, said, send } = useStep(given, "edit");
   const ask = useRef(getText);
   ask.current = getText;
@@ -245,27 +243,20 @@ function EditDialog({ opened, entry, ...given }: Given & { opened: EntryStatus; 
     );
     if (text === null) return T.after.unreadable;
     const now = { title: entry.title, text, waits: waitsNow(entry) };
-    if (now.title === was.title && now.text === was.text && now.waits === was.waits) return null;
+    if (sameData(now, was)) return null;
     setWas(now);
     return D.staleText;
   };
   const skipped = entry.state === "waiting" && entry.waits.on === "skipped";
-  const { title, text, waits } = typed;
-  const step: QueueStep = {
-    do: "edit",
-    number,
-    ...(title === was.title ? {} : { title }),
-    ...(text === was.text ? {} : { text }),
-    ...(waits === was.waits || waits === null ? {} : { waits }),
-  };
-  const same = Object.keys(step).length === 2;
+  const options = startOptions(entries, number);
+  const step = editStep(number, typed, was);
   return (
     <Dialog title={D.edit.title} close={() => (busy ? undefined : close())}>
       {skipped ? <DialogText text={D.skippedBefore} theme={theme} /> : null}
       <EntryFields
         typed={typed}
         text={was.text !== null ? "read" : failed ? "failed" : "reading"}
-        above={aboveOf(read.entries ?? [], number)}
+        options={options}
         busy={busy}
         onChange={setTyped}
         theme={theme}
@@ -273,9 +264,9 @@ function EditDialog({ opened, entry, ...given }: Given & { opened: EntryStatus; 
       <Said text={said} theme={theme} />
       <DialogButtons
         confirm={D.edit.confirm}
-        disabled={was.text === null || same || waits === null || !whole(typed)}
+        disabled={was.text === null || step === null || !whole(typed, options)}
         work={{ word: D.edit.busy, now: busy }}
-        onConfirm={() => send(step, undefined, check)}
+        onConfirm={() => (step === null ? undefined : send(step, undefined, check))}
         close={close}
         theme={theme}
       />

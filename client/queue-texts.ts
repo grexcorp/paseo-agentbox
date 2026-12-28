@@ -328,6 +328,7 @@ export const QUEUE_TEXTS = {
     mayStart: (many: boolean) => (many ? "They may start" : "It may start"),
     removeText: "Its task goes with it. No chat has it yet.",
     thenFor: (entry: string, then: string) => `${entry}; then it waits for ${then}`,
+    thenForWord: (entry: string) => `${entry}; then it waits for your word`,
     thenForNothing: (entry: string) => `${entry}; then it waits for nothing`,
   },
 

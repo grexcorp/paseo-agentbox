@@ -88,7 +88,8 @@ Every state of an entry, and every reason one waits for, has its words, its sign
 **Test:**
 
 - In `test/queue-view.test.ts`: "QT2: every reason an entry waits for has the design's sentence", "QT2: every state of an entry
-  has the design's words, button and sign"
+  has the design's words, button and sign", "QT2: how long a start may take, and how long the queue rests after one, is said
+  as it is set"
 
 ### QT3
 
@@ -116,21 +117,27 @@ A closed entry says how and when, and which one still holds its task.
 ### QT5
 
 Every answer to a press has a sentence where it was pressed, and only one that went through has none.
-
 *Read Again* went through only once the queue could be read.
+
 **Test:**
 
 - "QT5: every answer to a press has a sentence of the design under its row, and only one that went through has none" in
   `test/queue-view.test.ts`
-
 - "QT5: Read Again went through only where the queue could be read then" in `test/queue-read.test.ts`
+
 ### QT6
 
 The dialogs say who waits for whom after the press, as the daemon does it: both go by `shared/queue-order.ts`.
+*Edit…* names as chosen what the entry really waits for, and one that waits for its owner's word can always be given it.
+What a dialog takes as typed the daemon takes too.
 
 **Test:**
 
-- "QT6: the dialogs say who waits for whom after the press, as the daemon does it" in `test/queue-view.test.ts`
+- In `test/queue-view.test.ts`: "QT6: the dialogs say who waits for whom after the press, as the daemon does it", "QT6: Edit
+  offers when an entry starts, and names as chosen what it waits for now, also where another entry stands between", "QT6: an
+  entry whose one before was skipped can be told to start, also as the first of the list, and nothing is chosen for it", "QT6:
+  what a dialog takes as typed the daemon takes too, and only what was changed is sent", "QT6: Delete says that what waited for
+  an entry waits for the owner's word then, where that one did"
 
 ### QT7
 

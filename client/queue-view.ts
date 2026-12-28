@@ -1,5 +1,12 @@
-import type { QueueAnswer, QueueRead } from "../shared/queue-rpc";
-import type { Cause, EntryStatus, QueueStatus, Standstill, WaitReason } from "../shared/queue-status";
+import type { QueueAnswer, QueueRead, QueueStep } from "../shared/queue-rpc";
+import {
+  QUEUE_LIMITS,
+  type Cause,
+  type EntryStatus,
+  type QueueStatus,
+  type Standstill,
+  type WaitReason,
+} from "../shared/queue-status";
 import { GB } from "../shared/box-memory";
 import { behind, movedTo, takenOut, type LineWaits } from "../shared/queue-order";
 import { clock, dayClock } from "./clock";
@@ -494,6 +501,8 @@ export function statusSaid(answer: QueueAnswer, press: StatusPress | "turnOff"):
       return { tone: "danger", text: press === "saveAgain" ? A.stillUnsaved : A.unsavedHere(label) };
     case "unknown":
       return { tone: "warning", text: A.unknownHere(label) };
+    case "unreadable":
+      return { tone: "warning", text: press === "readAgain" ? A.stillUnread : A.unreadable };
     default:
       return { tone: "warning", text: A[answer.is] };
   }
@@ -501,8 +510,6 @@ export function statusSaid(answer: QueueAnswer, press: StatusPress | "turnOff"):
 
 /** What a dialog says of an `answer` that left it open; `typed`: something the owner typed stands in it. */
 export function dialogSaid(answer: QueueAnswer, dialog: "add" | "edit" | "other"): string | null {
-    case "unreadable":
-      return { tone: "warning", text: press === "readAgain" ? A.stillUnread : A.unreadable };
   const D = T.dialog;
   const typed = dialog !== "other";
   switch (answer.is) {
@@ -535,16 +542,83 @@ export function settingSaid(answer: QueueAnswer): Said | null {
 type Line = readonly { number: number; title: string; waits?: LineWaits }[];
 const lineOf = (entries: readonly EntryStatus[]): Line => entries;
 
-/** The entry above `number`, or the last one for a new entry: what it waits for if it is to wait. */
-export function aboveOf(entries: readonly EntryStatus[], number: number | null): string | null {
-  const at = number === null ? entries.length : entries.findIndex((e) => e.number === number);
-  const above = at < 1 ? undefined : entries[at - 1];
-  return above === undefined ? null : nameOf(above);
+/** When an entry is to start: `now` as it is set now, or what the step names (`QueueStep`). */
+export type StartChoice = "now" | "above" | "none";
+
+/** What is typed of an entry. `start` null: not chosen yet. */
+export interface Typed {
+  title: string;
+  text: string;
+  start: StartChoice | null;
 }
 
-/** Which of the two an entry waits for now, null after a skip, when it waits for the owner's word. */
-export const waitsOf = (waits: LineWaits): "above" | "none" | null =>
-  waits.on === "entry" ? "above" : waits.on === "skipped" ? null : "none";
+const waitsIn = (entries: readonly EntryStatus[], number: number | null): LineWaits | undefined =>
+  lineOf(entries).find((e) => e.number === number)?.waits;
+
+/**
+ * What is chosen of the entry `number` as its dialog opens, or of a new one (null). Null after a skip: when it starts is
+ * the owner's word.
+ */
+export const startOf = (entries: readonly EntryStatus[], number: number | null): StartChoice | null =>
+  number === null ? "above" : waitsIn(entries, number)?.on === "skipped" ? null : "now";
+
+/**
+ * What there is to choose of when the entry `number` starts, or a new one (null). How it is now is one of them, by the
+ * entry it really waits for, which another one may stand below by now. None where there is nothing to choose.
+ */
+export function startOptions(
+  entries: readonly EntryStatus[],
+  number: number | null,
+): { is: StartChoice; label: string }[] {
+  const D = T.dialog;
+  const at = number === null ? entries.length : entries.findIndex((e) => e.number === number);
+  const above = at < 1 ? undefined : entries[at - 1];
+  const waits = waitsIn(entries, number);
+  const afterAbove = above === undefined ? [] : [{ is: "above" as const, label: T.reasons.after(nameOf(above)) }];
+  if (waits?.on === "entry")
+    return [
+      { is: "now", label: T.reasons.after(named(entries, waits.number)) },
+      ...(above?.number === waits.number ? [] : afterAbove),
+      { is: "none", label: D.beside },
+    ];
+  // With nothing above it to wait for, only its owner's word was lacking.
+  if (above === undefined) return waits?.on === "skipped" ? [{ is: "above", label: D.mayStart(false) }] : [];
+  return [...afterAbove, { is: number === null || waits?.on === "skipped" ? "none" : "now", label: D.beside }];
+}
+
+/** Whether the title, and the task, is longer than it may be. */
+export const tooLong = ({ title, text }: Typed) =>
+  [title.trim().length > QUEUE_LIMITS.title, text.length > QUEUE_LIMITS.text] as const;
+
+/** Whether an entry can be made of what is typed, with these to choose from. */
+export const whole = (typed: Typed, options: ReturnType<typeof startOptions>): boolean =>
+  typed.title.trim() !== "" &&
+  typed.text.trim() !== "" &&
+  !tooLong(typed).includes(true) &&
+  (options.length === 0 || options.some(({ is }) => is === typed.start));
+
+/** What *Add Entry* sends. A title goes without the spaces around it, so the daemon counts what `tooLong` counts. */
+export const addStep = ({ title, text, start }: Typed): QueueStep => ({
+  do: "add",
+  title: title.trim(),
+  text,
+  waits: start === "none" ? "none" : "above",
+});
+
+/** What *Save* sends of the entry `number`, of what differs from what the queue has; null where nothing does. */
+export function editStep(
+  number: number,
+  { title: typed, text, start }: Typed,
+  was: { title: string; text: string | null },
+): QueueStep | null {
+  const title = typed.trim();
+  const changed = {
+    ...(title === was.title ? {} : { title }),
+    ...(text === was.text ? {} : { text }),
+    ...(start === null || start === "now" ? {} : { waits: start }),
+  };
+  return Object.keys(changed).length === 0 ? null : { do: "edit", number, ...changed };
+}
 
 export interface MoveView {
   rows: { number: number; title: string; line: string; moves: boolean }[];
@@ -615,7 +689,11 @@ export function removeFacts(entries: readonly EntryStatus[], number: number): Te
     .map((e) => {
       const waits = left.find((other) => other.number === e.number)?.waits ?? behind(undefined);
       const value =
-        waits.on === "entry" ? D.thenFor(nameOf(e), named(line, waits.number)) : D.thenForNothing(nameOf(e));
+        waits.on === "entry"
+          ? D.thenFor(nameOf(e), named(line, waits.number))
+          : waits.on === "skipped"
+            ? D.thenForWord(nameOf(e))
+            : D.thenForNothing(nameOf(e));
       return { label: D.waitsForIt, value };
     });
 }

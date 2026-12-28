@@ -658,7 +658,7 @@ all times what it waits for:
 
 **What you press.** *Merged* or *Done* closes an entry, and what waited for it may start; a chat that is done starts nothing by
 itself. *Continue* sends an interrupted chat the word *Continue.* *Skip…* closes an entry whatever became of it, and asks
-whether what waited for it stays or may start. *Move…*, *Edit…* and *Delete…* are there while an entry waits. *Closed* at the end lists the last 100. An
+whether what waited for it stays or may start; what stays waits until you say in *Edit…* when it may start. *Move…*, *Edit…* and *Delete…* are there while an entry waits. *Closed* at the end lists the last 100. An
 entry that was skipped before a chat was known to have its task keeps the text there.
 
 **Room.** *Chats at once* (1 to 5, 3 unless set) counts every chat at work on the host, also those you started. *Free memory
