@@ -19,6 +19,8 @@ export type TabScreens = Readonly<Record<SettingsTab, (props: PluginSurfaceProps
 
 /** How the web brings a view into sight, scrolling whatever holds it; the phone app has nothing like it. */
 type Scrolls = { scrollIntoView?(how: { block: "nearest" }): void };
+/** How the web gives a view the focus and leaves the page where it stands. */
+type Focuses = { focus(how: { preventScroll: true }): void };
 
 /**
  * The plugin's one settings page (invariant L30): the bar with all its tabs, and under it the screen of the chosen one
@@ -47,14 +49,19 @@ export function SettingsTabs({
   };
   useEffect(() => {
     if (led === 0) return;
-    part.current?.focus();
+    // Where the bar is in sight already, the page stays as it stands.
+    (part.current as Focuses | null)?.focus({ preventScroll: true });
     (bar.current as Scrolls | null)?.scrollIntoView?.({ block: "nearest" });
   }, [led]);
   const Screen = screens[tab];
   return (
     <NavProvider value={here}>
       <Page compact={props.layout.compact}>
-        <View ref={bar} style={{ alignItems: "flex-start", marginBottom: SPACE.xl }}>
+        <View
+          ref={bar}
+          // The room above it belongs to it, so a page that begins here again keeps it.
+          style={{ alignItems: "flex-start", marginTop: -SPACE.s, paddingTop: SPACE.s, marginBottom: SPACE.xl }}
+        >
           <Segments<SettingsTab>
             options={settingsTabs}
             chosen={tab}

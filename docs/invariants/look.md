@@ -879,8 +879,8 @@ draws from the second page on, cuts off the tabs that don't fit. Every tab is in
 doesn't fit one line, it breaks into more. It keeps clear of what stands above and below it.
 Every way to a tab (`openTab`, the panel, a tapped push, the Connections page) chooses the tab and opens that page, also
 when the page is open already. The chosen tab is kept for each host as long as the app runs; the first is the *Overview*.
-A line that leads from one tab to another changes the page it stands on, which begins at its top again; only where the
-page can't be scrolled so (the phone app) it opens anew. A line there to the Connections page opens that.
+A line that leads from one tab to another changes the page it stands on, whose bar comes into sight again where it was
+not; only where the page can't be scrolled so (the phone app) it opens anew. A line there to the Connections page opens that.
 The bar is a tab list to a screen reader and what stands under it the chosen tab's part. On the web the Tab key reaches the
 chosen tab, the arrow keys go to the next and the one before, around at the ends, and Home and End to the first and the
 last. A tab is as wide chosen as not, so choosing one moves none.

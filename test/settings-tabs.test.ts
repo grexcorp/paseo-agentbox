@@ -89,7 +89,7 @@ function page(scrolls: boolean) {
   const done: string[] = [];
   const views = [
     { ...(scrolls ? { scrollIntoView: () => done.push("scrolled") } : {}) },
-    { focus: () => done.push("focused") },
+    { focus: (how?: { preventScroll?: boolean }) => done.push(how?.preventScroll ? "focused in place" : "focused") },
   ];
   let asked = 0;
   const draw = mounted<[object], Drawn>(PAGE, "SettingsTabs", {
@@ -137,7 +137,7 @@ test("L30: a line that leads to another tab changes the page it stands on and be
   const web = page(true);
   navIn(web.draw()).openTab("vault");
   web.draw();
-  assert.deepEqual([web.chosen.get(), web.outside, web.done], ["vault", [], ["focused", "scrolled"]]);
+  assert.deepEqual([web.chosen.get(), web.outside, web.done], ["vault", [], ["focused in place", "scrolled"]]);
   // Led there again, also to the tab that is open, it does so again.
   navIn(web.draw()).openTab("vault");
   web.draw();
