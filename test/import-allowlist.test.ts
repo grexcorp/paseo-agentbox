@@ -370,8 +370,8 @@ function usesOutside(program: ts.Program, file: ts.SourceFile, group: Group): st
 
 /**
  * Each client file's group, by its name in `client/`: one table, so a new file has none until it is put here.
- * - blocks: the display modules, the one way a value reaches the screen: the shared pieces (`visuals`, `soft`, the
- *   route pill, the vault badge), the words made for display (`count`, `clock`, `ui-texts`) and the raw values only
+ * - blocks: the display modules, the one way a value reaches the screen: the shared pieces (`visuals`, `soft`,
+ *   the vault badge), the words made for display (`count`, `clock`, `ui-texts`) and the raw values only
  *   they should reach (`shapes`, `type-scale`, `colors`, `motion`).
  * - state: the modules that read or write the raw status and settings documents and hold what a tab keeps: the
  *   settings store and its writes, the `*-reads` hooks and their query keys, the box list and Paseo's projects, the
@@ -389,7 +389,6 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "list-room.ts",
     "list.tsx",
     "motion.ts",
-    "route-pill.tsx",
     "shapes.ts",
     "soft.tsx",
     "type-scale.ts",
@@ -450,7 +449,6 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "claude-screen.tsx",
     "claude-view.ts",
     "connection-test.tsx",
-    "connections-dialogs.tsx",
     "connections-focus.ts",
     "connections-frame.tsx",
     "connections-list.ts",
@@ -460,7 +458,6 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "connections-picture.tsx",
     "connections-place.ts",
     "connections-sheet-view.ts",
-    "connections-sheet.tsx",
     "connections-spots.ts",
     "connections-texts.ts",
     "copy.ts",
@@ -472,6 +469,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "overview.tsx",
     "panel.tsx",
     "project-account.tsx",
+    "project-messages.tsx",
     "project-services.tsx",
     "project-sheet-view.ts",
     "project-sheet.tsx",
@@ -569,12 +567,10 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "switchColors",
       "themeLineColor",
     ],
-    "client/connections-list.ts": ["RoutePill"],
     "client/edges.ts": ["CORNERS", "cardDivider", "cardEdge"],
     "client/list-room.ts": ["ButtonWords", "buttonRoom"],
     "client/list.tsx": ["RowAction"],
     "client/motion.ts": ["glideFrom", "motionEasing", "partLook"],
-    "client/sb-routes.ts": ["ROUTE_WORDS"],
     "client/resources-view.ts": ["Bar", "Figure"],
     "client/settings-store.ts": ["useVaultSettings"],
     "client/shapes.ts": [
@@ -674,7 +670,16 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/box-state.ts": ["Pending"],
     "client/boxes-texts.ts": ["BOX_TEXTS"],
     "client/box-ports-view.ts": ["asksPorts", "withServers"],
-    "client/boxes-view.ts": ["BoxRow", "NO_TAB_STATE", "POLL_FAST_MS", "POLL_MS", "TabProject", "TabState", "pollMs"],
+    "client/boxes-view.ts": [
+      "BoxRow",
+      "NO_TAB_STATE",
+      "POLL_FAST_MS",
+      "POLL_MS",
+      "ProjectPart",
+      "TabProject",
+      "TabState",
+      "pollMs",
+    ],
     "client/clock.ts": ["clock", "date"],
     "client/collapsed.ts": ["collapsedSchema"],
     "client/count.ts": ["count", "listOf"],
@@ -1068,7 +1073,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "CardLines",
       "Tone",
       "accountLineColor",
-      "dimmedOpacity",
       "mapLineColors",
       "meterColor",
       "mutedTextColor",
@@ -1111,7 +1115,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "withFiles",
     ],
     "client/connection-test.tsx": ["useConnectionTest", "useEnteredTest"],
-    "client/connections-dialogs.tsx": ["AccountDialog", "ServicesDialog"],
     "client/connections-focus.ts": [
       "FocusState",
       "FocusView",
@@ -1139,6 +1142,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ProjectsKey",
       "ProjectsOf",
       "connectionsModel",
+      "modelRoutes",
       "projectIndex",
     ],
     "client/connections-picks.tsx": ["BackLine", "Picks"],
@@ -1147,19 +1151,26 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/connections-sheet-reads.ts": ["useSbLists", "useSheetReads"],
     "client/connections-sheet-view.ts": [
       "RouteDetail",
+      "ScheduleLine",
       "SheetView",
       "Tick",
       "addServiceWorded",
       "agentOptions",
+      "approvedSays",
       "askedAbout",
+      "currentSays",
       "defaultAgent",
       "idLabel",
       "limitValue",
+      "limitsSay",
+      "messagesSays",
+      "removeWaits",
       "removedLines",
+      "schedulesSays",
       "sheetView",
       "tickPress",
+      "toldSays",
     ],
-    "client/connections-sheet.tsx": ["ConnectionsSheet"],
     "client/connections-spots.ts": ["Mark", "useFromTop", "useKeptInSight", "useSpots"],
     "client/connections-texts.ts": ["CONNECTION_TEXTS", "leading", "sentence", "thought"],
     "client/copy.ts": ["useCopy"],
@@ -1232,6 +1243,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "RowLine",
       "RowMore",
       "RowNote",
+      "RowOpened",
       "Section",
       "underText",
     ],
@@ -1276,6 +1288,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "vaultPart",
     ],
     "client/project-account.tsx": ["ProjectAccount", "ProjectOrder", "useWayBack"],
+    "client/project-messages.tsx": ["MessagesDocuments", "ProjectLeft", "useProjectMessages"],
     "client/project-services.tsx": ["ProjectServicesEditor", "ProjectsSection"],
     "client/project-sheet-view.ts": [
       "BoxShare",
@@ -1319,7 +1332,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "resourcesPlace",
       "resourcesView",
     ],
-    "client/route-pill.tsx": ["RoutePill"],
     "client/sb-job-reads.ts": ["JobRead", "useJobStatus"],
     "client/sb-messages-edits.ts": [
       "Draft",
@@ -1807,6 +1819,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "agentScheduleRules",
       "agentUrl",
       "approvalKey",
+      "approvedComplete",
       "approving",
       "canAddRoute",
       "confirmSilent",
@@ -2409,7 +2422,7 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
     ["moreLabel", `const { moreLabel: w } = require("./shapes");\nexport const a = { width: w(1) };\n`],
     ["MORE_GAP", `export const a = import("./shapes").then(({ MORE_GAP }) => ({ width: MORE_GAP }));\n`],
   ];
-  const path = join(CLIENT, "route-pill.tsx");
+  const path = join(CLIENT, "use-figure.tsx");
   for (const [name, code] of cases) {
     const program = clientProgram(new Map([[path, code]]));
     const found = usesOutside(program, program.getSourceFile(path)!, "blocks").map((f) =>

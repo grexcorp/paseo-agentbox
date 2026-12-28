@@ -5,7 +5,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import ts from "typescript";
 import { keptOn, projectWrite } from "../client/box-kept";
-import { connectionsModel, type Inputs } from "../client/connections-model";
+import { connectionsModel, modelRoutes, type Inputs } from "../client/connections-model";
 import { SETTINGS_TEXTS, updateChanged } from "../client/settings-update";
 import {
   addServiceWorded,
@@ -22,12 +22,14 @@ import {
   schedulesSays,
   sheetView,
   tickPress,
+  toldSays,
   type AgentSchedulesAnswer,
   type SheetInputs,
 } from "../client/connections-sheet-view";
-import { CONNECTION_TEXTS } from "../client/connections-texts";
+import { CONNECTION_TEXTS, thought } from "../client/connections-texts";
+import type { ListRow } from "../client/list";
 import { dayClock } from "../client/clock";
-import { PHASE_TEXTS } from "../client/sb-phase";
+import { PHASE_TEXTS, phaseWorded } from "../client/sb-phase";
 import { ROUTE_TEXTS } from "../client/sb-routes";
 import { loaded, type Known } from "../client/known";
 import { INSTRUCTIONS_NONE, type AgentScheduleRow, type Lists } from "../shared/switchboard/rpc";
@@ -90,7 +92,7 @@ import type { PaseoProject } from "../server/switchboard/reads";
  */
 
 const T = CONNECTION_TEXTS.sheet;
-const SHEET = "client/connections-sheet.tsx";
+const SHEET = "client/project-messages.tsx";
 const LISTS: Lists = {
   projects: [
     { projectId: "p-shop", name: "web-shop", rootPath: "/srv/shop" },
@@ -336,18 +338,25 @@ const ruleTo = (toProject: string, patch: object = {}) => ({
 });
 
 /**
- * The sheet of p-shop run as the app runs it (`mounted`), over a messages document with these rules: what it draws, the
- * document its writes made, and how many they were.
+ * The messages of p-shop in its sheet run as the app runs them (`mounted`), over a messages document with these rules:
+ * what they draw, the document their writes made, and how many they were.
  */
 function openSheet(pairs: object[], more: object = {}) {
   let messages = messagesSchema.parse({ ...messagesOf(given()), pairs, ...more });
   let writes = 0;
   const lists = read(LISTS);
-  const draw = mounted<[object], Drawn>(SHEET, "ConnectionsSheet", {
-    ...{ T, CONNECTION_TEXTS, messagesDefinition: {}, askedAbout, loaded, sheetView, tickPress },
-    ...{ removeRoute, setRoute, setSameProject },
-    useSettings: () => ({ status: "ready", revision: 1, values: messages }),
+  const names = {
+    ...{ T, CONNECTION_TEXTS, askedAbout, modelRoutes, sheetView, tickPress, messagesSays, schedulesSays, removeWaits },
+    ...{ removeRoute, setRoute, setSameProject, thought, toldSays },
+    notesRead: (notes: unknown) => notes,
+    known: (listener: unknown) => listener,
+  };
+  const draw = mounted<[object], { messages: { opens: Drawn }; question: Drawn | null }>(SHEET, "useProjectMessages", {
+    ...names,
+    useNav: () => undefined,
     useJobStatus: () => JOB_ACTIVE,
+    usePairNotes: () => given().notes,
+    useListenerStatus: () => given().listener,
     useSbLists: () => ({ lists, latest: lists, settled: lists }),
     useSheetReads: () => ({
       schedules: read(SCHEDULES),
@@ -366,33 +375,42 @@ function openSheet(pairs: object[], more: object = {}) {
     }),
   });
   const drawn = () => {
-    const i = given({ messages: read(messages) });
-    const { projects, vault } = i;
-    return draw({ projectId: "p-shop", projects, messages, vault, routes: connectionsModel(i).routes, theme: {} });
+    const { projects, vault } = given();
+    return draw({
+      ...{ projectId: "p-shop", projects, messages: read(messages), vault, refs: new Map(), theme: {} },
+      shown: { messages: true, schedules: true },
+    });
   };
-  /** The one element of `tag` drawn now, that `fits`. */
-  const one = (tag: string, fits: (props: Drawn["props"]) => boolean = () => true) => {
-    const found = drawnIn(drawn(), tag).filter((e) => fits(e.props));
+  /** The one element of `tag` in the question that stands now. */
+  const one = (tag: string) => {
+    const found = drawnIn(drawn().question!, tag);
     assert.equal(found.length, 1, `${found.length} ${tag}`);
-    return found[0]!.props as Record<string, (...given: unknown[]) => void>;
+    return found[0]!.props as Record<string, unknown>;
+  };
+  /** Presses the switch or the button of the row that leads to `id`. */
+  const press = (id: string) => {
+    const [may] = drawnIn(drawn().messages.opens, "MayMessage");
+    const list = mounted<[object], Drawn>(SHEET, "MayMessage", names)(may!.props);
+    const row = (drawnIn(list, "MoreRows")[0]!.props.rows as ListRow[]).find(({ key }) => key === `to ${id}`)!;
+    if (row.toggle) row.toggle.onChange(!row.toggle.on);
+    else row.action!.onPress();
+    return row;
   };
   return {
     rules: () => messages.pairs,
     writes: () => writes,
     /** As another device does it: no write of the sheet's. */
     change: (made: (doc: MessagesSettings) => MessagesSettings) => (messages = made(messages)),
-    tick: (id: string) => one("TickRow", (e) => (e.tick as { id: string }).id === id).onPress!(),
-    details: () => one("Button", (e) => e.label === T.details).onPress!(),
-    within: (on: boolean) => one("Details").onWithin!(on),
+    tick: (id: string) => void press(id),
+    within: (on: boolean) => assert.equal(press("p-shop").toggle?.on, !on),
     /** The question that stands in place of the sheet, with its two answers; null while the sheet stands. */
     question: () => {
-      const [buttons] = drawnIn(drawn(), "DialogButtons");
-      if (buttons === undefined) return null;
-      const { title } = one("Dialog") as Record<string, unknown>;
+      if (drawn().question === null) return null;
+      const buttons = one("DialogButtons");
       return {
-        said: [title, one("DialogText").text, one("DialogFacts").facts],
-        cancel: buttons.props.close as () => void,
-        confirm: buttons.props.onConfirm as () => void,
+        said: [one("Dialog").title, one("DialogText").text, one("DialogFacts").facts],
+        cancel: buttons.close as () => void,
+        confirm: buttons.onConfirm as () => void,
       };
     },
   };
@@ -429,7 +447,6 @@ test("N14: switching off messages within the project asks first too, where its r
   const own = ruleTo("p-shop", { model: "opus", mode: "auto" });
   const within = { allowSameProject: { "p-shop": true } };
   const sheet = openSheet([own], within);
-  sheet.details();
   sheet.within(false);
   assert.deepEqual(sheet.question()?.said, [
     T.askWithin,
@@ -1063,8 +1080,9 @@ function paseoProjects(projects: readonly { id: string; title: string; rootPath:
 const SHEET_WRITES: Record<string, { from: string; names: readonly string[] }> = {
   messages: {
     from: "../shared/switchboard/settings",
-    names: ["setRoute", "removeRoute", "setRouteDetails", "setSameProject", "setAgentScheduleRules"],
+    names: ["setRoute", "removeRoute", "setRouteDetails", "setSameProject"],
   },
+  schedules: { from: "../shared/switchboard/settings", names: ["setAgentScheduleRules"] },
   forget: { from: "../shared/switchboard/settings", names: ["withoutProject"] },
   vault: { from: "../shared/assignment", names: ["addSingleService"] },
 };
@@ -1234,6 +1252,7 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
     return sheetWriteProblems(code.replace(from, to));
   };
   const remove = "writes.messages((doc) => removeRoute(doc, id, tick.id))";
+  const PROPS = "const { projectId: id, projects, vault, revision, pace, shown, theme, close } = props;";
   const cases = [
     // A change of its own, another document's function, a block body, another argument than the document.
     plant(remove, "writes.messages((doc) => ({ values: { ...doc, stage2Enabled: false }, problem: null }))"),
@@ -1255,7 +1274,7 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
     // An updater used beside updateChanged, for the other document, with another change or kept; a second hook call.
     plant("const toast = useToast();", "const toast = useToast();\n  void updates.messages((doc) => doc);"),
     plant("const toast = useToast();", "const toast = useToast();\n  const { vault } = updates;"),
-    plant("const { projectId: id, theme, close } = props;", "const { projectId: id, theme, close, updates } = props;"),
+    plant(PROPS, PROPS.replace("projectId: id,", "projectId: id, updates,")),
     plant(
       "updateChanged(updates.vault, addServiceWorded(change), SETTINGS_TEXTS.notSaved)",
       "updateChanged(updates.messages, addServiceWorded(change), SETTINGS_TEXTS.notSaved)",
@@ -1270,16 +1289,21 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
       "updateChanged(updates.vault, ownWords(change), SETTINGS_TEXTS.notSaved)",
     ),
     plant(
-      "updateChanged(updates.messages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
-      "updateChanged(updates.messages, phaseWorded((doc) => ({ values: doc, problem: null }), jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
+      "updateChanged(updates.messages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)",
+      "updateChanged(updates.messages, phaseWorded((doc) => ({ values: doc, problem: null }), jobStatus), SETTINGS_TEXTS.notSaved)",
     ),
     plant(
-      "updateChanged(updates.messages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
-      "updateChanged(updates.messages, change, SETTINGS_TEXTS.notSaved)),\n        { stay: true, then }",
+      "updateChanged(updates.messages, phaseWorded(change, jobStatus), SETTINGS_TEXTS.notSaved)",
+      "updateChanged(updates.messages, change, SETTINGS_TEXTS.notSaved)",
+    ),
+    // The rules of its schedules written as a change of its messages, so their failure would stand at the wrong row.
+    plant(
+      "writes.schedules((doc) => setAgentScheduleRules(doc, id, unapproving(a.entry)))",
+      "writes.messages((doc) => setAgentScheduleRules(doc, id, unapproving(a.entry)))",
     ),
     plant(
-      "const [details, setDetails] = useState(false);",
-      "const [details, setDetails] = useState(false);\n  const again = useSheetWrites(props.updates, props, jobStatus, close, reads.remove);",
+      "const [asked, setAsked] = useState<string | null>(null);",
+      "const [asked, setAsked] = useState<string | null>(null);\n  const again = useSheetWrites(props.updates, props, jobStatus, close, reads.remove);",
     ),
     // Another project's route or entry: the ends swapped, a tick's project as the sheet's, an id of another source.
     plant(remove, "writes.messages((doc) => removeRoute(doc, tick.id, id))"),
@@ -1291,16 +1315,13 @@ test("N7: the check of the sheet's writes fails on each planted write of somethi
       "writes.forget((doc) => withoutProject(doc, id))",
       "writes.forget((doc) => withoutProject(doc, view.ticks[0]!.id))",
     ),
+    plant(PROPS, `${PROPS.replace("projectId: id, ", "")}\n  const id = props.projects[0]!.id;`),
     plant(
-      "const { projectId: id, theme, close } = props;",
-      "const { theme, close } = props;\n  const id = props.routes[0]!.to.id;",
+      "projectId={id}\n            refs={props.refs}",
+      "projectId={view.ticks[0]!.id}\n            refs={props.refs}",
     ),
-    plant("projectId={id}\n              lists={lists}", "projectId={view.ticks[0]!.id}\n              lists={lists}"),
     // The reads' delete used beside the one writer, which skips its lock.
-    plant(
-      "onPress={() => writes.remove(line.id, () => setAsking(null))}",
-      "onPress={() => void reads.remove(line.id)}",
-    ),
+    plant("onConfirm={() => writes.remove(deleting.id, kept)}", "onConfirm={() => void reads.remove(deleting.id)}"),
   ];
   for (const problems of cases) assert.notDeepEqual(problems, []);
 });
@@ -1344,8 +1365,10 @@ function lockedBy(attributes: ReadonlyMap<string, string>): boolean {
 
 /**
  * The controls of the sheet's code that write (any `on…` handler that calls a write of `useSheetWrites`, itself or
- * through a name of its function, however many names deep, also one a piece of the sheet is given, as `Details` its
- * `onWithin`) without being locked by `locked` (`lockedBy`). Each as `Tag: handler`.
+ * through a name of its function, however many names deep, also one a piece of the sheet is given, as `MayMessage` its
+ * `onWithin`) without being locked by `locked` (`lockedBy`): an element's, and a row's button or switch, an object with
+ * its `disabled` beside the handler. A handler that a function is given (`rowOf`) counts as one that writes. Each as
+ * `Tag: handler`, a row's as `row: handler`.
  */
 function unlockedWrites(code: string): string[] {
   const source = parseSource(SHEET, code);
@@ -1374,7 +1397,7 @@ function unlockedWrites(code: string): string[] {
           ts.isPropertyAccessExpression(inner) &&
           ts.isIdentifier(inner.expression) &&
           inner.expression.text === "writes" &&
-          ["messages", "vault", "remove", "forget"].includes(inner.name.text)
+          ["messages", "schedules", "vault", "remove", "forget"].includes(inner.name.text)
         )
           return true;
         if (ts.isIdentifier(inner) && handed.has(`${piece} ${inner.text}`)) return true;
@@ -1386,6 +1409,33 @@ function unlockedWrites(code: string): string[] {
     }
     return false;
   };
+  /** The buttons and switches of rows, as the elements of the sheet are read: their properties by name, printed. */
+  const rowControls = nodesIn(source)
+    .filter((node) => ts.isObjectLiteralExpression(node))
+    .map((node) => {
+      const attributes = new Map(
+        node.properties.flatMap((property) =>
+          ts.isPropertyAssignment(property)
+            ? [[printed(property.name), printed(property.initializer)] as const]
+            : ts.isShorthandPropertyAssignment(property)
+              ? [[property.name.text, property.name.text] as const]
+              : [],
+        ),
+      );
+      return { tag: "row", attributes, node };
+    });
+  const parameters = new Set(
+    nodesIn(source).flatMap((n) => (ts.isParameter(n) && ts.isIdentifier(n.name) ? [n.name.text] : [])),
+  );
+  const writingRows = () =>
+    rowControls.flatMap((element) =>
+      [...element.attributes]
+        .filter(
+          ([handler, value]) =>
+            /^on[A-Z]/.test(handler) && (parameters.has(value) || writes(value, holder(element.node))),
+        )
+        .map(([handler, value]) => ({ element, handler, value })),
+    );
   const writing = () =>
     jsxIn(source).flatMap((element) =>
       [...element.attributes]
@@ -1397,80 +1447,136 @@ function unlockedWrites(code: string): string[] {
     size = handed.size;
     for (const { element, handler } of writing()) handed.add(`${element.tag} ${handler}`);
   }
-  return writing()
+  return [...writing(), ...writingRows()]
     .filter(({ element }) => !lockedBy(element.attributes))
     .map(({ element, value }) => `${element.tag}: ${value}`);
 }
 
-test("B51: a service added in the sheet clears what the project's row in Boxes says of its services, and one refused says so there", async () => {
-  const host = "host-connections";
-  const unsaved = () => [...keptOn(host).tab.unsaved].map(([key, { said }]) => [key, said]);
-  const problem: AddServiceProblem = { kind: "not-in-catalog", service: "gone" };
+/** `useSheetWrites` of `p-shop` on a host of its own, its documents written when the test says so. */
+function writesOf(host: string) {
+  type Write<P> = (change: (doc: object) => { values: object; problem: P | null }, then?: () => void) => void;
   let written: Promise<unknown> = Promise.resolve();
-  type Vault = (change: (doc: object) => { values: object; problem: AddServiceProblem | null }) => void;
-  const writes = mounted<unknown[], { vault: Vault }>(SHEET, "useSheetWrites", {
-    ...{ projectWrite, updateChanged, addServiceWorded, SETTINGS_TEXTS },
+  const answers: ((ok: boolean) => void)[] = [];
+  const toasts: string[] = [];
+  const update = (change: (doc: object) => object) => {
+    change({});
+    return new Promise<boolean>((resolve) => answers.push(resolve));
+  };
+  const use = mounted<
+    unknown[],
+    {
+      busy: boolean;
+      vault: Write<AddServiceProblem>;
+      messages: Write<string>;
+      schedules: Write<string>;
+      forget: Write<string>;
+      remove(id: string, then: () => void): void;
+    }
+  >(SHEET, "useSheetWrites", {
+    ...{ projectWrite, updateChanged, addServiceWorded, phaseWorded, SETTINGS_TEXTS },
+    useProjectWriting: (of: string, part: string, id: string) => keptOn(of).writing.has(`${part}:${id}`),
     useDialogWrite: () => ({ busy: false, send: (run: () => Promise<boolean>) => void (written = run()) }),
-    useToast: () => ({ error: () => undefined }),
+    useToast: () => ({ error: (said: string) => toasts.push(said) }),
   });
-  const updates = { vault: async (change: (doc: object) => object) => (change({}), true) };
-  const { vault } = writes(updates, { hostId: host, projectId: "p-shop" }, null, assert.fail, assert.fail);
-  vault((values) => ({ values, problem }));
-  await written;
+  const deletes = () => new Promise((resolve) => answers.push((ok) => resolve(ok ? null : "It is gone already.")));
+  return {
+    writes: () =>
+      use({ vault: update, messages: update }, { hostId: host, projectId: "p-shop" }, JOB_ACTIVE, assert.fail, deletes),
+    /** The write under way answers. */
+    answer: async (ok: boolean) => {
+      answers.shift()!(ok);
+      await written;
+    },
+    settled: () => written,
+    toasts,
+    unsaved: () => [...keptOn(host).tab.unsaved].map(([key, { said }]) => [key, said]),
+  };
+}
+
+test("B51: a service added in the sheet clears what the project's row in Boxes says of its services, and one refused says so there", async () => {
+  const problem: AddServiceProblem = { kind: "not-in-catalog", service: "gone" };
+  const { writes, answer, unsaved } = writesOf("host-connections");
+  writes().vault((values) => ({ values, problem }));
+  await answer(true);
   assert.deepEqual(unsaved(), [["services:p-shop", CONNECTION_TEXTS.sheet.addRefused(problem)]]);
-  vault((values) => ({ values, problem: null }));
-  await written;
+  writes().vault((values) => ({ values, problem: null }));
+  await answer(true);
   assert.deepEqual(unsaved(), []);
+});
+
+test("B51: every other write of a project's messages stands at its row in Boxes too when it fails, each in its own part, and while it runs every control is locked in a sheet opened meanwhile", async () => {
+  const { writes, answer, unsaved, toasts } = writesOf("host-messages");
+  const change = (values: object) => ({ values, problem: null });
+  const cases: [string, () => void, string][] = [
+    ["messages", () => writes().messages(change), SETTINGS_TEXTS.notSaved],
+    ["schedules", () => writes().schedules(change), SETTINGS_TEXTS.notSaved],
+    ["schedules", () => writes().remove("s1", assert.fail), "It is gone already."],
+    ["messages", () => writes().forget(change), SETTINGS_TEXTS.notSaved],
+  ];
+  for (const [part, write, said] of cases) {
+    assert.equal(writes().busy, false);
+    write();
+    // The sheet of before is closed: this one is asked anew.
+    assert.equal(writes().busy, true, `${part} runs`);
+    await answer(false);
+    assert.deepEqual([unsaved(), toasts.splice(0), writes().busy], [[[`${part}:p-shop`, said]], [said], false]);
+    write();
+    await answer(true);
+    assert.deepEqual([unsaved(), toasts], [[], []]);
+  }
 });
 
 test("D4: while a write of the sheet runs, and while the job is turned off, every control of the sheet that writes is locked", () => {
   const code = readFileSync(join(ROOT, SHEET), "utf8");
   assert.deepEqual(unlockedWrites(code), []);
-  // The lock is the write's busy flag or the job not here, and the tick's row and every field take it.
-  const sheet = nodesIn(parseSource(SHEET, code)).find(
-    (n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === "ConnectionsSheet",
-  )!;
-  assert.deepEqual(initializers(sheet, "locked").map(printed), ["writes.busy || !view.editable"]);
-  const row = nodesIn(parseSource(SHEET, code)).find(
-    (n): n is ts.FunctionDeclaration => ts.isFunctionDeclaration(n) && n.name?.text === "TickRow",
-  )!;
-  assert.deepEqual(
-    jsxIn(row, "Pressable").map((e) => e.attributes.get("disabled")),
-    ["locked"],
-  );
+  // The lock is the write's busy flag or the job not here, and every row and every field takes it.
+  assert.deepEqual(initializers(functionIn(SHEET, "useProjectMessages"), "locked").map(printed), [
+    "writes.busy || !view.editable",
+  ]);
+  const rowOf = printed(initializers(functionIn(SHEET, "MayMessage"), "rowOf")[0]!);
+  assert.match(rowOf, /disabled: locked \|\| tick\.disabled, onChange: onPress/);
+  assert.match(rowOf, /disabled: locked, onPress/);
   // And the check sees a control that writes without it.
-  const planted = code.replace(
-    "disabled={locked || view.removed.waits !== null}",
-    "disabled={view.removed.waits !== null}",
-  );
+  const forget = "disabled={locked || waits !== null || nothing}";
+  const planted = code.replace(forget, "disabled={waits !== null || nothing}");
   assert.notEqual(planted, code);
   assert.deepEqual(unlockedWrites(planted).length, 1);
   const field = code.replace("editable={!locked && view.rulesProblem === null}", "editable");
   assert.notEqual(field, code);
   assert.deepEqual(unlockedWrites(field).length, 2);
-  // The switch in Details, which is given what it does.
+  // The switches of the projects, which are given what they do, and the rows' button and switch themselves.
   const within = code.replace(
-    "disabled={locked || (!view.within.on && view.within.problem !== null)}",
-    "disabled={!view.within.on && view.within.problem !== null}",
+    "locked={locked}\n            writes={writes}\n            onTick",
+    "writes={writes}\n            onTick",
   );
   assert.notEqual(within, code);
-  assert.deepEqual(unlockedWrites(within), ["SettingsSwitch: onWithin"]);
+  assert.deepEqual(unlockedWrites(within).sort(), ["MayMessage: press", "MayMessage: switchWithin"]);
+  const rows: [string, string][] = [
+    ["disabled: locked || tick.disabled, onChange", "disabled: tick.disabled, onChange"],
+    ["disabled: locked, onPress }", "onPress }"],
+    ["disabled: locked || doubled,\n              onChange", "disabled: doubled,\n              onChange"],
+    ["disabled: locked || (!view.schedulesOn", "disabled: (!view.schedulesOn"],
+    ["disabled: locked || services === null", "disabled: services === null"],
+    ["disabled: locked || view.approveProblem", "disabled: view.approveProblem"],
+  ];
+  for (const [from, to] of rows) {
+    const row = code.replace(from, to);
+    assert.notEqual(row, code, from);
+    assert.deepEqual(unlockedWrites(row).length, 1, from);
+  }
   // A write reached through a name of its function, and one on another handler.
   const named = code
-    .replace("onPress={() => writes.forget((doc) => withoutProject(doc, id))}", "onPress={() => forgetIt()}")
+    .replace("onConfirm={() => writes.forget((doc) => withoutProject(doc, id))}", "onConfirm={() => forgetIt()}")
     .replace(
-      "const service = props.messages.messagesService;",
-      "const service = props.messages.messagesService;\n  const forgetIt = () => writes.forget((doc) => withoutProject(doc, id));",
+      "const { lines: planned, note } = view.agentSchedules;\n  return (\n    <Dialog",
+      "const { lines: planned, note } = view.agentSchedules;\n  const forgetIt = () => writes.forget((doc) => withoutProject(doc, id));\n  return (\n    <Dialog",
     )
-    .replace("disabled={locked || view.removed.waits !== null}", "disabled={view.removed.waits !== null}");
-  assert.notEqual(named, code);
+    .replace(forget, "disabled={waits !== null || nothing}");
+  assert.ok(named.includes("const forgetIt") && !named.includes(forget));
   assert.deepEqual(unlockedWrites(named).length, 1);
   assert.deepEqual(unlockedWrites(field.replace("onBlur={keep}", "onFocus={keep}")).length, 2);
   // A lock that does not hold it: `locked` under `&&` for disabled, `!locked` under `||` for editable.
-  const weak = code.replace(
-    "disabled={locked || view.removed.waits !== null}",
-    "disabled={locked && view.removed.waits !== null}",
-  );
+  const weak = code.replace(forget, "disabled={locked && waits !== null}");
   assert.notEqual(weak, code);
   assert.deepEqual(unlockedWrites(weak).length, 1);
   const weakField = code.replace(
@@ -1481,22 +1587,36 @@ test("D4: while a write of the sheet runs, and while the job is turned off, ever
   assert.deepEqual(unlockedWrites(weakField).length, 2);
 });
 
-test("N15: the sheet can always be closed: Done, its dialog's own close and Cancel of the question about a route take no lock, also while a write runs", () => {
+test("N15: the sheet can always be closed: Done, its dialog's own close and Cancel of each question take no lock, also while a write runs", () => {
   const source = parseSource(SHEET, readFileSync(join(ROOT, SHEET), "utf8"));
-  const closing = jsxIn(source).filter((e) => e.attributes.get("onPress") === "close");
+  const sheet = functionIn("client/project-sheet.tsx", "Sheet");
   assert.deepEqual(
-    closing.map((e) => [e.tag, e.attributes.get("label"), e.attributes.has("disabled"), e.attributes.has("work")]),
-    [["Button", "T.done", false, false]],
+    ["Dialog", "DialogDone"].flatMap((tag) => jsxIn(sheet, tag).map((e) => [e.tag, e.attributes.get("close")])),
+    [
+      ["Dialog", "sheet.close"],
+      ["DialogDone", "sheet.close"],
+    ],
+  );
+  const closing = jsxIn(functionIn("client/visuals.tsx", "DialogDone"), "Button");
+  assert.deepEqual(
+    closing.map((e) => [
+      e.attributes.get("onPress"),
+      e.attributes.get("label"),
+      e.attributes.has("disabled"),
+      e.attributes.has("work"),
+    ]),
+    [["close", "DIALOG_TEXTS.done", false, false]],
   );
   assert.deepEqual(
     jsxIn(source, "Dialog").map((e) => e.attributes.get("close")),
-    ["answered", "close"],
+    ["answered", "kept", "close"],
   );
   assert.deepEqual(
     jsxIn(source, "DialogButtons").map((e) => e.attributes.get("close")),
-    ["answered"],
+    ["answered", "kept", "close"],
   );
   assert.deepEqual(initializers(source, "answered").map(printed), ["() => setAsked(null)"]);
+  assert.deepEqual(initializers(source, "kept").map(printed), ["() => setDeleting(null)"]);
   // The dialog's buttons lock what they confirm, never Cancel.
   const cancel = jsxIn(functionIn("client/visuals.tsx", "DialogButtons"), "Button").filter(
     (e) => e.attributes.get("onPress") === "close",

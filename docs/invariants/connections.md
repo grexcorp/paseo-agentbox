@@ -1,24 +1,26 @@
 # Connections
 
-Code: `client/connections-page.tsx`, `client/connections-picks.tsx`, `client/connections-picture.tsx`, `client/connections-frame.tsx`, `client/connections-dialogs.tsx`, `client/connections-focus.ts`, `client/connections-place.ts`, `client/connections-spots.ts`, `client/connections-list.ts`, `client/connections-texts.ts`,
-`client/connections-model.ts`, `client/connections-sheet-view.ts`, `client/connections-sheet.tsx`, `client/connections-sheet-reads.ts`,
+Code: `client/connections-page.tsx`, `client/connections-picks.tsx`, `client/connections-picture.tsx`, `client/connections-frame.tsx`, `client/connections-focus.ts`, `client/connections-place.ts`, `client/connections-spots.ts`, `client/connections-list.ts`, `client/connections-texts.ts`,
+`client/connections-model.ts`, `client/connections-sheet-view.ts`, `client/connections-sheet-reads.ts`, `client/project-messages.tsx`, `client/project-sheet.tsx`,
 `client/sb-routes.ts`, `client/sb-route-reads.ts`, `shared/switchboard/settings.ts`, `shared/paseo-values.ts`
 
 The *Connections* page is a screen of Paseo's main window. One project, service or Claude account stands in the middle,
 at its left the projects that may message it, at its right what it uses and which projects it may message, with a curve
 to each where the page is wide enough; beside it stands the list of every project, service and account to choose from.
-*Change…* in the picture opens a project's services (the Agent Vault tab's own editor) or its account; while the job of
-messages is here, it also opens the project's sheet, which changes its routes, its messages within it, its rules for
-schedules set by agents and, with *Add the Service*, its service list (RW1, RW2, A8; the sheet's view `sheetView` in
-`client/connections-sheet-view.ts`, tested in `test/connections.sheet.test.ts`, the writes in
-`test/sb-route-writes.test.ts`); everything else it shows is changed in its own tab. Beside that it reads
+*Change…* in the picture opens the project's sheet (B51), as every tab does, at its services, its account or, while the
+job of messages is here, at whom its agents may message. The sheet's rows *May message* and *Schedules set by agents*
+(`client/project-messages.tsx`) change its routes, its messages within it, its rules for schedules set by agents and,
+with *Add the Service*, its service list (RW1, RW2, A8; their view `sheetView` in `client/connections-sheet-view.ts`,
+tested in `test/connections.sheet.test.ts`, what they draw and write in every state in `test/project-messages.test.ts`,
+the writes in `test/sb-route-writes.test.ts`); everything else the page shows is changed in its own tab. Beside that it
+reads
 what the client already has: Paseo's project list, the box list through the Boxes tab's query (`useBoxList` in
 `client/box-list.ts`, one key and one pace for both), the three settings documents of this plugin (Agent Vault,
 Claude accounts, messages), each as its values, still loading, or not readable, Agent Vault's catalog with the settings
 tabs' key (`useServices` in `client/services.ts`), and the two reads of a route's state
 with the Messages tab's keys (`usePairNotes`, `useListenerStatus` in `client/sb-route-reads.ts`, their one home), read
 as often as the box list. A route's state is decided and worded in one place for both, the route module (`routes`,
-`ROUTE_TEXTS`, `ROUTE_WORDS` in `client/sb-routes.ts`), which takes every input itself; a project's box, its dot and
+`ROUTE_TEXTS` in `client/sb-routes.ts`), which takes every input itself; a project's box, its dot and
 word, comes from the box module (`boxStates` in `client/box-state.ts`), as the Boxes tab's rows do (N3, in
 `test/box-state.test.ts`); where the job is, and every sentence and pill about it, comes from the one table
 (`phaseView` in `client/sb-phase.ts`) alone, given
@@ -32,7 +34,7 @@ the middle and what needs a look in `client/connections-focus.ts` (`focusView`),
 Property tests of the model in `test/connections.model.test.ts`, of the view and the places in
 `test/connections-focus.test.ts`, over generated hosts from `test/connections.fixtures.ts` with an address, a
 token-like value or a path in every field of the settings and the box list that is not a name; what the page may do, its
-dialogs, its frame and the ways to it in `test/connections-page.test.ts`.
+sheet, its frame and the ways to it in `test/connections-page.test.ts`.
 
 ### N1
 
@@ -169,7 +171,7 @@ What needs a look is worked out once (`troubles` in `client/connections-focus.ts
 that does not work, a service Agent Vault no longer has, a route that does not work, each once and with its reason.
 The number in the page's head is that of these entries, which it opens, each leading to its project, and the list has a
 sign at exactly their projects and services; without any the head says how many projects there are.
-A service is said to be gone only once Infisical gave its list; the page and its services dialog go by the one verdict
+A service is said to be gone only once Infisical gave its list; the page and its project's sheet go by the one verdict
 on that (`listedServices` in `client/connection-state.ts`, L25), so a list it gave before still counts while it fails
 now. A route that waits (for messages to be turned on, or for a read) needs no look of its own: one sentence above the
 picture says it (N13).
@@ -183,10 +185,9 @@ The number after a title is that of the lines under it; without any there is non
   and a route that does not work, each with its reason", "the search finds projects, services and accounts at once, says
   how many, and says so where it finds none"
 - in `test/connections-page.test.ts`: "N5: the number after a title is that of the lines under it, for a group of the
-  list and a list of the picture alike; without any there is none", "N5: the page and its services dialog go by one list
-  of services, the last one Infisical gave, also while it fails now", "N5: the services dialog says of no service that
-  it is gone before the list was read: it is checking until then, and where the list can't be read it says so in the
-  page's words"
+  list and a list of the picture alike; without any there is none", "N5: the page and its project's sheet go by one list of services, the last one
+  Infisical gave, also while it fails now", "N5: the sheet's services say of no service that it is gone before the list
+  was read: they are being checked until then, and where the list can't be read they say so"
 
 ### N6
 
@@ -204,8 +205,10 @@ In every Paseo theme the letter reads at 4.5:1 or more on its fill and the fill 
 
 ### N7
 
-The page reads, and writes only from its sheet and its two dialogs; it keeps nothing on the device.
-Across its whole local import graph, however deep: no daemon code; no request but the box list
+The page reads, and writes only from the project's sheet; it keeps nothing on the device.
+Across its whole local import graph and that of the sheet's parts that change what the page shows (its services, its
+account, its messages), however deep (the sheet's box is changed as the Boxes tab does it, and that tab's checks hold
+it, B51): no daemon code; no request but the box list
 (`useRpc(boxesRpc)` and its query, only in `client/box-list.ts`; Paseo's `ProjectIcon` loads a project's icon through
 Paseo's own cache, which is Paseo's read, not a plugin request), the two reads of a route's state
 (`useRpc(pairNotesRpc)`, `useRpc(listenerStatusRpc)` and their queries, only in `client/sb-route-reads.ts`, called by
@@ -214,9 +217,10 @@ in `client/sb-job-reads.ts`, with the tabs' key, read by the page and the sheet 
 MT6), the Claude accounts' status, for the account a project was moved to at a limit (`useRpc(claudeStatusRpc)` with its
 query, only in `client/claude-status.ts`, with the Claude accounts tab's key), Agent Vault's services (`catalogRpc` with its query, only in `client/service-list.ts`, with the settings tabs'
 key, and once more in `client/read-again.ts`, which asks Infisical itself on *Check Again*) and the sheet's (`listsRpc`,
-read only while the job is here, and while a sheet is open `agentSchedulesRpc`,
-`instructionsRpc` and `deleteAgentScheduleRpc`, with their queries, only in
-`client/connections-sheet-reads.ts`); no other RPC hook, query, mutation, `fetch`,
+read only while the job is here, and, each while the row that shows it is open, `agentSchedulesRpc` and
+`instructionsRpc`, and `deleteAgentScheduleRpc`, with their queries, only in
+`client/connections-sheet-reads.ts`), and the way back to the account a project was moved from at a limit
+(`claudeBackRpc`, only in `client/project-account.tsx`); no other RPC hook, query, mutation, `fetch`,
 socket or link; no settings document but this plugin's Agent Vault, Claude account and messages settings.
 Nothing asks for an answer again on its own, but for the services while a read of them goes on (L25): *Check Again* does, for the reads the page shows (`READS`), the sheet for
 the agent schedules alone after a delete, and the services' editor for a project's status in its workspace.
@@ -224,35 +228,36 @@ No settings write stands anywhere in the graph (`useSettingsUpdater`, `updateDoc
 `resetAndSay`, also under another name, and `.save`, `.reset`, `.reload` however they are reached, read by `writesIn` in
 `test/source-code.ts`) but inside `useSettingsUpdater` and `useDeviceSetting` in `client/settings-store.ts`,
 `updateDocument`, `resetDocument` and `resetAndSay` in `client/settings-update.ts` (the updater's write and the reset,
-D4), and the page itself, which holds one updater for each document and does nothing with it but hand it to the dialogs
-that save with it: a save that meets a newer document is made again once that is drawn (D4), so it goes on after its
-dialog is closed.
-What the sheet writes, read from its parsed code: each write's change is `(doc) => f(doc, …)` with `f` one of
-`setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules`, `withoutProject` (from
-`shared/switchboard/settings.ts`) or `addSingleService` (from `shared/assignment.ts`), given the sheet's own project
-(`id`, bound only from `projectId` and handed to its pieces only as itself) and, for a route, the project the tick or
-the route goes to; its writes are never handed on under another name, the reads' delete is used only as its one
-writer's, and the page's two updaters are used only in `updateChanged`, each for its own document, with the change it
-was given.
-What the dialogs write: the services' hands its project and its updater to the Agent Vault tab's editor
-(`ProjectServicesEditor`) and nothing else; the account's sets its project's account (`setProjectAccount` in
-`shared/claude-settings.ts`) in its one `updateChanged`, never to an account that went while it was open.
+D4), and the part of the project's sheet that stays while it is closed (`client/project-sheet.tsx`), which holds one
+updater for each document and does nothing with it but hand it to the rows that save with it: a save that meets a newer
+document is made again once that is drawn (D4), so it goes on after the sheet is closed. The page holds none.
+What the rows *May message* and *Schedules set by agents* write, read from their parsed code: each write's change is
+`(doc) => f(doc, …)` with `f` one of `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`,
+`setAgentScheduleRules`, `withoutProject` (from `shared/switchboard/settings.ts`) or `addSingleService` (from
+`shared/assignment.ts`), given the sheet's own project (`id`, bound only from `projectId` and handed to its pieces only
+as itself) and, for a route, the project the switch or the route goes to; its writes are never handed on under another
+name, the reads' delete is used only as its one writer's, and the two updaters are used only in `updateChanged`, each
+for its own document, with the change it was given, inside `projectWrite` (B51).
+What the other rows write: the services' hand their project and their updater to the Agent Vault tab's editor
+(`ProjectServicesEditor`) and nothing else; the account's set its project's account (`setProjectAccount` in
+`shared/claude-settings.ts`), never to an account that went while it was open.
 The checks are shown to fail on each thing planted in any file of the graph: a request, a query, another settings
 document, a reload (of another key, a second one, or one under another name such as `resetQueries` or `.refetch`), a
-link, a write in a helper of another module or under another name, and each write of something else from the sheet or a
-dialog (another function, another project's route or entry, another `id`, the delete beside the writer).
+link, a write in a helper of another module or under another name, and each write of something else from the sheet
+(another function, another project's route or entry, another `id`, the delete beside the writer).
 
 **Test:**
 
-- in `test/connections-page.test.ts`: "N7: the Connections page reads, and writes only from its sheet and its two
-  dialogs: no module it imports, however deep, sends another request, reads another settings document, asks for an answer
-  again on its own, opens a link, writes elsewhere or is daemon code", "N7: the check of what the page may do fails on a
-  request, a reload or a write planted anywhere it could be missed", "N7: the check of what the page may do fails on a
-  settings write anywhere in its graph, not only in its own modules", "N7: the page holds the one updater of each
-  document its dialogs save with, so a save goes on after its dialog is closed, and does nothing with it but hand it to
-  them", "N7: the services dialog changes only its project's services, in the Agent Vault tab's editor, the account
-  dialog only its project's account, each through the updater it is given", "the account dialog never writes an
-  account that went while it was open: what was picked is given up, and what is saved stands again", "the page reads
+- in `test/connections-page.test.ts`: "N7: the Connections page reads, and writes only from the project's sheet: no
+  module it or that sheet's parts import, however deep, sends another request, reads another settings document, asks for
+  an answer again on its own, opens a link, writes elsewhere or is daemon code", "N7: the check of what the page may do
+  fails on a request, a reload or a write planted anywhere it could be missed", "N7: the check of what the page may do
+  fails on a settings write anywhere in its graph, not only in its own modules", "N7: the project's sheet holds the one
+  updater of each document its parts save with, also while it is closed, so a save goes on after it is, and does nothing
+  with it but hand it to them; the page holds none", "N7: the sheet's services change only its project's services, in
+  the Agent Vault tab's editor, its account only its project's account, each through the updater it is given", "the
+  sheet's account never offers one that went while it was open: what is saved stands, and a choice is written at once for
+  its project, as said at its row in Boxes", "the page reads
   the messages document and a route's two reads with the Messages tab's keys, as often as it reads the box list"
 - "the tabs and the overview read the box list through one hook: one query, one key, one pace, one answer"
   (`test/client.tree.test.ts`)
@@ -403,7 +408,7 @@ exported and used only in its home, however it would be used (called, handed on 
 through the module's namespace, indexed or destructured), and in `client/sb-phase.ts` only `phaseOf` and `jobHere`
 read `activeIn`; the check fails on each planted violation, an export of
 `jobHere` and an allowed read for a Connections file included.
-In the sheet a route's pill stands in a slot as wide as the widest of `ROUTE_WORDS`.
+In the sheet a route's pill stands before its switch, so no word of it moves the switch (L26).
 
 **Test:**
 
@@ -418,7 +423,8 @@ In the sheet a route's pill stands in a slot as wide as the widest of `ROUTE_WOR
   the part still applies a change of the Messages settings, one sentence says so above the picture, where a route waits
   for it; while a read is only out, the page's head says it", "L25 for the page: every sentence above the picture and
   every row of the card in the middle that leads to a tab names that tab; a press on the project's account puts it in
-  the middle", "a route's pill in the sheet stands in a slot as wide as the widest of the route words"
+  the middle", "a route's pill in the sheet stands before its switch, so no word of it moves the switch: the list draws it,
+  the sheet none itself"
 - in `test/sb-messages-view.test.ts`: "where the job is on the Connections tab: no Connections file reads activeIn or
   the job's status, jobHere is not exported and used only in its home, the Connections files go by phaseView, and
   in sb-phase.ts only phaseOf and jobHere read activeIn", "one state per route in both tabs: the
@@ -431,14 +437,20 @@ In the sheet a route's pill stands in a slot as wide as the widest of `ROUTE_WOR
 
 ### N14
 
-The sheet offers what Switchboard's project sheet did, from the page's model and its own reads: the projects a project
-may message are every other listed project with a root path, then those it has a route to that have none or that Paseo
-no longer lists (only to untick), each ticked while its route is set, with the route's pill (none while it works, L17);
-no route can be added while the list of rules is full, or while Paseo's providers are read, cannot be read or offer
-none, and a route set can always be unticked; Details holds each route out with its agent and the options Paseo offers
-(a value it no longer offers kept as its own option), locked with one sentence while the route has two rules, messages
-within the project, the limits (each kept only as a whole number within its range) and approvals for schedules set by
-agents, the project's agent schedules (with Delete) and what its agents are told; a project without the messages service
+The rows *May message* and *Schedules set by agents* of the project's sheet offer what Switchboard's project sheet did,
+from the page's model and their own reads: the projects a project may message are every other listed project with a root
+path, then those it has a route to that have none or that Paseo no longer lists (only to remove), then the project
+itself, each with a switch that is on while its route is set, with the route's pill (none while it works, L17) and why it
+doesn't work; no route can be added while the list of rules is full, or while Paseo's providers are read, cannot be read
+or offer none, and a route set can always be removed.
+A switch says neither more nor less than the daemon allows: it is on exactly where the settings allow the route. A route
+the daemon refuses whatever else changes, since its project is no longer listed or has no root path, or since it has two
+rules or an incomplete one, has no switch, which would show it as on, but *Remove* and the reason (`SheetView.refused`).
+The closed rows never say that something is on while the daemon refuses it all (`messagesSays`, `schedulesSays`).
+A route's opened row holds its agent and the options Paseo offers (a value it no longer offers kept as its own option),
+locked with one sentence while the route has two rules; under the switch for schedules set by agents stand what is
+approved for them, their limits (each kept only as a whole number within its range) and the project's agent schedules
+(with *Delete…*); what its agents are told opens as the last row of *May message*; a project without the messages service
 gets one sentence above *Add the Service*, and why it can't be added while Agent Vault's catalog is read or can't be
 read, or wherever its write, tried on the document as read with the catalog and its hosts (`addSingleService`, A8),
 refuses it: the catalog does not list the service, it shares a host with a service the project uses (named by the
@@ -446,24 +458,25 @@ services, never the host), the project's list holds `MAX_ENTRIES` (50) entries, 
 the record of projects with their own list is full.
 The button says it before it is pressed in the words of the write's toast (`addServiceWorded`), and these name no
 control the sheet does not have: a way on that needs one names the Agent Vault tab.
-Unticking a route asks first, and names what goes with it, where ticking it again would not bring the route back as it
+Switching a route off asks first, and names what goes with it, where switching it on again would not bring it back as it
 was: with an agent other than the usual one, with *Archive when done*, with a second rule, or while Paseo's providers are
 not known (`tickPress` in `client/connections-sheet-view.ts`). Switching off messages within the project removes a route
 too, and asks the same. Nothing is written before the answer, and the question goes with its route (`askedAbout`), but not
 because Paseo's providers were read meanwhile and nothing would be lost any more: it closes only by an answer.
+The question stands in the sheet's place, and the sheet comes back with its rows as they were.
 Where something is added, the control says why before it is pressed when the write would refuse it: the list of rules,
 the approvals' cap (`MAX_APPROVED`) and the record of projects (`canAddProject`) for messages within the project and for
 rules for schedules set by agents.
 A project that neither the page's project list nor Paseo's lists (`listsRpc`) hold (never while that list is not read,
 and a list read before kept while it is read again; the empty ID a document may hold too, named in words) stands under
-*Removed projects* below the page's list of projects, and its sheet shows only what is left of it, in
-Switchboard's summary (the projects it may message and receives from, its switch within it, its schedules set by agents
+*Removed projects* below the page's list of projects, and has a dialog of its own (`ProjectLeft`), which shows only what
+is left of it, in Switchboard's summary (the projects it may message and receives from, its switch within it, its schedules set by agents
 with how many Paseo lists of its cap), with *Remove Its Settings*, which waits while Paseo's lists, read again when the
-sheet opens (never an answer from before shown while they are read again, or kept after a read that failed), list the
+dialog opens (never an answer from before shown while they are read again, or kept after a read that failed), list the
 project again, list its agent schedules or can't be read.
 What agents are told is shown with every address in fixed words (`withoutAddresses`); where they are told nothing, the
 sentence names the server's reason (C-3).
-The sheet finds its ticks' routes, its routes' rules and Paseo's providers, models and modes through maps made once per
+The sheet finds its switches' routes, its routes' rules and Paseo's providers, models and modes through maps made once per
 view (`providerIndex`), and the lines of the removed projects find their rules and titles through one index made for
 all of them (`removedLines`, which the page calls once), never by a walk over the projects, the rules or Paseo's lists
 per item, so their work is linear in Paseo's lists, which have no cap; where an ID comes twice, the first counts, as a
@@ -493,6 +506,17 @@ Names and fixed words only (N2).
   write refuses, in the words of its toast and never with a host, and where it says nothing the write adds the service"
 - "N14: Add the Service's refusals name no control the sheet does not have: a way on that needs another control names
   the Agent Vault tab"
+- "N14: a route's switch is on exactly where the settings allow the route and an agent can be started there, as the
+  daemon decides it; a route it always refuses has the reason and Remove instead", "the closed rows of the project's sheet
+  say whom its agents may message and what doesn't work, and what schedules they may set up: never that something is on
+  while the daemon refuses it all" (`test/connections.sheet.test.ts`)
+- "the project's sheet can do in every state all that the sheet of the Connections page could: the same controls, each
+  usable alike and with the same change, and says all it said" (`test/project-messages.test.ts`: every control and
+  sentence of the sheet the Connections page had before, over generated states)
+- "what is left of a project Paseo no longer lists has a dialog of its own; once Paseo lists the project again its sheet
+  stands there instead", "the question before a route or a schedule goes stands in the sheet's place, and the sheet comes
+  back as it was", "the rows May message and Schedules set by agents read what only they show while they are open, and
+  each has the note of its own write that failed" (`test/project-sheet.test.ts`)
 - "caps where something is added: the control says why before it is pressed, as the write would refuse it"
 - "Details: each route out with its agent and the options Paseo offers (a value it no longer offers kept), locked while
   doubled; within the project; the rules for agent schedules"
@@ -516,21 +540,20 @@ Names and fixed words only (N2).
 ### N15
 
 Inactive-safe: while the job is not here (`phaseView`'s `settingsWritable`, N13), the page offers no *Change…* at *Can
-message* and the
-sheet offers no change, saying so in the phase's one sentence above locked controls (`lockedText`) with a jump to the
+message* and the sheet's two rows offer no change, saying so in the phase's one sentence above locked controls (`lockedText`) with a jump to the
 Messages tab; every write refuses then too (RW1), and the refusal is said in the same words (`phaseWorded`).
 While messages are off, the sheet says that and changes stay possible.
-While a write of the sheet runs, every control of the sheet that writes is locked (`useDialogWrite`, D4), and it can
-still be closed: the write goes on; a refused or
-failed write is said in one toast and changes nothing.
+While a write of these rows runs, every control of them that writes is locked (`useDialogWrite`, D4), also in a sheet
+opened meanwhile (`useProjectWriting`, B51), and the sheet can still be closed: the write goes on; a refused or failed
+write is said in one toast and at the project's row in *Boxes*, and changes nothing.
 
 **Test:**
 
 - "inactive-safe: while the job is not here, the sheet says so in its phase's one sentence and offers no change; while
   messages are off it says that, and changes stay possible"
 - "D4: while a write of the sheet runs, and while the job is turned off, every control of the sheet that writes is
-  locked", "N15: the sheet can always be closed: Done, its dialog's own close and Cancel of the question about a route
-  take no lock, also while a write runs" (`test/connections.sheet.test.ts`)
+  locked", "N15: the sheet can always be closed: Done, its dialog's own
+  close and Cancel of each question take no lock, also while a write runs" (`test/connections.sheet.test.ts`)
 
 ### N16
 

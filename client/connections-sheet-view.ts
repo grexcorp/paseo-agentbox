@@ -25,7 +25,7 @@ import type { Settings as VaultSettings } from "../shared/settings";
 import type { TabProject } from "./boxes-view";
 import type { Tone } from "./colors";
 import type { ModelRoute } from "./connections-model";
-import { CONNECTION_TEXTS, sentence } from "./connections-texts";
+import { CONNECTION_TEXTS, sentence, thought } from "./connections-texts";
 import { lockedText, PHASE_TEXTS, phaseView } from "./sb-phase";
 import type { Known } from "./known";
 import type { RowLine } from "./list";
@@ -645,6 +645,34 @@ export function schedulesSays(view: Pick<SheetView, "notice" | "schedulesOn" | "
     look: view.rules.allowed.some(approvedComplete) ? null : T.schedulesSay.nothingApproved,
     text: T.schedulesSay.on(view.rules.cap),
   };
+}
+
+/** What the closed rows of its schedules say: the approvals, or that none can be used; the limits; how many there are, or why that is not known. */
+export function approvedSays({ approved }: Pick<SheetView, "approved">): RowLine {
+  return approved.some(({ entry }) => approvedComplete(entry))
+    ? {
+        text: names(
+          approved.map(({ label }) => label),
+          2,
+        ),
+      }
+    : { look: T.schedulesSay.nothingApproved };
+}
+
+export const limitsSay = (rules: AgentScheduleRules): string =>
+  T.schedulesSay.limits(rules.cap, rules.minIntervalMinutes, rules.maxExpiryDays);
+
+export const currentSays = ({ agentSchedules: { lines, note } }: Pick<SheetView, "agentSchedules">): string =>
+  note === null
+    ? T.schedulesSay.current(lines.length)
+    : note === T.schedulesUnusable
+      ? CONNECTION_TEXTS.cantRead
+      : thought(note);
+
+/** What the closed row says of what agents are told: that there is something, nothing, or why that is not known. */
+export function toldSays({ text, hint }: SheetView["told"]): string {
+  if (text !== null) return T.toldSay.text;
+  return hint === T.toldReading || hint === T.toldUnread ? thought(hint) : T.toldSay.none;
 }
 
 /** A project by its ID where Paseo does not name it; the empty ID a document may hold, in words. */

@@ -1,5 +1,5 @@
 import { BOX_TEXTS } from "./boxes-texts";
-import { vaultView, type BoxRow, type ClaudeProjectView, type ProjectPart, type RowNotice } from "./boxes-view";
+import { vaultView, type BoxRow, type ClaudeProjectView, type RowNotice } from "./boxes-view";
 import { chosenLine, type AssignedView } from "./assigned-services-view";
 import type { ProjectStatus } from "../shared/rpc";
 import type { RowLine } from "./list";
@@ -11,7 +11,7 @@ import { count } from "./count";
  */
 
 /** The rows of the sheet, in their order. */
-export const SHEET_PARTS = ["box", "account", "services", "more"] as const;
+export const SHEET_PARTS = ["box", "account", "services", "messages", "schedules", "more"] as const;
 export type SheetPart = (typeof SHEET_PARTS)[number];
 
 export type BoxShare = Pick<BoxRow, "facts" | "buttons">;
@@ -96,6 +96,6 @@ export function servicesSay(
 }
 
 /** What happened to a project, each at the row of the sheet it is about. */
-export function noticesOf(notices: readonly RowNotice[], part: SheetPart | ProjectPart): RowNotice[] {
+export function noticesOf(notices: readonly RowNotice[], part: SheetPart): RowNotice[] {
   return notices.filter((notice) => (notice.of ?? "box") === part);
 }

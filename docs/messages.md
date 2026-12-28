@@ -159,8 +159,8 @@ under another address through Agent Vault (empty: the listen address and port); 
 project's agents (6 by default), counting every request, messages and schedules alike, refused ones included once the
 token, the badge and the agent passed (a restart starts the count anew); and the language of push texts.
 
-Then on the *Connections* page, with the project in the middle, *Change…* at *Can message* opens its sheet: tick the
-projects it may message under *Routes*. A project without the messages service gets *Add the Service*. A project that
+Then on the *Connections* page, with the project in the middle, *Change…* at *Can message* opens its sheet, the same
+as in every tab, at *May message*: switch on the projects it may message. A project without the messages service gets *Add the Service*. A project that
 holds any bundle counts as having it, since what a bundle holds is not read here: make sure one of its bundles holds the
 service.
 
@@ -184,10 +184,10 @@ it does not work, why ([the states](reference.md#the-connections-page)); the *Me
 routes work.
 
 A new route starts the agent of the first provider Paseo offers with a model and a mode, with its default model (or
-its first) in plan mode (or its first mode). Under *Details* in the sheet, each route out of the project sets the
-*Provider*, *Model* and *Mode* of the agent a message starts, and *Archive when done*. *Agents here may message each
-other* allows messages within the project (off by default), for agents of one project that run in separate
-containers.
+its first) in plan mode (or its first mode). Under *May message* in the project's sheet, each route that
+is on opens the *Provider*, *Model* and *Mode* of the agent a message starts, and *Archive when done*. The last switch
+there, *Agents here may message each other*, allows messages within the project (off by default), for agents of one
+project that run in separate containers.
 
 ### What agents are told
 
@@ -195,8 +195,8 @@ While messages are on, an agent in a project that an allowed route starts or end
 Paseo lists its target under a name no other project has, with a root path), or that allows schedules set by agents,
 gets a short text at the end of its system prompt when Paseo opens it: which projects it may message (only when you ask), that a message may start it and how it replies, how it sets
 up a schedule (only when you ask, with the project's limits), the address, the headers by their variable names
-(never the badge or a token) and what the answers mean. The sheet shows the text under *Details*, *What agents here
-are told*. The text is read when Paseo opens the agent, so an agent already open learns a change only once Paseo
+(never the badge or a token) and what the answers mean. The project's sheet shows the text under *May message*, *What
+agents here are told*. The text is read when Paseo opens the agent, so an agent already open learns a change only once Paseo
 opens it again; every request is checked on its own either way. Reading it holds an agent's start at most 2 seconds;
 when the reads fail, the agent starts without it. A provider that Paseo says does not apply such a text gets its
 badge and no text.
@@ -268,14 +268,13 @@ get a `404` from a check made before it is read.
 
 ### What you set
 
-In a project's sheet (*Connections*, *Change…* at *Can message*), with messages on: *Agents may set up schedules
-here*, and under *Details* the *Limits for schedules set by agents* (*Schedules at a time*, 3; *Least time between
-runs*, 30 minutes; *Must end within*, 30 days) and the providers, models and modes *Approved for schedules set by
-agents* (none at first, so nothing can be set up until you approve one). Each new schedule sends you a push titled
+In a project's sheet, under *Schedules set by agents*, with messages on: the switch *Agents may set up schedules here*,
+the *Approved models and modes* (none at first, so nothing can be set up until you approve one) and the *Limits*
+(*Schedules at a time*, 3; *Least time between runs*, 30 minutes; *Must end within*, 30 days). Each new schedule sends you a push titled
 with the project's name, which opens the *Messages* tab.
 
-Switching a project off stops new schedules, not those it has; *Current schedules set by agents* in the sheet lists
-them with *Delete*. Their runs are tidied up on the *Scheduled runs* tab, where the opened row switches their push.
+Switching a project off stops new schedules, not those it has; *Current schedules* there lists
+them, each with *Delete…*. Their runs are tidied up on the *Scheduled runs* tab, where the opened row switches their push.
 
 ### Asking an agent
 

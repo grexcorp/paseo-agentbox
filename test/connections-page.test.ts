@@ -15,9 +15,13 @@ import { askedAbout } from "../client/connections-sheet-view";
 import { CONNECTION_TEXTS, leading } from "../client/connections-texts";
 import type { ListRow } from "../client/list";
 import { CORNERS } from "../client/edges";
+import { BOX_TEXTS } from "../client/boxes-texts";
+import { accountOptions } from "../client/claude-view";
+import { loaded, type Known } from "../client/known";
+import { boxNote, boxSays, boxShares, moreSays, servicesSay } from "../client/project-sheet-view";
 import { ROW, SPACE, TARGET } from "../client/shapes";
 import { CONNECTIONS_SCREEN, navOf, SETTINGS_TABS, tabTitle, type TabId } from "../client/nav";
-import { accountLabel, claudeSettingsSchema, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
+import { claudeSettingsSchema, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
 import {
@@ -62,10 +66,12 @@ const PICTURE = "client/connections-picture.tsx";
 const RESOURCES = "client/resources-picture.tsx";
 const FRAME = "client/connections-frame.tsx";
 const SPOTS = "client/connections-spots.ts";
-/** The dialogs that change a project's services and its account. */
-const DIALOGS = "client/connections-dialogs.tsx";
-/** The sheet that changes a project's routes and rules (what it may write: test/connections.sheet.test.ts). */
-const SHEET = "client/connections-sheet.tsx";
+/** The project's sheet, which *Change…* opens: all the page writes it writes. */
+const SHEET = "client/project-sheet.tsx";
+/** The sheet's parts that change what the page shows: messages (what they may write: test/connections.sheet.test.ts), services, account. */
+const MESSAGES = "client/project-messages.tsx";
+const SERVICES = "client/project-services.tsx";
+const ACCOUNT = "client/project-account.tsx";
 const SHEET_READS = "client/connections-sheet-reads.ts";
 const ROUTE_READS = "client/sb-route-reads.ts";
 const STORE = "client/settings-store.ts";
@@ -85,7 +91,7 @@ const FRAME_PAGE = ((page) => {
 /** What a file of the page's graph may do, by what the check looks at; anything else found is a problem. */
 type Allowed = Readonly<Record<string, readonly string[]>>;
 
-/** The requests the plugin's server gets from the page, each sent by its one home. */
+/** The requests the plugin's server gets from the page and those parts of the sheet, each sent by its one home. */
 const REQUESTS: Allowed = {
   "client/box-list.ts": ["boxesRpc"],
   "client/service-list.ts": ["catalogRpc"],
@@ -97,14 +103,15 @@ const REQUESTS: Allowed = {
   [SHEET_READS]: ["listsRpc", "agentSchedulesRpc", "instructionsRpc", "deleteAgentScheduleRpc"],
   // Check Again asks Infisical itself for the services.
   "client/read-again.ts": ["catalogRpc"],
+  // Back to the account a project was moved from at a limit.
+  [ACCOUNT]: ["claudeBackRpc"],
 };
-const QUERIES = Object.keys(REQUESTS).filter((file) => file !== "client/read-again.ts");
+const QUERIES = Object.keys(REQUESTS).filter((file) => file !== "client/read-again.ts" && file !== ACCOUNT);
 
 /** The settings documents read, each where it is read. */
 const DOCUMENTS: Allowed = {
   [STORE]: ["settingsDefinition", "deviceSettings"],
   [PAGE]: ["claudeSettingsDefinition", "messagesDefinition"],
-  [SHEET]: ["messagesDefinition"],
 };
 
 /** What asks for a query's answer again or changes it, in every file of the graph. */
@@ -125,7 +132,7 @@ const RELOADING: Allowed = {
   // The agent schedules, after one is deleted (`onlySchedulesReload`).
   [SHEET_READS]: ["invalidateQueries"],
   // A project's status in its workspace, after its services changed.
-  "client/project-services.tsx": ["invalidateQueries"],
+  [SERVICES]: ["invalidateQueries"],
   // The Overview's answer of its own check of the connection; the page asks for none.
   "client/connection-state.ts": ["setQueryData"],
 };
@@ -135,26 +142,25 @@ const SETTINGS_WRITERS = {
   functions: ["useSettingsUpdater", "updateDocument", "resetDocument", "resetAndSay"],
   methods: ["save", "reset", "reload"],
 };
-/** The functions a settings write may stand in: the plugin's one updater and reset, and the page, which holds an updater per document. */
+/** The functions a settings write may stand in: the plugin's one updater and reset; the page and the sheet's parts have none. */
 const WRITING: Allowed = {
   [STORE]: ["useSettingsUpdater", "useDeviceSetting"],
   [UPDATE]: ["updateDocument", "resetDocument", "resetAndSay"],
-  [PAGE]: ["Connections"],
 };
-/** Every place the page names an updater: one made for each document it reads, handed to the dialogs that save with it. */
+/** Every place the sheet names an updater: one made for each document it writes, handed to the parts that save with it. */
 const UPDATERS = [
-  "updateVault = useSettingsUpdater(vaultSettings)",
-  "updateClaude = useSettingsUpdater(claudeSettings)",
-  "updateMessages = useSettingsUpdater(messagesDocument)",
-  "ServicesDialog update={updateVault}",
-  "AccountDialog update={updateClaude}",
-  "ConnectionsSheet updates={{ messages: updateMessages, vault: updateVault }}",
+  "updateVault = useSettingsUpdater<Settings>(vault)",
+  "updateClaude = useSettingsUpdater<ClaudeSettings>(claude)",
+  "updateMessages = useSettingsUpdater<MessagesSettings>(messages)",
+  'documents: MessagesDocuments = { messages: loaded(messages), revision: messages.status === "ready" ? (messages.revision ?? null) : null, vault: loaded(vault), updates: { messages: updateMessages, vault: updateVault }}',
+  'said = await projectWrite(hostId, "account", projectId, () => updateChanged(updateClaude, change, SETTINGS_TEXTS.notSaved))',
+  "Sheet updateVault={updateVault}",
 ];
 
-/** The places the page's code names an updater: its declaration, or the property of the element it is handed to. */
+/** The places the sheet's code names an updater: its declaration, what is made with it, or the property of the element it is handed to. */
 function updaterPlaces(source: string): string[] {
   const names = ["updateVault", "updateClaude", "updateMessages", "useSettingsUpdater"];
-  const places = nodesIn(functionIn(PAGE, "Connections", source))
+  const places = nodesIn(functionIn(SHEET, "ProjectSheet", source))
     .filter((n) => ts.isIdentifier(n) && names.includes(n.text))
     .map((node) => {
       let at = node.parent;
@@ -190,8 +196,10 @@ const OWN = [
   PICKS,
   PICTURE,
   FRAME,
-  DIALOGS,
   SHEET,
+  MESSAGES,
+  SERVICES,
+  ACCOUNT,
   "client/connections-sheet-view.ts",
   "client/sb-routes.ts",
   ...Object.keys(REQUESTS),
@@ -214,13 +222,27 @@ function onlySchedulesReload(source: string): boolean {
 }
 
 /**
- * What would let the page do more than it says: a module of its import graph, however deep, that is part of the daemon,
- * sends another request, reads another settings document, asks for an answer again on its own, opens a way to the
- * outside, or writes settings but by the page's updaters in its dialogs. Empty when it holds.
+ * The page's import graph with those of the sheet's parts that change what the page shows. The sheet itself stands in it
+ * without what it imports: its box is changed as the Boxes tab does it, which the checks of that tab hold.
+ */
+function graphOf(override: ReadonlyMap<string, string>): Map<string, string> {
+  const source = override.get(SHEET) ?? code(SHEET);
+  const bare = new Map(override).set(SHEET, "export {};");
+  const graphs = [PAGE, MESSAGES, SERVICES, ACCOUNT].map((entry) => importGraph(entry, bare));
+  const imported = graphs[0]!.has(SHEET) ? [[SHEET, source] as const] : [];
+  return new Map([...graphs.flatMap((graph) => [...graph]).filter(([file]) => file !== SHEET), ...imported]);
+}
+
+/**
+ * What would let the page do more than it says: a module of its graph (`graphOf`), however deep, that is part of the
+ * daemon, sends another request, reads another settings document, asks for an answer again on its own, opens a way to the
+ * outside, or writes settings but by the sheet's updaters in its parts. Empty when it holds.
  */
 function pageProblems(override: ReadonlyMap<string, string> = new Map()): string[] {
   const problems: string[] = [];
-  const graph = importGraph(PAGE, override);
+  const graph = graphOf(override);
+  const sheet = graph.get(SHEET) ?? "";
+  graph.delete(SHEET);
   const only = (allowed: Allowed, file: string, found: Iterable<string>, what: string) => {
     for (const one of found) if (!allowed[file]?.includes(one)) problems.push(`${file} ${what} ${one}`);
   };
@@ -238,11 +260,13 @@ function pageProblems(override: ReadonlyMap<string, string> = new Map()): string
     if (file === SHEET_READS && !onlySchedulesReload(source)) problems.push(`${file} reloads: more than its key`);
   }
   for (const { file, write, inside } of writesIn(graph, SETTINGS_WRITERS))
-    if (inside === null || !WRITING[file]?.includes(inside) || (file === PAGE && write !== "useSettingsUpdater("))
+    if (inside === null || !WRITING[file]?.includes(inside))
       problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
-  for (const place of updaterPlaces(graph.get(PAGE)!))
-    if (!UPDATERS.includes(place)) problems.push(`${PAGE} uses an updater: ${place}`);
-  for (const file of OWN) if (!graph.has(file)) problems.push(`${file} is not in the page's graph`);
+  if (sheet !== "")
+    for (const place of updaterPlaces(sheet))
+      if (!UPDATERS.includes(place)) problems.push(`${SHEET} uses an updater: ${place}`);
+  for (const file of OWN)
+    if (!(file === SHEET ? sheet !== "" : graph.has(file))) problems.push(`${file} is not in the page's graph`);
   return problems;
 }
 
@@ -267,7 +291,7 @@ function finds(...plants: Plant[]): void {
     );
 }
 
-test("N7: the Connections page reads, and writes only from its sheet and its two dialogs: no module it imports, however deep, sends another request, reads another settings document, asks for an answer again on its own, opens a link, writes elsewhere or is daemon code", () => {
+test("N7: the Connections page reads, and writes only from the project's sheet: no module it or that sheet's parts import, however deep, sends another request, reads another settings document, asks for an answer again on its own, opens a link, writes elsewhere or is daemon code", () => {
   assert.deepEqual(pageProblems(), []);
 });
 
@@ -285,17 +309,17 @@ test("N7: the check of what the page may do fails on a request, a reload or a wr
     // Each allowance stays where it is.
     [SHEET_READS, after("export const useSet = () => useRpc(setTokenRpc);"), `${SHEET_READS} requests setTokenRpc`],
     [
-      DIALOGS,
+      SERVICES,
       after("export const useIt = () => useSettings(claudeSettingsDefinition);"),
-      `${DIALOGS} reads the settings claudeSettingsDefinition`,
+      `${SERVICES} reads the settings claudeSettingsDefinition`,
     ],
     [PICKS, after("export const useIt = () => useQuery({});"), `${PICKS} runs a query`],
     [PAGE, after('export const go = () => openExternalUrl("https://example.com");'), `${PAGE}: \\bopenExternalUrl`],
     [PAGE, after('export const useIt = () => useDeviceSetting("introDone");'), `${PAGE}: \\buseDeviceSetting`],
     // A reload, however it is reached, also in a module that has one of its own.
     [PAGE, again("invalidateQueries"), `${PAGE} reloads: invalidateQueries`],
-    [SHEET, again("invalidateQueries"), `${SHEET} reloads: invalidateQueries`],
-    [DIALOGS, again("invalidateQueries"), `${DIALOGS} reloads: invalidateQueries`],
+    [MESSAGES, again("invalidateQueries"), `${MESSAGES} reloads: invalidateQueries`],
+    [ACCOUNT, again("invalidateQueries"), `${ACCOUNT} reloads: invalidateQueries`],
     [ROUTE_READS, again("removeQueries"), `${ROUTE_READS} reloads: removeQueries`],
     [SHEET_READS, again("resetQueries"), `${SHEET_READS} reloads: resetQueries`],
     [
@@ -303,11 +327,12 @@ test("N7: the check of what the page may do fails on a request, a reload or a wr
       after("export const more = (q: { refetch(): void }) => { const r = q.refetch; r(); };"),
       `${PAGE} reloads: refetch`,
     ],
-    // A write in the page's own modules, but by its updaters.
+    // A write in the page's own modules, or in the sheet's parts but by the updaters they are given.
     [PAGE, after("export const put = (d: { save(): void }) => d.save();"), `${PAGE} writes settings in put`],
     [PAGE, other, `${PAGE} writes settings in useOther`],
-    [SHEET, other, `${SHEET} writes settings in useOther`],
-    [DIALOGS, other, `${DIALOGS} writes settings in useOther`],
+    [MESSAGES, other, `${MESSAGES} writes settings in useOther`],
+    [SERVICES, other, `${SERVICES} writes settings in useOther`],
+    [ACCOUNT, other, `${ACCOUNT} writes settings in useOther`],
   );
   // The sheet reads' one reload: a second one beside it, and one of another key.
   const moreThanItsKey = `${SHEET_READS} reloads: more than its key`;
@@ -419,127 +444,166 @@ test("N7: the check of what the page may do fails on a settings write anywhere i
   );
 });
 
-test("N7: the page holds the one updater of each document its dialogs save with, so a save goes on after its dialog is closed, and does nothing with it but hand it to them", () => {
-  assert.deepEqual(updaterPlaces(code(PAGE)), UPDATERS);
-  const uses = (problem: string) => `${PAGE} uses an updater: ${problem}`;
-  const made = "const updateVault = useSettingsUpdater(vaultSettings);";
-  finds([PAGE, instead(made, `${made}\n  const put = updateVault;`), uses("put = updateVault")]);
-  finds([PAGE, instead(made, `${made}\n  void updateClaude((doc) => doc);`), uses("void updateClaude")]);
+test("N7: the project's sheet holds the one updater of each document its parts save with, also while it is closed, so a save goes on after it is, and does nothing with it but hand it to them; the page holds none", () => {
+  assert.deepEqual(updaterPlaces(code(SHEET)), UPDATERS);
+  const page = nodesIn(parseSource(PAGE, code(PAGE))).filter((n) => ts.isIdentifier(n) && /^update/i.test(n.text));
+  assert.deepEqual(
+    page.map(printed).filter((name) => name !== "updated"),
+    [],
+  );
+  // The page draws the sheet whether one is open or not.
+  assert.deepEqual(
+    jsxIn(functionIn(PAGE, "Connections"), "ProjectSheetHere").map((e) => [
+      e.attributes.get("sheet"),
+      printed(e.node.parent).startsWith("<Page compact={phone}>"),
+    ]),
+    [["sheet", true]],
+  );
+  const uses = (problem: string) => `${SHEET} uses an updater: ${problem}`;
+  const made = "const updateVault = useSettingsUpdater<Settings>(vault);";
+  finds([SHEET, instead(made, `${made}\n  const put = updateVault;`), uses("put = updateVault")]);
+  finds([SHEET, instead(made, `${made}\n  void updateClaude((doc) => doc);`), uses("void updateClaude")]);
   finds([
-    PAGE,
-    instead("update={updateClaude}", "update={updateMessages}"),
-    uses("AccountDialog update={updateMessages}"),
+    SHEET,
+    instead("updateVault={updateVault}", "updateVault={updateMessages}"),
+    uses("Sheet updateVault={updateMessages}"),
   ]);
   finds([
-    PAGE,
-    instead("useSettingsUpdater(claudeSettings)", "useSettingsUpdater(useSettings(messagesDefinition))"),
+    SHEET,
+    instead("useSettingsUpdater<ClaudeSettings>(claude)", "useSettingsUpdater(useSettings(messagesDefinition))"),
     uses("updateClaude = useSettingsUpdater(useSettings(messagesDefinition))"),
   ]);
 });
 
 /**
- * What the page's two dialogs write but should not, read from their parsed code. The services dialog hands its updater
- * to the editor of the Agent Vault tab (`ProjectServicesEditor`) with its own project; the account dialog's one change is
- * `setProjectAccount` for its own project. Neither hands it on under another name.
+ * What the sheet's services and account write but should not, read from the parsed code of the sheet and of the account's
+ * part. The sheet hands the Agent Vault updater to the editor of that tab (`ProjectServicesEditor`) with its own project;
+ * the account's two changes are `setProjectAccount` for its own project. Neither hands its updater on under another name.
  */
-function dialogProblems(source: string): string[] {
+function partProblems(sheetSource: string, accountSource: string): string[] {
   const problems: string[] = [];
-  const taken: Record<string, string> = {
-    ServicesDialog:
-      "{ hostId, project, values, update, listed, theme, close}: ProjectDialog<VaultSettings> & { listed: Known<readonly CatalogService[]>; }",
-    AccountDialog: "{ hostId, project, values, update, theme, close }: ProjectDialog<ClaudeSettings>",
-  };
-  for (const [name, props] of Object.entries(taken)) {
-    const dialog = functionIn(DIALOGS, name, source);
-    if (printed(dialog.parameters[0]!) !== props) problems.push(`${name} takes ${printed(dialog.parameters[0]!)}`);
-    for (const given of ["project", "values", "update"])
-      if (initializers(dialog, given).length > 0) problems.push(`${name} makes ${given} itself`);
-    for (const node of nodesIn(dialog)) {
-      if (!ts.isIdentifier(node) || node.text !== "update") continue;
-      const at = node.parent;
-      if (ts.isBindingElement(at) && at.parent.parent === dialog.parameters[0]) continue;
-      if (ts.isJsxAttribute(at) && at.name === node) continue;
-      if (name === "AccountDialog" && ts.isCallExpression(at)) {
-        const [first, change] = at.arguments;
-        if (
-          printed(at.expression) === "updateChanged" &&
-          first === node &&
-          printed(change!) === "(v) => setProjectAccount(v, project.id, chosen)"
-        )
-          continue;
-      }
-      if (name === "ServicesDialog" && ts.isJsxExpression(at) && ts.isJsxAttribute(at.parent)) {
-        const [editor] = jsxIn(dialog, "ProjectServicesEditor");
-        const attributes = editor?.attributes;
-        if (
-          printed(at.parent.name) === "update" &&
-          at.parent.parent.parent === (editor?.node as ts.Node) &&
-          attributes?.get("projectId") === "project.id" &&
-          attributes.get("values") === "values.value"
-        )
-          continue;
-      }
-      problems.push(`${name} uses its updater: ${printed(at)}`);
+  const sheet = functionIn(SHEET, "Sheet", sheetSource);
+  for (const given of ["project", "vault", "accounts", "updateVault", "saveAccount"])
+    if (initializers(sheet, given).length > 0) problems.push(`the sheet makes ${given} itself`);
+  const ids = nodesIn(sheet).filter((n) => ts.isBindingElement(n) && printed(n.name) === "id");
+  if (ids.map((n) => printed(n.parent.parent)).join() !== "{ id, title } = project")
+    problems.push("the sheet's id is not its project's");
+  const [editor] = jsxIn(sheet, "ProjectServicesEditor");
+  const handed = ["projectId", "values", "update"].map((name) => editor?.attributes.get(name)).join();
+  if (handed !== "id,vault,updateVault") problems.push(`the services take ${handed}`);
+  for (const tag of ["ProjectAccount", "ProjectOrder"])
+    for (const { attributes } of jsxIn(sheet, tag)) {
+      const given = ["id", "values", "saveChanged"].map((name) => attributes.get(name)).join();
+      if (given !== "id,accounts,saveAccount") problems.push(`${tag} takes ${given}`);
     }
+  for (const node of nodesIn(sheet)) {
+    if (!ts.isIdentifier(node) || !["updateVault", "saveAccount"].includes(node.text)) continue;
+    const at = node.parent;
+    const named = ts.isBindingElement(at) || ts.isPropertySignature(at) || ts.isMethodSignature(at);
+    const given = ts.isJsxExpression(at) && ts.isJsxAttribute(at.parent);
+    if (!named && !given) problems.push(`the sheet uses ${node.text}: ${printed(at)}`);
   }
+  const account = functionIn(ACCOUNT, "ProjectAccount", accountSource);
+  const saves = nodesIn(account).filter((n) => ts.isIdentifier(n) && n.text === "saveChanged");
+  for (const { parent: at } of saves) {
+    if (ts.isBindingElement(at)) continue;
+    const change = ts.isCallExpression(at) ? printed(at.arguments[0]!) : printed(at);
+    if (change !== "(v) => setProjectAccount(v, id, value === ACTIVE ? null : value)")
+      problems.push(`the account writes ${change}`);
+  }
+  if (saves.length !== 2) problems.push(`the account names its updater ${saves.length} times`);
   return problems;
 }
 
-test("N7: the services dialog changes only its project's services, in the Agent Vault tab's editor, the account dialog only its project's account, each through the updater it is given", () => {
-  const source = code(DIALOGS);
-  assert.deepEqual(dialogProblems(source), []);
-  const toast = "const toast = useToast();";
+test("N7: the sheet's services change only its project's services, in the Agent Vault tab's editor, its account only its project's account, each through the updater it is given", () => {
+  const [sheet, account] = [code(SHEET), code(ACCOUNT)];
+  assert.deepEqual(partProblems(sheet, account), []);
+  const id = "const { id, title } = project;";
+  const change = "setProjectAccount(v, id, value === ACTIVE ? null : value)";
   const planted: Array<[string, string]> = [
-    ["projectId={project.id}", "projectId={projectOf()}"],
-    ["setProjectAccount(v, project.id, chosen)", "setProjectAccount(v, other, chosen)"],
-    ["setProjectAccount(v, project.id, chosen)", "removeAccount(v, project.id)"],
-    ["const reading = ", "void update((v) => v);\n  const reading = "],
-    [toast, `${toast}\n  const put = update;`],
-    [toast, `${toast}\n  const update = useSettingsUpdater(useVaultSettings());`],
-    [toast, `${toast}\n  const project = { id: chosenId };`],
+    ["projectId={id}", "projectId={projectOf()}"],
+    [change, "setProjectAccount(v, other, value === ACTIVE ? null : value)"],
+    [change, "removeAccount(v, id)"],
+    [id, `${id}\n  void updateVault((v) => v);`],
+    [id, `${id}\n  const put = updateVault;`],
+    [id, "const { title } = project;\n  const { id } = chosen;"],
+    [id, `${id}\n  {\n    const updateVault = useSettingsUpdater(useVaultSettings());\n  }`],
+    ["saveChanged={saveAccount}", "saveChanged={(change) => saveOf(other)(change)}"],
   ];
   for (const [from, to] of planted) {
-    assert.ok(source.includes(from), from);
-    assert.notDeepEqual(dialogProblems(source.replace(from, () => to)), [], to);
+    assert.ok(sheet.includes(from) || account.includes(from), from);
+    const changed = [sheet, account].map((source) => source.replace(from, () => to));
+    assert.notDeepEqual(partProblems(changed[0]!, changed[1]!), [], to);
   }
 });
 
-/** What the page's dialogs take from outside but Paseo's parts: their texts, and where a write under way is kept. */
-const AROUND = { T: CONNECTION_TEXTS.page, CONNECTION_TEXTS, useToast: () => ({ error: assert.fail }) };
 const SHOP = { id: "p-shop", title: "web-shop" };
 
-test("N5: the services dialog says of no service that it is gone before the list was read: it is checking until then, and where the list can't be read it says so in the page's words", () => {
-  const draw = mounted<[object], Drawn>(DIALOGS, "ServicesDialog", AROUND);
+/** The project's sheet of web-shop as the page draws it (`Sheet`), with its row's services open. */
+function drawnSheet(vault: object, listed: object): { row: ListRow; opened: Drawn } {
+  const none = () => null;
+  const texts = { BOX_TEXTS, CONNECTION_TEXTS, SETTINGS_UNREAD: "unread", ACCOUNT_NOTE: "", LIST_UNREAD: "no list" };
+  const draw = mounted<[object], Drawn>(SHEET, "Sheet", {
+    ...{ ...texts, boxShares, boxNote, boxSays, moreSays, servicesSay, noticesOf: () => [], asWritten: String },
+    ...{ accountSays: none, claudeProjectView: none, projectRows: none, assignedServices: () => [] },
+    useProjectStatus: () => ({ status: undefined, working: null }),
+    useProjectWriting: () => false,
+    useClaudeStatus: () => ({}),
+    useWayBack: () => none,
+    useServices: none,
+    listedServices: () => listed,
+    useAssigned: () => ({ view: { chosen: 0, total: 0, gone: [] } }),
+    useProjectMessages: () => ({ messages: {}, schedules: {}, question: null }),
+  });
+  const known = vault as Known<object>;
+  const drawn = draw({
+    hostId: "host-1",
+    project: SHOP,
+    sheet: {},
+    parts: new Set(["services"]),
+    documents: { vault: known },
+    vault: known.state === "read" ? known.value : null,
+    accounts: null,
+    work: {
+      view: { projects: [{ projectId: SHOP.id, notices: [], button: null, line: {}, facts: [], buttons: [] }] },
+      notesOf: () => [],
+    },
+    theme: {},
+  });
+  const row = (drawnIn(drawn, "List")[0]!.props.rows as ListRow[]).find(({ key }) => key === "services")!;
+  return { row, opened: row.more as unknown as Drawn };
+}
+
+test("N5: the sheet's services say of no service that it is gone before the list was read: they are being checked until then, and where the list can't be read they say so", () => {
   const github = service("github");
   const states = [{ state: "reading" }, { state: "failed", error: "no answer from 192.0.2.10" }, read([github])];
   const shown = (values: object, listed: object) => {
-    const drawn = draw({ hostId: "host-1", project: SHOP, values, listed });
-    const [editor] = drawnIn(drawn, "ProjectServicesEditor");
+    const { row, opened } = drawnSheet(values, listed);
+    const [editor] = drawnIn(opened, "ProjectServicesEditor");
     if (editor !== undefined) assert.equal(editor.props.hostId, "host-1");
+    else assert.deepEqual([row.line?.text], drawnIn(opened, "RowMore")[0]!.props.notes);
     return editor === undefined
-      ? drawnIn(drawn, "DialogText").map((e) => e.props.text)
+      ? drawnIn(opened, "RowMore").flatMap((e) => e.props.notes)
       : [editor.props.services, editor.props.catalogError];
   };
-  const { checking, page } = CONNECTION_TEXTS;
+  const { checking } = CONNECTION_TEXTS;
+  const settings = read(vaultSchema.parse({}));
   assert.deepEqual(
-    states.map((listed) => shown(read({}), listed)),
-    [[checking], [[], page.notRead], [[github], null]],
+    states.map((listed) => shown(settings, listed)),
+    [[checking], [[], "no list"], [[github], null]],
   );
   // Its settings not read: no editor, whatever the list is.
   for (const listed of states.slice(1)) {
     assert.deepEqual(shown({ state: "reading" }, listed), [checking]);
-    assert.deepEqual(shown({ state: "failed" }, listed), [page.notRead]);
+    assert.deepEqual(shown({ state: "failed" }, listed), ["unread"]);
   }
 });
 
-test("N5: the page and its services dialog go by one list of services, the last one Infisical gave, also while it fails now", () => {
+test("N5: the page and its project's sheet go by one list of services, the last one Infisical gave, also while it fails now", () => {
   const page = functionIn(PAGE, "Connections");
   assert.deepEqual(initializers(page, "listed").map(printed), ["listedServices(useServices())"]);
   assert.deepEqual(initializers(page, "view").map(printed), ["focusView(model, listed, state)"]);
-  assert.deepEqual(
-    jsxIn(page, "ServicesDialog").map((e) => e.attributes.get("listed")),
-    ["listed"],
-  );
+  assert.deepEqual(initializers(functionIn(SHEET, "Sheet"), "listed").map(printed), ["listedServices(useServices())"]);
   const given = { services: [service("github")], failure: null, waiting: false, configProblems: [], hostId: "host-1" };
   const gone = (fetchedAt: string | null, error: string | null) =>
     focusView(connectionsModel(inputs()), listedServices(read({ ...given, fetchedAt, error })), FIRST).troubles.flatMap(
@@ -552,48 +616,45 @@ test("N5: the page and its services dialog go by one list of services, the last 
   assert.deepEqual(gone(null, "no answer"), []);
 });
 
-test("the account dialog never writes an account that went while it was open: what was picked is given up, and what is saved stands again", () => {
+test("the sheet's account never offers one that went while it was open: what is saved stands, and a choice is written at once for its project, as said at its row in Boxes", async () => {
   const document = (...names: string[]) =>
-    read(
-      claudeSettingsSchema.parse({
-        accounts: names.map((name) => ({ name })),
-        activeAccount: "work",
-        projectAccounts: { "p-shop": "work" },
-      }),
-    );
+    claudeSettingsSchema.parse({
+      accounts: names.map((name) => ({ name })),
+      activeAccount: "work",
+      projectAccounts: { "p-shop": "work" },
+    });
   const written: unknown[] = [];
   /** Where each write is said to belong, so the project's row in Boxes hears of it too (B51). */
   const told: unknown[] = [];
-  const draw = mounted<[object], Drawn>(DIALOGS, "AccountDialog", {
-    ...{ ...AROUND, accountLabel, setProjectAccount, SETTINGS_TEXTS: {} },
-    useDialogWrite: () => ({ busy: false, send: (save: () => Promise<boolean>) => void save() }),
+  const draw = mounted<[object], Drawn>(SHEET, "ProjectSheet", {
+    ...{ loaded, claudeSettingsDefinition: {}, messagesDefinition: {}, SETTINGS_TEXTS: {} },
+    useToast: () => ({ error: assert.fail }),
+    useVaultSettings: () => ({ status: "loading" }),
+    useSettings: () => ({ status: "loading" }),
+    useSettingsUpdater: () => undefined,
     projectWrite: (host: string, part: string, id: string, write: () => Promise<string | null>) => {
       told.push([host, part, id]);
       return write();
     },
     updateChanged: (_: unknown, change: (doc: ClaudeSettings) => { values: ClaudeSettings }) => {
-      written.push(change(valueOf(document("work", "studio"))).values.projectAccounts);
+      written.push(change(document("work", "studio")).values.projectAccounts);
       return null;
     },
   });
-  const drawn = (values: object) => {
-    const dialog = draw({ hostId: "host-1", project: SHOP, values });
-    const [buttons] = drawnIn(dialog, "DialogButtons");
-    return {
-      chosen: drawnIn(dialog, "Choice").flatMap(({ props }) => (props.chosen === true ? [props.label] : [])),
-      pick: (label: string) =>
-        (drawnIn(dialog, "Choice").find((e) => e.props.label === label)!.props.onChoose as () => void)(),
-      locked: buttons!.props.disabled,
-      choose: buttons!.props.onConfirm as () => void,
-    };
-  };
-  const both = document("work", "studio");
-  assert.deepEqual([drawn(both).chosen, drawn(both).locked], [["work"], true]);
-  drawn(both).pick("studio");
-  assert.deepEqual([drawn(both).chosen, drawn(both).locked], [["studio"], false]);
-  const left = drawn(document("work"));
-  assert.deepEqual([left.chosen, left.locked], [["work"], true]);
-  drawn(both).choose();
+  const work = { projects: [SHOP], refs: new Map(), pace: false, asking: false };
+  const sheet = { at: { id: SHOP.id, open: new Set(["account"]) }, close: assert.fail };
+  const { saveAccount } = drawnIn(draw({ hostId: "host-1", sheet, work }), "Sheet")[0]!.props;
+  const choice = (values: ClaudeSettings) =>
+    mounted<[object], Drawn>(ACCOUNT, "ProjectAccount", { ACTIVE: "", accountOptions, setProjectAccount })({
+      ...{ id: SHOP.id, label: "Account", values, saveChanged: saveAccount, saving: false },
+    }).props as { value: string; options: { value: string }[]; onValueChange(value: string): void };
+  const both = choice(document("work", "studio"));
+  assert.deepEqual([both.value, both.options.map(({ value }) => value)], ["work", ["", "work", "studio"]]);
+  // It went meanwhile: no more offered, and what is saved stands.
+  const left = choice(document("work"));
+  assert.deepEqual([left.value, left.options.map(({ value }) => value)], ["work", ["", "work"]]);
+  assert.deepEqual([written, told], [[], []]);
+  both.onValueChange("studio");
   assert.deepEqual(written, [{ "p-shop": "studio" }]);
   assert.deepEqual(told, [["host-1", "account", "p-shop"]]);
 });
@@ -1183,22 +1244,14 @@ test("the question before a route is removed stays until it is answered, also wh
   assert.equal(about([], false), null);
 });
 
-test("a route's pill in the sheet stands in a slot as wide as the widest of the route words", () => {
-  const file = "client/route-pill.tsx";
-  const pill = functionIn(file, "RoutePill");
-  assert.deepEqual(initializers(pill, "sizers").map(printed), [
-    'ROUTE_WORDS.map((word) => <StatusPill key={word} tone="muted" label={word} theme={theme}/>)',
-  ]);
-  assert.deepEqual(
-    returnedJsx(pill).map((e) => [e.tag, e.attributes.get("sizers"), e.attributes.get("align")]),
-    [["WordSlot", "sizers", "align"]],
-  );
-  const sheet = parseSource(SHEET, code(SHEET));
+test("a route's pill in the sheet stands before its switch, so no word of it moves the switch: the list draws it, the sheet none itself", () => {
+  const sheet = parseSource(MESSAGES, code(MESSAGES));
   assert.deepEqual([...jsxIn(sheet, "WordSlot"), ...jsxIn(sheet, "StatusPill")], []);
-  assert.deepEqual(
-    jsxIn(functionIn(SHEET, "TickRow"), "RoutePill").map((e) => e.attributes.get("pill")),
-    ["tick.pill"],
-  );
+  const row = initializers(functionIn(MESSAGES, "MayMessage"), "rowOf").map(printed)[0]!;
+  assert.match(row, /pill: tick\.pill,/);
+  const drawn = printed(functionIn("client/list.tsx", "Row"));
+  const [pill, toggle] = ["<StatusPill", "<Toggle"].map((tag) => drawn.indexOf(tag));
+  assert.ok(pill! > 0 && pill! < toggle!, `${pill} ${toggle}`);
 });
 
 test("every way to Connections opens the page: whatever opened its tab before goes through openTab, which opens the page for it and the settings tab for any other", () => {

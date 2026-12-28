@@ -389,10 +389,11 @@ the list, with the same facts and actions.
 
 ### A project's sheet
 
-A press on a project opens the same sheet from the *Boxes*, *Agent Vault* and *Claude accounts* tabs, under the project's
-name with its icon. It holds four rows, each of which opens in place; the one the tab is about stands open already. Every
+A press on a project opens the same sheet from the *Boxes*, *Agent Vault* and *Claude accounts* tabs, and *Change…* does
+on the *Connections* page, under the project's
+name with its icon. It holds six rows, each of which opens in place; the one it was opened for stands open already. Every
 change is saved at once, and *Done* or the X closes the sheet also while something still works or is saved: how the box's
-job ended, and a change of the services or the account that was not saved, then stands at the project's row in *Boxes*,
+job ended, and a change of the services, the account, the messages or the schedules that was not saved, then stands at the project's row in *Boxes*,
 until a change of the same part is saved, wherever it is made. *Keep Running* and *Stop When Idle* say it in a toast alone.
 
 - **Box:** its state as in the list, how many of the project's agents are at work while the box runs, and the button for what comes next. Opened:
@@ -404,6 +405,9 @@ until a change of the same part is saved, wherever it is made. *Keep Running* an
   where the next session gets it. One that shares a host with a service that is on can't be switched on and says so, one a
   whole bundle leaves out has *Use Instead*, and one no longer granted can only be removed. Under them stand the whole bundles,
   and *Use the defaults for new projects*. Switching off a service of a whole bundle keeps the rest of it one by one.
+- **May message:** how many projects its agents may message, and what doesn't work. Opened: a switch for each project
+  ([A project's messages](#a-projects-messages)).
+- **Schedules set by agents:** whether its agents may set up schedules, and how many at a time.
 - **More:** what is set up once: the folder, *Set Up Again…*, *Memory…*, *Keep Running*, *Move to Group…* and *Delete Box…*.
 
 Before a change that agents already at work would notice, or not, a quiet line says what happens to them.
@@ -671,34 +675,33 @@ Agent Vault settings can't be read, their own row says it and leads to the Agent
 under its switch that the routes can't be checked while those settings can't be read. Where the job is comes from the
 messages document, as on every tab: the job is here from the start and until *Turn Off*.
 
-*Change…* at *Can use* opens the project's services in the editor of the Agent Vault tab. *Change…* at the account opens a
-choice of the active account or one of the listed ones, saved with *Choose*; running agents keep their account until they
-are opened again. *Change…* at *Can message* opens the project's sheet.
+*Change…* at *Can use*, at the account and at *Can message* opens [the project's sheet](#a-projects-sheet) at its
+services, its account or its messages, the last only while the job of messages is here (not turned off).
 
-### Changing a project's routes
+### A project's messages
 
-While the job of messages is here (not turned off), *Change…* at *Can message* opens the project's sheet. It changes
-only what is the project's own (its part of the messages settings, its messages service, its agent schedules), and saves
-each change right away; a change that can't be made says why in one line and changes nothing. While a change is saved,
-the sheet's controls wait; *Done* and the dialog's own close always work.
+The rows *May message* and *Schedules set by agents* of [the project's sheet](#a-projects-sheet) change only what is the
+project's own (its part of the messages settings, its messages service, its agent schedules), and save each change right
+away; a change that can't be made says why in one line and changes nothing. While a change is saved, their controls
+wait; *Done* and the X always work.
 
-- **Routes:** every other project Paseo lists with a root path, each with a tick and the route's pill: ticked, its
-  agents may message that project; ticking gives the route the agent a new route starts
-  ([Routes](messages.md#routes)).
-  Unticking a route that ticking again would not bring back as it was (an agent of its own, *Archive when done*, a second
-  rule) asks first and names what goes with it. A route to a project without a root path, or one Paseo no longer lists, stands
-  below, only to untick. No route can be added while the most routes are set, or while Paseo's providers are read,
-  can't be read or offer none.
-- **Schedules set by agents:** the switch *Agents may set up schedules here*, with its limits in one line.
-- **Details:** for each route its agent (provider, model and mode; a provider chosen there starts at its default model
-  and mode, as for a new route) and *Archive when done*, which can't be changed while the route has two rules (remove
-  it and set it again); *Within this project*, the switch *Agents here may message each other*; the limits for
-  schedules set by agents (each kept when its field is left with a whole number in its range); the providers, models
-  and modes approved for them, each with *Remove*, and *Approve* for one more; the project's current agent schedules,
-  each with *Delete*, asked once more; and *More* shows what agents here are told, with every address in it as
-  `<address for agents>`.
+- **May message:** every other project Paseo lists with a root path, each with a switch: on, its agents may message that
+  project; switching it on gives the route the agent a new route starts ([Routes](messages.md#routes)). A route that
+  doesn't work has its pill and says why.
+  Switching a route off that switching on again would not bring back as it was (an agent of its own, *Archive when
+  done*, a second rule) asks first and names what goes with it. A route that can't work however it is set, to a project
+  without a root path or one Paseo no longer lists, or with two rules, has *Remove* in place of the switch.
+  No route can be added while the most routes are set, or while Paseo's providers are read, can't be read or offer none.
+  A route that is on opens its agent (provider, model and mode; a provider chosen there starts at its default model
+  and mode, as for a new route) and *Archive when done*, which can't be changed while the route has two rules (remove it
+  and set it again). The last switch, *Agents here may message each other*, is for
+  messages between its own agents, and under it stands *What agents here
+  are told*, with every address in it as `<address for agents>`.
+- **Schedules set by agents:** the switch *Agents may set up schedules here*; the providers, models and modes approved
+  for them, each with *Remove*, and *Approve* for one more; their limits (each kept when its field is left with a whole
+  number in its range); and the project's current schedules, each with *Delete…*, asked once more.
 - A project without the messages service gets one sentence above *Add the Service*, which adds that one service to
-  its list as the Agent Vault tab's switch would, or says why it can't before it is pressed: Agent Vault's catalog is
+  its list as the switch under *Services* would, or says why it can't before it is pressed: Agent Vault's catalog is
   read, can't be read or does not list the service, the service shares a host with one the project uses, the project
   has 50 services and bundles already (its own list or the defaults it follows), or adding it would give the project
   its own list while 1000 projects have one. Where the way on needs a control of another tab, it names the Agent Vault
@@ -707,15 +710,15 @@ the sheet's controls wait; *Done* and the dialog's own close always work.
 Where something would pass a limit (the most routes, the most approvals, the most projects with settings for
 messages), the control is off and says why before it is pressed.
 
-While the job is not here, the sheet says so in the phase's sentence (off, being read or can't be read) with
-*Open in Messages ›* and changes nothing;
-while messages are off it says that, and changes stay possible. Projects that the messages settings still hold settings for, and that
+While the job is not here, both rows say so in the phase's sentence (off, being read or can't be read) with
+*Open in Messages ›* and change nothing;
+while messages are off they say that, and changes stay possible. Projects that the messages settings still hold settings for, and that
 neither the tab's project list nor a fresh read of Paseo's lists has, stand in a list *Removed projects* below the
-projects, each by its ID (an empty ID as *(empty project ID)*) with what is left of it (*May message … · receives from … ·
-within the project on or off · agents' schedules on or off (at most 3)*); a press opens its sheet, which shows the same (with
+projects of the *Connections* page, each by its ID (an empty ID as *(empty project ID)*) with what is left of it (*May message … · receives from … ·
+within the project on or off · agents' schedules on or off (at most 3)*); a press opens a dialog, which shows the same (with
 how many are kept, *1 of 3*), its agent schedules and *Remove Its
 Settings*, which removes its routes from and to it, its switch within it and its rules for schedules set by agents in
-one save. The sheet reads Paseo's lists again when it opens. Remove waits while Paseo lists the project again, while it
+one save. The dialog reads Paseo's lists again when it opens. Remove waits while Paseo lists the project again, while it
 has agent schedules (delete them first) and while Paseo's project or schedule list is being read or can't be read.
 
 While a source is being read, what it gives says *Checking…*. Without a box overview (no Podman, or it failed), or when

@@ -150,7 +150,7 @@ export interface Group {
   /** In place of the rows while there is none, or while that is not known. */
   empty: string | null;
   /** What Change opens; null where it can't be changed from here. */
-  change: "services" | "routes" | null;
+  change: "services" | "messages" | null;
 }
 
 interface MiddleParts {
@@ -331,7 +331,7 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, projectsOf: Pro
         out?.map((r) => routeLink(r, r.to, projectsOf)) ?? null,
         model.messages,
         T.noProject,
-        model.job?.settingsWritable === true ? "routes" : null,
+        model.job?.settingsWritable === true ? "messages" : null,
       ),
     ],
   };

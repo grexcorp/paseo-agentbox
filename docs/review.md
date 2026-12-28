@@ -78,7 +78,7 @@ B45); it changes nothing. Its lines are drawn in the frame of the
 Connections page (client/connections-frame.tsx).
 The Connections page, a screen of Paseo's main window (client/connections-page.tsx, its list
 client/connections-picks.tsx, its picture client/connections-picture.tsx with the curves in
-client/connections-frame.tsx, its two dialogs client/connections-dialogs.tsx; without React
+client/connections-frame.tsx; without React
 client/connections-model.ts, client/connections-focus.ts, client/connections-list.ts,
 client/connections-place.ts; client/connections-spots.ts, which measures;
 client/sb-routes.ts, the one wording of a route's state, shared with
@@ -88,13 +88,14 @@ messages job, client/order-view.ts, what every tab says of the account a project
 status), client/box-list.ts, the one place the box list is requested, shared with the Boxes
 tab, and client/service-list.ts, the one read of the service list, shared with the settings tabs)
 reads what the client already has and shows names; the curves are drawn in Paseo's HtmlFrame, which
-gets numbers and colours only. It changes a project's services (in the Agent Vault tab's editor) and its
-Claude account. While the job
-of messages is here, a project's sheet (client/connections-sheet.tsx, its view
-client/connections-sheet-view.ts, its reads client/connections-sheet-reads.ts) changes the project's
+gets numbers and colours only. It writes nothing itself: *Change…* opens the project's sheet
+(client/project-sheet.tsx), which every tab opens and which changes its services (in the Agent Vault tab's
+editor) and its Claude account. While the job of messages is here, two rows of that sheet
+(client/project-messages.tsx, their view client/connections-sheet-view.ts, their reads
+client/connections-sheet-reads.ts) change the project's
 routes, messages within it, its rules for schedules set by agents and its service list through the
 named functions in shared/switchboard/settings.ts and shared/assignment.ts (addSingleService), and
-deletes one of its agent schedules. Every device setting (the Overview's
+delete one of its agent schedules. Every device setting (the Overview's
 intro, the Boxes tab's folded sections) is written by one helper, useDeviceSetting in
 client/settings-store.ts with withDeviceValue in client/nav.tsx, which sets one key on the document
 as stored and keeps the rest as it is.
@@ -153,7 +154,7 @@ Severity:
   container has more than the box's own folders, a network or a right, a request reaches an argument in another form than a snapshot's id or a folder's name
   (`snapshotGroup`), a name of a file reaches a log line, a file is overwritten or removed that is in no snapshot, a project sees or restores another's, or they take more than the limit.
   For the Connections page: it shows an address, a port, a token, a folder path, a credential file or the text of a
-  failed read (also behind Details; the services dialog, the Agent Vault tab's own editor, names the hosts and
+  failed read (also in a project's sheet; its services, the Agent Vault tab's own editor, names the hosts and
   ports of the services, and no other address), makes a request other than the box list and the two reads
   of a route's state (`agentbox.sb.pair-notes` and `agentbox.sb.listener.status`, through
   client/sb-route-reads.ts), where the job is (`agentbox.sb.job.status`, through
@@ -166,7 +167,7 @@ Severity:
   through `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules` and
   `withoutProject`, its services through `addSingleService` and the Agent Vault tab's editor
   (`ProjectServicesEditor`) and its Claude account through `setProjectAccount`, offers a change of the messages document
-  while the job is turned off, removes a route with settings of its own without asking, deletes
+  while the job is turned off, shows a route as on that the daemon refuses, removes a route with settings of its own without asking, deletes
   anything but one agent schedule through `agentbox.sb.agent-schedules.delete`, or changes a box.
   For the screens of the messages job (Scheduled runs, Messages, the threads screen and their
   tiles): one shows a prompt, a run's answer, a message, a reply, the service token or a badge (also

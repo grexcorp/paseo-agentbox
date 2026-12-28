@@ -60,9 +60,8 @@ than what they divide, and on the map a selected line in an account's colour wou
 (2.5:1).
 A side button has no edge of its own: it shows as a button by its fill, the grey Paseo fills its own quiet buttons with,
 which stands out from the page, a card and a row under the mouse in every theme (`SIDE_FILL`).
-A line drawn dimmed while it is locked (`dimmedOpacity`) keeps its quiet text and its title at 4.5:1 or more on each
-of the three surfaces in a light theme, and its pill undimmed, so its word reads at 4.5:1 too; in a dark theme all of
-it stays at the opacity it had.
+A line whose switch or button is locked is drawn in full but for that control, so its quiet text, its title and its
+pill's word read at 4.5:1 or more in a light theme.
 No client file but `client/colors.ts` draws text or a line in the theme's `foregroundMuted` or `border`: the views take
 `mutedTextColor`, `quietTextColor`, `themeLineColor` or a building block, found with the
 type checker as L7's check finds the border.
@@ -81,8 +80,8 @@ type checker as L7's check finds the border.
   contrast", against `test/fixtures/dark-theme-colors.json`
 - "T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or more on the page, a card and the raised
   surface, and its lines at 3:1 or more on a card"
-- "T2: a locked line, drawn dimmed, still reads in every light Paseo theme: its quiet text and its title at
-  4.5:1 or more on the page, a card and the raised surface, its pill's word on the page and a card, where a pill stands"
+- "T2: a locked line, drawn in full but for its switch, still reads in every light Paseo theme: its quiet text and its
+  title at 4.5:1 or more on the page, a card and the raised surface, its pill's word on the page and a card, where a pill stands"
 - "T2: no client file but client/colors.ts draws text or a line in the theme's muted text or border: the views take
   mutedTextColor, quietTextColor, themeLineColor or a building block", with its patterns checked by "T2: the
   quiet-by-hand check finds the theme's muted text and border on a colour style or prop, and not what client/colors.ts

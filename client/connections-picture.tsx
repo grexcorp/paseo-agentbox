@@ -10,6 +10,7 @@ import { CONNECTION_TEXTS, leading } from "./connections-texts";
 import { openEdge } from "./edges";
 import { List, Section, type HeadAction, type ListRow } from "./list";
 import type { TabId } from "./nav";
+import type { SheetPart } from "./project-sheet-view";
 import type { ProjectRefs } from "./tab-projects";
 
 /*
@@ -20,8 +21,8 @@ import type { ProjectRefs } from "./tab-projects";
 
 const T = CONNECTION_TEXTS.page;
 
-/** What can be changed from the picture, each in a dialog of the page. */
-export type Change = "services" | "routes" | "account";
+/** What can be changed from the picture, each at its row of the project's sheet. */
+export type Change = Extract<SheetPart, "services" | "account" | "messages">;
 
 /** Rows of a list shown before *Show … more*; one more than these is shown too, since that line is as high as it. */
 const SHOWN = 12;

@@ -2245,8 +2245,9 @@ With several hosts in the app the *Resources* screen shows every one of them, or
 
 ### B51
 
-A project has one sheet, the same from the Boxes, Agent Vault and Claude accounts tabs: a list of four rows (*Box*,
-*Claude account*, *Services*, *More*), each of which opens in place.
+A project has one sheet, the same from the Boxes, Agent Vault and Claude accounts tabs and the Connections page: a list
+of six rows (*Box*, *Claude account*, *Services*, *May message*, *Schedules set by agents*, *More*), each of which opens
+in place. What the rows of its messages offer is N14 ([connections.md](connections.md)).
 
 - **Nothing lost.** Every fact and every action the view model gives a project's box in a state stands in the sheet in
   that state, once, as the same object: what is needed day by day in the row *Box*, what is set up once in the row
@@ -2256,13 +2257,12 @@ A project has one sheet, the same from the Boxes, Agent Vault and Claude account
   under way in the others too. The services are written by `ProjectServicesEditor` and the account by `ProjectAccount`
   and `ProjectOrder`, as everywhere else.
 - **Done and X always work.** No write holds them back: the settings are written by the part of the sheet that stays
-  while it is closed. A change of the services or the account that was not saved then says so at the project's row in
-  *Boxes*, until that is closed or a change of the same part was saved. Every such change goes through `projectWrite`
-  (`client/box-kept.ts`), those in the workspace's panel and on the Connections page too, so either holds wherever it was
-  made. While a part is written, its switches and choices are locked in every place that shows the editor, also once a row
+  while it is closed. A change of the services, the account, the messages or the schedules that was not saved then says
+  so at the project's row in *Boxes*, until that is closed or a change of the same part was saved. Every such change goes through `projectWrite`
+  (`client/box-kept.ts`), those in the workspace's panel too, so either holds wherever it was made. While a part is written, its switches and choices are locked in every place that shows the editor, also once a row
   or the sheet was closed and opened again.
-- **One dialog at a time.** While a dialog of the box or the account's order is drawn the sheet waits, its rows as they
-  were. One whose settings can't be read any more is dropped (`dialogShown`), so the sheet stands again. A project that goes away closes its sheet without an error.
+- **One dialog at a time.** While a dialog of the box or the account's order, or the question before a route or a
+  schedule goes, is drawn the sheet waits, its rows as they were. One whose settings can't be read any more is dropped (`dialogShown`), so the sheet stands again. A project that goes away closes its sheet without an error.
 - **Agents that run.** The row *Box* says how many of the project's agents are at work, only while the box runs and where
   the number is known (S15). The number holds for the box's state it was read in: with the next state it is read anew.
 - **Nothing to open.** The row *Box* has no chevron while it has no fact and no action, as without a box (L26).
@@ -2287,4 +2287,7 @@ A project has one sheet, the same from the Boxes, Agent Vault and Claude account
   "the sheet's row Box opens only what there is: without a box, or while the list can't be read, it has no chevron"
   (`test/project-sheet.test.ts`)
 - "B51: a service added in the sheet clears what the project's row in Boxes says of its services, and one refused says so
-  there" (`test/connections.sheet.test.ts`)
+  there", "B51: every other write of a project's messages stands at its row in Boxes too when it fails, each in its own
+  part, and while it runs every control is locked in a sheet opened meanwhile" (`test/connections.sheet.test.ts`)
+- "one sheet for a project: Boxes opens it at its box, Agent Vault at its services, Claude accounts at its account, the
+  Connections page at what Change… stands at" (`test/project-sheet.tree.test.ts`)

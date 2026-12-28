@@ -341,7 +341,7 @@ test("A8: one composition: a client file switches a service on only through swit
   // The sheet's write, and its preview, which tries the write on the document as read.
   assert.deepEqual(
     new Set(calls("addSingleService").map(([file]) => file)),
-    new Set(["client/connections-sheet.tsx", "client/connections-sheet-view.ts"]),
+    new Set(["client/project-messages.tsx", "client/connections-sheet-view.ts"]),
   );
   assert.deepEqual(new Set(calls("setAssignment").map(([, args]) => args[2])), new Set(["null"]));
   assert.ok(calls("changeProjectList").some(([file]) => file === "client/project-services.tsx"));

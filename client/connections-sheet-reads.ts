@@ -38,21 +38,32 @@ export function useSbLists(
     queryKey: SB_LISTS_KEY,
     queryFn: () => getLists({}),
     enabled: on,
-    ...(again ? { refetchOnMount: "always" as const } : {}),
+    // Never fresh enough: read anew also where it is switched on again (`on`) in a caller that stays mounted.
+    ...(again ? { refetchOnMount: "always" as const, staleTime: 0 } : {}),
   });
   return { lists: known(query), latest: latest(query), settled: settled(query) };
 }
 
-/** What an open sheet reads: the agent schedules, the project's instructions (again when the document changes) and the catalog. */
-export function useSheetReads(projectId: string, revision: string | null) {
+/**
+ * What an open sheet reads: the agent schedules and the project's instructions (again when the document changes), each
+ * while what shows it is open (`on`) and again each time that opens, and the catalog.
+ */
+export function useSheetReads(projectId: string, revision: string | null, on: { schedules: boolean; told: boolean }) {
   const getSchedules = useRpc(agentSchedulesRpc);
   const getInstructions = useRpc(instructionsRpc);
   const deleteSchedule = useRpc(deleteAgentScheduleRpc);
   const queryClient = useQueryClient();
-  const schedules = useQuery({ queryKey: SB_AGENT_SCHEDULES_KEY, queryFn: () => getSchedules({}) });
+  const schedules = useQuery({
+    queryKey: SB_AGENT_SCHEDULES_KEY,
+    queryFn: () => getSchedules({}),
+    enabled: on.schedules,
+    staleTime: 0,
+  });
   const instructions = useQuery({
     queryKey: sbInstructionsKey(projectId, revision),
     queryFn: () => getInstructions({ projectId }),
+    enabled: on.told,
+    staleTime: 0,
     placeholderData: (previous) => previous,
   });
   const services = listedServices(useServices());

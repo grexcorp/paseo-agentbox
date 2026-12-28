@@ -13,6 +13,7 @@ export default {
     "client/box-groups-dialogs.ts",
     "client/boxes-screen.tsx",
     "client/box-work.tsx",
+    "client/project-messages.tsx",
     "client/project-sheet-view.ts",
     "client/project-sheet.tsx",
   ],

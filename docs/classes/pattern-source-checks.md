@@ -61,7 +61,7 @@ threads screen's registration in `index.client.tsx` (`test/sb-threads-view.test.
 tests (`test/harness.test.ts`, the forms it sees and misses in the comment of `fixedWaits`); L1's shape of a jump line
 and its check that a More line is read as `spokenLine` words it, worked out once for the wide and the stacked line
 (`test/look.test.ts`); N8's check that the Connections page is divided by one call, N12's checks of the frame behind its
-cards and the check of what its two dialogs write (`test/connections-page.test.ts`); the check that the tabs and the
+cards and the check of what the project's sheet writes for it (`test/connections-page.test.ts`); the check that the tabs and the
 overview read the box list through one hook, by its calls (`test/client.tree.test.ts`); L2's checks of the heads and of
 the summary line, and L10's field height check, with the type checker through a style's spreads, both sides of a choice,
 a const and the function that returns it, for a text field and the field blocks (`Field`, `SearchField`) and the view
@@ -77,7 +77,8 @@ division and the check of a route's two reads (`test/connections-page.test.ts`),
 TH3's check of the registration (`test/sb-threads-view.test.ts`). Run, not read, where the order of what happens is the
 rule: `mounted` (`test/source-code.ts`) takes a component or a hook of a `.tsx` file out of its source and runs it, its
 state kept from call to call, and the test presses what it draws and sees what it writes: a project's sheet with its
-question (`test/connections.sheet.test.ts`), the page's two dialogs, the rows of its card, a line of its lists and the
+questions (`test/connections.sheet.test.ts`, `test/project-messages.test.ts`, `test/project-sheet.test.ts`), the rows of
+the page's card, a line of its lists and the
 hook that keeps a list's place (`test/connections-page.test.ts`). L1's checks of More's panel and lines, L9's checks of
 the mark and its places, and the checks of a jump line and of a More line's spoken value read their functions by
 `functionIn` from the file as it is; the checks with the type checker (the card edge, L7's card line, L6's labels, L3's

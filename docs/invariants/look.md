@@ -14,7 +14,7 @@ Every More is one panel (`Facts`): inside the card, under the faint line of a ca
 padding, on the card's own fill (no fill of its own).
 Each fact is a line at least `MORE_LINE` (44 px) high, with that same faint line between lines: the label in quiet
 text in a column of `moreLabel` (`MORE_LABEL`, 150 px at scale 1), then the value, its pill and its action at the
-line's right end. The Details row of `LearnMore` is at least as high, as in the sheet.
+line's right end. The Details row of `LearnMore` is at least as high.
 A line that leads to another tab is one button (`FactLine`): read as its label, its value and the tab it opens (*Set up
 by: An agent of Alpha. Delete it in Connections.
 Open in Connections*), the raised surface while pressed (every text on it at 4.5:1 or more), and only a chevron at
@@ -163,7 +163,7 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
   in client/ is in Title Case, and each can be followed to its text", "L6: the toggle check finds each toggle's open
   word: on its state and in a Paseo settings row", "L6: the toggle check finds a toggle without
   expanded, an inverted one and one on another state", "L6: every disclosure toggle says Less while open, checked in
-  each screen: the Connections sheet's Details and its text too"
+  each screen"
 - in `test/boxes.view.test.ts`: "B19: while a job runs its row's line says so with a spinner, its button keeps its word,
   and nothing can be started there"
 
@@ -360,8 +360,8 @@ counted at the file that imports it. No group may use `react-native-svg` or an i
 `client/soft.tsx` (L11), so no screen and no other building block starts a move; React Native's `Easing` is listed for
 no group. The lists hold today's imports; narrowing them is how a screen loses a raw value. Screens reach no radius and
 no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `cardLineColor`, `faintLineColor`,
-`openCardEdge`, `themeLineColor` or `strongerColors`, only the edges block without its `cardDivider`, `quietTextColor`,
-`mutedTextColor` and `dimmedOpacity` (T2). A button's, a choice's, a pill's and the
+`openCardEdge`, `themeLineColor` or `strongerColors`, only the edges block without its `cardDivider`, `quietTextColor`
+and `mutedTextColor` (T2). A button's, a choice's, a pill's and the
 switch's colours and sizes (`buttonColors`, `selectionColors`, `segmentTrack`, `pillColors`, `switchColors`, `BUTTON`,
 `BUTTON_HEIGHT`, `SWITCH`, `controlSizing`) are the building blocks' alone (L13, L14, L16, L17), and so are a row's
 measures and the least height of what a press hits (`ROW`, `TARGET`, L26); React Native's `Switch` is listed for no
@@ -463,7 +463,7 @@ the second press of a double click must not answer the question.
 ### L14
 
 A choice among a few is drawn by a block, never by a screen: a row of segments is `Segments` (Paseo's segmented control: the chosen one a light
-pill on the grey track). A choice in a whole settings row is Paseo's own `SettingsSelect` (the Connections sheet,
+pill on the grey track). A choice in a whole settings row is Paseo's own `SettingsSelect` (a project's sheet,
 Messages, Claude accounts); `Segments` stands only where none fits, above the list of the Connections page and above the
 hosts of the Resources screen, since Paseo hands plugins no bare segmented control. Their colours come from `selectionColors` and `segmentTrack`
 (`client/colors.ts`), their
@@ -515,7 +515,7 @@ switch (its `Toggle` is for the composer only). React Native's `Switch` is liste
 ### L17
 
 A pill says a state with one word of one list, `PILL_WORDS` (`client/ui-texts.ts`), in sentence case: `StatusPill`,
-`RoutePill` and every view's pill take its type, `PillWord`, never a `string`, so a word outside the list does not
+a list row's pill and every view's pill take its type, `PillWord`, never a `string`, so a word outside the list does not
 compile. What is fine has no pill. A pill says one of eleven words: *Active*, *Needs a look*, *Not set up*, *At
 limit*, *Not working*, *Blocked*, *Off*, *Busy*, *Archived*, *Checking*, *Not checked*. Whatever doesn't work says *Not
 working*. The Overview repeats the word of each tab.
@@ -527,7 +527,7 @@ Every text of the client writes "…", never three dots, and its plurals out ("3
 
 - In `test/ui-texts.test.ts`: "F16: a pill says one of eleven words, in sentence case; what is fine has none, and
   whatever doesn't work says Not working", "F16: every pill takes its word from the list: a word outside
-  it, or any string, does not compile in StatusPill, RoutePill or a view's pill", "F17: the text check finds three dots
+  it, or any string, does not compile in StatusPill, a list row's pill or a view's pill", "F17: the text check finds three dots
   and a plural in brackets in a literal, a template and JSX text, never in code", "F17: no text of the client writes
   three dots or a plural in brackets: the ellipsis and the plural written out"
 - In `test/visuals.test.ts`: "L17: no tone gives a pill an edge: muted, pending and active pills are a tint of their own
@@ -744,7 +744,7 @@ A part that has to come first (the setup with a step no box starts without) stan
 that says so, else in its place; a read that fails moves nothing (B10).
 A page has the five distances of `SPACE` (`client/shapes.ts`, which says what each is for) and no others: a screen writes
 no padding, margin, gap or least height as a number of its own. The inner shapes of the building blocks (a pill's, a field's) are left
-out. A screen not yet moved to `SPACE` is named in the test with how many it may still write, a number never raised.
+out.
 
 **Test:**
 
@@ -755,7 +755,7 @@ out. A screen not yet moved to `SPACE` is named in the test with how many it may
   stands behind the info sign after a section's title", "L26: a row that is marked for what is done with several is one
   checkbox, its tick at the row's end where a chevron stands else", "L26: the distance check
   finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
-  pass", "L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did",
+  pass", "L26: a screen takes its distances from SPACE and writes none of its own",
   "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it",
   "L26: the web announces what is open and what is closed: whatever tells a native reader so by accessibilityState says
   it by aria-expanded too"

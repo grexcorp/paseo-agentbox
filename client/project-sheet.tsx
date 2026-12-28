@@ -6,6 +6,10 @@ import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { statusRpc, type ProjectStatus } from "../shared/rpc";
+import {
+  settingsDefinition as messagesDefinition,
+  type Settings as MessagesSettings,
+} from "../shared/switchboard/settings";
 import { assignedServices, type Changed, type Settings } from "../shared/settings";
 import { useAssigned } from "./assigned-services";
 import { projectWrite, useProjectWriting } from "./box-kept";
@@ -17,10 +21,13 @@ import { useClaudeStatus } from "./claude-status";
 import { projectRows } from "./claude-view";
 import type { CardLines } from "./colors";
 import { listedServices } from "./connection-state";
+import { CONNECTION_TEXTS } from "./connections-texts";
 import { statusKey } from "./keys";
+import { loaded } from "./known";
 import { List, RowMore, type ListRow, type RowAction, type RowLead } from "./list";
 import { OrderDialog } from "./order-dialog";
 import { ProjectAccount, ProjectOrder, useWayBack } from "./project-account";
+import { ProjectLeft, useProjectMessages, type MessagesDocuments } from "./project-messages";
 import { ProjectServicesEditor } from "./project-services";
 import {
   accountSays,
@@ -40,15 +47,18 @@ import { AccountPiece, Dialog, DialogDone, DialogPage, Facts, Meter, Notice, Pro
 import { asWritten } from "./ui-texts";
 
 /*
- * The one sheet of a project: its box, its Claude account and its services, a row each, opened from the Boxes, Agent
- * Vault and Claude accounts tabs at the row that belongs there. It saves each change right away, so it only ends with
+ * The one sheet of a project: its box, its Claude account, its services, whom its agents may message and the schedules
+ * they may set up, a row each, opened from the Boxes, Agent Vault and Claude accounts tabs and the Connections page at
+ * the row that belongs there. It saves each change right away, so it only ends with
  * *Done*, which always works: every write lives outside of what the sheet draws and goes on once it is closed.
  */
 
 /** Which project's sheet a tab has open and which of its rows are, and the rows of the tab it goes back to. */
 export interface SheetState {
-  at: { id: string; open: ReadonlySet<SheetPart> } | null;
+  at: { id: string; open: ReadonlySet<SheetPart>; left?: true } | null;
   open(id: string, part: SheetPart): void;
+  /** Opens what is left of a project Paseo no longer lists, with *Remove Its Settings*; its sheet, should it be listed again. */
+  openLeft(id: string): void;
   toggle(part: SheetPart): void;
   /** Closes it; the keyboard's focus goes back to the row it was opened from. */
   close(): void;
@@ -62,6 +72,7 @@ export function useProjectSheet(): SheetState {
   return {
     at,
     open: (id, part) => setAt({ id, open: new Set([part]) }),
+    openLeft: (id) => setAt({ id, open: new Set(["messages"]), left: true }),
     toggle: (part) =>
       setAt((now) => {
         if (now === null) return null;
@@ -120,11 +131,20 @@ export function ProjectSheet({ hostId, sheet, work, lines, theme }: SheetProps) 
   const updateVault = useSettingsUpdater<Settings>(vault);
   const claude = useSettings(claudeSettingsDefinition);
   const updateClaude = useSettingsUpdater<ClaudeSettings>(claude);
+  const messages = useSettings(messagesDefinition);
+  const updateMessages = useSettingsUpdater<MessagesSettings>(messages);
+  const documents: MessagesDocuments = {
+    messages: loaded(messages),
+    revision: messages.status === "ready" ? (messages.revision ?? null) : null,
+    vault: loaded(vault),
+    updates: { messages: updateMessages, vault: updateVault },
+  };
   const toast = useToast();
   const [ordering, setOrdering] = useState<TabProject | null>(null);
   const { at, close } = sheet;
   const project = at === null ? undefined : work.projects.find(({ id }) => id === at.id);
-  const gone = at !== null && project === undefined;
+  const left = at !== null && project === undefined && at.left === true;
+  const gone = at !== null && project === undefined && !left;
   // The project went away: there is nothing to show of it, and nothing went wrong.
   useEffect(() => {
     if (gone) close();
@@ -161,10 +181,25 @@ export function ProjectSheet({ hostId, sheet, work, lines, theme }: SheetProps) 
           work={work}
           vault={vault.status === "ready" ? ((vault.values as Settings | undefined) ?? null) : null}
           updateVault={updateVault}
+          documents={documents}
           accounts={accounts}
           saveAccount={saveAccount(project.id)}
           order={() => setOrdering(project)}
           lines={lines}
+          theme={theme}
+        />
+      ) : null}
+      {left ? (
+        <ProjectLeft
+          key={at.id}
+          hostId={hostId}
+          projectId={at.id}
+          projects={work.projects}
+          refs={work.refs}
+          pace={work.pace}
+          {...documents}
+          lines={lines}
+          close={close}
           theme={theme}
         />
       ) : null}
@@ -191,6 +226,7 @@ function Sheet({
   work,
   vault,
   updateVault,
+  documents,
   accounts,
   saveAccount,
   order,
@@ -205,6 +241,7 @@ function Sheet({
   work: BoxWork;
   vault: Settings | null;
   updateVault(change: (values: Settings) => Settings): Promise<boolean>;
+  documents: MessagesDocuments;
   accounts: ClaudeSettings | null;
   saveAccount(change: (values: ClaudeSettings) => Changed<ClaudeSettings>): Promise<boolean>;
   order(): void;
@@ -223,6 +260,21 @@ function Sheet({
   const entries = vault === null ? [] : assignedServices(vault, id);
   const { view } = useAssigned(services, entries);
 
+  const { messages, schedules, question } = useProjectMessages({
+    hostId,
+    projectId: id,
+    projects: work.projects,
+    refs: work.refs,
+    pace: work.pace,
+    ...documents,
+    shown: { messages: parts.has("messages"), schedules: parts.has("schedules") },
+    lines,
+    close: sheet.close,
+    theme,
+  });
+
+  // Not read yet is not "can't be read" (N5).
+  const unread = documents.vault.state === "reading" ? BOX_TEXTS.checking : SETTINGS_UNREAD;
   const { box, more } = boxShares(row);
   const account = claudeProjectView(accounts, usage, id, now);
   const home = accounts === null ? null : (projectRows(accounts, usage, [project], now).own[0] ?? null);
@@ -317,7 +369,7 @@ function Sheet({
         title: "Services",
         line:
           vault === null
-            ? { text: SETTINGS_UNREAD }
+            ? { text: unread }
             : listed.state === "reading"
               ? { text: BOX_TEXTS.checking }
               : servicesSay(
@@ -328,7 +380,7 @@ function Sheet({
                 ),
       },
       vault === null || listed.state === "reading" ? (
-        <RowMore notes={[vault === null ? SETTINGS_UNREAD : BOX_TEXTS.checking]} actions={[]} theme={theme} />
+        <RowMore notes={[vault === null ? unread : BOX_TEXTS.checking]} actions={[]} theme={theme} />
       ) : (
         <ProjectServicesEditor
           hostId={hostId}
@@ -342,20 +394,36 @@ function Sheet({
         />
       ),
     ),
+    part(
+      "messages",
+      { icon: "MessagesSquare" },
+      { title: CONNECTION_TEXTS.sheet.routes, line: messages.line },
+      messages.opens,
+    ),
+    part(
+      "schedules",
+      { icon: "CalendarClock" },
+      { title: CONNECTION_TEXTS.sheet.agentSchedules, line: schedules.line },
+      schedules.opens,
+    ),
     part("more", { icon: "Ellipsis" }, { title: "More", line: { text: moreSays(more) } }, share(more)),
   ];
   return (
-    <Dialog
-      title={asWritten(title)}
-      icon={<ProjectMark id={id} refs={work.refs} head theme={theme} />}
-      open={open}
-      close={sheet.close}
-    >
-      <DialogPage>
-        <List rows={rows.filter((one) => one !== null)} lines={lines} theme={theme} />
-      </DialogPage>
-      <DialogDone says="Changes save right away" close={sheet.close} theme={theme} />
-    </Dialog>
+    <>
+      <Dialog
+        title={asWritten(title)}
+        icon={<ProjectMark id={id} refs={work.refs} head theme={theme} />}
+        // The question before a route or a schedule goes stands in its place.
+        open={open && question === null}
+        close={sheet.close}
+      >
+        <DialogPage>
+          <List rows={rows.filter((one) => one !== null)} lines={lines} theme={theme} />
+        </DialogPage>
+        <DialogDone says="Changes save right away" close={sheet.close} theme={theme} />
+      </Dialog>
+      {question}
+    </>
   );
 }
 

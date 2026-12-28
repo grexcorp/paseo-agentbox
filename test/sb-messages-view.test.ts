@@ -2113,7 +2113,7 @@ const isConnectionsFile = (name: string) =>
   /^connections-[\w-]+\.tsx?$/.test(name) ||
   name === "sb-routes.ts" ||
   name === "sb-route-reads.ts" ||
-  name === "route-pill.tsx";
+  name === "project-messages.tsx";
 
 /**
  * Every use in `file` of the function of client/sb-phase.ts declared as `home` (`sb-phase.ts:jobHere`,

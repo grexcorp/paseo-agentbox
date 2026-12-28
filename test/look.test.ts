@@ -356,7 +356,7 @@ test("L26: the web announces what is open and what is closed: whatever tells a n
   assert.deepEqual(silent, []);
 });
 
-test("the web announces what is selected and what is checked: a switch of several sets aria-selected, a toggle, a choice and a route's tick aria-checked, as native gets accessibilityState", () => {
+test("the web announces what is selected and what is checked: a switch of several sets aria-selected, a toggle, a choice and a row's tick aria-checked, as native gets accessibilityState", () => {
   // React Native Web makes no aria-selected and no aria-checked of accessibilityState; it does of the aria prop.
   const toggle = component("Segments", "visuals.tsx");
   // A tab is where aria-selected belongs: the switch is a tab list.
@@ -370,9 +370,7 @@ test("the web announces what is selected and what is checked: a switch of severa
       .filter(({ attributes }) => /\bchecked\b/.test(attributes.get("accessibilityState") ?? ""))
       .map(({ attributes }) => [attributes.get("accessibilityRole"), attributes.get("aria-checked")]),
   );
-  // The ticks: a route's in a project's sheet, and a row's of a list.
-  const ticks = ['"checkbox",tick.on', '"checkbox",tick.on'];
-  assert.deepEqual(checked.map(String).sort(), [...ticks, '"radio",chosen', '"switch",on']);
+  assert.deepEqual(checked.map(String).sort(), ['"checkbox",tick.on', '"radio",chosen', '"switch",on']);
 });
 
 /** The piece a More's lines may be handed to: the panel. */
@@ -2691,11 +2689,11 @@ test("L26: a row that is marked for what is done with several is one checkbox, i
   // The chevron's place holds the tick instead of it, never both.
   const text = row.getText();
   assert.match(text, /\{tick \? \([^]*?<TickBox on=\{tick\.on\}[^]*?\) : pressed \? \([^]*?<Chevron/);
-  // One box for every tick the client draws: a route's in a project's sheet, and a row's.
+  // One box for every tick the client draws: a row's.
   const boxes = sourcesIn(["client"]).flatMap(([file, code]) =>
     jsxIn(parseSource(file, code), "TickBox").map((b) => `${file} ${b.attributes.get("on")}`),
   );
-  assert.deepEqual(boxes.sort(), ["client/connections-sheet.tsx tick.on", "client/list.tsx tick.on"]);
+  assert.deepEqual(boxes, ["client/list.tsx tick.on"]);
 });
 
 const DISTANCE =
@@ -2883,24 +2881,13 @@ test("L26: a choice of a dialog is pressed over its whole line, as high as the t
 
 /** The building blocks, whose pieces have inner shapes of their own (a pill's padding, a field's, half a height). */
 const OWN_SHAPES = new Set(
-  ["badge.tsx", "list.tsx", "route-pill.tsx", "soft.tsx", "use-figure.tsx", "visuals.tsx", "words.tsx"].map(
-    (f) => `client/${f}`,
-  ),
+  ["badge.tsx", "list.tsx", "soft.tsx", "use-figure.tsx", "visuals.tsx", "words.tsx"].map((f) => `client/${f}`),
 );
 
-/**
- * The screens not yet moved to `SPACE`, each with how many distances it may still write itself: no number is raised, and
- * no other file is added. A change that takes some away may leave its number, so tabs moved at the same time don't meet
- * in this list.
- */
-const NOT_YET_MOVED: Readonly<Record<string, number>> = {
-  "client/connections-sheet.tsx": 12,
-};
-
-test("L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did", () => {
+test("L26: a screen takes its distances from SPACE and writes none of its own", () => {
   const more = sourcesIn(["client"])
     .filter(([file]) => file.endsWith(".tsx") && !OWN_SHAPES.has(file))
     .map(([file, code]) => [file, ownDistances(file, code).length] as const)
-    .filter(([file, count]) => count > (NOT_YET_MOVED[file] ?? 0));
+    .filter(([, count]) => count > 0);
   assert.deepEqual(more, []);
 });

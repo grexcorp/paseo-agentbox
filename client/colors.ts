@@ -431,24 +431,6 @@ export function themeLineColor(colors: Colors): string {
   return darkTheme(colors) ? colors.border : strongerColors(colors).line;
 }
 
-// How strong a locked line is drawn (an opacity), in a dark theme and as the least in a light one.
-const DIMMED = 0.6;
-
-/**
- * The opacities of a line drawn dimmed while it is locked: `DIMMED` in a dark theme; in a light one its words as much
- * more as it takes, a hundredth at a time, for quiet text to read at `LABEL_FLOOR`:1 on the page, a card and the raised
- * surface, and its pill in full, since a status word reads barely above that floor undimmed.
- */
-export function dimmedOpacity(colors: Colors): { words: number; pill: number } {
-  const quiet = solid(strongerColors(colors).quietText, ground(colors));
-  if (darkTheme(colors) || !quiet) return { words: DIMMED, pill: DIMMED };
-  const surfaces = surfacesOf(colors);
-  const reads = (opacity: number) => surfaces.every((s) => contrast(mixOf(s, quiet, opacity), s) >= LABEL_FLOOR);
-  let opacity = DIMMED;
-  while (opacity < 1 && !reads(opacity)) opacity = Math.min(1, Math.round((opacity + 0.01) * 100) / 100);
-  return { words: opacity, pill: 1 };
-}
-
 /**
  * Which line a tab's plugin cards take (invariant L7): `strong` in a tab made of plugin cards alone (Boxes,
  * Connections), `paseo` where plugin cards stand beside Paseo's own settings cards (Overview, Agent Vault, Claude

@@ -9,14 +9,12 @@ import { useBoxList } from "./box-list";
 import { mapLineColors, quietTextColor } from "./colors";
 import { listedServices } from "./connection-state";
 import { useClaudeStatus } from "./claude-status";
-import { AccountDialog, ServicesDialog } from "./connections-dialogs";
 import { asLeft, chose, focusView, KINDS, leave, type FocusState, type Thing } from "./connections-focus";
 import { noticesOf } from "./connections-list";
 import { connectionsModel } from "./connections-model";
 import { BackLine, Picks } from "./connections-picks";
-import { Picture, type Change } from "./connections-picture";
+import { Picture } from "./connections-picture";
 import { division } from "./connections-place";
-import { ConnectionsSheet } from "./connections-sheet";
 import { useSbLists } from "./connections-sheet-reads";
 import { idLabel, removedLines } from "./connections-sheet-view";
 import { useFromTop, useKeptInSight } from "./connections-spots";
@@ -25,11 +23,12 @@ import { BOXES_KEY, CATALOG_KEY, SB_JOB_KEY, SB_LISTENER_KEY, SB_PAIR_NOTES_KEY 
 import { loaded } from "./known";
 import { List, Section, type HeadAction } from "./list";
 import { CONNECTIONS_ICON, CONNECTIONS_SCREEN, useNav, type TabId } from "./nav";
+import { ProjectSheetHere, useProjectSheet } from "./project-sheet";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { useJobStatus } from "./sb-job-reads";
 import { known, notesRead, useListenerStatus, usePairNotes } from "./sb-route-reads";
 import { useServices } from "./services";
-import { useSettingsUpdater, useVaultSettings } from "./settings-store";
+import { useVaultSettings } from "./settings-store";
 import { SPACE } from "./shapes";
 import { SoftPart } from "./soft";
 import { useTabProjects } from "./tab-projects";
@@ -40,9 +39,8 @@ import { grow, SearchField, Words } from "./words";
  * The Connections page: one project, service or account in the middle, at its left who may message it, at its right what
  * it uses and whom it may message, and beside it the list to choose from. A screen of Paseo's main window, opened from
  * the sidebar's footer, the command center and every line that leads to Connections. What it shows comes from the view
- * (`client/connections-focus.ts`), where things stand from `client/connections-place.ts`. It changes a project's
- * services, account and routes in dialogs, and holds the updaters they save with, so a save under way goes on after its
- * dialog is closed.
+ * (`client/connections-focus.ts`), where things stand from `client/connections-place.ts`. It writes nothing itself:
+ * *Change…* opens the project's sheet (`client/project-sheet.tsx`), as every tab does.
  */
 
 const T = CONNECTION_TEXTS.page;
@@ -64,12 +62,6 @@ export function ConnectionsPage(props: PluginScreenProps) {
   return <Connections key={props.host.id} {...props} />;
 }
 
-/** The dialog that is open, and the project it is about. */
-interface Open {
-  what: Change;
-  project: string;
-}
-
 function Connections({ theme, host, layout }: PluginScreenProps) {
   const nav = useNav();
   const { answer, pending, pace } = useBoxList(host.id);
@@ -77,9 +69,6 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
   const claudeSettings = useSettings(claudeSettingsDefinition);
   const claudeStatus = useClaudeStatus();
   const messagesDocument = useSettings(messagesDefinition);
-  const updateVault = useSettingsUpdater(vaultSettings);
-  const updateClaude = useSettingsUpdater(claudeSettings);
-  const updateMessages = useSettingsUpdater(messagesDocument);
   const messages = loaded(messagesDocument);
   const jobStatus = useJobStatus(
     messages,
@@ -93,7 +82,7 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
   const before = asLeft(host.id);
   const [state, setState] = useState<FocusState>(before.state);
   const [width, setWidth] = useState<number | null>(null);
-  const [open, setOpen] = useState<Open | null>(null);
+  const sheet = useProjectSheet();
   // What needs a look, opened under the head.
   const [looking, setLooking] = useState(false);
   // On a phone the page is the list, or what was chosen from it.
@@ -142,7 +131,6 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
     if (beside || phone) setToCard((n) => n + 1);
   };
   const jump = (tab: TabId) => nav.openTab(tab);
-  const close = () => setOpen(null);
 
   const search = (
     <SearchField
@@ -194,7 +182,8 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
               key: id,
               title: idLabel(id),
               line: { text: left },
-              go: () => setOpen({ what: "routes", project: id }),
+              press: sheet.pressOf(id),
+              go: () => sheet.openLeft(id),
             }))}
             lines="strong"
             theme={theme}
@@ -248,18 +237,18 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
         place={place}
         refs={refs}
         theme={theme}
-        card={card}
+        card={(view) => {
+          card.current = view;
+          // Where the focus goes back to from the sheet *Change…* opened.
+          if (middle.thing.kind === "project") sheet.pressOf(middle.thing.key)(view);
+        }}
         action={phone ? updated : null}
         onPick={(thing) => pick(thing, true)}
-        onChange={(what) => setOpen({ what, project: middle.thing.key })}
+        onChange={(part) => sheet.open(middle.thing.key, part)}
         onJump={jump}
       />
     );
 
-  const project =
-    open === null
-      ? null
-      : { id: open.project, title: model.projects.find((p) => p.id === open.project)?.title ?? open.project };
   // Hidden behind another screen the page has no width; it stands as it was when it is shown again.
   const measured = (now: number) => {
     if (now > 0) setWidth(now);
@@ -329,45 +318,7 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
       {/* `Page` tells what a dialog holds whether the page is a phone's; it takes no room and no press here. */}
       <View style={{ position: "absolute", top: 0, right: 0, left: 0, pointerEvents: "none" }}>
         <Page compact={phone}>
-          {open?.what === "services" ? (
-            <ServicesDialog
-              hostId={host.id}
-              project={project!}
-              values={vault}
-              update={updateVault}
-              listed={listed}
-              theme={theme}
-              close={close}
-            />
-          ) : null}
-          {open?.what === "account" ? (
-            <AccountDialog
-              hostId={host.id}
-              project={project!}
-              values={claude}
-              update={updateClaude}
-              theme={theme}
-              close={close}
-            />
-          ) : null}
-          {open?.what === "routes" && messages.state === "read" ? (
-            <ConnectionsSheet
-              key={open.project}
-              hostId={host.id}
-              projectId={open.project}
-              projects={projects}
-              messages={messages.value}
-              vault={vault}
-              updates={{ messages: updateMessages, vault: updateVault }}
-              routes={model.routes ?? []}
-              theme={theme}
-              close={close}
-              onJump={(tab) => {
-                close();
-                jump(tab);
-              }}
-            />
-          ) : null}
+          <ProjectSheetHere hostId={host.id} sheet={sheet} lines="strong" theme={theme} />
         </Page>
       </View>
     </View>

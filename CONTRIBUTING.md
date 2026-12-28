@@ -291,8 +291,7 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
   (*Change…*). A disclosure toggle says *More* while closed and *Less* while open; one whose closed word names what it
   opens (*Choose*, *Details*) also says *Less* while open.
 - *Details* opens more text in place (a toggle with a chevron); *Learn More ↗* only opens a page outside Paseo. Both
-  come from `LearnMore` in `client/visuals.tsx` (the project's sheet on the Connections page draws its *Details* as a
-  `Button`), their words from `DISCLOSURE_TEXTS`; no screen writes them (L19).
+  come from `LearnMore` in `client/visuals.tsx`, their words from `DISCLOSURE_TEXTS`; no screen writes them (L19).
 - Typed values say *Not saved yet* in the one save line (`SaveLine`, words in `SAVE_TEXTS`), at the end of the fields it
   saves; once saved the line is gone (L20).
 - A placeholder is an example: *e.g.* and the example, short enough to show whole (*e.g. work*, L21).

@@ -140,11 +140,6 @@ const waiting = (key: "checking" | "unknown", unread: RouteRead): RouteState => 
   unread,
 });
 
-/** Every word of a route's pill, so the pill's slot is as wide as the widest. */
-export const ROUTE_WORDS: readonly PillWord[] = Object.values(ROUTE_LOOKS).flatMap(({ word }) =>
-  word === null ? [] : [word],
-);
-
 /**
  * The notes the server found for each rule (by its fields, as the server read the document), with the notes put in a
  * map once (the first entry of a rule's fields counts, as a search from the start finds it), so a view of every route

@@ -121,7 +121,7 @@ export function useBoxWork({ hostId, theme }: { hostId: string; theme: PluginThe
   const [asksFor, setDialog] = useState<BoxDialog>(null);
   // The actions sent are the box list's (`useBoxList`), so the Connections tab shows a box as busy alike; what became
   // of them is the app's too (`client/box-kept.ts`), so the Boxes tab says it wherever it was pressed.
-  const { query, answer, last, pending } = useBoxList(hostId);
+  const { query, answer, last, pending, pace } = useBoxList(hostId);
   const { tab: kept, setup: asked } = useBoxKept(hostId);
   const setTab = (change: (tab: Omit<TabState, "pending">) => Omit<TabState, "pending">) =>
     keep(hostId, (all) => {
@@ -411,6 +411,8 @@ export function useBoxWork({ hostId, theme }: { hostId: string; theme: PluginThe
     dismissSetup: (of: SetupRequest) => noteAsked(of, asked[of]),
     openImage: () => setDialog({ kind: "image" }),
     openBoxMode: (unit: string | null) => setDialog({ kind: "boxMode", unit }),
+    /** How often the boxes are read now, for a read that goes with them. */
+    pace,
     boxSettings,
     hostMemory,
     readMemory,

@@ -498,10 +498,9 @@ test("L6: every button, toggle and jump label in client/ is in Title Case, and e
     "Set Up Again…",
     "Move to Group…",
     "X",
-    "Less",
-    "More",
+    "Delete…",
+    "Remove…",
     "Change…",
-    "Details",
     "Check Again",
     "Create Box",
     "Show How",
@@ -578,15 +577,14 @@ test("L6: the toggle check finds a toggle without expanded, an inverted one and 
   );
 });
 
-test("L6: every disclosure toggle says Less while open, checked in each screen: the Connections sheet's Details and its text too", () => {
+test("L6: every disclosure toggle says Less while open, checked in each screen", () => {
   const found = labelTexts(clientProgram(), (name) => name.startsWith(CLIENT));
   const words = openWords(found);
   const lessOnly = Object.fromEntries(
     Object.entries(words).map(([file, list]) => [file, list.map((w) => w.replace(/^\d+: /, ""))]),
   );
-  assert.deepEqual(lessOnly, {
-    "client/connections-sheet.tsx": ["Less", "Less"],
-  });
+  // No screen draws one now: what opens is a row of a list, or a section's head.
+  assert.deepEqual(lessOnly, {});
   // Closed, a toggle says More, or names what it opens; never a bare Show.
   const closed = new Set(found.filter((f) => f.toggle === "closed").map((f) => f.text));
   assert.deepEqual(
@@ -822,13 +820,13 @@ test("L8: the number after a section's title never stands alone on a line: it is
   );
 });
 
-test("F16: every pill takes its word from the list: a word outside it, or any string, does not compile in StatusPill, RoutePill or a view's pill", () => {
+test("F16: every pill takes its word from the list: a word outside it, or any string, does not compile in StatusPill, a list row's pill or a view's pill", () => {
   const file = join(CLIENT, "pill-check.tsx");
   const errorsOf = (body: string) => {
     const source = [
       'import type { PluginTheme } from "@getpaseo/plugin";',
       'import { StatusPill } from "./visuals";',
-      'import { RoutePill } from "./route-pill";',
+      'import type { ListRow } from "./list";',
       'import type { RoutePill as Pill } from "./connections-list";',
       'import type { ConnectionState } from "./connection-state";',
       "declare const theme: PluginTheme;",
@@ -845,7 +843,7 @@ test("F16: every pill takes its word from the list: a word outside it, or any st
     'export const a = <StatusPill tone="muted" label="Setup needed" theme={theme} />;',
     'export const a = <StatusPill tone="muted" label={text} theme={theme} />;',
     'export const a: Pill = { tone: "muted", word: "Closes starts" };',
-    'export const a = <RoutePill pill={{ tone: "muted", word: text }} align="flex-start" theme={theme} />;',
+    'export const a: ListRow["pill"] = { tone: "muted", word: text };',
     'export const a: ConnectionState["pill"] = "Setup needed";',
   ]) {
     assert.notDeepEqual(errorsOf(wrong), [], wrong);

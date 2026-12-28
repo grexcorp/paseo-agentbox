@@ -6,6 +6,7 @@ import { QueryClient, QueryObserver, type QueryObserverOptions } from "@tanstack
 import { keep, keptOn, projectWrite } from "../client/box-kept";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { boxesView, dialogShown, NO_TAB_STATE, type RowAct } from "../client/boxes-view";
+import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { statusKey } from "../client/keys";
 import { loaded } from "../client/known";
 import type { ListRow, RowAction } from "../client/list";
@@ -75,6 +76,8 @@ function sheetOf(hostId: string) {
     useVaultSettings: () => documents,
     useSettings: () => documents,
     claudeSettingsDefinition: {},
+    messagesDefinition: {},
+    loaded,
     // A write under way until the test answers it, as one that waits for the daemon.
     useSettingsUpdater: () => (change: (values: object) => object) => {
       change({});
@@ -94,7 +97,7 @@ function sheetOf(hostId: string) {
     draw({
       hostId,
       sheet: { at, close: () => (closed.push(at?.id ?? ""), (at = null)) },
-      work: { projects: props.projects, asking: props.asking },
+      work: { projects: props.projects, refs: new Map(), pace: false, asking: props.asking },
       lines: "strong",
       theme: {},
     });
@@ -106,8 +109,10 @@ function sheetOf(hostId: string) {
     toasts,
     closed,
     open: (part: SheetPart) => (at = { id: PROJECT.id, open: new Set([part]) }),
+    openLeft: () => (at = { id: PROJECT.id, open: new Set(["messages"]), left: true }),
     close: () => (at = null),
     sheet: () => drawnIn(render(), "Sheet")[0],
+    left: () => drawnIn(render(), "ProjectLeft")[0],
   };
 }
 
@@ -161,6 +166,20 @@ test("a project that goes away closes its sheet without a word", () => {
   assert.equal(one.sheet(), undefined);
   assert.deepEqual([one.closed, one.toasts], [["p1"], []]);
   assert.equal(one.sheet(), undefined);
+});
+
+test("what is left of a project Paseo no longer lists has a dialog of its own; once Paseo lists the project again its sheet stands there instead", () => {
+  const one = sheetOf("host-left");
+  one.props.projects = [];
+  one.openLeft();
+  assert.deepEqual([one.sheet(), one.left()?.props.projectId, one.closed], [undefined, "p1", []]);
+  one.props.projects = [PROJECT];
+  assert.deepEqual([one.left(), [...(one.sheet()!.props.parts as Set<string>)]], [undefined, ["messages"]]);
+  const use = mounted<[], SheetState>(FILE, "useProjectSheet", { setTimeout: () => undefined });
+  use().openLeft("p1");
+  assert.deepEqual([opened(use()), use().at!.left], [["p1", ["messages"]], true]);
+  use().open("p1", "messages");
+  assert.equal(use().at!.left, undefined);
 });
 
 test("one dialog at a time: while a dialog of the box or the order is open the sheet waits, its rows as they were", () => {
@@ -384,10 +403,11 @@ test("B51: the number of agents at work holds for the box's state it was read in
 
 test("the sheet's row Box opens only what there is: without a box, or while the list can't be read, it has no chevron", () => {
   const none = () => null;
+  const ROW = { line: {}, opens: {} };
   const list = (row: object, working: number | null = null) => {
     const draw = mounted<[object], Drawn>(FILE, "Sheet", {
       ...{ BOX_TEXTS, boxShares, boxNote, boxSays, moreSays, noticesOf, accountSays, servicesSay, asWritten },
-      ...{ SETTINGS_UNREAD: "", ACCOUNT_NOTE: "", LIST_UNREAD: "" },
+      ...{ CONNECTION_TEXTS, SETTINGS_UNREAD: "", ACCOUNT_NOTE: "", LIST_UNREAD: "" },
       useProjectStatus: () => ({ status: undefined, working }),
       useProjectWriting: () => false,
       useClaudeStatus: () => ({}),
@@ -398,6 +418,7 @@ test("the sheet's row Box opens only what there is: without a box, or while the 
       assignedServices: () => [],
       claudeProjectView: none,
       projectRows: none,
+      useProjectMessages: () => ({ messages: ROW, schedules: ROW, question: null }),
     });
     const drawn = draw({
       open: true,
@@ -410,6 +431,7 @@ test("the sheet's row Box opens only what there is: without a box, or while the 
         notesOf: () => [],
       },
       vault: settingsSchema.parse({}),
+      documents: { vault: { state: "read" } },
       accounts: null,
       theme: {},
     });
@@ -420,6 +442,8 @@ test("the sheet's row Box opens only what there is: without a box, or while the 
   assert.deepEqual(list({ facts: [folder], buttons: [] }), {
     box: [false, undefined],
     services: [true, false],
+    messages: [true, false],
+    schedules: [true, false],
     more: [true, false],
   });
   const stop = { label: BOX_TEXTS.stop, act: null };
@@ -450,6 +474,75 @@ test("the sheet's end only closes it: no write holds Done or X back, and its row
     places.join(),
   );
   assert.equal(jsxIn(sheet, "List").length, 1);
+});
+
+/** `Sheet` with its messages as given, and what it hands them. */
+function sheetWith(question: object | null) {
+  const given: object[] = [];
+  const none = () => null;
+  const draw = mounted<[object], Drawn>(FILE, "Sheet", {
+    ...{ BOX_TEXTS, boxShares, boxNote, boxSays, moreSays, noticesOf, accountSays, servicesSay, asWritten },
+    ...{ CONNECTION_TEXTS, SETTINGS_UNREAD: "", ACCOUNT_NOTE: "", LIST_UNREAD: "" },
+    useProjectStatus: () => ({ status: undefined, working: null }),
+    useProjectWriting: () => false,
+    useClaudeStatus: () => ({}),
+    useWayBack: () => none,
+    useServices: none,
+    listedServices: () => ({ state: "read", value: [] }),
+    useAssigned: () => ({ view: { chosen: 0, total: 0, gone: [] } }),
+    assignedServices: () => [],
+    claudeProjectView: none,
+    projectRows: none,
+    useProjectMessages: (props: object) => (given.push(props), { messages: {}, schedules: {}, question }),
+  });
+  const notices = (["messages", "schedules", "services"] as const).map((of) => ({
+    key: of,
+    tone: "danger",
+    text: of,
+    of,
+  }));
+  const drawn = (parts: SheetPart[], open = true) =>
+    draw({
+      open,
+      hostId: "h",
+      project: PROJECT,
+      sheet: { close: none },
+      parts: new Set(parts),
+      work: {
+        projects: [PROJECT],
+        view: { projects: [{ projectId: "p1", notices, button: null, line: {}, facts: [], buttons: [] }] },
+        notesOf: (some: object[]) => some,
+      },
+      vault: settingsSchema.parse({}),
+      documents: { vault: { state: "read" } },
+      accounts: null,
+      theme: {},
+    });
+  return { given, drawn };
+}
+
+test("the rows May message and Schedules set by agents read what only they show while they are open, and each has the note of its own write that failed", () => {
+  const { given, drawn } = sheetWith(null);
+  const rows = drawnIn(drawn(["messages"]), "List")[0]!.props.rows as ListRow[];
+  assert.deepEqual((given.at(-1) as { shown: object }).shown, { messages: true, schedules: false });
+  drawn(["schedules"]);
+  assert.deepEqual((given.at(-1) as { shown: object }).shown, { messages: false, schedules: true });
+  for (const part of ["messages", "schedules"]) {
+    const row = rows.find(({ key }) => key === part)!;
+    assert.deepEqual(
+      row.notes?.map(({ text }) => text),
+      [part],
+    );
+  }
+});
+
+test("the question before a route or a schedule goes stands in the sheet's place, and the sheet comes back as it was", () => {
+  const question = { tag: "Question", props: {}, children: [] };
+  const asked = sheetWith(question).drawn(["messages"]);
+  assert.deepEqual([drawnIn(asked, "Dialog")[0]!.props.open, drawnIn(asked, "Question").length], [false, 1]);
+  const again = sheetWith(null).drawn(["messages"]);
+  assert.equal(drawnIn(again, "Dialog")[0]!.props.open, true);
+  assert.equal(drawnIn(sheetWith(null).drawn([], false), "Dialog")[0]!.props.open, false);
 });
 
 test("the sheet writes a project's services and its account by the parts every tab has for them", () => {

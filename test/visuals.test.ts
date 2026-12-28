@@ -8,7 +8,6 @@ import {
   buttonColors,
   cardLineColor,
   darkTheme,
-  dimmedOpacity,
   dotColor,
   faintLineColor,
   luminance,
@@ -1832,11 +1831,10 @@ test("T2: in every dark Paseo theme each colour of client/colors.ts is the one i
   const dark = PASEO_THEMES.filter(darkTheme);
   assert.equal(before.length, dark.length);
   dark.forEach((colors, i) => assert.deepEqual(colorSheet(colors), before[i], `dark theme ${i}`));
-  // The views drew the muted text and the border straight from the theme, and a locked line at 0.6.
+  // The views drew the muted text and the border straight from the theme.
   for (const colors of dark) {
     assert.equal(mutedTextColor(colors), colors.foregroundMuted);
     assert.equal(themeLineColor(colors), colors.border);
-    assert.deepEqual(dimmedOpacity(colors), { words: 0.6, pill: 0.6 });
   }
 });
 
@@ -1875,29 +1873,21 @@ test("T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or mor
   }
 });
 
-test("T2: a locked line, drawn dimmed, still reads in every light Paseo theme: its quiet text and its title at 4.5:1 or more on the page, a card and the raised surface, its pill's word on the page and a card, where a pill stands", () => {
-  // `TickRow` in client/connections-sheet.tsx dims its parts, never the whole line with its pill.
-  const row = component("TickRow", "connections-sheet.tsx");
-  assert.deepEqual(row.match(/opacity: [\w.]+/g), [
-    "opacity: dimmed.words",
-    "opacity: dimmed.words",
-    "opacity: dimmed.pill",
-  ]);
+test("T2: a locked line, drawn in full but for its switch, still reads in every light Paseo theme: its quiet text and its title at 4.5:1 or more on the page, a card and the raised surface, its pill's word on the page and a card, where a pill stands", () => {
+  // A list's row dims neither its words nor its pill, whatever of it is locked.
+  for (const name of ["Row", "Line"]) assert.doesNotMatch(component(name, "list.tsx"), /opacity/i, name);
   for (const colors of LIGHT_THEMES) {
-    const { words: opacity, pill: pillOpacity } = dimmedOpacity(colors);
-    assert.ok(opacity > 0 && opacity < 1, `${opacity}`);
     for (const tone of ["success", "warning", "danger", "muted", "pending", "active"] as const) {
       const pill = pillColors(tone, colors);
       for (const base of [colors.surface0, colors.surface1]) {
         const fill = opaque(pill.fill, base);
-        const contrast = ratio(mix(base, pill.text, pillOpacity), mix(base, fill, pillOpacity));
-        assert.ok(contrast >= 4.5, `${tone} pill at ${pillOpacity} on ${base}: ${contrast.toFixed(2)}:1`);
+        const contrast = ratio(pill.text, fill);
+        assert.ok(contrast >= 4.5, `${tone} pill on ${base}: ${contrast.toFixed(2)}:1`);
       }
     }
     for (const text of [strongerColors(colors).quietText, mutedTextColor(colors), colors.foreground])
       for (const base of [colors.surface0, colors.surface1, colors.surface2]) {
-        const shown = mix(base, text, opacity, colors.surface0);
-        assert.ok(ratio(shown, base) >= 4.5, `${text} at ${opacity} on ${base}: ${ratio(shown, base).toFixed(2)}:1`);
+        assert.ok(ratio(text, base) >= 4.5, `${text} on ${base}: ${ratio(text, base).toFixed(2)}:1`);
       }
   }
 });
