@@ -5,8 +5,9 @@
 //
 // Everything runs one after another, in turns: the first read, each change, each start. A change names the `revision`
 // it was decided on, is refused when the queue is another one by its turn, and is decided there, right before the
-// write (`rules.ts`). A file that cannot be read stays as it is and the queue stands still (`unreadable`): it is never
-// taken for an empty one, and nothing is written over it.
+// write (`rules.ts`). The file is looked at by the first turn and after a write that failed; in between the queue held
+// here counts. One that cannot be read then stays as it is and the queue stands still (`unreadable`), until it is read
+// again on request: it is never taken for an empty one, and nothing is written over it.
 //
 // A start (`start`) is reserved in the file first. Then, in the same run of code, the store looks once more at what may
 // have changed meanwhile and hands the start out: so each reservation is handed out once at most, and none that a cut

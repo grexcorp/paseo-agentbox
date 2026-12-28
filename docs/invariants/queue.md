@@ -16,11 +16,13 @@ that, on what it is handed here.
 
 The queue is one file, `queue/queue.json` in the plugin's data folder, written by `QueueStore` alone through
 `DataFolder` (folder 0700, file 0600) and never read from anywhere an agent can write.
-A file that is there and cannot be read (another user's, open to others, a link, no plain file, too large, no answer
-within 10 s, no queue, or one that does not hold together) is never an empty queue: nothing is changed, nothing starts,
-nothing is written over it, until it is read again on request and is a queue.
-Only while there is no file is the queue empty; one that went missing or got older while the store knows a newer one
-is unreadable.
+The store looks at the file at its first read and after a write that failed, and once it could not be read then, again
+on request; in between it goes by the queue it holds, and its next write replaces whatever the file has become.
+A file that is there at such a look and cannot be read (another user's, open to others, a link, no plain file, too
+large, no answer within 10 s, no queue, or one that does not hold together) is never an empty queue: nothing is changed,
+nothing starts, nothing is written over it, until it is read again on request and is a queue.
+Only while there is no file is the queue empty; one that after a failed write is missing, or older than the queue the
+store knows, is unreadable.
 
 **Test:**
 
@@ -104,7 +106,8 @@ Its own place never counts against its own start or *Try Again*, so these work a
 - "Q5: every answer must be room: none and unknown each hold a start up, and are told apart", "Q5: a pause, a failed
   write, a start under way, a start not made and a chat nobody knows finished hold all the planner's starts up; of these
   only a pause holds Try Again", "Q5: only the first entry that waits for none starts, with the values of its start
-  whole", "Q5: an entry holds its place until it is closed, but none against its own start" in `test/queue-rules.test.ts`
+  whole", "Q5: an entry holds its place until it is closed, but none against its own start" in
+  `test/queue-rules.test.ts`
 - "Q5: at a limit of one chat an entry's own place refuses neither its start nor Try Again" in
   `test/queue-store.test.ts`
 - "Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: …" in
