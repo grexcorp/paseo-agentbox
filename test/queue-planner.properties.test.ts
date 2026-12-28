@@ -242,7 +242,8 @@ test("Q16 to Q22 over random presses, chats, room, unknown answers, writes that 
       let faults = false;
       const failing = (event: Event): boolean =>
         "fates" in event && (event.fates.some((f) => f !== "comes") || event.disk.some((f) => f !== "lands"));
-      const mayEnd = (event: Event): boolean => ["room", "settings", "lets go"].includes(event.is);
+      // A chat started by hand brings the project back to Paseo.
+      const mayEnd = (event: Event): boolean => ["room", "settings", "lets go", "by hand"].includes(event.is);
       const news = (key: string) => !toldOf.has(key) && toldOf.add(key);
       on.onPush((title, process) => {
         const { entries } = on.queue();
