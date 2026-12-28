@@ -1,30 +1,25 @@
 // Box mode's setup (box-mode/setup.sh) cut off hard at any of its steps, on the stand-in host of
 // test/box-mode-machine.ts: what test/box-mode-off-cut.test.ts and test/box-mode-on-cut.test.ts share.
+// Lists its folders with find, not readdir: they lie on the stand-in host alone, and a helper that calls readdir makes
+// each test that imports it a tree check (scripts/tree-checks.mjs).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { executable, libDir, machine, type Machine, SETUP } from "./box-mode-machine";
 import { tempDir } from "./temp-dir";
 
+/** The paths below `folder` that find's `tests` take, sorted. */
+function pathsIn(folder: string, ...tests: string[]): string[] {
+  const found = spawnSync("find", [folder, "-mindepth", "1", ...tests, "-print0"], { encoding: "utf8" });
+  assert.equal(found.status, 0, found.stderr);
+  return found.stdout.split("\0").slice(0, -1).sort();
+}
+
 /** The files below `folder` with their contents, by path. */
 export function contents(folder: string): Record<string, string> {
-  const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
   return Object.fromEntries(
-    files
-      .map((entry) => join(entry.parentPath, entry.name))
-      .sort()
-      .map((path) => [path.slice(folder.length + 1), readFileSync(path, "utf8")]),
+    pathsIn(folder, "-type", "f").map((path) => [path.slice(folder.length + 1), readFileSync(path, "utf8")]),
   );
 }
 
@@ -47,7 +42,7 @@ export function keptCopies(m: Machine): string[] {
   const kept = join(libDir(m), "kept");
   if (!existsSync(kept)) return [];
   assert.equal(statSync(kept).mode & 0o077, 0, "the boxes' user reads no copy");
-  return readdirSync(kept).map((name) => join(kept, name));
+  return pathsIn(kept, "-maxdepth", "1");
 }
 
 /** setup.sh in a process group of its own, so a cut ends it and what it started, not the test. */
