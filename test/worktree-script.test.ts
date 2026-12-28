@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { tempDir } from "./temp-dir";
 
-const SCRIPT = join(import.meta.dirname, "..", "scripts", "worktree.sh");
+const SCRIPTS = join(import.meta.dirname, "..", "scripts");
 
 /** This process's environment without git's own variables (a hook or a worktree could set them) and with an author. */
 function gitEnv(): NodeJS.ProcessEnv {
@@ -34,16 +34,31 @@ function git(cwd: string, ...args: string[]): string {
   return result.stdout.trim();
 }
 
+/** The packages the fixture's lock file asks for; the second is for another platform, so npm leaves it out. */
+const LOCKED = {
+  "node_modules/a": { version: "1.0.0", integrity: "sha512-a" },
+  "node_modules/b": { version: "1.0.0", integrity: "sha512-b", optional: true },
+};
+
+/** Puts a node_modules into `folder` with the package `a` and npm's record of the install, which names `packages`. */
+function install(folder: string, packages: object): void {
+  mkdirSync(join(folder, "node_modules", "a"), { recursive: true });
+  writeFileSync(join(folder, "node_modules", "a", "index.js"), "// a\n");
+  writeFileSync(join(folder, "node_modules", ".package-lock.json"), JSON.stringify({ packages }));
+}
+
 /** A project folder cloned from a bare origin whose main holds the script, a lock that only runs its command, and
  * a `setup` script `setup` (shell); the folder is on main. Returns the project folder. */
 function project(setup: string): string {
   const root = tempDir("worktree-script-");
   const seed = join(root, "seed");
   mkdirSync(join(seed, "scripts"), { recursive: true });
-  copyFileSync(SCRIPT, join(seed, "scripts", "worktree.sh"));
+  for (const name of ["worktree.sh", "installed-as-locked.mjs"])
+    copyFileSync(join(SCRIPTS, name), join(seed, "scripts", name));
   writeFileSync(join(seed, "scripts", "locked.sh"), '#!/bin/bash\nexec "$@"\n', { mode: 0o755 });
   writeFileSync(join(seed, "package.json"), JSON.stringify({ name: "fixture", scripts: { setup } }));
-  writeFileSync(join(seed, ".gitignore"), "tmp/\n");
+  writeFileSync(join(seed, "package-lock.json"), JSON.stringify({ packages: { "": { name: "fixture" }, ...LOCKED } }));
+  writeFileSync(join(seed, ".gitignore"), "tmp/\nnode_modules/\n");
   git(seed, "init", "-q", "-b", "main");
   git(seed, "add", ".");
   git(seed, "commit", "-q", "-m", "seed");
@@ -75,6 +90,30 @@ test("the command makes tmp/wt-<name> on a new branch <name> from origin/main, i
   assert.equal(git(folder, "symbolic-ref", "refs/remotes/origin/HEAD"), "refs/remotes/origin/main");
   assert.equal(git(folder, "branch", "--show-current"), "main", "the project folder stays on main");
   rmSync(join(folder, ".."), { recursive: true, force: true });
+});
+
+test("when the project folder holds what the lock file asks for, its node_modules is copied and nothing installed", () => {
+  const folder = project("touch installed");
+  install(folder, { "node_modules/a": LOCKED["node_modules/a"] });
+  const result = worktree(folder, "copied");
+  assert.equal(result.status, 0, result.stderr);
+  const path = join(folder, "tmp", "wt-copied");
+  assert.equal(result.stdout.trim().split("\n").at(-1), path);
+  assert.ok(existsSync(join(path, "node_modules", "a", "index.js")));
+  assert.equal(existsSync(join(path, "installed")), false, "setup did not run");
+});
+
+test("when the project folder's install is older than the lock file or lacks a package, the worktree is installed anew", () => {
+  const older = { "node_modules/a": { version: "0.9.0", integrity: "sha512-old" } };
+  for (const packages of [older, {}, { ...LOCKED, "node_modules/c": { version: "1.0.0" } }]) {
+    const folder = project("touch installed");
+    install(folder, packages);
+    const result = worktree(folder, "anew");
+    assert.equal(result.status, 0, result.stderr);
+    const path = join(folder, "tmp", "wt-anew");
+    assert.ok(existsSync(join(path, "installed")), JSON.stringify(packages));
+    assert.equal(existsSync(join(path, "node_modules")), false, "nothing copied");
+  }
 });
 
 test("a second run with the same name says so and leaves the first worktree and its branch as they were", () => {

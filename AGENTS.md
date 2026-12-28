@@ -23,11 +23,13 @@ Paseo plugin "Agentbox".
 - Publishing runs only through the tag workflow (CONTRIBUTING.md, "Releasing"); `npm login` and `npm publish` are
   never run in the agent's box.
 - Run heavy local commands (a test file, the typecheck, the lint (typed, it loads the whole program), `npm run setup`,
-  the build check) through `scripts/locked.sh`: a lock shared by every session on this repository,
-  so two test runs never share the machine.
+  the build check) through `scripts/locked.sh`: every session on this repository shares it, it starts a run once the
+  memory holds one more and ends a run that hangs. Put the commands of one step into one call
+  (`scripts/locked.sh bash -c '...'`), so they wait once.
   Before each push, a ticket chat runs `npm run format`, the typecheck, the lint and
-  `npm run test:before-push -- test/<file>.test.ts ...` with the test files it changed: those and every tree check, one
-  file at a time (about 5 minutes; at most 2 GB). While building, one test file alone:
+  `npm run test:before-push -- test/<file>.test.ts ...` with the test files it changed and those of the code it changed.
+  The tree checks (test files that read the repo's folders) run in CI on every pull request; one that turns red there is
+  fixed and run alone. While building, one test file alone:
   `scripts/locked.sh node --import tsx --test test/<file>.test.ts`. Never `npm run test:touched` or `npm test`: they
   take the memory every session shares; the full suite runs in CI. Do not wait at the lock for another long local run
   when CI checks the same state. Details: CONTRIBUTING.md, the paragraph after the commands.
@@ -46,10 +48,12 @@ Paseo plugin "Agentbox".
 ## Parallel sessions
 
 - Other sessions share this project folder, each on its own ticket. Start with `scripts/worktree.sh <branch>`: it
-  makes `tmp/wt-<branch>` on a new branch from `origin/main`, installs there, sets `origin/HEAD` (reviews diff
-  `origin/HEAD...HEAD`) and prints the path. Work and run every command only in that path, never in `../` paths.
+  makes `tmp/wt-<branch>` on a new branch from `origin/main`, copies the installed dependencies there (installs them
+  when the project folder's are older than the lock file), sets `origin/HEAD` (reviews diff `origin/HEAD...HEAD`) and
+  prints the path; when it is ended early it removes the folder, so write nothing there before. Work and run every command only in that path, never in `../` paths.
 - The project folder itself stays on `main`: never switch its branch or commit in it. After your own merge it is
-  brought up to date with `git pull --ff-only`.
+  brought up to date with `git pull --ff-only`, and when that changed `package-lock.json`,
+  `scripts/locked.sh npm run setup` there, so new worktrees can copy its dependencies.
 - `main` merges only on the merge word: `gh pr merge <n> -R grexcorp/paseo-agentbox --auto --squash` puts the pull
   request into the merge queue (GitHub merges it once the queue's run is green), never `--admin`. Merged means GitHub
   shows the pull request as merged; only then delete its branch and run `git pull --ff-only`. CONTRIBUTING.md, the

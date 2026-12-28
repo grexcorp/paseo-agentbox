@@ -1,7 +1,9 @@
-// The memory still free to this process, measured in one place for scripts/locked.sh (its wait before a heavy run)
-// and scripts/test-touched.mjs (how many test files run at once). In a container the machine's free memory says
-// little: the container's cgroup sets the limit, and its OOM killer ends a run long before the machine runs short.
-// Run as a command (`node scripts/free-memory.mjs`), it prints the free memory in whole MB.
+// The memory still free to this process, measured in one place for scripts/locked.sh (whether one more run may start)
+// and scripts/test-touched.mjs (how many test files run at once): the less of what the container's cgroup leaves (its
+// OOM killer ends a run long before the machine runs short) and what the machine has. Run as a command
+// (`node scripts/free-memory.mjs [<need in MB> pid:<pid> ...]`), it prints the free memory in whole MB, less what the
+// runs with those pids may still take when each may take the need.
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { freemem } from "node:os";
 
@@ -17,22 +19,50 @@ function bytes(root, name) {
 
 /**
  * The free memory in bytes. With a cgroup v2 limit (`memory.max` not `max`): the limit less the use, plus the page
- * cache the kernel drops on demand (`inactive_file` of `memory.stat`, which `memory.current` counts as used). Without
- * a limit or without the cgroup files: `fallback()`, by default the machine's available memory (`os.freemem()`, the
- * `MemAvailable` of /proc/meminfo on Linux).
+ * cache the kernel drops on demand (`inactive_file` of `memory.stat`, which `memory.current` counts as used), but no
+ * more than `machine()`, by default the machine's available memory (`os.freemem()`, the `MemAvailable` of
+ * /proc/meminfo on Linux). Without a limit or without the cgroup files: `machine()`.
  */
-export function freeMemory(root = CGROUP, fallback = freemem) {
+export function freeMemory(root = CGROUP, machine = freemem) {
   try {
-    if (readFileSync(`${root}/memory.max`, "utf8").trim() === "max") return fallback();
+    if (readFileSync(`${root}/memory.max`, "utf8").trim() === "max") return machine();
     const max = bytes(root, "memory.max");
     const current = bytes(root, "memory.current");
     const stat = readFileSync(`${root}/memory.stat`, "utf8").match(/^inactive_file (\d+)$/m);
     if (!stat) throw new Error(`${root}/memory.stat: no inactive_file`);
-    return Math.max(0, max - current + Number(stat[1]));
+    return Math.min(machine(), Math.max(0, max - current + Number(stat[1])));
   } catch {
     // No cgroup v2 here, or not all of its files: the machine's free memory is all there is to go by.
-    return fallback();
+    return machine();
   }
 }
 
-if (import.meta.main) console.log(Math.floor(freeMemory() / 2 ** 20));
+/** Each process by pid: its parent and the memory in bytes it holds now; none where `ps` cannot say. */
+function processes() {
+  const { stdout } = spawnSync("ps", ["-eo", "pid=,ppid=,rss="], { encoding: "utf8" });
+  const rows = (stdout ?? "").split("\n").map((line) => line.trim().split(/\s+/).map(Number));
+  return new Map(rows.filter((row) => row.length === 3).map(([pid, parent, kb]) => [pid, { parent, rss: kb * 1024 }]));
+}
+
+/**
+ * What the runs with `pids` may still take, in bytes, when each may take `need`: `need` less what the run and
+ * everything it started hold now (`all`), never less than nothing. A run whose pid is not known (0) or gone counts in
+ * full.
+ */
+export function stillToTake(need, pids, all = processes()) {
+  const held = new Map(pids.map((pid) => [pid, 0]));
+  for (const [pid, { rss }] of all) {
+    for (let at = pid; all.has(at); at = all.get(at).parent) {
+      if (!held.has(at)) continue;
+      held.set(at, held.get(at) + rss);
+      break;
+    }
+  }
+  return pids.reduce((sum, pid) => sum + Math.max(0, need - held.get(pid)), 0);
+}
+
+if (import.meta.main) {
+  const [need = "0", ...runs] = process.argv.slice(2);
+  const pids = runs.map((run) => Number(run.replace(/^pid:/, "")));
+  console.log(Math.floor((freeMemory() - stillToTake(Number(need) * 2 ** 20, pids)) / 2 ** 20));
+}
