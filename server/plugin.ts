@@ -120,6 +120,11 @@ export const SETUP_READ_MS = 20_000;
 const CA_WAIT_MS = 2_000;
 /** How often the check for sessions an earlier run left behind is tried again after it failed. */
 const LEFTOVER_RETRY_MS = 5 * 60_000;
+/**
+ * How long a credential change looks whether the files the settings name lead to the stored ones: a few calls on the
+ * disk, but it holds up every start, and files of the user's own may lie on a mount that never answers.
+ */
+export const CREDENTIALS_LOOK_MS = 3_000;
 
 export interface PluginDeps {
   /** Replaces the Infisical client, for tests. */
@@ -1219,11 +1224,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   /**
    * Revokes this host's sessions while the old credentials are still on disk: once the files are
    * replaced or gone, the old client could not log in again to revoke them. Then sets that client
-   * aside. Only when the settings use the stored files, by whatever path; other files do not change here.
+   * aside. Only when the settings use the stored files, by whatever path; other files do not change here. Where that
+   * can't be known in `CREDENTIALS_LOOK_MS` they may, so no session stays active unsaid.
    */
   async function setAsideOldCredentials(): Promise<{ unrevoked: number; setAside: boolean }> {
     const current = connection;
-    if (!current?.vault || !(await credentials.changes(current.settings))) return { unrevoked: 0, setAside: false };
+    if (!current?.vault) return { unrevoked: 0, setAside: false };
+    const changing = await stop.within(CREDENTIALS_LOOK_MS, credentials.changes(current.settings), { resolve: true });
+    if (!changing) return { unrevoked: 0, setAside: false };
     const r = await manager.revokeAll("the credentials changed", stop.timeoutSignal(10_000));
     if (r.revoked > 0) log(logLine`revoked ${outside(r.revoked)} session(s) before changing the credentials`);
     if (r.failed > 0)

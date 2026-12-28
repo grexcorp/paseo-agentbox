@@ -275,8 +275,10 @@ LoadCredential=agentbox-client-secret:/etc/paseo/agentbox-client-secret
 Then name `$CREDENTIALS_DIRECTORY/agentbox-client-id` and `$CREDENTIALS_DIRECTORY/agentbox-client-secret`
 as *Client ID file* and *Client secret file* under *More settings* of the form (once connected under *Settings*,
 *Credentials*). Each file holds only its value, as Infisical shows it. While these paths are set, the form asks for no client ID and secret; once connected, *Replace* in the same
-row stores new ones in their place, and your files stay in use until the settings name those. When the settings can't be
-written, the new pair is deleted again. One that a closed app or a restart left there stays: the *Credentials* row says it
+row stores new ones in their place, and your files stay in use until the settings name those. When the plugin can't tell
+at that moment whether your files lead to the stored ones (say, they are on a mount that stopped answering), it revokes
+the open sessions right away. When the settings can't be written, the new pair is deleted again. One that a closed app or
+a restart left there stays: the *Credentials* row says it
 isn't in use, and *Delete…* there removes it. Where the plugin can't know whether a pair is in use, as the settings can't
 be read or one of the two paths can't be followed (such as a folder the daemon user may not open), the pair stays, and the
 row neither calls it unused nor offers to delete it.

@@ -1,6 +1,7 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  copyFileSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -17,12 +18,13 @@ import { syncBuiltinESMExports } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { CredentialStore } from "../server/credential-store";
 import { DataFolder } from "../server/data-dir";
-import { createPlugin } from "../server/plugin";
+import { createPlugin, CREDENTIALS_LOOK_MS } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import type { Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle, until, boundChecked, mockClient, builtInEnv } from "./harness";
 import { workspace } from "./fake-host";
+import { manualClock, stopOnManualClock } from "./manual-clock";
 import { messageOf } from "../shared/one-line";
 import { tempDir } from "./temp-dir";
 
@@ -379,6 +381,64 @@ test("B278: a Store over a pair the settings name through a link revokes its ses
         assert.ok((await open())?.AGENT_VAULT_PROXY, "what is stored now is what a start uses");
         await stop();
       });
+});
+
+/** While `work` runs, every read below `folder` does what `instead` says, as on a mount whose server is gone. */
+async function withDeadMount(folder: string, instead: () => Promise<never>, work: () => Promise<void>): Promise<void> {
+  const calls = fsp as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const real = Object.fromEntries(
+    ["realpath", "stat", "lstat", "readlink", "open", "readFile"].map((call) => [call, calls[call]!]),
+  );
+  for (const [call, run] of Object.entries(real))
+    calls[call] = (...args) => (String(args[0]).startsWith(folder) ? instead() : run(...args));
+  syncBuiltinESMExports();
+  try {
+    await work();
+  } finally {
+    Object.assign(calls, real);
+    syncBuiltinESMExports();
+  }
+}
+
+test("B278: a Store beside own files on a mount that is gone ends, revokes the sessions as it can't know whether they change, and starts go on with the stored pair", async (t) => {
+  const estale = () => Promise.reject(Object.assign(new Error("ESTALE: stale file handle"), { code: "ESTALE" }));
+  for (const [what, instead, waits] of [
+    ["never answers", () => new Promise<never>(() => undefined), true],
+    ["answers with an error", estale, false],
+  ] as const)
+    await t.test(what, async () => {
+      mock.sessions = [];
+      const time = manualClock({ wall: Date.now() });
+      const { h, stop, open } = start({}, { time: time.clock });
+      const own = join(h.dir, "mount");
+      mkdirSync(own);
+      for (const name of ["client-id", "client-secret"]) copyFileSync(join(h.dir, name), join(own, name));
+      h.setSettings({ clientIdFile: join(own, "client-id"), clientSecretFile: join(own, "client-secret") });
+      assert.ok((await open())?.AGENT_VAULT_PROXY);
+      assert.equal(mock.activeSessions().length, 1);
+      await withDeadMount(own, instead, async () => {
+        const mark = time.mark();
+        const saving = h.rpc("agentbox.credentials.save", {
+          clientId: CLIENT_ID,
+          clientSecret: CLIENT_SECRET,
+          infisicalUrl: mock.url,
+          besideOwnFiles: true,
+        });
+        if (waits) {
+          await until(
+            () => time.setSince(mark).includes(CREDENTIALS_LOOK_MS),
+            "the look at the files has a time limit",
+          );
+          time.advance(CREDENTIALS_LOOK_MS);
+        }
+        const { unrevoked, clientIdFile, clientSecretFile } = await saving;
+        assert.equal(unrevoked, 0);
+        assert.deepEqual(mock.activeSessions(), [], "nothing stays active unsaid");
+        h.setSettings({ clientIdFile, clientSecretFile });
+        assert.ok((await open())?.AGENT_VAULT_PROXY, "a start uses the stored pair");
+      });
+      await stopOnManualClock(stop, time.advance);
+    });
 });
 
 test("B278: a Store beside a pair the settings name by hard links, which keep it, revokes nothing", async () => {
