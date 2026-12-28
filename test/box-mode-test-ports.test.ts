@@ -10,8 +10,7 @@ import { join } from "node:path";
 import { settlesWithin } from "./harness";
 import { heldPort } from "./switchboard/stage2";
 import { tempDir } from "./temp-dir";
-import { connect } from "./box-mode/daemon";
-import { firstDaemonPort, socketRelay, startOnDaemonPort } from "./box-mode/ports";
+import { connect, firstDaemonPort, socketRelay, startOnDaemonPort } from "./box-mode/ports";
 
 /** Puts a `podman` first on PATH whose `unshare` runs `script`, a line of sh, with the program and its arguments. */
 function standInPodman(t: TestContext, script: string): string {

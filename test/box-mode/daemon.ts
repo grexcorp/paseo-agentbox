@@ -17,7 +17,6 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
-import { createHostClient } from "@getpaseo/client/node";
 import { HOST_GUARD_FILE } from "../../server/own-starter";
 import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
 import { BOX_IMAGE } from "../../server/box-image";
@@ -31,7 +30,8 @@ import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "../mock-infisical";
 import { until } from "../harness";
 import { installDir } from "../install-dir";
 import { tempDir } from "../temp-dir";
-import { firstDaemonPort, freePortOf, socketRelay, startOnDaemonPort, type SocketRelay } from "./ports";
+import { connect, firstDaemonPort, freePortOf, socketRelay, startOnDaemonPort } from "./ports";
+import type { Client, SocketRelay } from "./ports";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /**
@@ -68,10 +68,8 @@ export const BOX_USER = "1000:1000";
 export const NS_UID_OF_BOX_USER = "1001";
 /** How long the host user's Podman service may take to open its socket. */
 const SOCKET_MS = 30_000;
-/** How long the daemon may take to start in the box, a fresh CI machine included. */
-const DAEMON_START_MS = 90_000;
 
-export type Client = ReturnType<typeof createHostClient>;
+export type { Client };
 
 export interface BoxDaemon {
   base: string;
@@ -672,47 +670,4 @@ function setListen(file: string, listen: string): void {
     config.daemon.listen = listen;
     fs.writeFileSync(file, JSON.stringify(config));`;
   sh("podman", ["unshare", process.execPath, "-e", code, file, listen]);
-}
-
-/**
- * The daemon answers only once its worker is ready (`/ws` says 503 until then): tries until it does, or the starter
- * ends, or `check` throws (a relay between them that ended).
- */
-export async function connect(
-  port: number,
-  daemon: ChildProcess,
-  output: () => string,
-  check?: () => void,
-): Promise<Client> {
-  let connected: Client | undefined;
-  let last: unknown;
-  const answers = until(
-    async () => {
-      check?.();
-      if (daemon.exitCode !== null) {
-        throw new Error(`the starter exited ${daemon.exitCode} before the daemon answered:\n${output()}`);
-      }
-      const attempt = createHostClient(`127.0.0.1:${port}`, {
-        clientId: "cid_boxmodetest",
-        clientType: "cli",
-        reconnect: { enabled: false },
-      });
-      try {
-        await attempt.connect();
-        connected = attempt;
-        return true;
-      } catch (error) {
-        last = error;
-        await attempt.close().catch(() => {});
-        return false;
-      }
-    },
-    "the daemon answers",
-    { timeoutMs: DAEMON_START_MS, everyMs: 500 },
-  );
-  await answers.catch((error: unknown) => {
-    throw new Error(`${String(error)}; last error: ${String(last)}\n${output()}`);
-  });
-  assert.ok(connected);
-  return connected;
 }

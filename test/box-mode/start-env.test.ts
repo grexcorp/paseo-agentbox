@@ -17,7 +17,8 @@ import { isServiceStart, startEnvFits, startEnvRow, type StartKind } from "../..
 import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
 import { until } from "../harness";
 import { tempDir } from "../temp-dir";
-import { BOX_MODE, connect, PASEO, sh, type Client } from "./daemon";
+import { BOX_MODE, PASEO, sh } from "./daemon";
+import { connect, type Client } from "./ports";
 
 /** The unpatched Paseo to measure, or none for the patched one, whose port scripts reach the hook in any version. */
 const UNPATCHED = process.env.START_ENV_PASEO;

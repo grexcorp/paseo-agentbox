@@ -1,14 +1,21 @@
-// The host ports of the box mode tests' daemons (docs/classes/free-port-race.md): a relay holds the port it bound
+// The host ports of the box mode tests' daemons and the connection to them (docs/classes/free-port-race.md): a relay holds the port it bound
 // itself, and a daemon whose port another process took starts again on another one. test/box-mode-test-ports.test.ts
 // covers them without Podman.
-import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { createServer } from "node:net";
+import { createHostClient } from "@getpaseo/client/node";
 import { MORE_PREVIEW_PORTS } from "../../shared/box-record";
 import { until } from "../harness";
 
 /** How long the relay may take to listen, `podman unshare` on a fresh CI machine included. */
 const RELAY_START_MS = 30_000;
+
+/** How long the daemon may take to start in the box, a fresh CI machine included. */
+const DAEMON_START_MS = 90_000;
+
+export type Client = ReturnType<typeof createHostClient>;
 
 /** The daemons' ports: below the previews' and below those Linux hands out itself (from 32768). */
 const DAEMON_PORTS = { first: 20_000, last: MORE_PREVIEW_PORTS.first - 1 };
@@ -102,4 +109,47 @@ export async function socketRelay(path: string): Promise<SocketRelay> {
     throw error;
   }
   return { port: port!, check, end };
+}
+
+/**
+ * The daemon answers only once its worker is ready (`/ws` says 503 until then): tries until it does, or the starter
+ * ends, or `check` throws (a relay between them that ended).
+ */
+export async function connect(
+  port: number,
+  daemon: ChildProcess,
+  output: () => string,
+  check?: () => void,
+): Promise<Client> {
+  let connected: Client | undefined;
+  let last: unknown;
+  const answers = until(
+    async () => {
+      check?.();
+      if (daemon.exitCode !== null) {
+        throw new Error(`the starter exited ${daemon.exitCode} before the daemon answered:\n${output()}`);
+      }
+      const attempt = createHostClient(`127.0.0.1:${port}`, {
+        clientId: "cid_boxmodetest",
+        clientType: "cli",
+        reconnect: { enabled: false },
+      });
+      try {
+        await attempt.connect();
+        connected = attempt;
+        return true;
+      } catch (error) {
+        last = error;
+        await attempt.close().catch(() => {});
+        return false;
+      }
+    },
+    "the daemon answers",
+    { timeoutMs: DAEMON_START_MS, everyMs: 500 },
+  );
+  await answers.catch((error: unknown) => {
+    throw new Error(`${String(error)}; last error: ${String(last)}\n${output()}`);
+  });
+  assert.ok(connected);
+  return connected;
 }
