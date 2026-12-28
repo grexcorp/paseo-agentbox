@@ -1,6 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, readlink, realpath, stat, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import {
@@ -261,6 +273,8 @@ export const ATTACHMENTS_FILE = "attachments.json";
 const OLD_HOME = "home";
 /** Where *Delete Box* with data puts `OLD_HOME` before it removes it (`removedHomes`). */
 const REMOVED_HOME = "home-removed";
+/** The Git identity of a new home while it is written: it gets its name once it is whole (`writeGitIdentity`). */
+const NEW_IDENTITY = ".gitconfig.agentbox-new";
 /** The note of *Delete Box* while Podman removes the container: a swap with nothing to undo, whose container goes. */
 const DELETING: BoxSwap = {
   there: true,
@@ -1362,7 +1376,8 @@ export class BuiltInBoxes {
     }
     // Owners change once: the home and the project folder each only while it is still the daemon user's (so a step
     // that failed before is made up for), never once the box's user has had it.
-    if (fresh) await this.writeGitIdentity(home);
+    // The identity also into the home of a creation cut off before it had one: empty, and no box ever ran on it.
+    if (fresh || (neverMade(own.record) && (await holdsNothing(home)))) await this.writeGitIdentity(home);
     // In box mode the daemon is the boxes' user: what it made is the box's already.
     const give: string[] = [];
     if (!this.boxMode && (await lstat(home)).uid === process.getuid?.()) give.push(home);
@@ -2644,10 +2659,15 @@ export class BuiltInBoxes {
     const name = await read("name");
     const email = await read("email");
     if (name === null && email === null) return;
-    // The home was made just now, by the plugin, and is still the daemon user's: no one else can have put a link here.
-    await writeFile(join(home, ".gitconfig"), gitConfig(name, email), { mode: 0o644, flag: "wx" }).catch(() =>
-      log(logLine`box new: the box's Git identity could not be written`),
-    );
+    // No box ran on the home yet, which is still the daemon user's: no one else can have put a link here.
+    const beside = join(home, NEW_IDENTITY);
+    try {
+      await rm(beside, { force: true });
+      await writeFile(beside, gitConfig(name, email), { mode: 0o644, flag: "wx" });
+      await rename(beside, join(home, ".gitconfig"));
+    } catch {
+      log(logLine`box new: the box's Git identity could not be written`);
+    }
   }
 
   /**
@@ -2918,6 +2938,14 @@ function meets(folder: string, others: readonly string[]): boolean {
 /** Whether `folder` lies inside `outer`. */
 export function inside(folder: string, outer: string): boolean {
   return folder.startsWith(`${outer}/`);
+}
+
+/** Whether the home `home` holds nothing but what a cut left of its Git identity; not when it cannot be read. */
+async function holdsNothing(home: string): Promise<boolean> {
+  return readdir(home).then(
+    (names) => names.every((name) => name === NEW_IDENTITY),
+    () => false,
+  );
 }
 
 async function exists(path: string): Promise<boolean> {

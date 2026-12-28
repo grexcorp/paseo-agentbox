@@ -703,7 +703,8 @@ box's own from its record `boxes/<name>/box.json`, one of `PREVIEW_PORTS` or, fr
 else the lowest of `PREVIEW_PORTS` whose place in its range, its slot, no record's port has in its own range; a record whose port lies
 outside both ranges counts as none; a box that ran once keeps its port also while another program holds it), the home
 `boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
-escaped, into the new home's `.gitconfig`; a missing one gets no entry and a log line), exactly
+escaped, into the new home's `.gitconfig`, written beside it and renamed; a missing one gets no entry and a log line; a home an earlier
+creation left before its identity was in it, empty and of a box that never ran, gets it now, any other keeps what it has), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
 user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
 --label=paseo-agentbox.run=<UUID> --label=paseo-agentbox.preview-port=<port>` (the UUID the creation's own, B27; when an
@@ -875,6 +876,8 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   folder for a worktree's link" (`test/built-in-boxes.test.ts`)
 - "B29: the plugin's data folder and host id lie in Paseo's home as Paseo resolves it: PASEO_HOME with ~ or empty"
   (`test/paseo-worktrees.test.ts`)
+- "B29 box mode: Create Box of a box that ran puts no Git identity into a home its user emptied" (also outside box mode)
+  (`test/box-cut-off.test.ts`)
 - "B29: Delete Box without data removes only the container; Create Box again keeps the home and the port"
   (`test/built-in-boxes.test.ts`)
 - "B29: Create Box for another project of the same folder name never takes the home a deleted box kept: it fails as
