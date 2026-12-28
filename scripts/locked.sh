@@ -5,10 +5,10 @@
 # still take) holds one more. The others wait in line, first come, first served, and say so. `--alone` is for a run
 # that takes the machine for itself (many test files at once): it waits until no other run is under way, and none
 # starts beside it. A run that takes longer than its time limit (AGENTBOX_LOCK_SECONDS, 20 minutes unless set, 90
-# with `--alone`; the wait does not count) is ended with every process below it, and exits 124; only a program that
-# cut itself loose before (its parent ended) is not found. A signal to this script ends the run the same way. A
-# command run under the lock that starts locked.sh again (an npm script that locks too) runs at once: it already holds
-# its slot. Usage: scripts/locked.sh [--alone] <command> [args...]
+# with `--alone`; the wait does not count) is ended with everything it started, and exits 124; only a program whose
+# parent has ended and that does not carry the run's environment is not found. A signal to this script ends the run
+# the same way. A command run under the lock that starts locked.sh again (an npm script that locks too) runs at once:
+# it already holds its slot. Usage: scripts/locked.sh [--alone] <command> [args...]
 set -euo pipefail
 SLOTS=4
 how=shared
@@ -99,9 +99,13 @@ while :; do
   pause 2
 done
 
-# The pids $@ that still run and every process below them (a zombie runs no more).
-running_below() {
-  ps -eo pid=,ppid=,stat= | awk -v roots="$*" '
+# The pids of the run $1 that still run (a zombie runs no more): those named after it, those whose environment carries
+# its mark, and every process below them.
+running_of() {
+  local mark="AGENTBOX_LOCK_RUN=$1" marked
+  shift
+  marked=$(grep -lsxzF -- "$mark" /proc/[0-9]*/environ | tr -cd '0-9\n' | tr '\n' ' ')
+  ps -eo pid=,ppid=,stat= | awk -v roots="$* $marked" '
     $3 !~ /^Z/ { parent[$1] = $2 }
     END {
       n = split(roots, root, " ")
@@ -113,50 +117,64 @@ running_below() {
       for (pid in found) print pid
     }'
 }
-# Ends the pid $1 and every process below it, also one in a group of its own: SIGTERM first, SIGKILL 5 s later.
-end_all_below() {
+# Ends everything of the run $1 with the command's pid $2: SIGTERM first, SIGKILL 5 s later.
+end_run() {
   local pids asked=" " pid stop=$((SECONDS + 5))
-  pids=$(running_below "$1")
+  # A second signal, to the whole group too, must not end this before it is done.
+  trap '' TERM HUP
+  pids=$(running_of "$1" "$2")
   while [ -n "$pids" ]; do
     for pid in $pids; do
       if [ "$SECONDS" -ge "$stop" ]; then
-        kill -KILL "$pid" 2>/dev/null || true
+        kill -KILL "$pid" 2>/dev/null
       elif [[ "$asked" != *" $pid "* ]]; then
         asked+="$pid "
-        kill -TERM "$pid" 2>/dev/null || true
+        kill -TERM "$pid" 2>/dev/null
       fi
     done
     pause 0.2
     # shellcheck disable=SC2086 # one argument per pid
-    pids=$(running_below $pids)
+    pids=$(running_of "$1" $pids)
   done
 }
 # Runs the command within its limit. Runs beside this script and holds the slots, so they stay taken for as long as
 # the run goes on, also when this script is killed.
 supervise() {
-  local command timer stopped="" code=0
-  trap 'stopped=1' TERM HUP
-  # `env` undoes that bash ignores SIGINT and SIGQUIT for what it starts in the background.
-  (exec_without_lock env --default-signal=INT,QUIT AGENTBOX_LOCK_HELD="$how" "$@") <&0 &
+  local command="" timer="" stopped="" code=0 mark="$BASHPID-$RANDOM$RANDOM" started=$SECONDS left
+  set +e
+  # A signal ends the timer, so `wait` ends however the two fall together. SIGINT (Ctrl-C) reaches the whole group:
+  # the script passes it on as SIGTERM.
+  trap 'stopped=1; [ -z "$timer" ] || kill "$timer" 2>/dev/null' TERM HUP
+  trap '' INT
+  # `env` gives the command SIGINT and SIGQUIT back, which this shell ignores.
+  (exec_without_lock env --default-signal=INT,QUIT AGENTBOX_LOCK_HELD="$how" AGENTBOX_LOCK_RUN="$mark" "$@") <&0 &
   command=$!
-  (exec_without_lock sleep "$limit") &
-  timer=$!
-  wait -n "$command" "$timer" || code=$?
-  if kill -0 "$command" 2>/dev/null; then
-    end_all_below "$command"
-    if [ -n "$stopped" ]; then
-      code=143
-    else
+  while kill -0 "$command" 2>/dev/null && [ -z "$stopped" ]; do
+    left=$((limit - (SECONDS - started)))
+    if [ "$left" -le 0 ]; then
+      end_run "$mark" "$command"
       echo "locked.sh: ended after its time limit of $limit s (AGENTBOX_LOCK_SECONDS sets another): $*" >&2
-      code=124
+      exit 124
     fi
+    (exec_without_lock sleep "$left") &
+    timer=$!
+    [ -z "$stopped" ] || kill "$timer" 2>/dev/null
+    wait -n "$command" "$timer"
+    kill "$timer" 2>/dev/null
+  done
+  if [ -n "$stopped" ]; then
+    end_run "$mark" "$command"
+    exit 143
   fi
-  kill "$timer" 2>/dev/null || true
-  exit "$code"
+  wait "$command"
+  exit $?
 }
+stopped=""
+run=""
+trap 'stopped=1; [ -z "$run" ] || kill -TERM "$run" 2>/dev/null || true' TERM INT HUP
 supervise "$@" <&0 3>&- &
 run=$!
-trap 'kill -TERM "$run" 2>/dev/null || true' TERM INT HUP
+[ -z "$stopped" ] || kill -TERM "$run" 2>/dev/null || true
 for i in "${mine[@]}"; do echo "$run" >"${slot_files[i]}"; done
 eval "exec $DOOR>&-"
 for i in "${mine[@]}"; do close_slot "$i"; done

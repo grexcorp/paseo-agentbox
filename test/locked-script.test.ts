@@ -1,7 +1,7 @@
 // scripts/locked.sh, the lock every session's heavy commands go through (CONTRIBUTING.md, the paragraph after the
 // commands): run in a repository of its own, with a stand-in for scripts/free-memory.mjs that prints what the test
 // wrote, so the real lock and the machine's memory play no part.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,6 +27,17 @@ interface Run {
   code: () => number | null;
 }
 
+/** The runs started, each the head of a process group of its own; what a red test left of them ends with the file. */
+const groups: number[] = [];
+after(() => {
+  for (const pid of groups)
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      // Ended, as it should.
+    }
+});
+
 /** A repository with scripts/locked.sh in it and `free` MB of memory by its stand-in. */
 function repository(free = 100_000) {
   const root = tempDir("locked-script-");
@@ -44,7 +55,13 @@ function repository(free = 100_000) {
   assert.equal(spawnSync("git", ["init", "-q", root], { env: environment() }).status, 0);
 
   const start = (args: string[], env: Record<string, string> = {}): Run => {
-    const child = spawn(script, args, { cwd: root, env: environment(env), stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn(script, args, {
+      cwd: root,
+      env: environment(env),
+      stdio: ["ignore", "ignore", "pipe"],
+      detached: true,
+    });
+    groups.push(child.pid!);
     let text = "";
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => (text += chunk));
     return { child, stderr: () => text, code: () => child.exitCode };
@@ -187,8 +204,50 @@ test("the command gets none of the lock's descriptors, and a signal it does not 
   const listed = repo.run(["--alone", "bash", "-c", "ls -l /proc/$$/fd"]);
   assert.equal(listed.status, 0);
   assert.doesNotMatch(listed.stdout, /\.lock/);
-  // Bash ignores SIGINT for what it starts in the background; a test under the lock must see it as without the lock.
+  // The lock's own part ignores SIGINT, which what it starts would inherit; a test under the lock must see it as without the lock.
   assert.equal(repo.run(["bash", "-c", "kill -INT $$; echo ignored"]).stdout, "");
+});
+
+test("a signal to the whole group, also a second one, ends every program of the run, also one that ignores it", async () => {
+  // Ctrl-C reaches the group once; a caller's `timeout` or an impatient one sends SIGTERM, perhaps twice.
+  for (const signals of [["SIGINT"], ["SIGTERM"], ["SIGTERM", "SIGTERM", "SIGINT"]] as const) {
+    const repo = repository();
+    const command =
+      '(trap "" TERM INT; exec sleep 600) & echo $! >"$0/child"; ' +
+      'trap "" INT; echo $$ >"$0/new"; mv "$0/new" "$0/under-way"; while :; do sleep 0.1; done';
+    const run = repo.start(["bash", "-c", command, repo.path(".")]);
+    await repo.started("under-way");
+    const pids = ["child", "under-way"].map((name) => Number(readFileSync(repo.path(name), "utf8")));
+    for (const signal of signals) {
+      process.kill(-run.child.pid!, signal);
+      await until(() => !alive(pids[1]!), "the command itself is gone");
+    }
+    // Nobody else gets in before the last program of the run is gone.
+    assert.equal(repo.run(["--alone", "true"]).status, 0);
+    assert.deepEqual(
+      pids.map((pid) => alive(pid)),
+      [false, false],
+      signals.join(),
+    );
+    await repo.ended(run);
+    assert.notEqual(run.code(), 0);
+  }
+});
+
+test("a signal right after the run began is not lost", async () => {
+  const repo = repository();
+  // This `env` names its supervisor before the command begins, so the signal falls between the supervisor's first steps.
+  mkdirSync(repo.path("bin"));
+  writeFileSync(
+    repo.path("bin/env"),
+    `#!/bin/bash\necho $PPID >"${repo.path("supervisor")}.new"\nmv "${repo.path("supervisor")}.new" "${repo.path("supervisor")}"\nexec /usr/bin/env "$@"\n`,
+    { mode: 0o755 },
+  );
+  const run = repo.start(["sleep", "600"], { PATH: `${repo.path("bin")}:${process.env.PATH}` });
+  await repo.started("supervisor");
+  process.kill(Number(readFileSync(repo.path("supervisor"), "utf8")), "SIGTERM");
+  await repo.ended(run);
+  assert.equal(run.code(), 143);
 });
 
 test("a signal to the lock ends the run; when the lock itself is killed, the run keeps its slot until it ends", async () => {
