@@ -358,14 +358,29 @@ export function gatewayEdit(
   );
 }
 
+const MOVED_STAYS = "What was moved off it at a limit stays on the account it is on.";
+
 /**
  * What Remove asks for the account `name`: who loses it and what they get then, as the settings give it once it is gone
  * (`removeAccount`, `accountOrder`): its projects the active account, or none while none is active. Projects with
- * another account of their own keep it, also when the active one goes, which stands under the two sentences (L27).
+ * another account of their own keep it, also when the active one goes, and so do those that were moved off this one at a
+ * limit (`places` of the status, C11), which stands under the two sentences (L27).
  */
-export function removeAccountDialog(settings: ClaudeSettings, name: string): RemoveDialog {
+export function removeAccountDialog(
+  settings: ClaudeSettings,
+  name: string,
+  status: Pick<ClaudeStatus, "places"> | null = null,
+): RemoveDialog {
   const after = removeAccount(settings, name);
-  const theirIds = Object.keys(settings.projectAccounts).filter((id) => settings.projectAccounts[id] === name);
+  const [homeOf, homeAfter] = [projectHomes(settings, status), projectHomes(after, status)];
+  /** Whether it starts with this account, was moved off it at a limit and stays where it is. */
+  const stays = (id: string | null) => {
+    const { moved, order } = homeOf(id);
+    return moved !== null && order.first === name && homeAfter(id).account === moved.account;
+  };
+  const theirIds = Object.keys(settings.projectAccounts).filter(
+    (id) => settings.projectAccounts[id] === name && !stays(id),
+  );
   /** Those with an order of their own, which its next account then leads. */
   const led = theirIds.filter((id) => Object.hasOwn(after.projectAccounts, id)).length;
   const projects = theirIds.length - led;
@@ -398,7 +413,11 @@ export function removeAccountDialog(settings: ClaudeSettings, name: string): Rem
     open: "Remove Account…",
     title: `Remove ${quoted(accountLabel(settings, name))}?`,
     text: [...(then === null ? [] : [then]), "Running agents keep it until they are opened again."],
-    items: [...(ownNext === null ? [] : [ownNext]), ...(settings.activeAccount === name && keep > 0 ? [kept] : [])],
+    items: [
+      ...(ownNext === null ? [] : [ownNext]),
+      ...(settings.activeAccount === name && keep > 0 ? [kept] : []),
+      ...((status?.places ?? []).some(({ projectId }) => stays(projectId)) ? [MOVED_STAYS] : []),
+    ],
     confirm: "Remove Account",
     working: "Removing…",
   };

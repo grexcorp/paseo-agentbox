@@ -800,6 +800,37 @@ test("Remove asks first and says who loses the account: its projects go back to 
   assert.deepEqual(stays({ p1: "work" }), []);
 });
 
+test("Remove says that a project moved at a limit stays on its account, and counts it among those that lose theirs no more", () => {
+  const accounts = ["work", "private", "studio"].map((name) => ({ ...settings().accounts[0]!, name, label: "" }));
+  const base = settings({ accounts, activeAccount: "work" });
+  const place = (projectId: string | null, order: string[], fixed: boolean) => ({
+    ...{ projectId, account: "private", from: order[0]!, at: NOW, order, own: false, fixed },
+  });
+  const STAYS = "What was moved off it at a limit stays on the account it is on.";
+  const of = (patch: Partial<ClaudeSettings>, name: string, places: ReturnType<typeof place>[]) => {
+    const { text, items } = removeAccountDialog({ ...base, ...patch }, name, { places });
+    return [text.slice(0, -1), items];
+  };
+  const NONE = "New agents get no account from the plugin until you choose another one";
+  // The active one, with no order set: a project that follows it, and the agents without a project.
+  assert.deepEqual(of({}, "work", [place("p", ["work"], false)]), [[`${NONE}.`], [STAYS]]);
+  assert.deepEqual(of({}, "work", [place(null, ["work"], false)]), [[`${NONE}.`], [STAYS]]);
+  // A project's own.
+  const own = { projectAccounts: { p: "studio", q: "studio" } };
+  const moved = [place("p", ["studio"], true)];
+  assert.deepEqual(of(own, "studio", moved), [["1 project goes back to the active account, work."], [STAYS]]);
+  assert.deepEqual(of({ projectAccounts: { p: "studio" } }, "studio", moved), [[], [STAYS]]);
+  // The next in the order.
+  const order = { accountOrder: ["studio", "private"] };
+  const all = [place("p", ["work", "studio", "private"], false)];
+  assert.deepEqual(of(order, "work", all), [["New agents then get studio, the next in the order."], [STAYS]]);
+  // Nothing of it where the move ends: with the account it is on, or when it is over already.
+  assert.deepEqual(of({}, "private", [place("p", ["work"], false)]), [[], []]);
+  assert.deepEqual(of({}, "work", [place("p", ["studio"], false)]), [[`${NONE}.`], []]);
+  // Nor of a project whose move has nothing to do with the account.
+  assert.deepEqual(of({}, "studio", [place("p", ["work"], false)]), [[], []]);
+});
+
 test("a switch line names the agent's project and the accounts, and says when the agent could not be told to go on", () => {
   const event = {
     at: NOW,

@@ -169,8 +169,9 @@ one whose token ends within 7 days. The account you put first, for all or for a 
   agents get the new account from their next open on, also after a restart and also once the first account has room
   again. It moves on only when the new account is full too. Its row under *Projects* says where it is and since when, and
   *Back to …* sends it back. Choosing another first account, changing the project's own order, taking the account it is
-  on out of the order or no longer letting that one be chosen automatically ends the move too; taking another account off
-  the list does not. Agents without a project share one place. Agents that stop together move their
+  on out of the order or no longer letting that one be chosen automatically ends the move too. Taking another account off
+  the list does not, also where it was the active one and none is active then: the project stays on the account that still
+  works until you choose another one. Agents without a project share one place. Agents that stop together move their
   project once.
 - **Only a model at its limit:** when the account has room and only the agent's model is at its own limit there, that
   agent alone is moved, and keeps the new account until it is closed or that one is full too.

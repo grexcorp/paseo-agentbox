@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { accountRows, projectRows, removeAccountDialog } from "../client/claude-view";
 import { movedBy, orderDialog, orderItems, orderLine, orderRow, projectHomes, projectsOn } from "../client/order-view";
 import type { ClaudeStatus } from "../shared/claude-rpc";
-import { claudeSettingsSchema, MAX_ORDER, setAccountOrder, type ClaudeSettings } from "../shared/claude-settings";
+import {
+  claudeSettingsSchema,
+  MAX_ORDER,
+  removeAccount,
+  setAccountOrder,
+  type ClaudeSettings,
+} from "../shared/claude-settings";
 
 /* What the screens say of the order of the Claude accounts, and of a project that was moved at a limit. */
 
@@ -145,6 +151,14 @@ test("a project moved at a limit has a row of its own with the way back, as long
   const long = settings({}, ["averylongaccount", "studio", "private"]);
   const row = projectRows(long, status([{ ...moved("p"), order: ["averylongaccount"] }]), [{ id: "p" }], NOW).own[0];
   assert.equal(row?.back, "Go Back");
+});
+
+test("a project that stays on its account while none is active says so in its row, without a way back to none", () => {
+  const s = removeAccount(settings(), "work");
+  assert.equal(s.activeAccount, "");
+  const [row] = projectRows(s, status([moved("p")]), [{ id: "p" }], NOW).own;
+  assert.match((row!.line as { text: string }).text, /^On Studio since .+, as work was full$/);
+  assert.equal(row!.back, null);
 });
 
 test("a project with an order of its own says it in its row", () => {

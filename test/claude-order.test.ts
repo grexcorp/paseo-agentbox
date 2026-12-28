@@ -388,6 +388,27 @@ test("C11: with no order set, a project's move outlives its own account taken of
   assert.equal(home(removeAccount(s, "b")), "a", "the account it is on taken off the list");
 });
 
+test("C11: with no order set, a project's move outlives the account for all taken off the list, until another is chosen, as with an order", () => {
+  for (const s of [settings("axb"), settings("axb", { accountOrder: ["x", "b"] })]) {
+    const order = accountOrder(s, "p").names ?? ["a"];
+    let place: Place | null = { account: "b", from: "a", at: NOW, order, own: false, fixed: false };
+    const home = (s: ClaudeSettings) => {
+      const under: MadeUnder | null = place && carriedOver(place, accountOrder(s, "p"), s.accounts);
+      place = place && under && { ...place, ...under };
+      return homeAccount(standing(s, "p", { place }), s.accounts);
+    };
+    const without = removeAccount(s, "a");
+    assert.equal(home(without), "b");
+    assert.equal(homeAccount(standing(without, "q"), without.accounts), s.accountOrder ? "x" : null, "not moved: as said");
+    assert.equal(home(useAccount(without, s.accountOrder ? "b" : "x")), s.accountOrder ? "b" : "x", "a choice ends it");
+  }
+  // Its own account taken off the list while none is active for all.
+  const none = settings("ab", { activeAccount: "", projectAccounts: { p: "a" } });
+  const place: Place = { account: "b", from: "a", at: NOW, order: ["a"], own: false, fixed: true };
+  const without = removeAccount(none, "a");
+  assert.equal(homeAccount(standing(without, "p", { place }), without.accounts), "b");
+});
+
 test("an order goes with the last account beside the active one, so accounts added later are used", () => {
   let s = removeAccount(settings("ab", { accountOrder: ["b"] }), "b");
   assert.deepEqual([s.activeAccount, s.accountOrder], ["a", undefined]);

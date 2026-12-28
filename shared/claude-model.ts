@@ -627,12 +627,15 @@ export function carriedOver(
   return stands(move, order, accounts) ? madeUnder(order) : null;
 }
 
-/** The account a project's agents get now: the one it was moved to while that stands, else its order's first. */
+/**
+ * The account a project's agents get now: the one it was moved to while that stands, also while no account is active, else
+ * its order's first.
+ */
 export function homeAccount(
   { order, place }: Pick<Standing, "order" | "place">,
   accounts: readonly ClaudeAccount[],
 ): string | null {
-  return place !== null && order.first !== null && stands(place, order, accounts) ? place.account : order.first;
+  return place !== null && stands(place, order, accounts) ? place.account : order.first;
 }
 
 /** A move off an account at its limit, or off one that is refused (`failed`). */

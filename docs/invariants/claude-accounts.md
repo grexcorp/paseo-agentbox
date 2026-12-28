@@ -354,10 +354,12 @@ Agents of a project that stop at once move it once: the later ones go to the acc
 A move ends when the first account or the project's own order is changed, when its account is no longer in the order that
 holds, off the list or no longer one that may be chosen by itself, as the project goes back to the account for all, and by the button that sends the project back
 (`stands`); a change taken back later brings no move back, neither a project's nor an agent's own. An account
-only taken off the list ends no other move, also where it was the project's own and no order is set, so that its project
-follows the account for all from then on: at each change a move that stands is kept as made under the order that holds
-then (`carriedOver`). A project sent back takes along its agents that were moved alone, and one that
-waits goes on at once when its account has room.
+only taken off the list ends no other move, also where no order is set and it was the project's own, so that its project
+follows the account for all from then on, or the active one, so that none is active: the account the project is on still
+works, and taking away one it no longer uses is no choice of another (so it is with an order too). The next account made
+active ends the move. At each change a move that stands is kept as made under the order that holds then (`carriedOver`).
+What Remove asks says that such a project stays (`removeAccountDialog`). A project sent back takes along its agents that
+were moved alone, and one that waits goes on at once when its account has room.
 When only the agent's model is at its limit there, the agent alone moves (`Override`), so two agents with different
 models never push their project back and forth; that move ends as a project's does, and with the agent's close or archive,
 also one that comes after a restart before the plugin has read its files (the move is taken off once that read is over,
@@ -394,7 +396,9 @@ names the account it leaves, not the project's.
 - "C11: after a restart, a close that comes while the plugin still reads its files ends the move the files hold"
 - "C11: a project's move outlives an account taken off the list, also the first one, and ends as the project goes back to
   the account for all", "C11: with no order set, a project's move outlives its own account taken off the list, and ends
-  with a choice made since" (`test/claude-order.test.ts`)
+  with a choice made since", "C11: with no order set, a project's move outlives the account for all taken off the list,
+  until another is chosen, as with an order" (`test/claude-order.test.ts`), "Remove says that a project moved at a limit
+  stays on its account, and counts it among those that lose theirs no more" (`test/claude.view.test.ts`)
 - "C11: an agent's own move that a change of the settings ended does not come back with that change taken back", "C11: a
   project sent back takes along an agent that was moved alone before, also after a restart"
 - "with switching off, an agent still on the account its project left is told to open again, not to choose an account"
