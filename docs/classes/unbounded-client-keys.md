@@ -31,6 +31,8 @@ one module (`shared/outside-text.ts`), checked by a source check of every regex 
 lists looked up through a map made once; [more-than-linear-work.md](more-than-linear-work.md) says how, and what is still open.
 The messages' serial queue (`createSerialQueue` in `server/switchboard/serial.ts`), keyed by agent and by project,
 drops a key once its work is done, also after a failure.
+The paired hosts and their offers, which a connected app names, are at most `MAX_HOSTS`, checked where one is added and
+when the file is read (`server/switchboard/host-keys.ts`).
 
 **Covered by:**
 
@@ -43,3 +45,4 @@ drops a key once its work is done, also after a failure.
   is left" and the two examples beside it (`test/sb-serial.test.ts`)
 - the lint rule `invariant/sb2-r1-caps` ([lint-rules/sb2-r1-caps.mjs](../../lint-rules/sb2-r1-caps.mjs)), run by
   `npm run lint`
+- SH3 (`test/sb-host-keys.test.ts`)

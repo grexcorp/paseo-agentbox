@@ -15,10 +15,8 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { randomInt, randomUUID } from "node:crypto";
-import { createServer } from "node:net";
+import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
-import { createHostClient } from "@getpaseo/client/node";
 import { HOST_GUARD_FILE } from "../../server/own-starter";
 import { BOX_MODE_PROVIDERS, PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
 import { BOX_IMAGE } from "../../server/box-image";
@@ -32,6 +30,8 @@ import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "../mock-infisical";
 import { until } from "../harness";
 import { installDir } from "../install-dir";
 import { tempDir } from "../temp-dir";
+import { connect, firstDaemonPort, freePortOf, giveServerId, socketRelay, startOnDaemonPort } from "./ports";
+import type { Client, SocketRelay } from "./ports";
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /**
@@ -68,10 +68,8 @@ export const BOX_USER = "1000:1000";
 export const NS_UID_OF_BOX_USER = "1001";
 /** How long the host user's Podman service may take to open its socket. */
 const SOCKET_MS = 30_000;
-/** How long the daemon may take to start in the box, a fresh CI machine included. */
-const DAEMON_START_MS = 90_000;
 
-export type Client = ReturnType<typeof createHostClient>;
+export type { Client };
 
 export interface BoxDaemon {
   base: string;
@@ -84,7 +82,10 @@ export interface BoxDaemon {
   home: string;
   /** The Podman socket the starter was given. */
   socket: string;
-  /** The port of the daemon's `daemon.listen`, or with `Setup.listenOnSocket` of the relay to it. */
+  /**
+   * The port of the daemon's `daemon.listen`, or with `Setup.listenOnSocket` of the relay to it. `restart` moves it when
+   * another process took it meanwhile.
+   */
   port: number;
   /** The box's container name. */
   box: string;
@@ -201,23 +202,6 @@ exec '${podman}' unshare /usr/bin/env -u XDG_CONFIG_HOME HOME='${hostHome}' "$@"
   return folder;
 }
 
-/**
- * Relays 127.0.0.1:`port` to the daemon's Unix socket `path`, which only the box's uid may use: run as root of the
- * user's namespace. A connection ends at once while the daemon does not listen yet. Ends with its stdin.
- */
-function socketRelay(port: number, path: string): ChildProcess {
-  const code = `const net = require("node:net");
-    process.stdin.on("end", () => process.exit(0)).resume();
-    net.createServer((client) => {
-      const daemon = net.connect(process.argv[2]);
-      for (const [from, to] of [[client, daemon], [daemon, client]])
-        from.on("error", () => to.destroy()).on("close", () => to.destroy()).pipe(to);
-    }).listen(Number(process.argv[1]), "127.0.0.1");`;
-  return spawn("podman", ["unshare", process.execPath, "-e", code, String(port), path], {
-    stdio: ["pipe", "ignore", "inherit"],
-  });
-}
-
 /** Runs `paseo` as the host user through box-mode/paseo-cli.sh against `daemon`, as a user's terminal would. */
 export function hostPaseo(
   daemon: BoxDaemon,
@@ -237,24 +221,8 @@ export function hostPaseo(
   return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
-/**
- * A preview port of the plugin's range for a test's box that nothing on the host listens on now: tried from a random
- * start, so test files running side by side do not pick the same one (a port from the pid collided across files).
- */
-export async function testPreviewPort(): Promise<number> {
-  const size = PREVIEW_PORTS.last - PREVIEW_PORTS.first + 1;
-  const start = randomInt(size);
-  for (let i = 0; i < size; i++) {
-    const port = PREVIEW_PORTS.first + ((start + i) % size);
-    const free = await new Promise<boolean>((done) => {
-      const server = createServer();
-      server.once("error", () => done(false));
-      server.listen(port, "127.0.0.1", () => server.close(() => done(true)));
-    });
-    if (free) return port;
-  }
-  throw new Error("no free preview port");
-}
+/** A preview port of the plugin's range for a test's box that nothing on the host listens on now (`freePortOf`). */
+export const testPreviewPort = (): Promise<number> => freePortOf(PREVIEW_PORTS);
 
 /**
  * Makes a built-in box as `BuiltInBoxes` does in box mode: its project and home folders the box user's, the seccomp
@@ -465,16 +433,17 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   if (setup.boxHome !== undefined) mkdirSync(join(boxHomes, setup.boxHome));
   const socket = moved?.socket ?? join(base, "podman.sock");
   const layout: Layout = { base, projects, project, worktrees, outside, boxHomes, home, socket };
-  const port = 20_000 + Math.floor(Math.random() * 20_000);
   const daemonSocket = setup.listenOnSocket ? join(home, "d.sock") : undefined;
-  const listen = daemonSocket === undefined ? `${setup.listenHost ?? "127.0.0.1"}:${port}` : `unix://${daemonSocket}`;
+  let port = daemonSocket === undefined ? await firstDaemonPort() : 0; // 0 until the relay listens
+  const listen = (): string =>
+    daemonSocket === undefined ? `${setup.listenHost ?? "127.0.0.1"}:${port}` : `unix://${daemonSocket}`;
   const more = (typeof setup.config === "function" ? setup.config(layout) : setup.config) ?? {};
   const agents = (more.agents ?? {}) as { providers?: Record<string, unknown> };
   writeFileSync(
     join(home, "config.json"),
     JSON.stringify({
       version: 1,
-      daemon: { listen, relay: { enabled: false } },
+      daemon: { listen: listen(), relay: { enabled: false } },
       features: { dictation: { enabled: false }, voiceMode: { enabled: false } },
       worktrees: { root: worktrees },
       ...more,
@@ -494,6 +463,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
       },
     }),
   );
+  const serverId = giveServerId(home);
   writeFileSync(join(outside, "host-secret.txt"), "outside\n");
   setup.files?.(layout);
   sh("podman", [
@@ -549,10 +519,10 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   let output = "";
   let daemon: ChildProcess | undefined;
   let client: Client | undefined;
-  let relay: ChildProcess | undefined;
+  let relay: SocketRelay | undefined;
   const stop = async () => {
     await client?.close().catch(() => {});
-    relay?.stdin?.end();
+    relay?.end();
     daemon?.kill("SIGTERM");
     service?.kill("SIGTERM");
     spawnSync("podman", ["rm", "-f", "-t", "0", box]);
@@ -586,6 +556,28 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     started.stderr?.on("data", (chunk: Buffer) => (output += chunk.toString()));
     return started;
   };
+  const connected = async (): Promise<Client> => {
+    assert.ok(daemon);
+    return (client = await connect(port, daemon, () => output, serverId, relay?.check));
+  };
+  /** Starts the daemon and connects; a daemon on TCP whose port another process took moves to another one. */
+  const start = (): Promise<Client> => {
+    let from = output.length;
+    return startOnDaemonPort(
+      port,
+      (now) => {
+        if (now !== port) {
+          port = now;
+          setListen(join(home, "config.json"), listen());
+          output = output.slice(0, from); // no test reads the start that found its port taken
+        }
+        from = output.length;
+        daemon = launch();
+        return connected();
+      },
+      () => output.slice(from),
+    );
+  };
   try {
     setup.box?.(inBox, layout);
     await until(
@@ -597,9 +589,11 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
       "the Podman service's socket",
       { timeoutMs: SOCKET_MS, everyMs: 100 },
     );
-    daemon = launch();
-    if (daemonSocket !== undefined) relay = socketRelay(port, daemonSocket);
-    client = await connect(port, daemon, () => output);
+    if (daemonSocket !== undefined) {
+      relay = await socketRelay(daemonSocket);
+      port = relay.port;
+    }
+    client = await start();
   } catch (error) {
     await stop();
     throw error;
@@ -619,9 +613,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
     client,
     reconnect: async () => {
       await started.client.close().catch(() => {});
-      assert.ok(daemon);
-      started.client = client = await connect(port, daemon, () => output);
-      return started.client;
+      return (started.client = await connected());
     },
     restart: async () => {
       await started.client.close().catch(() => {});
@@ -634,8 +626,8 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
         "the daemon ends",
         { timeoutMs: 60_000, everyMs: 200 },
       );
-      daemon = launch();
-      started.client = client = await connect(port, daemon, () => output);
+      started.client = await start();
+      started.port = port;
       return started.client;
     },
     output: () => output,
@@ -672,36 +664,11 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   return started;
 }
 
-/** The daemon answers only once its worker is ready (`/ws` says 503 until then): tries until it does, or the starter ends. */
-export async function connect(port: number, daemon: ChildProcess, output: () => string): Promise<Client> {
-  let connected: Client | undefined;
-  let last: unknown;
-  const answers = until(
-    async () => {
-      if (daemon.exitCode !== null) {
-        throw new Error(`the starter exited ${daemon.exitCode} before the daemon answered:\n${output()}`);
-      }
-      const attempt = createHostClient(`127.0.0.1:${port}`, {
-        clientId: "cid_boxmodetest",
-        clientType: "cli",
-        reconnect: { enabled: false },
-      });
-      try {
-        await attempt.connect();
-        connected = attempt;
-        return true;
-      } catch (error) {
-        last = error;
-        await attempt.close().catch(() => {});
-        return false;
-      }
-    },
-    "the daemon answers",
-    { timeoutMs: DAEMON_START_MS, everyMs: 500 },
-  );
-  await answers.catch((error: unknown) => {
-    throw new Error(`${String(error)}; last error: ${String(last)}\n${output()}`);
-  });
-  assert.ok(connected);
-  return connected;
+/** Sets `daemon.listen` in the box uid's config.json at `file`, whose owner and mode stay. */
+function setListen(file: string, listen: string): void {
+  const code = `const fs = require("node:fs"), [file, listen] = process.argv.slice(1);
+    const config = JSON.parse(fs.readFileSync(file, "utf8"));
+    config.daemon.listen = listen;
+    fs.writeFileSync(file, JSON.stringify(config));`;
+  sh("podman", ["unshare", process.execPath, "-e", code, file, listen]);
 }

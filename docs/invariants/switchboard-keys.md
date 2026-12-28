@@ -100,6 +100,7 @@ its turn in the keys' queue comes, once the changes queued before it landed, rig
 the write, and a check that refuses leaves the files and the values held as they were.
 A wait in the queue is a wait like any other: a switch saved while a change waits there is seen (SL5).
 Only a first start's secret (`open`, SC2) is written without one.
+The paired hosts' keys follow the same rule through `KeyFolder.writeHosts` (SH3).
 What the type holds: `keys.ts` imports no `DataFolder` and gets only a `KeyFolder`
 (`server/switchboard/key-folder.ts`), which writes the keys only for a first start's secret (`open`) or in `write`,
 which awaits the `KeyCheck` it is handed right before the files; in `keys.ts` a write of the keys past `write` is a type

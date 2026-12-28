@@ -20,7 +20,9 @@ is made. The third column holds the names older tickets use for a folder; `npm r
 `Blocked by`, `Parallel mit`, `Große Dateien`), marked `yes` when every ticket and pull request it is blocked by is
 resolved or merged; the next free number in each folder; and the open pull requests and those an open ticket names,
 in their state on GitHub (draft, open, merged). It runs in the project folder and in a worktree, and reads the
-project folder's `.scratch/` (scripts/open-tickets.ts).
+project folder's `.scratch/` (scripts/open-tickets.ts). Last it names the last finished stress run on `main`: green or
+red, its date and link, and when red, since when and the red tests with their seeds; "Not known" when GitHub gave no
+answer.
 
 | Prefix | Folder | Also written (older tickets) |
 | --- | --- | --- |
@@ -37,6 +39,7 @@ project folder's `.scratch/` (scripts/open-tickets.ts).
 | R16 | `.scratch/retro-2026-12-16/` | |
 | R | `.scratch/retro-2026-12-18/` | |
 | AQ | `.scratch/agent-queue/` | |
+| MH | `.scratch/messages-between-hosts/` | |
 
 ## Order and parallel work
 

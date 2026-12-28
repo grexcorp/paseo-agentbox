@@ -3,8 +3,11 @@
 // written with every change in one `writeTogether` and checked on every open, so a set whose change was cut off
 // between its files is refused rather than used. They are written only through `DataFolder` (folder 0700, files 0600).
 //
+// Beside them lies `hosts.json`, the keys of the paired hosts (`host-keys.ts`): one file of its own, so each change is
+// one write, whole or not at all, and an unreadable one leaves the keys above in use.
+//
 // `KeyFolder` writes the keys only in two ways: a first start's secret (`open`), and a change that awaits the check it
-// is handed (`KeyCheck`) right before its files (`write`). So `keys.ts`, which gets only a `KeyFolder`, writes the keys
+// is handed (`KeyCheck`) right before its files (`write`, and `writeHosts` for `hosts.json`). So `keys.ts`, which gets only a `KeyFolder`, writes the keys
 // only after a check: a write past `write` is a type error there. That the check is the change's own, asked at its
 // turn, the tests hold; invariant SK7 names them and the gap a module with the `DataFolder` leaves.
 import { createHash, randomBytes } from "node:crypto";
@@ -17,10 +20,13 @@ const FOLDER = "switchboard";
 const SECRET_FILE = "secret";
 const TOKEN_HASH_FILE = "token-sha256";
 const FINGERPRINT_FILE = "fingerprint";
+const HOSTS_FILE = "hosts.json";
 /** 64 lower-case hex digits: the form of each key file. */
 export const HEX_32 = /^[0-9a-f]{64}$/;
 /** What a key file may hold at most; anything larger is malformed and not read further. */
 const MAX_FILE_BYTES = 64;
+/** The largest `hosts.json` read: more than `MAX_HOSTS` entries at their longest take (`host-keys.ts`). */
+const MAX_HOSTS_FILE_BYTES = 256 * 1024;
 
 /**
  * The decision a change of the keys rests on: it reads what the change needs (the settings) and throws to refuse
@@ -96,6 +102,28 @@ export class KeyFolder {
     await check();
     if (set.tokenHashHex === null) await this.#data.remove(join(this.#dir, TOKEN_HASH_FILE));
     await this.#data.writeTogether(this.#files(set, secret));
+  }
+
+  /**
+   * What `parse` makes of `hosts.json`, null while there is none. Refuses what `open` refuses of the folder and its
+   * files, and content `parse` answers null for, and leaves the file as it is. What a write cut off in the middle left
+   * beside it goes first, as it holds private keys; what cannot be removed now is tried again at the next start.
+   */
+  async readHosts<T>(uid: number | undefined, parse: (text: string) => T | null): Promise<T | null> {
+    const path = join(this.#dir, HOSTS_FILE);
+    if (!((await checkFolder(this.#data.dir, uid, false)) && (await checkFolder(this.#dir, uid, true)))) return null;
+    await this.#data.removeCutOff(path).catch(() => undefined);
+    const text = await readPrivateFile(path, uid, MAX_HOSTS_FILE_BYTES);
+    if (text === null) return null;
+    const hosts = parse(text);
+    if (hosts === null) throw storeError.malformed(path);
+    return hosts;
+  }
+
+  /** Writes `hosts.json` whole, in one move into place, once `check` allowed it, with nothing else awaited between. */
+  async writeHosts(check: KeyCheck, content: string): Promise<void> {
+    await check();
+    await this.#data.write(join(this.#dir, HOSTS_FILE), content, 0o600);
   }
 
   /**

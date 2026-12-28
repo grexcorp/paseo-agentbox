@@ -36,6 +36,8 @@ Switchboard's *Error text outside texts.ts* is the same class for the part: its 
 `rpcError`), and nowhere in the part is an error's `message` or `stack` read or a literal thrown (SC5, a source check
 read as the compiler parses the code). The host now filters a hook of the part (`agent.open.before`) too, so a
 literal it throws no longer reaches Paseo; the ban stays for the part's own rule that its texts live in `texts.ts`.
+The private keys of paired hosts are held by `server/switchboard/host-keys.ts` alone, which hands out signatures and
+public keys, never a private one (SH1).
 Its log lines are built in `texts.ts` too; the type holds only that each is a `LogText` made by the builders, not
 where it is built.
 
@@ -46,3 +48,4 @@ where it is built.
 - SB5 (`test/sb-texts.test.ts`)
 - PC6 (`test/sb-paseo-cli.test.ts`)
 - SC5 (`test/sb-rules.test.ts`)
+- SH1 (`test/sb-host-keys.test.ts`)
