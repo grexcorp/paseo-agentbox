@@ -698,7 +698,8 @@ page is gone is said at the project's row in Boxes (B51).
   choice opens, a question is asked and kept, or a change fails", "a choice opened while a change is under way says so and
   takes no press until it is over", "a question whose change was not saved still closes by itself once another window took
   the connection away", "the question before an Undo closes by itself where the Undo can't be made any more, or takes
-  nothing any more", "an Undo that was saved while its answer was lost says it is undone", "closing the choice gives the
+  nothing any more", "an Undo that was saved while its answer was lost says it is undone", "the question and the choice
+  close while the change is still being saved, and the page then says what became of it", "closing the choice gives the
   focus back to the Change… that opened it"
 - in `test/connections-page.test.ts`: "after a change the focus goes to the row of its connection, else to the row that
   took the place of the cut one, else to the card", "the Change… that opens the choice of projects is what the focus goes

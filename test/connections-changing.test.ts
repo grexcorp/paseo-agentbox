@@ -607,6 +607,31 @@ test("an Undo that was saved while its answer was lost says it is undone", async
   assert.equal(keptOn("host-lost").tab.unsaved.size, 0);
 });
 
+test("the question and the choice close while the change is still being saved, and the page then says what became of it", async () => {
+  const one = page("host-leave");
+  const { save } = one.vault;
+  let go = () => {};
+  one.vault.save = (values, revision) => new Promise((resolve) => (go = () => resolve(save(values, revision))));
+  one.state.working = () => Promise.resolve(2);
+  one.draw().choose({ kind: "service", key: "stripe" });
+  one
+    .choice()!
+    .rows.find((row) => row.title === "web-shop")!
+    .toggle!.onChange(false);
+  await one.settled();
+  const { onConfirm, close } = one.ask()!;
+  const confirmed = onConfirm();
+  close();
+  assert.equal(one.ask(), undefined);
+  assert.deepEqual([one.said()!.state, one.said()!.word], ["busy", T.saving]);
+  one.closeChoice();
+  assert.equal(one.choice(), undefined);
+  go();
+  assert.equal(await confirmed, true);
+  assert.equal(one.said()!.title, "web-shop can't use stripe any more");
+  assert.equal(one.ask(), undefined);
+});
+
 test("closing the choice gives the focus back to the Change… that opened it", async () => {
   const one = page("host-focus");
   let focused = 0;
