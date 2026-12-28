@@ -553,7 +553,7 @@ export function createHost() {
       else metadata[key] = structuredClone(value);
   };
   /**
-   * As Paseo 0.22.4 (session.ts `handleFetchAgent`): no agent either for one in a workspace without a project, as a
+   * As Paseo 0.23.0 (session.ts `handleFetchAgent`): no agent either for one in a workspace without a project, as a
    * plugin's client doesn't say that it knows those (plugins/plugin-process.ts).
    */
   const refresh = (a: FakeAgent | undefined) =>
@@ -648,7 +648,7 @@ export function createHost() {
       },
       backgroundWork: {
         /**
-         * As Paseo 0.22.4 (agent/background-work/index.js): the daemon's items have IDs of their own namespaces. Where no
+         * As Paseo 0.23.0 (agent/background-work/index.js): the daemon's items have IDs of their own namespaces. Where no
          * process has told of its work yet, also after a reload, there is no list (session.js `readAgentBackgroundWork`).
          */
         async list() {
@@ -893,7 +893,7 @@ export function createHost() {
     workspaces: {
       /**
        * The workspaces not archived, background ones only with `includeBackground`, in pages as Paseo's
-       * `fetch_workspaces_request` gives them: of one, so who reads only the first misses the second. As Paseo 0.22.4
+       * `fetch_workspaces_request` gives them: of one, so who reads only the first misses the second. As Paseo 0.23.0
        * (workspace-directory.ts `listFetchEntries`): without a sort the last active first, ties by ID; the cursor names
        * the last one read by its place in that order.
        */
