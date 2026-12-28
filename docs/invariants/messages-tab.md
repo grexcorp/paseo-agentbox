@@ -64,7 +64,7 @@ status can't be read), and none once done; while the status is read, Scheduled r
 A secret can be stored only once done, where the server takes one (`doesTheJob`); elsewhere its button is locked, with
 the phase's one sentence.
 While the status is read or can't be read nothing claims where the job is: other tabs and the tiles say only that, and
-the tiles' pill is Checking or Not checked, never a plugin's name.
+the tiles' pill is Checking or Not checked, never a plugin's name. While the job is starting it is Busy.
 
 **Test:**
 

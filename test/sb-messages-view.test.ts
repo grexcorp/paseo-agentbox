@@ -1842,6 +1842,8 @@ test("MT1: one table says per phase what every surface shows and allows: no Swit
         label,
       );
     }
+    // Its sentence says that the job is starting, so its pill doesn't say that something is missing.
+    if (view.key === "starting") assert.deepEqual([...new Set(tiles.map((tile) => tile.pill))], ["Busy"], label);
     // Every surface reads its piece from the record: the tiles, Scheduled runs' notice and its lock, the token form.
     const runs = runsTile(values, listOf([ROW]), status, NOW);
     const messages = messagesTile(values, { ...READS, status, threads: read([]) });
