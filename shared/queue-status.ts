@@ -9,9 +9,10 @@ import { queueSettingsSchema } from "./queue-settings";
 
 /**
  * `entries`: the most open at once, so also the most chats a fault in what starts them could begin. `title` and `text`:
- * the most characters (UTF-16 units) of an entry's title and of its task.
+ * the most characters (UTF-16 units) of an entry's title and of its task. `startMs`: how long an entry stays *Starting…*
+ * at most.
  */
-export const QUEUE_LIMITS = { entries: 50, title: 120, text: 20_000 } as const;
+export const QUEUE_LIMITS = { entries: 50, title: 120, text: 20_000, startMs: 120_000 } as const;
 
 const number = z.number().int().positive();
 const at = z.number();

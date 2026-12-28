@@ -22,6 +22,7 @@
 // under way was cut off; `look` finds out what became of it.
 import { messageOf } from "../../shared/one-line";
 import { modelRef } from "../../shared/paseo-values";
+import { QUEUE_LIMITS } from "../../shared/queue-status";
 import { DeadlineError, type Deadline } from "../deadline";
 import { SerialQueue } from "../host-lock";
 import type { Lifetime } from "../lifetime";
@@ -44,7 +45,7 @@ export interface StartLimits {
 }
 
 export const START_LIMITS: StartLimits = {
-  startMs: 120_000,
+  startMs: QUEUE_LIMITS.startMs,
   lookMs: 30_000,
   createMs: 60_000,
   sendMs: 30_000,

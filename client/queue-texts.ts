@@ -154,7 +154,7 @@ export const QUEUE_TEXTS = {
     rests: "The last start was less than 2 minutes ago",
     next: "It starts next",
   },
-  starting: ["Starting…", "Takes up to a minute"],
+  starting: ["Starting…", `Takes up to ${count(QUEUE_LIMITS.startMs / 60_000, "minute")}`],
   working: {
     word: "Working",
     since: (time: string) => `Since ${time}`,

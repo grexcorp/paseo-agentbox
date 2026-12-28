@@ -285,7 +285,7 @@ test("QT2: every state of an entry has the design's words, button and sign", () 
   const [chat, danger, warning] = [{ icon: "MessageSquare" }, { tone: "danger" }, { tone: "warning" }];
   const rows: Row[] = [
     [waiting({ why: "next" }), "Waiting · It starts next", null, { icon: "Clock" }],
-    [of({ state: "starting", chat: "unknown" }), "Starting… · Takes up to a minute", null, chat],
+    [of({ state: "starting", chat: "unknown" }), "Starting… · Takes up to 2 minutes", null, chat],
     [of({ state: "working", doing: "turn" }), `Working · Since ${said(14, 48)}`, "openChat", chat],
     [of({ state: "working", doing: "background" }), "Working · Something runs in the background", "openChat", chat],
     [of({ state: "working", doing: "account" }), "Waits for a Claude account", "openChat", chat],
