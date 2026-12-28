@@ -419,7 +419,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   /** What became of presses in a folder that isn't shown now, in that folder's row, which leads there. */
   const elsewhereRow = (folder: At): ListRow => {
     const row = {
-      key: `elsewhere:${[folder.place, ...folder.path].join("/")}`,
+      key: `elsewhere:${JSON.stringify(folder)}`,
       lead: { icon: "FolderOpen" },
       title: folderName(folder),
       line: { text: pathText(folder) },
@@ -479,8 +479,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   const pack = (at: At, entries: Marked[], as: string) =>
     send({ does: "pack", ...entryAt(at), entries, as }, ({ notWhole }) => {
       const said = packText(as, notWhole);
-      const { place, path } = into(at, as);
-      setOutcome(`packed:${[place, ...path].join("/")}`, said === null ? null : { folder: at, on: null, ...said });
+      setOutcome(`packed:${JSON.stringify(into(at, as))}`, said === null ? null : { folder: at, on: null, ...said });
     });
   /** Whether the screen stands in what `target` names, so it has to follow it. */
   const inside = (target: Target) => at !== null && at.path.length === target.at.path.length;
