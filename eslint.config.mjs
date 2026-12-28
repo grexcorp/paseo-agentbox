@@ -23,18 +23,33 @@ const invariantPlugin = {
   rules: Object.fromEntries(invariants.map(({ slug }) => [slug, restrictedSyntax])),
 };
 
+/** The names Node defines everywhere: those of the Node that runs this file, so no list of them is kept here. */
+const nodeGlobals = Object.fromEntries(Object.getOwnPropertyNames(globalThis).map((name) => [name, "readonly"]));
+
 export default defineConfig(
   {
     ignores: ["node_modules/", "tmp/", ".scratch/"],
   },
   {
     // The script files outside tsconfig.json (the .mjs scripts, their .d.mts types, the test fixtures, this file)
-    // carry no type information, so the typed rules below do not run on them; the invariant rules and the module
-    // boundary do.
+    // carry no type information, so the typed rules below do not run on them; the invariant rules, the module
+    // boundary and no-undef below do.
     files: ["**/*.{js,jsx,mjs,cjs,mts,cts}"],
     languageOptions: {
       parser: tseslint.parser,
     },
+  },
+  {
+    // In a .ts or .tsx file the compiler reports an undefined name; a .d.mts file names types, which this rule does
+    // not know. All of these files run in Node.
+    files: ["**/*.{js,mjs,cjs}"],
+    languageOptions: { globals: nodeGlobals },
+    rules: { "no-undef": "error" },
+  },
+  {
+    // ESLint itself adds a CommonJS file's require, module and exports, not these two.
+    files: ["**/*.cjs"],
+    languageOptions: { globals: { __dirname: "readonly", __filename: "readonly" } },
   },
   {
     files: ["**/*.ts", "**/*.tsx"],
