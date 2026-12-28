@@ -5,7 +5,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
-import { statusRpc } from "../shared/rpc";
+import { statusRpc, type ProjectStatus } from "../shared/rpc";
 import { assignedServices, type Changed, type Settings } from "../shared/settings";
 import { useAssigned } from "./assigned-services";
 import { projectWrite, useProjectWriting } from "./box-kept";
@@ -213,13 +213,7 @@ function Sheet({
 }) {
   const { id, title } = project;
   const row = work.view.projects.find(({ projectId }) => projectId === id)!;
-  const getStatus = useRpc(statusRpc);
-  const { data: status } = useQuery({
-    queryKey: [...statusKey(id), "agents"],
-    queryFn: () => getStatus({ projectId: id, countAgents: true }),
-    refetchInterval: 60_000,
-  });
-  const working = status?.working ?? null;
+  const { status, working } = useProjectStatus(id, row.line.state?.word ?? null);
   const savingAccount = useProjectWriting(hostId, "account", id);
   const usage = useClaudeStatus().data ?? null;
   const wayBack = useWayBack();
@@ -358,6 +352,27 @@ function Sheet({
       <DialogDone says="Changes save right away" close={sheet.close} theme={theme} />
     </Dialog>
   );
+}
+
+/**
+ * A project's status with how many of its agents work, for its box as it is now (`box`, its state's word): that number
+ * holds for this state only, so once the box does something else it is asked for anew and unknown until then. A status
+ * that can't be read says no number either, also after one that could; the rest of it stays as last read.
+ */
+function useProjectStatus(
+  id: string,
+  box: string | null,
+): { status: ProjectStatus | undefined; working: number | null } {
+  const getStatus = useRpc(statusRpc);
+  const { data, isError, isPlaceholderData } = useQuery({
+    queryKey: [...statusKey(id), "agents", box],
+    queryFn: () => getStatus({ projectId: id, countAgents: true }),
+    refetchInterval: 60_000,
+    // No number of an earlier time at this state comes back with it.
+    gcTime: 0,
+    placeholderData: (previous) => previous,
+  });
+  return { status: data, working: isError || isPlaceholderData ? null : (data?.working ?? null) };
 }
 
 /** The account a project's new agents get, its mark before its name (L4), and why it is this one. */

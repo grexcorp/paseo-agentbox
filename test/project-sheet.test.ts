@@ -2,8 +2,11 @@
 // what is still being written ends without it and says at the project's row in Boxes when it failed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { QueryClient, QueryObserver, type QueryObserverOptions } from "@tanstack/react-query";
 import { keep, keptOn, projectWrite } from "../client/box-kept";
+import { BOX_TEXTS } from "../client/boxes-texts";
 import { boxesView, dialogShown, NO_TAB_STATE, type RowAct } from "../client/boxes-view";
+import { statusKey } from "../client/keys";
 import { loaded } from "../client/known";
 import type { ListRow, RowAction } from "../client/list";
 import { CHANGE_ORDER, orderOffered, SET_OWN_ORDER, USE_ORDER_FOR_ALL } from "../client/order-view";
@@ -317,6 +320,55 @@ test("B51: while a project's services are written every switch of them is locked
     assert.equal(defaults!.toggle?.disabled, writing);
     assert.equal(locked.pop(), writing);
   }
+});
+
+test("B51: the number of agents at work holds for the box's state it was read in, and not once it can't be read", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const answers: { resolve(working: number): void; reject(error: Error): void }[] = [];
+  const observer = new QueryObserver<unknown>(client, { queryKey: ["none"], enabled: false });
+  const stop = observer.subscribe(() => undefined);
+  const read = mounted<[string, string | null], { status: object | undefined; working: number | null }>(
+    FILE,
+    "useProjectStatus",
+    {
+      statusKey,
+      statusRpc: {},
+      useRpc: () => () =>
+        new Promise((resolve, reject) =>
+          answers.push({ resolve: (working) => resolve({ working, assigned: [] }), reject }),
+        ),
+      useQuery: (options: QueryObserverOptions<unknown>) => {
+        observer.setOptions(options);
+        return observer.getCurrentResult();
+      },
+    },
+  );
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  const running = () => read("p1", BOX_TEXTS.running);
+  assert.equal(running().working, null);
+  answers[0]!.resolve(2);
+  await settled();
+  assert.equal(running().working, 2);
+  // Force Restart: the number of before is not said while the box restarts, nor once it runs again and none was read.
+  assert.equal(read("p1", "Restarting…").working, null);
+  assert.ok(read("p1", "Restarting…").status, "the rest of the status stays");
+  const kept = client.getQueryCache();
+  await until(
+    () => kept.find({ queryKey: [...statusKey("p1"), "agents", BOX_TEXTS.running] }) === undefined,
+    "the answer of the state before is let go",
+  );
+  assert.equal(running().working, null);
+  answers.at(-1)!.resolve(0);
+  await settled();
+  assert.equal(running().working, 0);
+  // A read that fails after one that did not.
+  const again = client.refetchQueries({ queryKey: statusKey("p1") });
+  answers.at(-1)!.reject(new Error("no answer"));
+  await again;
+  await settled();
+  assert.deepEqual([running().working, running().status !== undefined], [null, true]);
+  stop();
+  client.clear();
 });
 
 test("the sheet's end only closes it: no write holds Done or X back, and its rows stand in one card in their order", () => {

@@ -44,9 +44,13 @@ export function boxShares({ facts, buttons }: BoxShare): { box: BoxShare; more: 
   return { box: share(false), more: share(true) };
 }
 
-/** What a project's box is doing, with how many of its agents run; unknown or none, it says nothing of them. */
+/**
+ * What a project's box is doing, with how many of the project's agents run while the box does: a number read before it
+ * stopped is over. Unknown or none, it says nothing of them.
+ */
 export function boxSays(line: RowLine, working: number | null): RowLine {
-  if (working === null || working === 0) return line;
+  const runs = line.state?.dot === "on" || line.state?.word === BOX_TEXTS.noNetwork;
+  if (!runs || working === null || working === 0) return line;
   return { ...line, text: [`${count(working, "agent")} running`, line.text].filter((part) => part).join(" · ") };
 }
 

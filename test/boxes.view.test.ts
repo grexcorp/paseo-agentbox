@@ -1710,6 +1710,12 @@ test("the sheet's row Box says how many of the project's agents run, and what St
   assert.deepEqual(boxSays(line, 2), { ...line, text: "2 agents running" });
   assert.deepEqual(boxSays({ ...line, text: "Waiting to update" }, 1).text, "1 agent running · Waiting to update");
   for (const unknown of [null, 0]) assert.equal(boxSays(line, unknown), line);
+  // A number read before the box stopped is over; one without a network still runs.
+  for (const state of [{ word: "Stopped", dot: "off" }, { word: "Stopping…", dot: "busy" }, undefined] as const) {
+    const still: RowLine = { state, look: null, text: null };
+    assert.equal(boxSays(still, 2), still);
+  }
+  assert.equal(boxSays({ state: { word: BOX_TEXTS.noNetwork, dot: "bad" } }, 2).text, "2 agents running");
   const stop: RowButton = { label: BOX_TEXTS.stop, act: null };
   assert.match(boxNote([stop], 1) ?? "", /^Stop and Restart ask again before they end the agents at work$/);
   assert.deepEqual([boxNote([stop], 0), boxNote([stop], null), boxNote([], 2)], [null, null, null]);
