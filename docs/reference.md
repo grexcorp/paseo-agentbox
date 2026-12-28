@@ -221,6 +221,11 @@ Paseo does not remove it when you uninstall the plugin.
 - `boxes/<name>/swap.json`: how the box was before a *Set Up Again* that is replacing its container, so one cut off is
   undone or finished at the plugin's next start (invariant B30); also written while a *Delete Box* removes the container
   (invariant B33); gone afterwards.
+- `queue/queue.json` (mode 600): the queue of tasks, with each entry's title and text, what its chat was started with, what
+  its owner was told of it, and the last 100 closed entries ([Security](security.md#queue-of-tasks)). It is written once
+  the queue changes; while it is there but can't be read, the queue starts nothing and leaves it as it is.
+- `queue-holders/<id>` (mode 600): the pid and start time of the process of the plugin that has the queue's file (invariant
+  Q17). It is removed as the plugin stops; one of a process that was killed is removed by the next that takes the queue.
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, before each start written anew unless it is as it should be
   ([Setup](setup.md#built-in-boxes)). In box mode `neutral-start.sh` beside it is how box mode's guard reaches it.
 - `box-seccomp.json`: the boxes' [seccomp profile](security.md#box-seccomp).
