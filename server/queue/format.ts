@@ -18,7 +18,7 @@ export const CLOSED_KEPT = 100;
 /** The most characters kept of what Paseo or the plugin said of a failure. */
 export const DETAIL_MAX = 500;
 /** The largest file read. The largest queue `parseQueue` takes stays under it: a character takes at most 6 bytes in JSON. */
-export const MAX_FILE_BYTES = 8 * 1024 * 1024;
+export const MAX_FILE_BYTES = 24 * 1024 * 1024;
 
 const number = z.number().int().positive();
 const at = z.number().int().nonnegative();
@@ -75,11 +75,15 @@ const entrySchema = z.discriminatedUnion("state", [
     .strict(),
 ]);
 
-/** A closed entry, without its text: the chat holds it. */
+/**
+ * A closed entry. `text` is null once its chat had the task, as the chat holds it then; one closed as `notStarted` keeps
+ * it, as nothing shows that a chat has it, and it may be the owner's only copy.
+ */
 const closedSchema = z
   .object({
     number,
-    title: z.string().min(1).max(TITLE_MAX),
+    title: task.title,
+    text: task.text.nullable(),
     how: z.enum(["merged", "done", "skipped"]),
     at,
     agentId: z.uuid(),

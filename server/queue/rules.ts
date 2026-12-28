@@ -244,12 +244,13 @@ function closed(
   now: number,
 ): Decided {
   const { number, title, start } = entry;
+  const text = entry.state === "notStarted" ? entry.text : null;
   const entries = rewaited(
     queue.entries.filter((e) => e.number !== number),
     number,
     waits,
   );
-  const past = [...queue.closed, { number, title, how, at: now, agentId: start.agentId }].slice(-CLOSED_KEPT);
+  const past = [...queue.closed, { number, title, text, how, at: now, agentId: start.agentId }].slice(-CLOSED_KEPT);
   return { ok: true, queue: { ...queue, entries, closed: past } };
 }
 

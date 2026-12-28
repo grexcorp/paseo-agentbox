@@ -141,14 +141,16 @@ What was seen already writes nothing.
 
 ### Q8
 
-At most `MAX_ENTRIES` entries are open and the newest `CLOSED_KEPT` closed ones are kept, without their texts; no
-number is given twice.
+At most `MAX_ENTRIES` entries are open and the newest `CLOSED_KEPT` closed ones are kept; no number is given twice.
+One skipped as *Not started* keeps its text, as nothing shows that a chat has it; every other closed one is kept without
+it, as its chat holds it.
 A title or a task's text that is empty or too long is refused, never cut; what Paseo said of a failure is kept on one
 line and cut.
 The largest queue there can be stays under the largest file that is read.
 
 **Test:**
 
-- "Q8: a title or a text that is empty or too long is refused, never cut; what was said of a failure is cut", "Q8: at
+- "Q8: a title or a text that is empty or too long is refused, never cut; what was said of a failure is cut", "Q8: an
+  entry skipped before a chat is known to have its task keeps its text, any other is closed without it", "Q8: at
   most MAX_ENTRIES are open and the newest CLOSED_KEPT closed ones are kept, a number is never given twice, and the
   largest queue stays under the largest file read" in `test/queue-rules.test.ts`

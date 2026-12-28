@@ -73,7 +73,7 @@ test("Q4: only Merged and Done, and Skip with the others to start, let the waiti
   for (const how of ["merged", "done"] as const) {
     const done = after(resting, { do: "close", number: 1, how });
     assert.deepEqual(line(done), ["2 settled", "3 entry 2"]);
-    assert.deepEqual(done.closed, [{ number: 1, title: "a", how, at: 5, agentId: uuid(1) }]);
+    assert.deepEqual(done.closed, [{ number: 1, title: "a", text: null, how, at: 5, agentId: uuid(1) }]);
   }
   const freed = after(resting, { do: "skip", number: 1, others: "start" });
   assert.deepEqual(line(freed), ["2 settled", "3 entry 2"]);
@@ -320,6 +320,18 @@ test("Q8: a title or a text that is empty or too long is refused, never cut; wha
   assert.equal(said.detail, `no ${"y".repeat(DETAIL_MAX - 3)}`);
 });
 
+test("Q8: an entry skipped before a chat is known to have its task keeps its text, any other is closed without it", () => {
+  const starting = started(three, 1);
+  const skip: Step = { do: "skip", number: 1, others: "stay" };
+  for (const outcome of ["failed", "spent", "unclear"] as const) {
+    const not = after(starting, { do: "notStarted", agentId: uuid(1), outcome, detail: null });
+    assert.deepEqual(after(not, skip).closed, [
+      { number: 1, title: "a", text: "Build a.", how: "skipped", at: 5, agentId: uuid(1) },
+    ]);
+  }
+  assert.equal(after(starting, works(1), rests(1), skip).closed[0]?.text, null);
+});
+
 test("Q8: at most MAX_ENTRIES are open and the newest CLOSED_KEPT closed ones are kept, a number is never given twice, and the largest queue stays under the largest file read", () => {
   let queue = EMPTY;
   const wide = (n: number) => "\u0001".repeat(n);
@@ -358,6 +370,12 @@ test("Q8: at most MAX_ENTRIES are open and the newest CLOSED_KEPT closed ones ar
       ...(i === 0 ? { outcome: "failed" } : { why: "question" }),
       detail: wide(DETAIL_MAX),
     })) as Entry[],
+    closed: queue.closed.map((c) => ({
+      ...c,
+      title: queue.entries[0]!.title,
+      text: `x${wide(TEXT_MAX - 1)}`,
+      at: Number.MAX_SAFE_INTEGER,
+    })),
   };
   const text = queueText(all);
   assert.deepEqual(parseQueue(text), all);
@@ -370,7 +388,7 @@ test("Q1: a file that is no queue, or one that does not hold together, is none",
   const at = (entries: readonly unknown[], more: object = {}) => JSON.stringify({ ...good, entries, ...more });
   const waits = (e: Entry, on: string, number?: number) => ({ ...e, waits: { on, ...(number ? { number } : {}) } });
   const other = { ...first, number: 9, start: { ...ORDER, ...idsOf(9) } };
-  const closed = { number: 1, title: "a", how: "done", at: 1, agentId: uuid(7) };
+  const closed = { number: 1, title: "a", text: null, how: "done", at: 1, agentId: uuid(7) };
   assert.deepEqual(parseQueue(queueText(good)), good);
   const none: Record<string, string> = {
     empty: "",

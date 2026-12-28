@@ -218,6 +218,10 @@ function explained(before: Queue, after: Queue, step: Step | StartStep): void {
     closed.every((c) => (step.do === "close" || step.do === "skip") && step.number === c.number),
     `closed by its press alone: ${story()}`,
   );
+  for (const { number, text } of closed) {
+    const was = before.entries.find((e) => e.number === number);
+    assert.equal(text, was?.state === "notStarted" ? was.text : null, `its text kept without a chat: ${story()}`);
+  }
   for (const was of before.entries) {
     const now = after.entries.find((e) => e.number === was.number);
     if (now === undefined) {
