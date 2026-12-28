@@ -424,7 +424,8 @@ function MayMessage({
       lead: { project: tick.id, refs },
       title: tick.title,
       line: why === null ? null : tick.on ? { look: thought(why) } : { text: thought(why) },
-      pill: tick.pill,
+      // Why it doesn't work says so already, and has the room a pill would take on a phone.
+      pill: why === null || !tick.on ? tick.pill : null,
       ...(refused === null
         ? { toggle: { on: tick.on, label, disabled: locked || tick.disabled, onChange: onPress } }
         : { action: { label: tick.lost.length > 0 ? T.removeAsks : T.remove, disabled: locked, onPress } }),

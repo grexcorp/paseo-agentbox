@@ -1248,7 +1248,8 @@ test("a route's pill in the sheet stands before its switch, so no word of it mov
   const sheet = parseSource(MESSAGES, code(MESSAGES));
   assert.deepEqual([...jsxIn(sheet, "WordSlot"), ...jsxIn(sheet, "StatusPill")], []);
   const row = initializers(functionIn(MESSAGES, "MayMessage"), "rowOf").map(printed)[0]!;
-  assert.match(row, /pill: tick\.pill,/);
+  // Beside a reason under the name it says nothing more, and on a phone it would squeeze the reason into a narrow column.
+  assert.match(row, /pill: why === null \|\| !tick\.on \? tick\.pill : null,/);
   const drawn = printed(functionIn("client/list.tsx", "Row"));
   const [pill, toggle] = ["<StatusPill", "<Toggle"].map((tag) => drawn.indexOf(tag));
   assert.ok(pill! > 0 && pill! < toggle!, `${pill} ${toggle}`);

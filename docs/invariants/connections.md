@@ -440,8 +440,8 @@ In the sheet a route's pill stands before its switch, so no word of it moves the
 The rows *May message* and *Schedules set by agents* of the project's sheet offer what Switchboard's project sheet did,
 from the page's model and their own reads: the projects a project may message are every other listed project with a root
 path, then those it has a route to that have none or that Paseo no longer lists (only to remove), then the project
-itself, each with a switch that is on while its route is set, with the route's pill (none while it works, L17) and why it
-doesn't work; no route can be added while the list of rules is full, or while Paseo's providers are read, cannot be read
+itself, each with a switch that is on while its route is set, with why it doesn't work under its
+name, or, where there is no reason to say, the route's pill (none while it works, L17); no route can be added while the list of rules is full, or while Paseo's providers are read, cannot be read
 or offer none, and a route set can always be removed.
 A switch says neither more nor less than the daemon allows: it is on exactly where the settings allow the route. A route
 the daemon refuses whatever else changes, since its project is no longer listed or has no root path, or since it has two

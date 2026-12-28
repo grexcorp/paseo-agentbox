@@ -666,7 +666,7 @@ such as a receiving project whose name Paseo lists for another project too, whic
 a message's target by the same rule), *Off* (messages between projects are off, or the job is turned off), *Checking* or
 *Not checked* (also while where the job is, or the Agent Vault settings, which say whether its projects have the messages
 service, are read or can't be read, the latter when a messages service is chosen). A route that does not work says why in
-its row; the words themselves stand as pills in the project's sheet. The Messages tab and its row on the Overview count a
+its row, here as in the project's sheet, where the other words stand as pills. The Messages tab and its row on the Overview count a
 route as working exactly when it works here: both check its projects' messages service in the Agent Vault settings.
 
 While the job is not here (with routes or none, messages on or off), while messages are off and a route is set, or while a
@@ -687,7 +687,7 @@ wait; *Done* and the X always work.
 
 - **May message:** every other project Paseo lists with a root path, each with a switch: on, its agents may message that
   project; switching it on gives the route the agent a new route starts ([Routes](messages.md#routes)). A route that
-  doesn't work has its pill and says why.
+  doesn't work says why; one that is off, being checked or not checked has a pill that says so.
   Switching a route off that switching on again would not bring back as it was (an agent of its own, *Archive when
   done*, a second rule) asks first and names what goes with it. A route that can't work however it is set, to a project
   without a root path or one Paseo no longer lists, or with two rules, has *Remove* in place of the switch.

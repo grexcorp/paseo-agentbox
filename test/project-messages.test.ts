@@ -455,6 +455,8 @@ function drawnControls(state: State): { controls: Controls; says: string[]; only
   const may = piece(drawnIn(messages.opens, "MayMessage")[0]!);
   mores(may);
   for (const row of rowsOf(may)) {
+    // Why a route doesn't work stands under its name, so no pill says so once more; without a reason the pill says it.
+    if (row.line?.look) assert.equal(row.pill ?? null, null, `a pill beside the reason: ${row.title}`);
     says.push(...stringsIn(row.line));
     const more = row.more as unknown as Drawn;
     if (row.key === "told") {
