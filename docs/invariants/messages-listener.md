@@ -104,6 +104,7 @@ Only the owner's push about a schedule the request created is sent without (SX1)
 - "an identified agent's project is held to its rate limit: past it, 429; every identified request counts, refused ones
   too"
 - "until a hook handed the part a Paseo API, every request gets 503"
+- "with a client of the plugin's own the listener answers with no hook and no app, once that client counts"
 - "only POST /message, POST /reply, POST /schedules, GET /schedules and DELETE /schedules/<id> are routed; every other
   method and path gets the same 404"
 - "blocker: a POST /message that waited in its project's queue while the owner set a new token is refused as a wrong

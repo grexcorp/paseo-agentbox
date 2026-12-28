@@ -183,7 +183,9 @@ one whose token ends within 7 days. The account you put first, for all or for a 
   notification says so; if it has to move to another account for this, it opens on the account the notification names.
   When the agent cannot be opened again, a notification says to open it and send a message. Waiting agents are kept in a
   file, so a restart of the plugin or the daemon does not lose them; after a restart they go on once Paseo has called
-  the plugin for anything (an agent, a terminal, a command, the tab), as timers get no access to the agents. Writing to
+  the plugin for anything (an agent, a terminal, a command, the tab), as timers get no access to the agents, or
+  without that a minute after the start, where Paseo gives the plugin a client of its own
+  ([Limits](limits.md), "After a start of the plugin"). Writing to
   the agent (any new turn, also while the plugin still checks after the failed one, also right after a restart) or
   archiving it ends the wait, also while the plugin was off: before an agent goes on, the plugin asks Paseo how it is, and
   while Paseo does not say, it goes on waiting. A waiting agent leaves the list once it was told to go on, or once opening it again or the

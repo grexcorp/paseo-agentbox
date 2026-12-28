@@ -66,6 +66,8 @@ Paseo itself gives a connected app more than any setting here. To Paseo every ap
 0.22.4): its file requests read each file the daemon's user can read but a few of Paseo's own, so also the files that hold
 the stored client ID and secret. The plugin can't close that. Give the daemon's password only to devices you would give
 the daemon's user, and set the identity's [trusted IPs](hardening.md#simple-host-identity).
+The plugin's own calls to Paseo have the plugin's rights, whichever app's click began them; a later Paseo that knows
+accounts with fewer rights lets only those with `daemon.manage` call the plugin (the nightlies of 0.22.5 do).
 
 A changed address stays after the app that changed it is gone. When an app should no longer have had access, look at the
 addresses in the *Agent Vault*, *Claude accounts* and *Messages* tabs too, revoke the sessions, and replace the client

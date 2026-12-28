@@ -23,6 +23,23 @@ import { tempDir } from "./temp-dir";
 /** The Paseo the fake follows: the version of `@getpaseo/plugin` in package.json (pinned in sb-fake-host). */
 export const PASEO_VERSION = "0.22.4";
 
+/** What a call on the client of an app's call fails with once that call has ended (0.22.5-nightly.20261227.1). */
+export const CALL_ENDED =
+  "Caller-scoped context.paseo cannot be used after its handler returned; use the current handler's context.paseo or server.paseo.";
+
+/** The account Paseo stands in for a caller it does not know, and what it hands on for an owner's app (same version). */
+const SYSTEM_ACCOUNT = { id: "system", service: true, label: "System", permissions: [], metadata: {} };
+const APP_CALLER = {
+  account: {
+    id: "owner",
+    service: false,
+    label: "Owner",
+    permissions: ["daemon.read", "daemon.manage", "workspace.read", "workspace.write", "workspace.manage"],
+    metadata: {},
+  },
+  origin: { sessionId: "session-1", transport: "direct" },
+};
+
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Handler = (payload: any, context: any) => unknown;
 type Groups = typeof PASEO_CALLS;
@@ -855,7 +872,45 @@ export function createHost() {
     return made;
   }
 
-  const hookContext = () => ({ paseo, signal: new AbortController().signal });
+  /**
+   * Whether the host gives the plugin a client of its own (`giveOwnClient`), as Paseo 0.22.5-nightly.20261227.1 does,
+   * and who the app's calls come from then; null as Paseo 0.22.4, which gives neither.
+   */
+  let newer: { account?: unknown; origin?: unknown } | null = null;
+
+  const hookContext = () => ({
+    paseo,
+    signal: new AbortController().signal,
+    // Paseo names no caller for what no call caused, and stands these in (`toDaemonCaller`, authorization/index.js).
+    ...(newer ? { account: { ...SYSTEM_ACCOUNT }, origin: {} } : {}),
+  });
+
+  /**
+   * What an app's call gets beside its input, and what ends it. With `giveOwnClient`, the `paseo` in it is the call's
+   * alone: once the call has ended, every call on it fails, also on a handle taken from it before
+   * (`openScopedPaseo` in plugins/plugin-process.js). Without, it is the plugin's one client and never closes.
+   */
+  function appCall(): { context: Record<string, unknown>; end: () => void } {
+    if (newer === null) return { context: { paseo }, end: () => undefined };
+    let ended = false;
+    const scoped = <T extends object>(target: T): T =>
+      new Proxy(target, {
+        get(from, name) {
+          const value: unknown = Reflect.get(from, name);
+          if (typeof value === "function")
+            return (...args: unknown[]) => {
+              // A handle is made without asking Paseo; each call on it asks.
+              if (ended && name !== "ref") return Promise.reject(new Error(CALL_ENDED));
+              const answer: unknown = value.apply(from, args);
+              return answer !== null && typeof answer === "object" && !(answer instanceof Promise)
+                ? scoped(answer)
+                : answer;
+            };
+          return value !== null && typeof value === "object" ? scoped(value) : value;
+        },
+      });
+    return { context: { paseo: scoped(paseo), ...newer }, end: () => (ended = true) };
+  }
 
   /**
    * Opens a session as Paseo does: each `agent.open.before` result is checked as `checkOpenResult` says. Resolves to
@@ -1014,6 +1069,16 @@ export function createHost() {
     release(call: Call): void {
       for (const resolve of held.get(call)?.splice(0) ?? []) resolve();
     },
+    /**
+     * Makes the host one that gives the plugin a client of its own (`server.paseo`), as Paseo 0.22.5-nightly.20261227.1
+     * does; called before the plugin starts. The own client stays open and is what hooks get, an app's call gets one
+     * that closes with it, and every handler gets the `account` and `origin` of its caller: for an app's call those in
+     * `caller`, by default an owner's app connected directly.
+     */
+    giveOwnClient(caller: { account?: unknown; origin?: unknown } = APP_CALLER): void {
+      newer = caller;
+      Object.assign(server, { paseo });
+    },
     /** The settings definition the plugin registered under `id` (by default the messages); fails before then. */
     settingsDefinition(id = messagesDefinition.id): SettingsDefinition<any> {
       return documents.get(id)?.definition ?? assert.fail(`no settings document ${id} registered`);
@@ -1060,20 +1125,29 @@ export function createHost() {
     async rpc(name: string, input: unknown, checked = true): Promise<any> {
       const entry = rpcs.get(name);
       if (!entry) throw new Error(`no rpc ${name}`);
-      if (!checked) return entry.handler(input, { paseo });
-      const parsed = entry.contract.input.parse(input);
-      return entry.contract.output.parse(await entry.handler(parsed, { paseo }));
+      const parsed = checked ? entry.contract.input.parse(input) : input;
+      const { context, end } = appCall();
+      try {
+        const answer = await entry.handler(parsed, context);
+        return checked ? entry.contract.output.parse(answer) : answer;
+      } finally {
+        end();
+      }
     },
     /**
      * Subscribes to `name` as an app does through Paseo: the handler gets the input checked against its contract, and
-     * its subscription stays open, as when it returns nothing at once. Models no events.
+     * its subscription stays open, as when it returns nothing at once. Models no events. Answers what ends it, as the
+     * app going away does.
      */
-    subscribe(name: string, input: unknown): void {
+    subscribe(name: string, input: unknown): () => void {
       const entry = subscriptions.get(name);
       if (!entry) throw new Error(`no subscription ${name}`);
       const push = unused("a subscription's push");
-      const answer: unknown = entry.handler(entry.contract.input.parse(input), { ...hookContext(), push });
+      const { context, end } = appCall();
+      const { signal } = new AbortController();
+      const answer: unknown = entry.handler(entry.contract.input.parse(input), { ...context, signal, push });
       if (answer !== undefined) throw new Error(`${name}: only a handler that returns nothing at once is modelled`);
+      return end;
     },
     /** The reloads or sends Paseo completed, in order: those of `calls` that did not fail. */
     completed(op: "agent.reload" | "agent.send") {

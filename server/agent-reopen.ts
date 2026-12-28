@@ -58,7 +58,7 @@ const MAY_RUN = new Set(["running", "needs_input", "failed"]);
 
 export interface AgentReopenerOptions {
   lifetime: Registration;
-  /** Paseo as the last call brought it; null until the first one after a start. */
+  /** Paseo's calls, or null while there are none after a start (`Lifetime.paseoSeen`). */
   paseo: () => PaseoCalls | null;
   /** The agents to open again, as of now (`SessionManager.agentsToReopen`). */
   waiting: () => AgentToReopen[];

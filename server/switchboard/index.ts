@@ -189,6 +189,9 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     log,
   });
 
+  // With a client of the plugin's own the listener decides after a restart without a hook or an app.
+  host.whenOwnPaseo(stage2.keepPaseo);
+
   /**
    * The reads of one turn's end under the turn handler's one time limit, a deadline started when the handler begins
    * (a deadline of the plugin's lifetime, on its monotonic clock): each read gets what is left of it (no more than its

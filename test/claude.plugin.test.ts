@@ -13,7 +13,7 @@ import { createPlugin } from "../server/plugin";
 import { DataFolder } from "../server/data-dir";
 import { GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { WAITING_AGAIN_MS } from "../server/claude-store";
-import { RpcError } from "../server/stop";
+import { OWN_CLIENT_AFTER_MS, RpcError } from "../server/stop";
 import { forgetRefusedLogins } from "../server/infisical";
 import { claudeStatusSchema } from "../shared/claude-rpc";
 import { UNTRUSTED_KEY } from "../shared/settings";
@@ -150,6 +150,8 @@ interface StartOptions {
   awaited?: (step: string) => void | Promise<void>;
   /** The plugin to start: the one in server/plugin.ts by default. */
   plugin?: typeof createPlugin;
+  /** Whether Paseo gives the plugin a client of its own (`Host.giveOwnClient`). */
+  ownClient?: boolean;
 }
 
 function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {}) {
@@ -169,6 +171,7 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   h.workspaces.set("ws-b", workspace("ws-b", "prj-b", "Beta"));
   h.workspaces.set("ws-u", workspace("ws-u", "prj-a", "Alpha", { metadata: { [UNTRUSTED_KEY]: true } }));
+  if (options.ownClient) h.giveOwnClient();
   // Counts the plugin's reads of the Claude accounts settings, so a test knows when a change was read.
   let settingsReads = 0;
   const register = h.server.registerSettings.bind(h.server);
@@ -1554,6 +1557,30 @@ test("C7: after a restart, a waiting agent goes on at the first hook of any kind
   });
   await until(() => second.h.reloaded.length > 0, "the waiting agent is opened again");
   assert.deepEqual(second.h.reloaded, ["agent-1"]);
+  await second.stop();
+});
+
+test("C7: after a restart, a waiting agent goes on with no app and no hook once the plugin's own client counts, not before Paseo knows its hooks", async () => {
+  const first = start({ autoSwitch: true }, { ownClient: true });
+  await leaveWaiting(first.h);
+  await first.stop();
+
+  gateway.answers.b = usage(0.1, 0.9);
+  const started = Date.now();
+  const second = start(
+    { autoSwitch: true, probe: true },
+    { dataDir: first.dataDir, wall: Date.now() + 11 * MINUTE, ownClient: true },
+  );
+  second.h.agent("agent-1");
+  second.clock.advance(OWN_CLIENT_AFTER_MS - 1);
+  await until(() => askedOf("b") > 0, "the round at start checks b");
+  // A wrong early reopen would come after that check, so the test waits as long again as it took.
+  await waitAsLongAgain(Date.now() - started, { atLeastMs: 100 });
+  assert.deepEqual(second.h.reloaded, [], "opened now, it would start without the plugin's hook");
+  second.clock.advance(1);
+  await until(() => second.h.sent.length > 0, "the waiting agent is told to go on");
+  assert.deepEqual(second.h.reloaded, ["agent-1"]);
+  assert.deepEqual(second.h.sent, [{ id: "agent-1", text: "Continue." }]);
   await second.stop();
 });
 

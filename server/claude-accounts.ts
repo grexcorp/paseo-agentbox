@@ -254,7 +254,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   let round: Promise<void> | null = null;
   /** The check planned just after each full account's reset: when, and what cancels it. */
   const resetChecks = new Map<string, { at: number; cancel: () => void }>();
-  /** Paseo as the latest hook or call handed it in; timers have none of their own. */
+  /** Paseo's handle as the latest hook or call, or the plugin's own client, gave it (`seen`), for what a timer starts. */
   let paseoApi: PaseoCalls | null = null;
   let resuming: Promise<void> = Promise.resolve();
   /**
@@ -791,7 +791,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * Goes on with the agents that stopped at a limit with no account free: each one whose account
    * at its next open has room by a check is opened again and told to go on. Runs one at a time,
    * while automatic switching is on; needs Paseo's handle, so it waits for the first hook or call
-   * after a start.
+   * after a start, or for the plugin's own client (`PluginHost.whenOwnPaseo`).
    */
   function resumeWaiting(): void {
     resuming = resuming
@@ -1363,6 +1363,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       now: now(),
     };
   }
+
+  // With a client of the plugin's own, waiting agents go on after a restart without a hook or an app.
+  host.whenOwnPaseo(seen);
 
   // Someone wrote to a waiting agent (or another plugin did, or `goOn` told it to go on): it is no longer left to wait.
   host.addHook(

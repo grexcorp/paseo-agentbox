@@ -304,7 +304,10 @@ export function createStage2(deps: Stage2Deps) {
     return text === null ? badged : { ...badged, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), text] };
   }
 
-  /** Keeps the Paseo API a hook or RPC of the part handed over. Every one is the plugin's `PaseoCalls`, so the first stays. */
+  /**
+   * Keeps the Paseo API a hook or RPC of the part, or the plugin's own client, handed over. Every one is the plugin's
+   * `PaseoCalls`, so the first stays.
+   */
   function keepPaseo(api: PaseoCalls): void {
     paseo ??= api;
   }

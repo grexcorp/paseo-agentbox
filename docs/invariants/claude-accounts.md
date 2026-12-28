@@ -171,6 +171,8 @@ that agent gets `Continue.` once more, unless Paseo recorded the first one by th
 
 - "C7: an agent left waiting with every account full goes on once an account has room, also after a restart"
 - "C7: after a restart, a waiting agent goes on at the first hook of any kind, not only an agent's"
+- "C7: after a restart, a waiting agent goes on with no app and no hook once the plugin's own client counts, not before
+  Paseo knows its hooks"
 - "C7: an agent whose accounts are all full within 30 minutes of its move waits, and goes on after a reset"
 - "C7: with every account of the order full and another with room, the agent waits, and goes on with the first of the
   order that is free again" and "an order of one account alone: its agents wait for it, also while another has room"
