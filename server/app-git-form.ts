@@ -84,10 +84,10 @@ function pushForm(rest: readonly string[]): AppGitForm | null {
   const upstream = first === "-u";
   const [remote, target, ...more] = upstream ? others : [first, ...others];
   if (more.length > 0 || !remoteName(remote) || target === undefined) return null;
-  const [, prefix = "", branch] =
-    (upstream ? /^(refs\/heads\/)?(.*)$/s : /^((?:[0-9a-f]{40}|[0-9a-f]{64}):refs\/heads\/)(.*)$/s).exec(target) ?? [];
+  const [, prefix, branch] =
+    (upstream ? /^(refs\/heads\/)(.*)$/s : /^((?:[0-9a-f]{40}|[0-9a-f]{64}):refs\/heads\/)(.*)$/s).exec(target) ?? [];
   if (!refName(branch)) return null;
-  if (lease && (leased !== branch || prefix === "")) return null;
+  if (lease && leased !== branch) return null;
   const argv = [
     "push",
     ...(lease ? [`--force-with-lease=refs/heads/${branch}:${seen ?? ""}`] : []),
