@@ -726,6 +726,8 @@ export function Facts({
             )}
           </View>
         );
+        // A piece handed in as null is none: a line of its own for it would be empty.
+        const under = (fact.pill ?? null) !== null || (fact.action ?? null) !== null;
         const chevron = fact.jump !== undefined ? <JumpChevron color={quiet} scale={scale} /> : null;
         if (stacked) {
           return (
@@ -745,7 +747,7 @@ export function Facts({
                 <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                   <Text style={label}>{fact.label}</Text>
                   {value}
-                  {fact.pill !== undefined || fact.action !== undefined ? (
+                  {under ? (
                     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                       {fact.pill}
                       <View style={{ marginLeft: "auto" }}>{fact.action}</View>

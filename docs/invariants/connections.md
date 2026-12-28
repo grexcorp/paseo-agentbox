@@ -277,7 +277,8 @@ page for its ID, whatever screen asks.
 
 **Test:**
 
-- in `test/connections-focus.test.ts`: "the page is divided by its width: 600, 820 and 1340 px each begin another
+- in `test/connections-focus.test.ts`: "the card in the middle keeps The active account on one line beside its button in
+  a window of 1280 px, where Paseo's sidebar leaves the page 960", "the page is divided by its width: 600, 820 and 1340 px each begin another
   division, with curves from 820 px on", "a larger Interface size divides the page as a narrower one, each of its columns
   that much wider; a smaller one as the default does", "the choice above the list fits its column at every Interface
   size Paseo offers, 10 to 21"

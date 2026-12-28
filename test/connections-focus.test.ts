@@ -620,6 +620,11 @@ test("a larger Interface size divides the page as a narrower one, each of its co
   );
 });
 
+test("the card in the middle keeps The active account on one line beside its button in a window of 1280 px, where Paseo's sidebar leaves the page 960", () => {
+  // Measured: the words take 101 px, what stands beside them in the row 199; at 284 the line broke.
+  assert.ok(division(960).middle! >= 101 + 199, String(division(960).middle));
+});
+
 test("the choice above the list fits its column at every Interface size Paseo offers, 10 to 21", () => {
   for (let size = 10; size <= 21; size++)
     for (const from of [600, 820, 1340, 1520]) {
