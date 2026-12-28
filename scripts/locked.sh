@@ -121,7 +121,7 @@ running_of() {
 end_run() {
   local pids asked=" " pid stop=$((SECONDS + 5))
   # A second signal, to the whole group too, must not end this before it is done.
-  trap '' TERM HUP
+  trap '' TERM HUP INT
   pids=$(running_of "$1" "$2")
   while [ -n "$pids" ]; do
     for pid in $pids; do
@@ -142,11 +142,10 @@ end_run() {
 supervise() {
   local command="" timer="" stopped="" code=0 mark="$BASHPID-$RANDOM$RANDOM" started=$SECONDS left
   set +e
-  # A signal ends the timer, so `wait` ends however the two fall together. SIGINT (Ctrl-C) reaches the whole group:
-  # the script passes it on as SIGTERM.
-  trap 'stopped=1; [ -z "$timer" ] || kill "$timer" 2>/dev/null' TERM HUP
-  trap '' INT
-  # `env` gives the command SIGINT and SIGQUIT back, which this shell ignores.
+  # A signal ends the timer, so `wait` ends however the two fall together. SIGINT (Ctrl-C) reaches the whole group, so
+  # it is seen here too: the command may be gone before the script has passed it on.
+  trap 'stopped=1; [ -z "$timer" ] || kill "$timer" 2>/dev/null' TERM HUP INT
+  # `env` gives the command SIGINT and SIGQUIT back, which a shell may ignore for what it starts in the background.
   (exec_without_lock env --default-signal=INT,QUIT AGENTBOX_LOCK_HELD="$how" AGENTBOX_LOCK_RUN="$mark" "$@") <&0 &
   command=$!
   while kill -0 "$command" 2>/dev/null && [ -z "$stopped" ]; do

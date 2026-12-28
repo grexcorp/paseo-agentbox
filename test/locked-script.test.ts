@@ -204,7 +204,7 @@ test("the command gets none of the lock's descriptors, and a signal it does not 
   const listed = repo.run(["--alone", "bash", "-c", "ls -l /proc/$$/fd"]);
   assert.equal(listed.status, 0);
   assert.doesNotMatch(listed.stdout, /\.lock/);
-  // The lock's own part ignores SIGINT, which what it starts would inherit; a test under the lock must see it as without the lock.
+  // A shell may ignore SIGINT for what it starts in the background; a test under the lock must see it as without the lock.
   assert.equal(repo.run(["bash", "-c", "kill -INT $$; echo ignored"]).stdout, "");
 });
 
@@ -236,18 +236,35 @@ test("a signal to the whole group, also a second one, ends every program of the 
 
 test("a signal right after the run began is not lost", async () => {
   const repo = repository();
-  // This `env` names its supervisor before the command begins, so the signal falls between the supervisor's first steps.
-  mkdirSync(repo.path("bin"));
-  writeFileSync(
-    repo.path("bin/env"),
-    `#!/bin/bash\necho $PPID >"${repo.path("supervisor")}.new"\nmv "${repo.path("supervisor")}.new" "${repo.path("supervisor")}"\nexec /usr/bin/env "$@"\n`,
-    { mode: 0o755 },
-  );
-  const run = repo.start(["sleep", "600"], { PATH: `${repo.path("bin")}:${process.env.PATH}` });
-  await repo.started("supervisor");
-  process.kill(Number(readFileSync(repo.path("supervisor"), "utf8")), "SIGTERM");
+  // A supervisor that is slow between its first steps, so the signal surely falls between them.
+  const script = repo.path("scripts/locked.sh");
+  const begun = "  command=$!\n";
+  const text = readFileSync(script, "utf8");
+  assert.equal(text.split(begun).length, 2);
+  writeFileSync(script, text.replace(begun, `${begun}  sleep 1\n`));
+  const run = repo.hold("begun");
+  await repo.started("begun");
+  const named = () => Number(readFileSync(repo.path("tmp/test.lock"), "utf8"));
+  await until(() => named() > 1, "the slot names its run");
+  process.kill(named(), "SIGTERM");
   await repo.ended(run);
   assert.equal(run.code(), 143);
+});
+
+test("Ctrl-C ends a child in a group of its own too, however fast the command itself goes", async () => {
+  const repo = repository();
+  const slow = repo.path("scripts/locked.sh");
+  // The script passes the signal on late, so the supervisor sees the command's end first.
+  const passed = 'trap \'stopped=1; [ -z "$run" ] ||';
+  const text = readFileSync(slow, "utf8");
+  assert.equal(text.split(passed).length, 2);
+  writeFileSync(slow, text.replace(passed, 'trap \'stopped=1; sleep 2; [ -z "$run" ] ||'));
+  const command = `setsid bash -c 'echo $$ >"$0/new"; mv "$0/new" "$0/apart"; while :; do sleep 0.1; done' "$0" & wait`;
+  const run = repo.start(["bash", "-c", command, repo.path(".")]);
+  await repo.started("apart");
+  process.kill(-run.child.pid!, "SIGINT");
+  await repo.ended(run);
+  assert.equal(alive(Number(readFileSync(repo.path("apart"), "utf8"))), false);
 });
 
 test("a signal to the lock ends the run; when the lock itself is killed, the run keeps its slot until it ends", async () => {
