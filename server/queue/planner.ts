@@ -21,6 +21,7 @@ import { createHash } from "node:crypto";
 import { CONTINUE_PROMPT } from "../../shared/claude-texts";
 import type { QueueSettings } from "../../shared/queue-settings";
 import { sameData } from "../../shared/same-data";
+import type { WaitReason } from "../../shared/queue-status";
 import type { SetupLine } from "../../shared/setup-checklist";
 import type { Boxes } from "../boxes";
 import type { ClaudeAccounts } from "../claude-accounts";
@@ -33,6 +34,7 @@ import { wallMs } from "../time";
 import type { Entry, Order, Queue, StartedEntry, Told } from "./format";
 import { queuePush, type QueuePush } from "./pushes";
 import { QueueRoom, type RoomDeps } from "./room";
+import type { QueueSettingsStore } from "./settings";
 import {
   nextUp,
   whatHolds,
@@ -47,6 +49,7 @@ import { QueueStarter } from "./start";
 import {
   answersOf,
   causeOf,
+  holdReason,
   missingChoices,
   queueStatus,
   unseen,
@@ -81,11 +84,8 @@ const ASK_MS = 15_000;
 /** For *Continue*: Paseo opens a chat whose process has ended before it answers. */
 const CONTINUE_MS = 30_000;
 
-/** The settings document as Paseo reads it (`PluginHost.registerSettings`). */
-export interface QueueSettingsHandle {
-  read(): Promise<{ status: string; values?: unknown }>;
-  subscribe(told: () => void): unknown;
-}
+/** The settings as the planner reads them, and hears of a change of them. */
+export type QueueSettingsHandle = Pick<QueueSettingsStore, "read" | "subscribe">;
 
 export interface PlannerDeps {
   /** Whether the daemon runs in box mode. */
@@ -119,7 +119,7 @@ export class QueuePlanner {
   /** The plugin's own client, once it counts. */
   #paseo: PaseoCalls | null = null;
   #settings: SettingsNow = { is: "unread" };
-  /** Goes up with each change of the settings Paseo tells of. */
+  /** Goes up with each change of the settings, as it is told. */
   #changes = 0;
   /** The look under way, and whether another one is to follow it. */
   #looking: Promise<void> | null = null;
@@ -134,6 +134,8 @@ export class QueuePlanner {
   #wasOn = false;
   #projects: Project[] | null = null;
   #measured: Measured | null = null;
+  /** The setup's newest answer where it was asked alone. */
+  #setup: Facts["setup"] = null;
   readonly #chats = new Map<string, ChatFact>();
   /** The chats seen since this process began: one stopped before that was interrupted. */
   readonly #seen = new Set<string>();
@@ -177,7 +179,7 @@ export class QueuePlanner {
 
   /** Something happened that may matter to the queue: a turn ended, a question came, a chat was archived. */
   soon(): void {
-    // Turned off, or with settings that are not valid, it looks only at their next change, which Paseo tells of.
+    // Turned off, or with settings that are not valid, it looks only at their next change, which is told.
     const { is } = this.#settings;
     const idle = is === "invalid" || (this.#settings.is === "read" && !this.#settings.values.on);
     if (this.#paseo !== null && !idle) this.#lookIn(SOON_MS);
@@ -211,9 +213,44 @@ export class QueuePlanner {
       await this.#readProjects();
       await this.#watchAll();
     }
-    if (settings.is === "read" && (this.#measured === null || this.#measured.at < began))
-      await this.#measure(settings.values, null);
+    if (settings.is === "read" && (this.#measured === null || this.#measured.at < began)) {
+      // Without a start to measure for, as while nothing is chosen yet, the setup still says whether one could be.
+      if ((await this.#measure(settings.values, null)) === null) await this.setupNow();
+    }
     return this.#status();
+  }
+
+  // ---- What a change of the owner is checked by (`calls.ts`) ----
+
+  /** What this host lacks for a queue, null for nothing. */
+  get lacks(): "boxMode" | "paseo" | null {
+    return this.#here === "here" ? null : this.#here;
+  }
+
+  /** Whether the setup closes all starts, asked now: `unknown` also before the plugin has its client. */
+  async setupNow(): Promise<Answer> {
+    const paseo = this.#paseo;
+    if (paseo === null) return "unknown";
+    const lines = await this.#asked(() => this.#deps.setup(paseo), "the setup");
+    const answer = lines === null ? "unknown" : setupRoom(lines);
+    this.#setup = { at: this.#now(), answer };
+    return answer;
+  }
+
+  /** Whether Paseo has the project `id`, asked now; null while it doesn't say. */
+  async hasProject(id: string): Promise<boolean | null> {
+    await this.#readProjects();
+    return this.#projects?.some((project) => project.id === id) ?? null;
+  }
+
+  /** The first of `holds` as a reader is told it, with the numbers measured last. */
+  whyHeld(holds: readonly Hold[]): WaitReason | null {
+    const facts = this.#facts();
+    for (const hold of holds) {
+      const reason = holdReason(facts, hold);
+      if (reason !== null) return reason;
+    }
+    return null;
   }
 
   /** Changes the queue by `step`, decided on the queue of `revision`. A *Skip* of an entry not started tidies its chat. */
@@ -611,8 +648,8 @@ export class QueuePlanner {
     // A change told while they were read brings a look of its own; what was read before it is not used.
     if (this.#changes !== changes) this.#settings = { is: "unread" };
     else if (state === null) this.#settings = { is: "unread" };
-    else if (state.status !== "ready") this.#settings = { is: "invalid" };
-    else this.#settings = { is: "read", values: state.values as QueueSettings };
+    else if (state.status !== "ready") this.#settings = { is: "invalid", revision: state.revision };
+    else this.#settings = { is: "read", values: state.values, revision: state.revision };
   }
 
   async #readProjects(): Promise<void> {
@@ -640,9 +677,11 @@ export class QueuePlanner {
       settings: this.#settings,
       held: this.#store.held,
       projects: this.#projects,
-      gateway: this.#here === "here" ? this.#deps.accounts.gatewaySet() : null,
+      // Also told where box mode is still off, as both are to be done; it is held in memory, so nobody is asked.
+      gateway: this.#here === "paseo" ? null : this.#deps.accounts.gatewaySet(),
       chats: this.#chats,
       measured: this.#measured,
+      setup: this.#setup,
       restsUntil: this.#restsUntil,
       now: this.#now(),
     };

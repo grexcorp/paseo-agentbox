@@ -93,8 +93,8 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
   /** The chats asked for, with the wall clock, at the moment they are. */
   const creates: { id: string; at: number }[] = [];
   const doc = {
-    values: queueSettingsSchema.parse(settings) as unknown,
-    status: "ready",
+    values: queueSettingsSchema.parse(settings),
+    status: "ready" as "ready" | "invalid",
     tellers: new Set<() => void>(),
   };
   let wall = WALL;
@@ -187,8 +187,13 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
       lifetime,
       data: new DataFolder(on.dir, lifetime),
       settings: {
-        read: () => wired("settings", async () => ({ status: doc.status, values: structuredClone(doc.values) })),
-        subscribe: (told) => doc.tellers.add(told),
+        read: () =>
+          wired("settings", async () => {
+            const revision = JSON.stringify(doc.values);
+            if (doc.status === "invalid") return { status: "invalid", revision };
+            return { status: "ready", values: structuredClone(doc.values), revision };
+          }),
+        subscribe: (told) => void doc.tellers.add(told),
       },
       setup: () => wired("setup", async () => structuredClone(world.setup)),
       boxes: { memoryNow: () => wired("box", async () => world.box) },
@@ -347,12 +352,12 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
       if (values === "invalid") doc.status = "invalid";
       else {
         doc.status = "ready";
-        doc.values = { ...(doc.values as QueueSettings), ...values };
+        doc.values = { ...doc.values, ...values };
       }
       for (const tell of doc.tellers) tell();
       await quiet();
     },
-    settings: () => doc.values as QueueSettings,
+    settings: () => doc.values,
     /** A new process beside the one that runs, which goes on: as Paseo loads the plugin again. Gives the old one. */
     beside(): Process {
       on.together = true;

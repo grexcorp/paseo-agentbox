@@ -16,7 +16,10 @@ import { settingsSchema as messagesSchema } from "../shared/switchboard/settings
 import { nodesIn, parseSource } from "./source-code";
 import { ROOT, sourcesIn } from "./sources";
 
-/** The host's settings documents, each with its settings that name neither an address nor a file of the host. */
+/** The settings kept in a file of the plugin's own instead of a document of Paseo's (`server/queue/settings.ts`). */
+const OWN_FILES = ["queue"];
+
+/** The host's settings, by document or file, each with those that name neither an address nor a file of the host. */
 const DOCUMENTS = {
   vault: {
     schema: vaultSchema,
@@ -125,5 +128,5 @@ test("S14: every setting of the host is told in docs/security.md with what goes 
       .filter((call) => !/\bscope: "device"/.test(call))
       .map((call) => /\bid: "([^"]+)"/.exec(call)?.[1]),
   );
-  assert.deepEqual(defined.sort(), Object.keys(DOCUMENTS).sort());
+  assert.deepEqual([...defined, ...OWN_FILES].sort(), Object.keys(DOCUMENTS).sort());
 });

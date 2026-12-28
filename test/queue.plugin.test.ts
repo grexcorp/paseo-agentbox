@@ -13,10 +13,11 @@ import { EMPTY, parseQueue, queueText, type Entry, type Queue } from "../server/
 import { containerName } from "../server/podman-boxes";
 import { BEAT_MS, REST_MS, SOON_MS } from "../server/queue/planner";
 import { applyStart, applyStep, type Step } from "../server/queue/rules";
+import { QueueSettingsStore } from "../server/queue/settings";
 import { taskText } from "../server/queue/start";
 import { OWN_CLIENT_AFTER_MS } from "../server/stop";
 import { GB } from "../shared/box-memory";
-import { queueSettingsDefinition, queueSettingsSchema, type QueueSettings } from "../shared/queue-settings";
+import { queueSettingsSchema, type QueueSettings } from "../shared/queue-settings";
 import { cgroupOf, putCgroup } from "./box-cgroups";
 import { ended, prompt, workspace, type FakeAgent } from "./fake-host";
 import { boundChecked, builtInEnv, createHarness, netGuardFixture, until } from "./harness";
@@ -80,16 +81,13 @@ async function plugin(t: TestContext, options: Options = {}) {
   );
   h.projects.set("prj-a", { projectId: "prj-a", name: "Alpha", rootPath: project });
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: project }));
-  h.setQueueSettings(queueSettingsSchema.parse(settings));
   if (own) h.giveOwnClient();
   /** How often the plugin has read the queue's settings. */
   let reads = 0;
-  const register = h.server.registerSettings.bind(h.server);
-  h.server.registerSettings = ((definition: { id: string }) => {
-    const handle = register(definition as Parameters<typeof register>[0]);
-    if (definition.id !== queueSettingsDefinition.id) return handle;
-    return { ...handle, read: () => handle.read().finally(() => reads++) };
-  }) as typeof h.server.registerSettings;
+  const read = QueueSettingsStore.prototype.read;
+  t.mock.method(QueueSettingsStore.prototype, "read", function (this: QueueSettingsStore) {
+    return read.call(this).finally(() => reads++);
+  });
 
   const data = join(h.dir, "data");
   const file = join(data, "queue", "queue.json");
@@ -108,6 +106,9 @@ async function plugin(t: TestContext, options: Options = {}) {
   }, EMPTY);
   mkdirSync(join(data, "queue"), { recursive: true, mode: 0o700 });
   writeFileSync(file, queueText({ ...filled, revision: 1 }), { mode: 0o600 });
+  writeFileSync(join(data, "queue", "settings.json"), JSON.stringify(queueSettingsSchema.parse(settings)), {
+    mode: 0o600,
+  });
   const seeded = readFileSync(file, "utf8");
   const logs: string[] = [];
   const env = builtInEnv();

@@ -2,19 +2,32 @@
 // (`planner.ts`), so that the tab decides nothing by itself. A pure function: it asks nobody. What is not known says so
 // and is never told as full, free or done, and what may stay unknown for good says that too (`AccountFact.lasting`).
 import type { QueueSettings } from "../../shared/queue-settings";
+import type {
+  AccountFact,
+  Cause,
+  EntryStatus,
+  FirstStep,
+  MemoryFact,
+  QueueStatus,
+  SettingsNow,
+  Standstill,
+  WaitReason,
+} from "../../shared/queue-status";
 import type { AccountRoom } from "../claude-accounts";
-import { nextUp, placesHeld, whatHolds, type Answer, type Answers } from "./rules";
-import type { Closed, Entry, Queue, StartedEntry, WaitingEntry } from "./format";
+import { nextUp, placesHeld, whatHolds, type Answer, type Answers, type Hold } from "./rules";
+import type { Entry, Queue, StartedEntry, WaitingEntry } from "./format";
 import type { MemoryRoom, SlowAnswers } from "./room";
 import { START_TEXTS } from "./start";
 import type { Held } from "./store";
 import type { Doing } from "./watch";
 
+export type { Cause, QueueStatus, SettingsNow, Standstill };
+
+type UnknownAccount = Extract<SlowAnswers["account"], { answer: "unknown" }>["why"];
+type StartedFacts = Pick<Exclude<EntryStatus, { state: "waiting" }>, "agentId" | "chat" | "asOf" | "startedWith">;
+
 /** Whether there can be a queue on this host at all, or what it lacks: box mode, or a Paseo that gives the plugin a client. */
 export type Here = "here" | "boxMode" | "paseo";
-
-/** The settings as read last; `unread`: not yet, or Paseo gave none. */
-export type SettingsNow = { is: "read"; values: QueueSettings } | { is: "unread" } | { is: "invalid" };
 
 export interface Project {
   id: string;
@@ -52,141 +65,10 @@ export interface Facts {
   gateway: boolean | null;
   chats: ReadonlyMap<string, ChatFact>;
   measured: Measured | null;
+  /** What the setup answered last where it was asked alone: for a change, or while there is no start to ask for. */
+  setup: { at: number; answer: Answer } | null;
   /** Until when the queue rests after a start, on the wall clock in ms, or null. */
   restsUntil: number | null;
-  now: number;
-}
-
-/** What stops the whole queue without an entry of its own to blame. */
-export type Standstill =
-  | "settingsUnread"
-  | "settingsInvalid"
-  /** The queue is on, but project, model or mode is not chosen. */
-  | "choices"
-  | "unreadable"
-  /** Another process of the plugin has the queue's file, as for a moment while the plugin is loaded again. */
-  | "elsewhere"
-  | "unsaved"
-  | "setup"
-  | "gateway"
-  /** Paseo no longer has the project. */
-  | "project";
-
-/** Why the whole queue stands still. */
-export type Cause =
-  | { why: Standstill }
-  /** The entry `number` failed to start, it is not clear whether it started, or whether its chat finished. */
-  | { why: "notStarted" | "startUnclear" | "unclear"; number: number };
-
-/** What is to be done elsewhere before the queue can start anything. */
-export type FirstStep = "boxMode" | "paseo" | "setup" | "gateway";
-
-/** Why an entry that waits doesn't start: the first that holds, in the order they are told. */
-export type WaitReason =
-  /** Waits for the open entry `number`, or the entry `number` before it was skipped. */
-  | { why: "after" | "skipped"; number: number }
-  /** The entry `number` starts first. */
-  | { why: "notFirst"; number: number }
-  | { why: "off" | "paused" }
-  | { why: "stopped"; cause: Cause }
-  | { why: "boxMode" | "paseo" }
-  /** Another entry's chat is on its way. */
-  | { why: "starting"; number: number }
-  /** Paseo doesn't say how the chat of the entry `number` is. */
-  | { why: "chatUnknown"; number: number }
-  /** Paseo didn't say its projects, so it isn't known where a chat would be made. */
-  | { why: "projectUnknown" }
-  | { why: "setupUnknown" | "chatsUnknown" | "hostMemoryUnknown" | "boxMemoryUnknown" }
-  | { why: "chats"; most: number }
-  | { why: "hostMemory" | "boxMemory"; free: number; needs: number }
-  | { why: "account"; until: number | null }
-  | { why: "accountUnknown"; lasting: boolean }
-  | { why: "rests"; until: number }
-  /** Nothing holds it: it starts at the next look. */
-  | { why: "next" };
-
-/** A number of the memory in bytes: `atRest` is a box that doesn't run, which holds nothing up. */
-export type MemoryFact =
-  | { is: "known"; free: number; needs: number; enough: boolean }
-  | { is: "atRest"; needs: number }
-  | { is: "unknown" }
-  | { is: "notAsked" };
-
-export type AccountFact =
-  | { is: "room"; account: string; label: string }
-  | { is: "none"; account: string; label: string; until: number | null }
-  /** `lasting`: it won't be known by waiting alone, as the gateway's answers lack the numbers or no check can be made. */
-  | { is: "unknown"; account: string | null; label: string | null; why: UnknownAccount; lasting: boolean }
-  | { is: "notAsked" };
-export type UnknownAccount = Extract<SlowAnswers["account"], { answer: "unknown" }>["why"];
-
-/** Whether Paseo has a chat to open: `archived` and `gone` as it said last, `unknown` where a start left it open. */
-export type ChatState = "open" | "archived" | "gone" | "unknown";
-
-interface EntryBase {
-  number: number;
-  title: string;
-  text: string;
-  /** Since when it is in its state (a waiting one: when it was added), the wall clock in ms. */
-  since: number;
-  /** The entries that wait for it. */
-  waitedForBy: number[];
-}
-export type EntryStatus = EntryBase &
-  (
-    | { state: "waiting"; reason: WaitReason }
-    | ({ state: "starting" } & StartedFacts)
-    | ({ state: "working"; doing: Doing } & StartedFacts)
-    | ({
-        state: "needsYou";
-        why: Extract<Entry, { state: "needsYou" }>["why"];
-        detail: string | null;
-      } & StartedFacts)
-    | ({ state: "yourTurn"; why: Extract<Entry, { state: "yourTurn" }>["why"] } & StartedFacts)
-    /** It failed for good, or its chat came up in another project. */
-    | ({ state: "notStarted"; why: "failed" | "elsewhere"; detail: string | null } & StartedFacts)
-    /** There may be no chat, or the chat may not have its task. */
-    | ({ state: "startUnclear"; why: "noChat" | "noTask"; detail: string | null } & StartedFacts)
-  );
-interface StartedFacts {
-  agentId: string;
-  chat: ChatState;
-  /** Set while Paseo doesn't say how the chat is now: when it last did, or since when the entry is so. */
-  asOf: number | null;
-  startedWith: { projectId: string; model: string; mode: string };
-}
-
-export interface QueueStatus {
-  /** `notHere`: no queue on this host, `first` says what it lacks. */
-  state: "notHere" | "off" | "paused" | "running" | "stopped";
-  /** What stops it, also while it is paused or off. */
-  cause: Cause | null;
-  first: FirstStep[];
-  /** What is still to be chosen before it can be turned on. */
-  missing: ("project" | "model" | "mode")[];
-  settings: SettingsNow;
-  /** The chosen project; its name is null while Paseo did not say it. */
-  project: { id: string; name: string | null } | null;
-  /** What a change names, null while the queue was not read. */
-  revision: number | null;
-  places: {
-    most: number;
-    /** Held by entries of the queue, and by other chats at work, null while not known. */
-    own: number;
-    others: number | null;
-    taken: number | null;
-  };
-  setup: Answer | "notAsked";
-  hostMemory: MemoryFact;
-  boxMemory: MemoryFact;
-  account: AccountFact;
-  /** When the numbers were asked for, the wall clock in ms. */
-  measuredAt: number | null;
-  /** Whether everything a start needs to know is known. */
-  allKnown: boolean;
-  /** Null while the queue was not read or can't be. */
-  entries: EntryStatus[] | null;
-  closed: Closed[] | null;
   now: number;
 }
 
@@ -212,14 +94,24 @@ export function missingChoices({ projectId, model, mode }: QueueSettings): Queue
 /** How long a measurement that closed all starts counts as why the queue stands still, as nothing may ask anew. */
 export const MEASURE_COUNTS_MS = 180_000;
 
+/** The newest answer of the setup, asked alone or with the rest a start needs; null while it was not asked. */
+function setupOf({ setup, measured }: Facts): NonNullable<Facts["setup"]> | null {
+  if (measured === null || (setup !== null && setup.at > measured.at)) return setup;
+  return { at: measured.at, answer: measured.setup };
+}
+
 /** Whether the setup closes all starts. While the queue is on, only an answer of the last minutes says so. */
-const setupCloses = ({ settings, measured, now }: Facts): boolean =>
-  measured?.setup === "none" &&
-  (!(settings.is === "read" && settings.values.on) || now - measured.at < MEASURE_COUNTS_MS);
+function setupCloses(facts: Facts): boolean {
+  const { settings, now } = facts;
+  const last = setupOf(facts);
+  return (
+    last?.answer === "none" && (!(settings.is === "read" && settings.values.on) || now - last.at < MEASURE_COUNTS_MS)
+  );
+}
 
 /** Whether `why` stops the queue, by `facts`; null where they don't say. */
 export function stands(why: Standstill, facts: Facts): boolean | null {
-  const { settings, held, measured, gateway, projects } = facts;
+  const { settings, held, gateway, projects } = facts;
   const values = settings.is === "read" ? settings.values : null;
   switch (why) {
     case "settingsUnread":
@@ -234,7 +126,7 @@ export function stands(why: Standstill, facts: Facts): boolean | null {
     case "unsaved":
       return held?.is === "read" ? held.unsaved : null;
     case "setup":
-      return setupCloses(facts) ? true : measured?.setup === "room" ? false : null;
+      return setupCloses(facts) ? true : setupOf(facts)?.answer === "room" ? false : null;
     case "gateway":
       return gateway === null ? null : !gateway;
     case "project":
@@ -287,6 +179,50 @@ export function unseen(queue: Queue, chats: Facts["chats"]): number | null {
   return entry?.number ?? null;
 }
 
+/** What `hold` of a start says to a reader, with the numbers of `facts`; null for a queue that was just being changed. */
+export function holdReason(facts: Facts, hold: Hold): WaitReason | null {
+  const { measured } = facts;
+  switch (hold.by) {
+    case "changed":
+      return null;
+    case "paused":
+    case "projectUnknown":
+      return { why: hold.by };
+    case "starting":
+      return { why: "starting", number: hold.number };
+    case "notStarted":
+    case "unclear":
+      return { why: "stopped", cause: { why: hold.by, number: hold.number } };
+    case "unsaved":
+    case "choices":
+    case "project":
+      return { why: "stopped", cause: { why: hold.by } };
+    case "on":
+      // Not known is a setting that changed meanwhile, or can't be read, which the status says by itself.
+      return hold.answer === "none" ? { why: "off" } : null;
+    case "setup":
+      return hold.answer === "none" ? { why: "stopped", cause: { why: "setup" } } : { why: "setupUnknown" };
+    case "chats":
+      return hold.answer === "none" ? { why: "chats", most: most(facts) } : { why: "chatsUnknown" };
+    case "account": {
+      const account = measured?.room.account;
+      if (hold.answer === "none")
+        return {
+          why: "account",
+          until: account?.answer === "none" && account.why === "atLimit" ? account.until : null,
+        };
+      return { why: "accountUnknown", lasting: account?.answer === "unknown" && LASTING.includes(account.why) };
+    }
+    case "hostMemory":
+    case "boxMemory": {
+      const memory = hold.by === "hostMemory" ? measured?.hostMemory : measured?.room.boxMemory;
+      return memory?.answer === "none"
+        ? { why: hold.by, free: memory.free, needs: memory.needs }
+        : { why: `${hold.by}Unknown` };
+    }
+  }
+}
+
 /** Why the waiting `entry` doesn't start. */
 function reasonOf(facts: Facts, queue: Queue, entry: WaitingEntry, cause: Cause | null): WaitReason {
   if (entry.waits.on === "entry") return { why: "after", number: entry.waits.number };
@@ -303,25 +239,11 @@ function reasonOf(facts: Facts, queue: Queue, entry: WaitingEntry, cause: Cause 
   const hidden = unseen(queue, facts.chats);
   if (hidden !== null) return { why: "chatUnknown", number: hidden };
   if (facts.projects === null) return { why: "projectUnknown" };
-  if (measured !== null) {
+  if (measured !== null)
     for (const hold of whatHolds(queue, false, answersOf(measured, "room"))) {
-      if (!("answer" in hold)) continue;
-      const { room, hostMemory } = measured;
-      const none = hold.answer === "none";
-      if (hold.by === "setup") return { why: "setupUnknown" };
-      if (hold.by === "chats") return none ? { why: "chats", most: most(facts) } : { why: "chatsUnknown" };
-      if (hold.by === "account") {
-        const { account } = room;
-        if (account.answer === "none")
-          return { why: "account", until: account.why === "atLimit" ? account.until : null };
-        return { why: "accountUnknown", lasting: account.answer === "unknown" && LASTING.includes(account.why) };
-      }
-      if (hold.by === "on") continue;
-      const memory = hold.by === "hostMemory" ? hostMemory : room.boxMemory;
-      if (memory.answer === "none") return { why: hold.by, free: memory.free, needs: memory.needs };
-      return { why: `${hold.by}Unknown` };
+      const reason = "answer" in hold ? holdReason(facts, hold) : null;
+      if (reason !== null) return reason;
     }
-  }
   if (facts.restsUntil !== null && facts.restsUntil > facts.now) return { why: "rests", until: facts.restsUntil };
   return { why: "next" };
 }
@@ -332,7 +254,7 @@ function startedFacts(entry: StartedEntry, chats: Facts["chats"]): StartedFacts 
   const { agentId, projectId, model, mode } = entry.start;
   const fact = chats.get(agentId);
   const watched = entry.state === "working" || entry.state === "needsYou" || entry.state === "yourTurn";
-  const chat = (): ChatState => {
+  const chat = (): StartedFacts["chat"] => {
     if (entry.state === "yourTurn" && entry.why !== "rests") return entry.why;
     if (entry.state === "notStarted") return entry.chat ? "open" : "unknown";
     return entry.state === "starting" ? "unknown" : "open";
@@ -403,7 +325,7 @@ export function queueStatus(facts: Facts, label: (account: string) => string): Q
       projectId === null ? null : { id: projectId, name: projects?.find((p) => p.id === projectId)?.name ?? null },
     revision: queue?.revision ?? null,
     places: { most: most(facts), own, others, taken: others === null ? null : own + others },
-    setup: measured?.setup ?? "notAsked",
+    setup: setupOf(facts)?.answer ?? "notAsked",
     hostMemory: measured === null ? { is: "notAsked" } : memoryFact(measured.hostMemory),
     boxMemory: measured === null ? { is: "notAsked" } : memoryFact(measured.room.boxMemory),
     account: measured === null ? { is: "notAsked" } : accountFact(measured.room.account, label),

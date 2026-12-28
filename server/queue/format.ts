@@ -7,12 +7,11 @@
 // and none waits for one that is no longer there. What a chat is known by, and all its start needs, is written before
 // Paseo is asked for it (`Start`): only with the same values does Paseo know a second try for the first one.
 import { z } from "zod";
+import { QUEUE_LIMITS } from "../../shared/queue-status";
 
-/** The most entries open at once, so also the most chats a fault in what starts them could begin. */
-export const MAX_ENTRIES = 50;
-/** The most characters (UTF-16 units) of a title and of a task's text. */
-export const TITLE_MAX = 120;
-export const TEXT_MAX = 20_000;
+export const MAX_ENTRIES = QUEUE_LIMITS.entries;
+export const TITLE_MAX = QUEUE_LIMITS.title;
+export const TEXT_MAX = QUEUE_LIMITS.text;
 /** The closed entries kept, the newest. */
 export const CLOSED_KEPT = 100;
 /** The most characters kept of what Paseo or the plugin said of a failure. */

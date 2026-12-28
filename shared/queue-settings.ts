@@ -1,10 +1,9 @@
-import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 
 /*
- * What the owner chooses for the queue of tasks: a settings document of its own, which the daemon reads before each
- * start (`server/queue/planner.ts`). The tasks themselves are not in it, as Paseo sends a settings document to every
- * connected app; they stand in the queue's own file (`server/queue/store.ts`).
+ * What the owner chooses for the queue of tasks: the daemon reads it before each start
+ * (`server/queue/planner.ts`). No settings document of Paseo's holds it, but a file of the plugin's own, so that every
+ * change of it passes the checks of the queue (`server/queue/settings.ts`).
  */
 
 /** The limits the owner may set: how many chats at once, and how much memory in GB has to be free before a start. */
@@ -27,10 +26,3 @@ export const queueSettingsSchema = z.object({
   memoryGb: z.number().int().min(QUEUE_MEMORY_GB.min).max(QUEUE_MEMORY_GB.max).default(3),
 });
 export type QueueSettings = z.output<typeof queueSettingsSchema>;
-
-export const queueSettingsDefinition = defineSettings({
-  id: "queue",
-  scope: "host",
-  version: 1,
-  schema: queueSettingsSchema,
-});

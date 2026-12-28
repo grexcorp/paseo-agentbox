@@ -53,7 +53,6 @@ import {
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { snapshotsDoRpc, snapshotsRpc } from "../shared/box-snapshots";
-import { queueSettingsDefinition } from "../shared/queue-settings";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { hostProfile } from "./host-profile";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
@@ -82,6 +81,7 @@ import { PluginStoppedError, RpcError, type PaseoCalls, errorText } from "./stop
 import { workingAgents } from "./working-agents";
 import { AppGit } from "./app-git";
 import { QueuePlanner, type PlannerDeps } from "./queue/planner";
+import { QueueSettingsStore } from "./queue/settings";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
 import type { HostUser } from "./login-path";
 import { createSwitchboard } from "./switchboard/index";
@@ -452,12 +452,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
 
   // The queue (server/queue/planner.ts): starts one entry after another by itself, where box mode is on, Paseo gives the
   // plugin a client of its own and the queue is turned on; else it reads nothing and waits for nothing.
+  const queueSettings = new QueueSettingsStore(data, stop);
   const queue = new QueuePlanner({
     boxMode: inBoxMode,
     host,
     lifetime: stop,
     data,
-    settings: host.registerSettings(queueSettingsDefinition),
+    settings: queueSettings,
     setup: (paseo) => checklist.lines(paseo),
     boxes,
     accounts: claude,
