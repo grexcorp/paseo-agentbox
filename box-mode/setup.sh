@@ -518,6 +518,8 @@ ASIDE
     if [ "$guard_on" = 0 ]; then
       rm -rf -- "$lib/box-mode"
     else
+      # An `on` cut off while it replaced that folder may have left none: the guard ends by its script there alone.
+      [ -f "$lib/box-mode/net-guard.sh" ] || { mkdir -p -- "$lib/box-mode" && cp -- "$here/net-guard.sh" "$lib/box-mode/"; }
       find "$lib/box-mode" -mindepth 1 -maxdepth 1 ! -name net-guard.sh -exec rm -rf -- {} +
       tell "Box mode's network guard is still on: end it with sudo $lib/box-mode/net-guard.sh off, then remove $lib/box-mode."
     fi

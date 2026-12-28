@@ -1279,6 +1279,10 @@ or stopped by a run after the cut.
 `on` has the same order: its state and the files `off` runs are on the disk before box mode's files take their place,
 Paseo's files from before the patch before their folder gets its name and the patch writes, the list of the boxes there are before it gets its name, and
 the copy of `PASEO_HOME` before it gets the name of the whole one and before anything in `PASEO_HOME` changes.
+`on` cut off at any step leaves every chat in `PASEO_HOME`, and `PASEO_HOME` as it was there or as a whole copy in
+`LIB/state/home`. Run again, `on` goes through or refuses and names `off`, and `off` puts everything back as it was: also
+the old unit, running and turned on, its link and the boxes from before. The network guard's script stays in `LIB` while
+the guard is on.
 *Rest window:* at its end `off` renames `LIB/state` away and removes it with box mode's files; cut off there, everything
 is back, and files of box mode may stay in `LIB`. A real power cut is not tested, only the order of the calls.
 *Limits (the data stays whole in one of the folders):* a disk not connected whose empty mount point is the folder
@@ -1299,6 +1303,9 @@ offers, ends without a `PASEO_HOME`.
   a PASEO_HOME made since aside", "setup B189: off run again removes no copy in LIB it did not put back itself, and
   refuses while PASEO_HOME is not the one put back",
   "setup B189: off run again once the old daemon runs stops none of its boxes" in `test/box-mode-off-cut.test.ts`
+- "setup B264: after on was cut off at any step, on run again goes through or names off, and off puts everything back as
+  it was, with no chat, setting or box from before lost", "setup B264: on killed at a step leaves what was kept of that
+  moment" in `test/box-mode-on-cut.test.ts`
 - "setup: after an off that was cut off, on and update name the way out, and off ends it" in
   `test/box-mode-way-back.test.ts`
 
