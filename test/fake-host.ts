@@ -114,6 +114,8 @@ export interface FakeAgent {
    */
   internal?: boolean;
   timeline: TimelineEntry[] | "unreadable";
+  /** Of its history: another one once Paseo built that anew, so a cursor of the one before is stale. */
+  epoch?: string;
   /** For agents the plugin created: the `env` the `agent.open.before` hooks produced. */
   env?: Record<string, string>;
 }
@@ -487,8 +489,6 @@ export function createHost() {
     };
   }
 
-  /** The epoch of every history the fake serves. */
-  const EPOCH = "e1";
   /** The request each agent was opened with last. */
   const opened = new Map<string, Record<string, any>>();
   /** Whether a reload runs the open hooks again, as Paseo's does; off, a test runs them by hand. */
@@ -650,7 +650,8 @@ export function createHost() {
           // agent/agent-manager.ts:249, :4442-4448, :5459-5478 `replayProviderHistoryEntry`).
           const all = a.archivedAt ? a.timeline.map(({ item }): TimelineEntry => ({ item })) : a.timeline;
           // As Paseo 0.22.4 (agent/timeline/internal/fetch-page.ts): a cursor of another epoch gets the tail, `reset`.
-          const stale = direction === "before" && options.cursor!.epoch !== EPOCH;
+          const epoch = a.epoch ?? "e1";
+          const stale = direction === "before" && options.cursor!.epoch !== epoch;
           const rows = direction === "before" && !stale ? all.slice(0, options.cursor!.seq - 1) : all;
           const limit = Math.max(1, options.limit ?? rows.length);
           let start = Math.max(0, rows.length - limit);
@@ -663,13 +664,13 @@ export function createHost() {
             agent: snapshot(a),
             direction,
             projection: "projected",
-            epoch: EPOCH,
+            epoch,
             reset: stale,
             staleCursor: stale,
             gap: false,
             window: { minSeq: 0, maxSeq: all.length, nextSeq: all.length + 1 },
-            startCursor: rows.length > 0 ? { epoch: EPOCH, seq: start + 1 } : null,
-            endCursor: rows.length > 0 ? { epoch: EPOCH, seq: rows.length } : null,
+            startCursor: rows.length > 0 ? { epoch, seq: start + 1 } : null,
+            endCursor: rows.length > 0 ? { epoch, seq: rows.length } : null,
             hasOlder: start > 0,
             hasNewer: false,
             entries: rows.slice(start).map((row, i) => ({

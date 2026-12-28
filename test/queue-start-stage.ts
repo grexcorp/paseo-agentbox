@@ -15,16 +15,18 @@ import { manualClock } from "./manual-clock";
 import { again, disk, next, ORDER, queueOf, ROOM } from "./queue-fixtures";
 
 /**
- * What becomes of a call: Paseo does it and answers (`comes`), after the time limit (`late`), never (`lost`) or with an
+ * What becomes of a call: Paseo does it and answers (`comes`), just before the time limit (`slow`), after it (`late`), never (`lost`) or with an
  * error (`breaks`), or does nothing and never answers (`deaf`), or the process ends before it or right after it.
  */
-export const FATES = ["comes", "late", "lost", "breaks", "deaf", "cutBefore", "cutAfter"] as const;
+export const FATES = ["comes", "slow", "late", "lost", "breaks", "deaf", "cutBefore", "cutAfter"] as const;
 export type Fate = (typeof FATES)[number];
 
 const never = <T>() => new Promise<T>(() => undefined);
 const turn = () => new Promise<"turn">((resolve) => setImmediate(() => resolve("turn")));
 /** The turns after which a call the fake answers has been answered: it waits for nothing outside the process. */
 const ANSWERED = 3;
+/** The real time after which one start or look is stuck: it waits for the queue's file alone, a few writes of it. */
+const STUCK_MS = 20_000;
 
 export const ELSEWHERE = { projectId: "prj_2", name: "B", rootPath: "/srv/project-b" };
 
@@ -38,6 +40,8 @@ export function stage() {
   const calls: string[] = [];
   /** Answers that came too late, given to who asked once the time limit has passed. */
   let tooLate: (() => void)[] = [];
+  /** Answers given right before the time limit. */
+  let justInTime: (() => void)[] = [];
   let cutOff = () => {};
 
   /** A process of the plugin, on what the one before left. */
@@ -45,10 +49,14 @@ export function stage() {
     const { clock, advance, dueIn } = manualClock();
     /** Whether its newest call has been answered. */
     let answered = true;
+    let newest = 0;
     const wired = async <T>(name: string, work: () => Promise<T>): Promise<T> => {
       calls.push(name);
       const fate = fates.shift() ?? "comes";
-      if (fate === "cutBefore") return (cutOff(), never<T>());
+      // Of the run it was asked in: Paseo may answer once that is long over, and must not end a later one.
+      const end = cutOff;
+      if (fate === "cutBefore") return (end(), never<T>());
+      const mine = ++newest;
       answered = false;
       if (fate === "deaf") return never<T>();
       // An answer that is an error counts like any other here: it is lost or comes late as one.
@@ -58,10 +66,12 @@ export function stage() {
           throw error;
         },
       );
-      if (fate === "cutAfter") return (cutOff(), never<T>());
+      if (fate === "cutAfter") return (end(), never<T>());
       if (fate === "lost") return never<T>();
+      if (fate === "slow") await new Promise<void>((resolve) => justInTime.push(resolve));
       if (fate === "late") await new Promise<void>((resolve) => tooLate.push(resolve));
-      answered = true;
+      // A late answer comes once the next call may have begun, and says nothing about that one.
+      if (mine === newest) answered = true;
       if (fate === "breaks") throw new Error("Daemon client closed");
       return done();
     };
@@ -100,7 +110,14 @@ export function stage() {
         }
         const due = dueIn();
         if (due.length === 0) return;
-        advance(Math.max(0, Math.min(...due)));
+        const limit = Math.max(0, Math.min(...due));
+        if (justInTime.length > 0) {
+          // With a millisecond left, there is no time before the limit.
+          advance(limit > 1 ? limit - 1 : limit);
+          for (const give of justInTime.splice(0)) give();
+          return;
+        }
+        advance(limit);
         for (const give of tooLate.splice(0)) give();
       },
     };
@@ -116,7 +133,11 @@ export function stage() {
     let ended = false;
     const end = Promise.race([work(process), cut]).finally(() => (ended = true));
     end.catch(() => undefined);
-    while (!ended) await process.wait();
+    const began = Date.now();
+    while (!ended) {
+      assert.ok(Date.now() - began < STUCK_MS, `it never ends; its last calls: ${calls.slice(-10).join(", ")}`);
+      await process.wait();
+    }
     const answer = await end;
     if (answer === null) restart();
     fates.length = 0;
@@ -125,6 +146,7 @@ export function stage() {
   }
   function restart(): void {
     tooLate = [];
+    justInTime = [];
     running = open();
   }
 

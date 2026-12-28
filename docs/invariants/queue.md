@@ -17,8 +17,9 @@ That the fake refuses and knows again what Paseo does is checked case by case ag
 Not covered: a write of the queue's file that never answers holds a start up for good.
 Paseo itself may deliver a task twice when its daemon dies while handing it over and can't read the chat's history at
 its next start.
-Paseo 0.22.4 never forgets a creation or a message it took (premise `creates-and-messages-known-again`); should a later one forget a chat's creation once the owner
-deleted that chat, *Try Again* on its unclear entry makes the chat, and sends the task, anew.
+Paseo 0.22.4 never forgets a creation or a message it took (premise `creates-and-messages-known-again`); should a later
+one forget a chat's creation once the owner deleted that chat, *Try Again* on its unclear entry makes the chat, and
+sends the task, anew.
 A send without an answer may still reach its chat after *Skip*: one chat with one task then, which the queue no longer
 follows.
 A create still under way at the *Skip* may leave an empty chat behind.
@@ -181,7 +182,8 @@ same at every try.
 **Test:**
 
 - "Q9: a start creates the chat without its task, looks where it is and sends the task; the entry works", "Q9: starts
-  and looks run one after another: a look asked for during a start finds it done" in `test/queue-start.test.ts`
+  and looks run one after another: a look asked for during a start finds it done", "Q9: what a start came to is written
+  though the queue changed meanwhile" in `test/queue-start.test.ts`
 - "Q9 to Q12 over random starts, looks, Try Again, Skip, cuts, restarts, and a Paseo that is slow, silent, refuses or
   forgets: …" in `test/queue-start.properties.test.ts`
 
@@ -202,9 +204,10 @@ else it is unclear, and *Try Again* goes on from what is there.
   for *Try Again* after a lost create, a lost chat and a lost send, and for the look after a cut, "Q10: an answer after
   its deadline is put away: the late chat gets no task by itself, and the next look finds it", "Q10: Try Again joins a
   create that is still under way instead of making a second chat", "Q10: a task Paseo kept is found by the next look
-  once it is delivered, also by the daemon's next start", "Q10: the whole of a start ends by its deadline, whatever Paseo
-  leaves unanswered; Skip is refused until then and works from then on", "Q10: a look that Paseo doesn't answer says so:
-  not known is not no" in `test/queue-start.test.ts`
+  once it is delivered, also by the daemon's next start", "Q10: the whole of a start ends by its deadline, whatever
+  Paseo leaves unanswered; Skip is refused until then and works from then on", "Q10: the whole of a start ends by its
+  deadline though every call answers just in time", "Q10: a look that Paseo doesn't answer says so: not known is not no"
+  in `test/queue-start.test.ts`
 - "Q9 to Q12 over random starts, looks, Try Again, Skip, cuts, restarts, and a Paseo that is slow, silent, refuses or
   forgets: …" in `test/queue-start.properties.test.ts`
 
@@ -221,12 +224,13 @@ A create Paseo refuses without such a word (a chat deleted since, a key asked wi
 
 **Test:**
 
-- "Q11: a no for good from Paseo is spent: Try Again takes new IDs and the settings of now", "Q11: a no whose answer came
-  late or was lost is asked for again, and only then spent", "Q11: a no is not spent while Paseo can't be asked for the
-  chat, or has one after all", "Q11: a create the daemon died in is spent once Paseo says that nothing came of it",
-  "Q11: a chat Paseo hides is not one it doesn't have: nothing new is made", "Q11: a chat the owner deleted is not made
-  again, as nobody can tell whether it had its task; Skip is the way out", "Q11: a chat in another project gets no task
-  and is archived; Try Again makes one anew" in `test/queue-start.test.ts`
+- "Q11: a no for good from Paseo is spent: Try Again takes new IDs and the settings of now", "Q11: a no whose answer
+  came late or was lost is asked for again, and only then spent", "Q11: a no is not spent while Paseo can't be asked for
+  the chat, or has one after all", "Q11: a create the daemon died in is spent once Paseo says that nothing came of it",
+  "Q11: a chat Paseo hides is not one it doesn't have: nothing new is made", "Q11: a chat Paseo names no project for is
+  not one in another project: it gets no task and stays", "Q11: a chat the owner deleted is not made again, as nobody
+  can tell whether it had its task; Skip is the way out", "Q11: a chat in another project gets no task and is archived;
+  Try Again makes one anew" in `test/queue-start.test.ts`
 - "Paseo and the fake, a creation: …" in `test/paseo-receipts.test.ts`
 - "Q9 to Q12 over random starts, looks, Try Again, Skip, cuts, restarts, and a Paseo that is slow, silent, refuses or
   forgets: …" in `test/queue-start.properties.test.ts`
@@ -241,9 +245,9 @@ A skipped entry's chat is archived only once its whole history shows no message 
 **Test:**
 
 - "Q12: a task Paseo has forgotten is not sent again while the history shows it, by its ID or by its text", "Q12: a task
-  Paseo has forgotten is not sent while its history can't be read whole", "Q12: the owner's own messages are no task: the
-  task is sent behind them", "Q12: Skip archives the chat only when nobody ever wrote to it, all of it was read and
-  nothing runs in it" in `test/queue-start.test.ts`
+  Paseo has forgotten is not sent while its history can't be read whole", "Q12: a history that changed while it was read
+  is not read whole", "Q12: the owner's own messages are no task: the task is sent behind them", "Q12: Skip archives the
+  chat only when nobody ever wrote to it, all of it was read and nothing runs in it" in `test/queue-start.test.ts`
 - "Paseo and the fake, a message: …" in `test/paseo-receipts.test.ts`
 - "Q9 to Q12 over random starts, looks, Try Again, Skip, cuts, restarts, and a Paseo that is slow, silent, refuses or
   forgets: …" in `test/queue-start.properties.test.ts`

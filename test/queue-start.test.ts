@@ -60,6 +60,32 @@ test("Q9: a start creates the chat without its task, looks where it is and sends
   });
 });
 
+test("Q9: what a start came to is written though the queue changed meanwhile", async () => {
+  const on = await oneWaiting();
+  await on.run(async ({ store, starter }) => {
+    const made = await starter.start((await queueOf(store)).revision, next(1), () => ROOM);
+    assert.ok(made.is === "begun");
+    // Another change lands between the look at the queue and the write on it.
+    const read = store.read.bind(store);
+    store.read = async () => {
+      const held = await read();
+      store.read = read;
+      assert.ok(held.is === "read");
+      await store.change(held.queue.revision, { do: "add", title: "B", text: "Build B.", waits: "none" });
+      return held;
+    };
+    await made.settled;
+  });
+  const { entries } = await on.queue();
+  assert.deepEqual(
+    entries.map((e) => [e.title, e.state]),
+    [
+      ["A", "working"],
+      ["B", "waiting"],
+    ],
+  );
+});
+
 // ---- A cut, a lost and a late answer after every single step ----
 
 interface Scene {
@@ -237,6 +263,19 @@ test("Q10: the whole of a start ends by its deadline, whatever Paseo leaves unan
   }
 });
 
+test("Q10: the whole of a start ends by its deadline though every call answers just in time", async () => {
+  const on = await oneWaiting();
+  on.fates.push("lost");
+  await start(on);
+  const agent = await agentOf(on);
+  agent.timeline = Array.from({ length: 1_000 }, (_, i) => answer(`Step ${i}`));
+  const from = on.now();
+  on.fates.push(...Array<Fate>(40).fill("slow"));
+  assert.equal(outcomeOf(await tryAgain(on)), "unclear");
+  assert.equal(on.now() - from, START_LIMITS.startMs);
+  assert.equal(tasksOf(on, TASK), 0);
+});
+
 // ---- What Paseo says no to ----
 
 test("Q11: a no for good from Paseo is spent: Try Again takes new IDs and the settings of now", async () => {
@@ -310,6 +349,22 @@ test("Q11: a chat Paseo hides is not one it doesn't have: nothing new is made", 
   assert.equal((await on.skip(1))?.made.is, "saved");
 });
 
+test("Q11: a chat Paseo names no project for is not one in another project: it gets no task and stays", async () => {
+  const on = await oneWaiting();
+  on.fates.push("lost");
+  await start(on);
+  const agent = await agentOf(on);
+  const { workspaces } = on.host;
+  const workspace = workspaces.get(agent.workspaceId!)!;
+  workspaces.delete(workspace.id);
+  assert.equal(outcomeOf(await tryAgain(on)), "unclear");
+  assert.equal(agent.archivedAt, null);
+  assert.equal(tasksOf(on, TASK), 0);
+  workspaces.set(workspace.id, workspace);
+  assert.equal(outcomeOf(await tryAgain(on)), "works");
+  await assertHome(on, "named again");
+});
+
 test("Q11: a chat the owner deleted is not made again, as nobody can tell whether it had its task; Skip is the way out", async () => {
   const on = await oneWaiting();
   on.fates.push("comes", "comes", "lost", "deaf");
@@ -352,7 +407,10 @@ test("Q12: a task Paseo has forgotten is not sent again while the history shows 
       for (const { item } of timeline) delete (item as { clientMessageId?: string }).clientMessageId;
     if (shown === "behind a long history")
       for (let i = 0; i < 120; i++) timeline.push(i % 3 === 0 ? prompt(`More ${i}`) : answer(`Yes ${i}`));
+    const { item } = timeline[0]!;
+    if (shown === "its ID" && item.type === "user_message") item.text = `[from the queue] ${item.text}`;
     assert.equal(outcomeOf(await on.settle()), "works", shown);
+    if (item.type === "user_message") item.text = taskText(TASK);
     await assertHome(on, shown);
   }
 });
@@ -374,6 +432,23 @@ test("Q12: a task Paseo has forgotten is not sent while its history can't be rea
   agent.timeline = timeline;
   assert.equal(outcomeOf(await on.settle()), "works");
   await assertHome(on, "read again");
+});
+
+test("Q12: a history that changed while it was read is not read whole", async () => {
+  const on = await oneWaiting();
+  on.fates.push("lost");
+  await start(on);
+  const agent = await agentOf(on);
+  const steps = Array.from({ length: 60 }, (_, i) => answer(`Step ${i}`));
+  // Paseo reads the history anew after each page, so the next cursor is of one that is no more.
+  let reads = 0;
+  agent.timeline = steps;
+  Object.defineProperty(agent, "epoch", { configurable: true, get: () => `e${++reads}` });
+  assert.equal(outcomeOf(await tryAgain(on)), "unclear");
+  assert.equal(tasksOf(on, TASK), 0);
+  Object.defineProperty(agent, "epoch", { value: undefined });
+  assert.equal(outcomeOf(await tryAgain(on)), "works");
+  await assertHome(on, "read whole");
 });
 
 test("Q12: the owner's own messages are no task: the task is sent behind them", async () => {
@@ -411,13 +486,13 @@ test("Q12: Skip archives the chat only when nobody ever wrote to it, all of it w
 test("Q9: starts and looks run one after another: a look asked for during a start finds it done", async () => {
   const on = await oneWaiting();
   await on.run(async ({ store, starter }) => {
-    const held = await store.read();
-    assert.ok(held.is === "read");
-    const first = starter.start(held.queue.revision, next(1), () => ROOM);
-    const second = starter.start(held.queue.revision, next(1), () => ROOM);
-    const look = starter.settle();
+    const { revision } = await queueOf(store);
+    const first = starter.start(revision, next(1), () => ROOM);
+    const second = starter.start(revision, next(1), () => ROOM);
     const made = await first;
     assert.ok(made.is === "begun");
+    assert.equal((await on.entry())?.state, "starting");
+    const look = starter.settle();
     assert.equal(outcomeOf(await made.settled), "works");
     assert.equal((await second).is, "refused");
     assert.equal(await look, null);
