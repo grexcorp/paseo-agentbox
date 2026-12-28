@@ -1,9 +1,10 @@
 /**
  * "What is open": every open ticket under the project folder's `.scratch/` as one table (prefix and number, title,
  * status, the fields `Blocked by`, `Parallel mit` and `Große Dateien`, and whether it is free to start), the next free
- * number in each folder, and the pull requests that are open or named by an open ticket, in their state on GitHub.
+ * number in each folder, the pull requests that are open or named by an open ticket, in their state on GitHub, and the
+ * last finished stress run on `main` (the job `stress` in .github/workflows/ci.yml).
  * Runs in the project folder and in a worktree of it (scripts/worktree.sh): both read the project folder's `.scratch/`.
- * The prefixes are those of docs/agents/issue-tracker.md, "Prefixes"; the pull requests come from `gh`.
+ * The prefixes are those of docs/agents/issue-tracker.md, "Prefixes"; the pull requests and runs come from `gh`.
  *
  *   npm run tickets
  */
@@ -23,6 +24,33 @@ export interface PullRequest {
 export interface Pulls {
   open(): PullRequest[];
   get(number: number): PullRequest | undefined;
+}
+
+/** A run of CI on `main`, a job of it and an annotation of a job, by the fields of GitHub's REST API read here. */
+export interface Run {
+  id: number;
+  event: string;
+  status: string;
+  created_at: string;
+  html_url: string;
+}
+export interface Job {
+  id: number;
+  name: string;
+  conclusion: string | null;
+}
+export interface Annotation {
+  path: string;
+  annotation_level: string | null;
+  title: string | null;
+  message: string | null;
+}
+
+/** GitHub's runs of CI on `main`, newest first; each call may throw when GitHub cannot be asked. */
+export interface StressRuns {
+  list(): Run[];
+  jobs(run: number): Job[];
+  annotations(job: number): Annotation[];
 }
 
 interface Folder {
@@ -298,12 +326,92 @@ export function report(scratch: string, prefixTable: string, pulls: Pulls): stri
   return lines.join("\n");
 }
 
+/**
+ * What a finished run says of the stress job: red with its red jobs, green when every one passed, else undefined (a
+ * job cancelled or skipped, or none of that name, is no answer). The matrix names its jobs `stress (...)`.
+ */
+function stressOf(jobs: Job[]): { red: Job[] } | undefined {
+  const stress = jobs.filter((job) => job.name === "stress" || job.name.startsWith("stress ("));
+  const red = stress.filter((job) => job.conclusion === "failure" || job.conclusion === "timed_out");
+  if (red.length > 0) return { red };
+  return stress.length > 0 && stress.every((job) => job.conclusion === "success") ? { red } : undefined;
+}
+
+/** The red tests of a red job as rows: scripts/gh-annotations.mjs names each, scripts/seed-sweep.sh the job's seed. */
+function redTests(job: Job, runs: StressRuns): string[] {
+  let annotations: Annotation[];
+  try {
+    annotations = runs.annotations(job.id);
+  } catch (error) {
+    return [row([`(GitHub could not be asked for the job ${job.name}: ${errorText(error)})`, "", ""])];
+  }
+  const seedIn = (annotation: Annotation) => /(?:\bFC_SEED=|\bseed )(-?\d+)/.exec(annotation.message ?? "")?.[1];
+  const jobSeed = annotations
+    .filter((a) => a.annotation_level === "notice")
+    .map(seedIn)
+    .find(Boolean);
+  // The runner's own annotation (the step's exit code) has no title.
+  const tests = annotations.filter((a) => a.annotation_level === "failure" && a.title);
+  if (tests.length === 0) return [row([`(GitHub names no test for the job ${job.name})`, "", ""])];
+  return tests.map((test) => row([test.title!, test.path, seedIn(test) ?? jobSeed ?? ""]));
+}
+
+/** The last finished stress run on `main`: green or red, and when red, since when and which tests. */
+export function stressReport(runs: StressRuns): string {
+  const lines = ["## Last stress run on main", ""];
+  const named = (run: Run) => `${run.created_at.slice(0, 16).replace("T", " ")} UTC, ${run.html_url}`;
+  let last: { run: Run; red: Job[] } | undefined;
+  let firstRed: Run | undefined;
+  let since: string | undefined;
+  try {
+    const all = runs.list();
+    for (const run of all) {
+      // A fork's pull request from a branch named main is listed too, and is not main's.
+      if (run.status !== "completed" || run.event === "pull_request") continue;
+      const stress = stressOf(runs.jobs(run.id));
+      if (!stress) continue;
+      last ??= { run, red: stress.red };
+      if (stress.red.length === 0) {
+        since = firstRed && named(firstRed);
+        break;
+      }
+      firstRed = run;
+    }
+    if (!last) {
+      lines.push(`Not known: no finished stress run among the last ${all.length} runs of CI on main.`, "");
+      return lines.join("\n");
+    }
+    since ??= firstRed && `${named(firstRed)} or earlier`;
+  } catch (error) {
+    const failure = `GitHub could not be asked: ${errorText(error)}`;
+    if (!last) {
+      lines.push(`Not known: ${failure}`, "");
+      return lines.join("\n");
+    }
+    since = `not known, ${failure}`;
+  }
+  if (last.red.length === 0) {
+    lines.push(`Green: ${named(last.run)}`, "");
+    return lines.join("\n");
+  }
+  lines.push(`Red: ${named(last.run)}`, `Red since: ${since}`, "");
+  lines.push(row(["Red test", "File", "Seed"]), row(["---", "---", "---"]));
+  for (const job of last.red) lines.push(...redTests(job, runs));
+  lines.push("");
+  return lines.join("\n");
+}
+
 /** `gh` with JSON output; throws with its error text when it fails. */
 function gh(args: string[]): unknown {
-  const result = spawnSync("gh", [...args, "--json", "number,title,state,isDraft"], { encoding: "utf8" });
+  const result = spawnSync("gh", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(result.stderr.trim() || `gh exited with ${result.status}`);
   return JSON.parse(result.stdout);
+}
+
+/** GitHub's REST API for this repository. */
+function ghApi(path: string): unknown {
+  return gh(["api", `repos/{owner}/{repo}/${path}`]);
 }
 
 function main(): void {
@@ -316,14 +424,25 @@ function main(): void {
   const scratch = join(dirname(common.stdout.trim()), ".scratch");
   const prefixTable = readFileSync(join(root, "docs", "agents", "issue-tracker.md"), "utf8");
   const cache = new Map<number, PullRequest | undefined>();
+  const fields = ["--json", "number,title,state,isDraft"];
   const pulls: Pulls = {
-    open: () => gh(["pr", "list", "--state", "open", "--limit", "100"]) as PullRequest[],
+    open: () => gh(["pr", "list", "--state", "open", "--limit", "100", ...fields]) as PullRequest[],
     get: (number) => {
-      if (!cache.has(number)) cache.set(number, gh(["pr", "view", String(number)]) as PullRequest);
+      if (!cache.has(number)) cache.set(number, gh(["pr", "view", String(number), ...fields]) as PullRequest);
       return cache.get(number);
     },
   };
-  process.stdout.write(report(scratch, prefixTable, pulls));
+  const stress: StressRuns = {
+    list: () =>
+      (ghApi("actions/workflows/ci.yml/runs?branch=main&per_page=100") as { workflow_runs: Run[] }).workflow_runs,
+    jobs: (run) => {
+      const answer = ghApi(`actions/runs/${run}/jobs?per_page=100`) as { total_count: number; jobs: Job[] };
+      if (answer.jobs.length < answer.total_count) throw new Error(`run ${run} has more jobs than one answer lists`);
+      return answer.jobs;
+    },
+    annotations: (job) => ghApi(`check-runs/${job}/annotations?per_page=100`) as Annotation[],
+  };
+  process.stdout.write(`${report(scratch, prefixTable, pulls)}\n${stressReport(stress)}`);
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) main();
