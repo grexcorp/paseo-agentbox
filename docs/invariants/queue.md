@@ -17,9 +17,9 @@ That the fake refuses and knows again what Paseo does is checked case by case ag
 
 Not covered: Paseo itself may deliver a task twice when its daemon dies while handing it over and can't read the chat's history at
 its next start.
-Paseo 0.22.4 never forgets a creation or a message it took (premise `creates-and-messages-known-again`); should a later
-one forget the creation of a chat that is still there without its task, it refuses that chat's create, and *Skip* is the
-only way out of that entry.
+Paseo forgets a creation that ended and a message it delivered after 14 days (premise `creates-and-messages-known-again`).
+An entry left that long whose chat is still there without its task can't be tried again, as Paseo refuses that chat's
+create; *Skip* is the only way out of it.
 A send without an answer may still reach its chat after *Skip*: one chat with one task then, which the queue no longer
 follows.
 A create still under way at the *Skip* may leave an empty chat behind.

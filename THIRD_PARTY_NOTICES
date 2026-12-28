@@ -24,7 +24,7 @@ Neither project has a NOTICE file at the version named (checked on 2026-12-23).
 2. Paseo
 
    Project:    Paseo, https://github.com/getpaseo/paseo
-   Source:     the npm package @getpaseo/server 0.22.4 (its compiled files in dist/server)
+   Source:     the npm package @getpaseo/server 0.23.0 (its compiled files in dist/server)
    Copyright:  "Copyright (c) 2025-present Mohamed Boudra"
    License:    Apache License, Version 2.0. Paseo's LICENSE says before its text:
                "Portions of this software are licensed as follows:

@@ -29,8 +29,8 @@ defaults and fails the test on a value out of range; the lint rule `invariant/se
 
 - SL8 (`test/sb-answers.test.ts`, with the type test "SL8: a response is built only in server/switchboard/texts.ts: an
   object of status and body is none")
-- "the least Paseo is 0.22.4 (its hook before the port script), and README, OVERVIEW, the guide
-  and the setup name that version and no other" (`test/paseo-version.test.ts`)
+- "the least Paseo is 0.23.0 (the first release that gives the plugin a client of its own), and README, OVERVIEW,
+  the guide and the setup name that version and no other" (`test/paseo-version.test.ts`)
 - "every test name docs/invariants.md and docs/invariants/ quote is a test's name in test/, in the file its test list
   names for it" and "every test name the Covered by list of a class's file in docs/classes/ quotes is a test's name in
   test/"

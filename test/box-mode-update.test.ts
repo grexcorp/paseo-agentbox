@@ -926,8 +926,15 @@ test("setup: update takes and refuses the same Paseo as Paseo's own check, a nig
       return false;
     }
   };
-  const versions = ["0.21.6", "0.22.3", "0.22.4-nightly.20261222.3", FLOOR, "0.22.4", "0.22.5-nightly.20261223.3"];
+  const versions = [
+    "0.22.4",
+    "0.22.5-nightly.20261227.1",
+    "0.23.0-nightly.20261228.1",
+    FLOOR,
+    "0.23.1",
+    "0.23.1-nightly.20261230.1",
+  ];
   assert.deepEqual(versions.map(taken), [false, false, true, true, true, true]);
   for (const version of versions)
-    assert.equal(answer("requires", manifest, version), taken(version) ? "" : "0.22.4 or later", version);
+    assert.equal(answer("requires", manifest, version), taken(version) ? "" : "0.23.0 or later", version);
 });

@@ -4,10 +4,9 @@
 
 You need:
 
-- **Paseo 0.22.4 or later**, its app too, with plugins switched on (`"pluginsEnabled": true` in the daemon's
-  `config.json`). Before 0.22.4 Paseo ran a port script of `paseo.json` on the host, outside the box
-  ([what runs there](limits.md#boxes-what-paseo-runs-on-the-host)), so an older one refuses the plugin
-  ([when it checks](limits.md#paseo-version-checked)).
+- **Paseo 0.23.0 or later**, its app too, with plugins switched on (`"pluginsEnabled": true` in the daemon's
+  `config.json`). An older one gives the plugin no client of its own to work with while no app is connected, so it
+  refuses the plugin ([when it checks](limits.md#paseo-version-checked)).
 - **Rootless Podman** 4.2.0 or later on the daemon host, with a recent pasta, its network helper from the package
   `passt` ([which one](#built-in-boxes)). Without it no agent, terminal or command starts.
 - **Claude Code or Codex** on the daemon host too, though the agents run in boxes ([why](#setup-checklist)).
@@ -790,8 +789,8 @@ without git ([Security](security.md#box-mode-paseos-own-git)), and where Paseo s
 allocator runs the port script only through that step and behind the wrap (with purpose `port`, as Paseo does since
 getpaseo/paseo#14382), and each place it closes is the only one of its kind in the package's code (the allocator names
 `portScript`, one terminal manager, two runs of a worktree command). It writes the allocator last, and the allocator's
-line carries a digest of the patch, so its sha256 stands for the whole patch. It fits no Paseo without
-getpaseo/paseo#14382, so no release before 0.22.4 (`FLOOR` in `box-mode/paseo-updater.mjs`). At each start the starter checks the allocator node loads for the CLI against
+line carries a digest of the patch, so its sha256 stands for the whole patch. Every Paseo the plugin
+runs on has that step (from 0.23.0, `FLOOR` in `box-mode/paseo-updater.mjs`). At each start the starter checks the allocator node loads for the CLI against
 `box-mode/allocator-sha256.txt`, and who may change every file and folder of every package node loads for the CLI and
 the server (the CLI itself, the server, `@getpaseo/plugin` and every package they name; no links in them); otherwise it
 prints one sentence, exits 78 and starts nothing (invariant BM14). Paseo's update button cannot update a Paseo the

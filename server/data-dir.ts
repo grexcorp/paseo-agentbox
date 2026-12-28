@@ -23,8 +23,9 @@ import { paseoHomeOf } from "./paseo-worktrees";
 import { RpcError } from "./stop";
 
 /**
- * The plugin's own folder. Paseo has no data folder API for plugins, so this sits next to
- * Paseo's plugin settings: `$PASEO_HOME/plugin-data/agentbox`, Paseo's home as Paseo resolves it (`paseoHomeOf`).
+ * The plugin's own folder, `$PASEO_HOME/plugin-data/agentbox`, Paseo's home as Paseo resolves it (`paseoHomeOf`):
+ * the folder Paseo hands a plugin as `server.dataDir`. It is worked out here, as box mode's setup and the own starter
+ * need it while no plugin runs.
  */
 export function defaultDataDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(paseoHomeOf(env), DATA_FOLDER);
