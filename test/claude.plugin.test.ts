@@ -3095,6 +3095,40 @@ test("C12: a reopening that fails once Paseo closed the agent is the resume's ow
   );
 });
 
+test("C12: a waiting agent written to while the move of its stopped try to go on is recorded waits no more, and the log does not say it does", async () => {
+  let recorded = false;
+  const run = start(
+    { autoSwitch: true },
+    {
+      awaited: async (step) => {
+        if (step !== "resume: record the outcome" || recorded) return;
+        recorded = true;
+        await run.h.runHook("agent.turn.before", { agent: hookAgent(), turnId: "turn-2" });
+      },
+    },
+  );
+  const { h } = run;
+  await leaveWaiting(h);
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({
+    ...ref(id),
+    reload: async () => {
+      await changeSettings(run, { projectAccounts: { "prj-b": "b" } });
+      return ref(id).reload();
+    },
+  });
+  gateway.answers.b = usage(0.1, 0.1);
+  await h.rpc("agentbox.claude.check", {});
+  await until(() => recorded, "the move is recorded");
+  await run.stop();
+  assert.ok(!recordOf(run.dataDir, "agent-1").waiting, "the message ended its wait");
+  assert.ok(
+    run.logs.includes("agent agent-1 is not told to go on: the Claude accounts settings changed"),
+    `the log says it is not told, and why: ${run.logs.join(" | ")}`,
+  );
+  assert.ok(!run.logs.some((l) => /keeps waiting/.test(l)), `no log line says it waits: ${run.logs.join(" | ")}`);
+});
+
 test("C12: a waiting agent closed while it is opened again, which then succeeds, is not told to go on, and the log says it was closed", async () => {
   // Paseo 0.21.2 sends no agent.close.after for a reopening that succeeds (`reloadSession`): a close meanwhile is
   // someone's (the user's, or Paseo's cleanup of idle agents), and a close leaves the wait as it is.

@@ -478,6 +478,8 @@ The stop's begin does not undo a record already decided (P2).
   the failure is told"
 - "C12: a waiting agent closed while it is opened again, which then succeeds, is not told to go on, and the log says it
   was closed"
+- "C12: a waiting agent written to while the move of its stopped try to go on is recorded waits no more, and the log does
+  not say it does"
 - "C12: a close after a reopening that never answered is a change: the next decision about the agent notices it"
 - "C12: the turn a moved agent's message to go on starts is its own, not someone writing to it: a message that then
   fails is told as failed"

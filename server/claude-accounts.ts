@@ -931,8 +931,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           if (outcome.kind === "failed" && !stale) writes.push(leave(decision));
           await step("resume: record the outcome", Promise.all(writes));
           if (stale) {
+            // Asked again: a message or an archive may have ended the wait while the line was written.
             log(
-              waitsOn
+              store.waitingOf(agentId) === waiting
                 ? logLine`agent ${outside(agentId)} keeps waiting for a Claude account: ${outside(stale)}`
                 : logLine`agent ${outside(agentId)} is not told to go on: ${outside(stale)}`,
             );
