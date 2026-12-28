@@ -1805,6 +1805,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: many entries are asked for again and again until all are dealt with, and Cancel ends between two calls"
   - "B43: of several uploads a file that is refused holds up none after it, and Cancel and a lost answer end them all"
   - "B43: of several downloads a file that is refused holds up none after it, and Cancel and a lost answer end them all but keep what was saved"
+  - "B43: of several downloads a file this app can't save holds up none after it, and is counted and named with words of its own"
   - "B43: several downloads reach the browser so far apart that Chromium, which takes ten within a second, drops none"
   - "B43: what became of several things says how many were done, also after Cancel, and each reason why others were not"
   - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"

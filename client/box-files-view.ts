@@ -96,6 +96,7 @@ export const FILES_TEXTS = {
   noTransfer: "No upload or download in this app",
   noTransferText: "Open Paseo in a browser for them",
   unread: "The box didn't answer.",
+  notSaved: "This app couldn't save it.",
   uploading: (name: string) => `Uploading ${name}`,
   downloading: "Downloading",
   deleting: "Deleting",
@@ -379,6 +380,9 @@ export function carriedTo({ from, entries }: Carried, at: At | null): string | n
   return entries.some(({ name }) => isWithin(at, into(from, name))) ? T.itself : null;
 }
 
+/** Why one of several things was not done. */
+type Stayed = EachEnded["stayed"][number]["why"];
+
 const DOING = {
   remove: { now: FILES_TEXTS.deleting, done: "Deleted", not: "deleted", things: ["entry", "entries"] },
   move: { now: "Moving", done: "Moved", not: "moved", things: ["entry", "entries"] },
@@ -395,9 +399,11 @@ const DOING = {
 export const doingText = (does: "remove" | "move", entries: readonly Marked[]): string =>
   `${DOING[does].now} ${these(entries)}`;
 
+const STAYED_TEXTS = { ...REFUSAL_TEXTS, notSaved: FILES_TEXTS.notSaved } satisfies Record<Stayed, string>;
+
 /** Which things were not done, each reason once: the first it holds for, and how many more. */
 function stayedTexts(stayed: EachEnded["stayed"]): string[] {
-  const names = new Map<FileRefusal, string[]>();
+  const names = new Map<Stayed, string[]>();
   for (const { name, why } of stayed) {
     const same = names.get(why);
     if (same === undefined) names.set(why, [name]);
@@ -405,7 +411,7 @@ function stayedTexts(stayed: EachEnded["stayed"]): string[] {
   }
   return [...names].map(([why, [first, ...more]]) => {
     const others = more.length === 0 ? "" : ` and ${more.length} more`;
-    return `${quoted(shown(first!))}${others}: ${REFUSAL_TEXTS[why]}`;
+    return `${quoted(shown(first!))}${others}: ${STAYED_TEXTS[why]}`;
   });
 }
 
@@ -427,7 +433,7 @@ export function eachText(
     if (whole) return { tone, text: `${all} ${done}. ${FILES_TEXTS.ifMissing}` };
     if (early === "unread" && does === "download") return { tone, text: `${all} wasn't ${not}. ${FILES_TEXTS.unread}` };
     if (early === "unread") return { tone, text: `The box didn't answer. Look in the list whether ${all} was ${not}.` };
-    const because = why ?? (stayed.length === 0 ? null : REFUSAL_TEXTS[stayed[0]!.why]);
+    const because = why ?? (stayed.length === 0 ? null : STAYED_TEXTS[stayed[0]!.why]);
     return { tone, text: `${all} wasn't ${not}.${because === null ? "" : ` ${because}`}` };
   }
   const got = did - stayed.length;

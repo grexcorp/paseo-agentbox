@@ -188,10 +188,13 @@ export interface Marked {
   kind: FileKind;
 }
 
-/** What became of many things: how many it came to, which of them were not done, and why it ended early. */
+/**
+ * What became of many things: how many it came to, which of them were not done (`notSaved`: read, but this app could
+ * not save it), and why it ended early.
+ */
 export interface EachEnded {
   did: number;
-  stayed: readonly { name: string; why: FileRefusal }[];
+  stayed: readonly { name: string; why: FileRefusal | "notSaved" }[];
   /**
    * Null at its end. What comes after `did` was not begun, but the first of it may be half done; with `unread`, where the
    * box's answer did not come, more of it may be done.
@@ -243,7 +246,12 @@ export async function downloadEach(
     }
     await apart;
     if (mine.given()) return { did, stayed, early: "cancelled" };
-    save(name, ended.value);
+    try {
+      save(name, ended.value);
+    } catch {
+      stayed.push({ name, why: "notSaved" });
+      continue;
+    }
     apart = new Promise((resolve) => setTimeout(resolve, SAVES_APART_MS));
   }
   return { did: names.length, stayed, early: null };

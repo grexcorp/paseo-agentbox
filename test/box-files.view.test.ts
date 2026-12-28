@@ -312,7 +312,10 @@ test("B43: of several uploads a file that is refused holds up none after it, and
 
 const NAMES = ["a", "b", "c", "d"];
 /** Downloads `NAMES`, each one byte, and notes what was asked of the box and what the browser got. */
-function downloads(answers: Record<string, FileRefusal | "lost">, given: (name: string, read: string[]) => boolean) {
+function downloads(
+  answers: Record<string, FileRefusal | "lost" | "notSaved">,
+  given: (name: string, read: string[]) => boolean,
+) {
   const read: string[] = [];
   const saved: string[] = [];
   const ended = downloadEach(
@@ -322,13 +325,16 @@ function downloads(answers: Record<string, FileRefusal | "lost">, given: (name: 
         read.push(name);
         const answer = answers[name];
         if (answer === "lost") return Promise.reject(new Error("the connection to Paseo closed"));
-        if (answer !== undefined) return Promise.resolve({ ok: false, why: answer });
+        if (answer !== undefined && answer !== "notSaved") return Promise.resolve({ ok: false, why: answer });
         return Promise.resolve({ ok: true, size: 1, stamp: "s", data: toBase64(Buffer.from(name)) });
       },
     },
     NAMES,
     (name) => ({ box: "a", place: "project", path: ["src", name] }),
-    (name, parts) => saved.push(`${name}=${Buffer.concat(parts).toString()}`),
+    (name, parts) => {
+      if (answers[name] === "notSaved") throw new Error("the page can't make the Blob");
+      saved.push(`${name}=${Buffer.concat(parts).toString()}`);
+    },
     (name) => ({ given: () => given(name, read), progress: () => undefined }),
   );
   return { read, saved, ended };
@@ -363,6 +369,20 @@ test("B43: of several downloads a file that is refused holds up none after it, a
   // Pressed once the last part is here, while it waits for its turn.
   const late = await run({}, (_, read) => read.includes("b"));
   assert.deepEqual(late, { ended: cancelled, read: "ab", saved: ["a=a"] });
+});
+
+test("B43: of several downloads a file this app can't save holds up none after it, and is counted and named with words of its own", async () => {
+  const { saved, ended } = downloads({ b: "notSaved" }, () => false);
+  assert.deepEqual(await ended, { did: 4, stayed: [{ name: "b", why: "notSaved" }], early: null });
+  assert.deepEqual(saved, ["a=a", "c=c", "d=d"]);
+  const said = (names: string[]) =>
+    eachText(
+      "download",
+      names.map((name) => ({ name })),
+      { did: names.length, stayed: [{ name: "b", why: "notSaved" }], early: null },
+    );
+  assert.match(said(NAMES).text, /^3 of 4 files handed over for saving\. “b”: This app couldn't save it\. /);
+  assert.deepEqual(said(["b"]), { tone: "danger", text: "“b” wasn't downloaded. This app couldn't save it." });
 });
 
 test("B43: several downloads reach the browser so far apart that Chromium, which takes ten within a second, drops none", async (t) => {
