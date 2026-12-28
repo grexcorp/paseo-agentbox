@@ -18,7 +18,8 @@ import { propertyOptions } from "./property";
 
 const MODEL = "claude-opus-5";
 /** What the gateway says of an account, or of an account with a model (`a claude-opus-5`). */
-type Says = { used: number; week?: number; resets?: number } | "refuses" | "fails" | "never";
+type Says =
+  { used: number; week?: number; resets?: number; without?: "5h" | "7d" } | "refuses" | "fails" | "page" | "never";
 
 /** The accounts part alone on the fake host: accounts a, b and c, a in use, none checked by itself. */
 function stage(
@@ -48,18 +49,18 @@ function stage(
     const say = says[`${account} ${model}`] ?? says[account]!;
     if (say === "never") return new Promise(() => undefined);
     if (say === "fails") return { status: 529, headers: { "request-id": "req_1" } };
+    // Something on the way answers with a page of its own.
+    if (say === "page") return { status: 200, headers: {} };
     const at = time.clock.wall().getTime();
-    const { used, week = 0.1, resets = 2 * HOUR } = say === "refuses" ? { used: 1 } : say;
-    return {
-      status: say === "refuses" ? 429 : 200,
-      headers: {
-        "anthropic-ratelimit-unified-status": say === "refuses" ? "rejected" : "allowed",
-        "anthropic-ratelimit-unified-5h-utilization": String(used),
-        "anthropic-ratelimit-unified-5h-reset": String(Math.round((at + resets) / 1000)),
-        "anthropic-ratelimit-unified-7d-utilization": String(week),
-        "anthropic-ratelimit-unified-7d-reset": String(Math.round((at + 72 * HOUR) / 1000)),
-      },
-    };
+    const { used, week = 0.1, resets = 2 * HOUR, without } = say === "refuses" ? { used: 1 } : say;
+    const headers = Object.entries({
+      "anthropic-ratelimit-unified-status": say === "refuses" ? "rejected" : "allowed",
+      "anthropic-ratelimit-unified-5h-utilization": String(used),
+      "anthropic-ratelimit-unified-5h-reset": String(Math.round((at + resets) / 1000)),
+      "anthropic-ratelimit-unified-7d-utilization": String(week),
+      "anthropic-ratelimit-unified-7d-reset": String(Math.round((at + 72 * HOUR) / 1000)),
+    }).filter(([name]) => without === undefined || !name.includes(`-${without}-`));
+    return { status: say === "refuses" ? 429 : 200, headers: Object.fromEntries(headers) };
   };
   const accounts = createClaudeAccounts(lifetime.host(h.server), {
     lifetime,
@@ -140,6 +141,15 @@ test("C17: a check that failed, never answers or is missing is unknown, never ro
   }
 });
 
+test("C17: an answer without the numbers of both limits is unknown, never room", async () => {
+  const answer = { answer: "unknown", account: "a", why: "noNumbers" };
+  for (const which of ["a", `a ${MODEL}`])
+    for (const say of ["page", { used: 0.2, without: "5h" }, { used: 0.2, without: "7d" }] as const)
+      assert.deepEqual(await stage({}, { [which]: say }).room(), answer, `${which}: ${JSON.stringify(say)}`);
+  const full = stage({}, { a: { used: 0.2, week: 1, without: "5h" } });
+  assert.equal((await full.room()).answer, "none", "a limit it does name counts");
+});
+
 test("C17: without the settings, an account or a gateway address it is unknown, and says which", async () => {
   assert.deepEqual(await stage({ gatewayUrl: "" }).room(), { answer: "unknown", why: "noGateway" });
   assert.deepEqual(await stage({ activeAccount: "" }).room(), { answer: "unknown", why: "noAccount" });
@@ -166,7 +176,7 @@ test("C17: a check younger than a round's counts, so asking every minute asks th
 
 const says = fc.oneof(
   fc.record({ used: fc.constantFrom(0.1, 0.69, 0.7, 0.95), week: fc.constantFrom(0.1, 0.8) }),
-  fc.constantFrom<Says>("refuses", "fails"),
+  fc.constantFrom<Says>("refuses", "fails", "page"),
 );
 const names = ["a", "b", "c"] as const;
 

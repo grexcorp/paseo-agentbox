@@ -608,7 +608,8 @@ now, by the same function as the open (`openingOf`, `accountAtOpen`): a moved pr
 automatic switching on and that one at its limit, the one it goes on with.
 Room on any other account doesn't count.
 It has room by `hasRoom`, and only on fresh checks, the general one and the one with the chat's model: a check is made
-first when there is none from the last round, and one that failed, is missing or late makes the answer unknown.
+first when there is none from the last round, and one that failed, is missing or late, or was answered without the numbers
+of both limits, makes the answer unknown.
 At its limit the answer says when the first account the chat may get is free.
 Asking moves nothing, notes no agent, logs no switch and tells nobody, and ends within `OPEN_ACCOUNT_MS`.
 A check it makes is one like any other: it is kept, and an agent that waited for that account goes on by it.
@@ -619,6 +620,7 @@ A check it makes is one like any other: it is kept, and an agent that waited for
   limit says when it is free", "C17: an account whose window runs out before its reset has no room, though little of it is
   used", "C17: room on another account doesn't count before the chat's own is at its limit; then the one it would open
   with does", "C17: a check that failed, never answers or is missing is unknown, never room, and never keeps the answer
-  waiting", "C17: without the settings, an account or a gateway address it is unknown, and says which", "C17: a check
-  younger than a round's counts, so asking every minute asks the gateway only once in a round", "C17: asked is the account
-  the open right after gets, and asking leaves nothing behind, over random settings, limits and moves"
+  waiting", "C17: an answer without the numbers of both limits is unknown, never room", "C17: without the settings, an account
+  or a gateway address it is unknown, and says which", "C17: a check younger than a round's counts, so asking every
+  minute asks the gateway only once in a round", "C17: asked is the account the open right after gets, and asking leaves
+  nothing behind, over random settings, limits and moves"

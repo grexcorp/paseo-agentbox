@@ -114,6 +114,8 @@ export type AccountRoom =
   | { answer: "unknown"; why: "settings" | "noAccount" | "noGateway" }
   /** Its newest check, or the one with the chat's model, is missing, too old or had no answer in time. */
   | { answer: "unknown"; account: string; why: "notChecked" }
+  /** One of the two was answered without the numbers of both limits, as by a page of something on the way. */
+  | { answer: "unknown"; account: string; why: "noNumbers" }
   | { answer: "unknown"; account: string; why: "checkFailed"; error: CheckError };
 
 /** The parts of an agent's open request this module reads. */
@@ -1087,8 +1089,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    *
    * Only asks: moves and notes nothing, logs no switch and tells nobody. Its checks are kept as every check is, and do what
    * one does: an agent that waited for the account goes on. Room needs a fresh answer to the general check and, for a
-   * model with limits of its own, to the one with it, so a check that failed or is late is unknown. Answers within
-   * `OPEN_ACCOUNT_MS`.
+   * model with limits of its own, to the one with it, both with the numbers of both limits: a check that failed, is late
+   * or names no numbers is unknown. An open takes less, as it has to give an
+   * account in any case. Answers within `OPEN_ACCOUNT_MS`.
    */
   async function roomForStart(projectId: string, model: string, agentId: string | null = null): Promise<AccountRoom> {
     const bound = lifetime.deadline(OPEN_ACCOUNT_MS);
@@ -1114,6 +1117,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         const fresh = latest !== undefined && latest.at <= at && at - latest.at < CHECK_EVERY_MS;
         if (!fresh) return { answer: "unknown", account, why: "notChecked" };
         if (latest.kind === "error") return { answer: "unknown", account, why: "checkFailed", error: latest.error };
+        // `hasRoom` takes a limit without a number as not used.
+        if (!latest.fiveHour || !latest.week) return { answer: "unknown", account, why: "noNumbers" };
       }
       if (state.kind !== "ok") return { answer: "unknown", account, why: "notChecked" };
       return hasRoom(state) ? { answer: "room", account } : { answer: "none", account, why: "runningLow" };
