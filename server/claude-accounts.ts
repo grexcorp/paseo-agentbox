@@ -1278,10 +1278,14 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
 
   /**
    * Whether this part sees to an agent whose turn failed, so that it is not left to its user yet: it `waits` for an
-   * account with room, or this part `decides` whether it goes on, or has it go on right now. Null for any other agent.
+   * account with room, or this part `decides` whether it goes on, or has it go on right now. Null for any other agent, and
+   * for one that waits while automatic switching is off, as nothing has it go on then (`resumeAccount`); while the
+   * settings were not read, that isn't known.
    */
-  const seesTo = (agentId: string): "waits" | "decides" | null =>
-    store.waitingOf(agentId) ? "waits" : deciding.has(agentId) ? "decides" : null;
+  const seesTo = (agentId: string): "waits" | "decides" | null => {
+    if (store.waitingOf(agentId) && (settings.autoSwitch || !applied)) return "waits";
+    return deciding.has(agentId) ? "decides" : null;
+  };
 
   /** Whether an address of the gateway is set that accounts can be checked at; null while the settings were not read. */
   const gatewaySet = (): boolean | null =>

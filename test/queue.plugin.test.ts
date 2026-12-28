@@ -11,6 +11,7 @@ import { BEAT_MS, SOON_MS } from "../server/queue/planner";
 import { type Step } from "../server/queue/rules";
 import { taskText } from "../server/queue/start";
 import { GB } from "../shared/box-memory";
+import { queueRpc } from "../shared/queue-rpc";
 import { type QueueSettings } from "../shared/queue-settings";
 import { ended, prompt } from "./fake-host";
 import { netGuardFixture, until } from "./harness";
@@ -183,3 +184,31 @@ test("C17: a chat of the queue opens with the account that was found to have roo
   assert.equal(chat?.env?.CLAUDE_GATEWAY_ACCOUNT, "b");
 });
 
+test("Q18: in the whole plugin a chat that waits for a Claude account needs its owner once automatic switching is off, and waits again once it is on", async (t) => {
+  let full = false;
+  const on = await plugin(t, {
+    claude: { accounts: ["a", "b"], autoSwitch: true },
+    first: ({ world }) => (world.refuses = (url) => full || url.includes("/b/")),
+  });
+  await until(() => on.state() === "working", "the entry started");
+  /** The entry's state once a look asked for by the tab has ended; no time passes for it. */
+  const looked = async () => {
+    await on.h.rpc(queueRpc.name, { look: true, again: false });
+    const ended = async () => !(await on.h.rpc(queueRpc.name, { look: false, again: false })).looking;
+    await until(ended, "the look ends");
+    return on.state();
+  };
+  const [chat] = on.h.agents.values();
+  assert.ok(chat !== undefined);
+  full = true;
+  Object.assign(chat, { running: false, lastError: "usage limit reached" });
+  await on.h.runHook("agent.turn.after", {
+    outcome: { kind: "failed" },
+    agent: { id: chat.id, provider: "claude", background: false },
+  });
+  assert.equal(await looked(), "working", "it goes on by itself");
+  on.h.setClaudeSettings({ autoSwitch: false });
+  await until(async () => (await looked()) === "needsYou failed", "nothing has it go on: its owner can close it");
+  on.h.setClaudeSettings({ autoSwitch: true });
+  await until(async () => (await looked()) === "working", "it goes on by itself again");
+});

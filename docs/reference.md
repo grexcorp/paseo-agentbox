@@ -652,7 +652,7 @@ all times what it waits for:
 | *Starting…* | Its chat is being made |
 | *Working* | Its chat works, or something of it runs in the background |
 | *Waits for a Claude account* | Its account has no room; the chat goes on by itself |
-| *Needs you* | Its chat asks a question, its last turn failed, or a restart interrupted it |
+| *Needs you* | Its chat asks a question, its last turn failed (also at an account's limit with [automatic switching](claude-accounts.md#automatic-switching) off), or a restart interrupted it |
 | *Your turn* | Its chat rests: it is done, or asks in its text, which Paseo can't tell apart |
 | *Not started*, *Start unclear* | The queue stands still until you press *Try Again* or *Skip…* |
 

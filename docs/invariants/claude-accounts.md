@@ -629,6 +629,9 @@ Asking moves nothing, notes no agent, logs no switch and tells nobody, and ends 
 A check it makes is one like any other: it is kept, and an agent that waited for that account goes on by it.
 Which agents this part sees to after a failed turn (`seesTo`) is told from the moment Paseo tells the plugin of the turn's
 end until the agent is moved on or left alone.
+One that waits for an account is seen to only while automatic switching is on, as nothing else has it go on; turned on
+again, it is seen to again.
+While the settings were not read that isn't known, and it counts as seen to.
 Who looks at the chat before that moment finds a failed turn that nobody sees to, and only his next look says better.
 
 **Test:**

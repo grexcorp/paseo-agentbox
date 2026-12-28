@@ -268,6 +268,11 @@ test("C17: an agent whose turn failed is seen to while its account is checked an
   says.a = "refuses";
   void ends();
   await until(() => accounts.seesTo("agent-1") === "waits", "every account is at its limit");
+  // With automatic switching off nothing has it go on, whatever room there is later.
+  h.setClaudeSettings({ autoSwitch: false });
+  await until(() => accounts.seesTo("agent-1") === null, "switched off");
+  h.setClaudeSettings({ autoSwitch: true });
+  await until(() => accounts.seesTo("agent-1") === "waits", "switched on again");
   accounts.forget("agent-1");
   await until(() => accounts.seesTo("agent-1") === null, "archived");
 });
