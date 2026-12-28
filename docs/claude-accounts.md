@@ -176,7 +176,8 @@ one whose token ends within 7 days. The account you put first, for all or for a 
 - **Only a model at its limit:** when the account has room and only the agent's model is at its own limit there, that
   agent alone is moved, and keeps the new account until it is closed or that one is full too.
 - **Never in a circle:** an agent isn't moved back to an account it was moved off in the last 30 minutes, nor goes on
-  there after a wait, but it goes on to the next one at once. Opening it yourself gives it its project's account also
+  there after a wait, but it goes on to the next one at once. One that you opened there again and that stopped there goes
+  on there once the account has room. Opening it yourself gives it its project's account also
   within that time, and so does a change you make that gives its project another first account or ends the move.
 - **All accounts full:** nothing moves. A notification says which account is free first, and how long until then. The
   agent **waits**, also while an account that is not in its order has room: as soon as a check shows that the account it would get at its next open is below its limit (mostly

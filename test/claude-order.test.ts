@@ -503,7 +503,11 @@ test("C11: with no order set, a project's move outlives the account for all take
     };
     const without = removeAccount(s, "a");
     assert.equal(home(without), "b");
-    assert.equal(homeAccount(standing(without, "q"), without.accounts), s.accountOrder ? "x" : null, "not moved: as said");
+    assert.equal(
+      homeAccount(standing(without, "q"), without.accounts),
+      s.accountOrder ? "x" : null,
+      "not moved: as said",
+    );
     assert.equal(home(useAccount(without, s.accountOrder ? "b" : "x")), s.accountOrder ? "b" : "x", "a choice ends it");
   }
   // Its own account taken off the list while none is active for all.
@@ -575,6 +579,7 @@ const change = fc.oneof(
 );
 const TOKEN_REJECTED = -1;
 const NO_ANSWER = -2;
+type Step = typeof step extends fc.Arbitrary<infer T> ? T : never;
 const step = fc.record({
   minutes: fc.integer({ min: 1, max: 25 }),
   /** What checks find now: until when each account is full, in minutes; 0: it has room; or why the check failed. */
@@ -585,6 +590,19 @@ const step = fc.record({
   opens: fc.boolean(),
   change: fc.option(change, { nil: null, freq: 5 }),
 });
+
+/** One step of the test below, a minute long: what checks find for each account, and what the agent does. */
+const does = (agent: number, full: Step["full"], opens = false): Step => ({
+  ...{ minutes: 1, full, model: [0, 0, 0, 0], agent, opens, change: null },
+});
+/** Agent 0 is moved off a, agent 1 brings the project back there, someone opens agent 0 on it, and it stops there. */
+const BACK_ON_A = [
+  does(0, [200, 0, 200, 200]),
+  does(1, [200, 0, 200, 200], true),
+  does(1, [0, 200, 200, 200]),
+  does(0, [0, 200, 200, 200], true),
+  does(0, [200, 200, 200, 200]),
+];
 
 test("C5: over limits, resets, models and changed orders, no agent is moved, or goes on after a wait, to an account it was moved off at a limit in the last 30 minutes, and none is moved to one at its limit", async () => {
   await fc.assert(
@@ -640,16 +658,23 @@ test("C5: over limits, resets, models and changed orders, no agent is moved, or 
           return leftAt !== undefined && now - leftAt < SWITCH_COOLDOWN_MS;
         };
         let move: Move | null = null;
+        let stays = false;
+        /** The account it ran on until its move, or is given and leaves as it opens. */
+        let leaves = agent.account;
         if (agent.waits) {
           const resumed = resumeAccount({ ...input, from: agent.account });
           if (resumed === null) continue;
-          assert.ok(!early(resumed.account) || changedAt >= agent.left.get(resumed.account)!, "goes on there too soon");
+          // Where it stopped it was opened again since it left that one, so it stays there, and is not moved back.
+          stays = resumed.account === agent.account;
+          const chosen = changedAt >= (agent.left.get(resumed.account) ?? now);
+          assert.ok(stays || !early(resumed.account) || chosen, "goes on there too soon");
           agent.waits = false;
           move = resumed.move;
           if (move === null) agent.account = resumed.account;
         } else if (opens) {
           const opened = accountAtOpen(input);
           move = opened.move;
+          leaves = move?.from ?? leaves;
           if (move === null) agent.account = opened.account!;
           else assert.equal(opened.account, move.account);
         } else {
@@ -661,9 +686,9 @@ test("C5: over limits, resets, models and changed orders, no agent is moved, or 
         const view = agent.model === null ? null : { model: agent.model, checks: modelChecks };
         assert.equal(stateFor(checks, move.account, now, view).kind, "ok", "moved only to one with room");
         assert.ok(has.order.names?.includes(move.account) !== false, "moved only within the order");
-        assert.ok(!early(move.account), `back on ${move.account} too soon`);
+        assert.ok(stays || !early(move.account), `back on ${move.account} too soon`);
         await store.addMove(agent.id, agent.projectId, move);
-        agent.left.set(move.from, now);
+        if (!stays) agent.left.set(leaves, now);
         agent.account = move.account;
         assert.equal(
           accountNow({
@@ -675,6 +700,13 @@ test("C5: over limits, resets, models and changed orders, no agent is moved, or 
         );
       }
     }),
-    { ...params, numRuns: Math.min(params.numRuns ?? 150, 1000) },
+    {
+      ...{ ...params, numRuns: Math.min(params.numRuns ?? 150, 1000) },
+      examples: [
+        [[...BACK_ON_A, does(0, [0, 200, 200, 200])]],
+        // The project moves on to c, whose token is refused by the time a has room again.
+        [[...BACK_ON_A, does(1, [200, 200, 0, 200]), does(0, [0, 200, TOKEN_REJECTED, 200])]],
+      ],
+    },
   );
 });

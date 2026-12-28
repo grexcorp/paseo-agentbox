@@ -94,7 +94,8 @@ time. To the next one it goes on at once. Without an account to move to it waits
 moved off in that time either, also when another agent moved the project there (`resumeAccount`). Only an open someone
 makes gives it its project's account within the 30 minutes, and so does a choice of the user: a change of the settings
 that gives its project another first account, or that ends the move of its project or its own (`applySaved`), and the button
-that sends the project back.
+that sends the project back. The account it stopped on is none it was moved off: where it was opened there again within
+those 30 minutes, it goes on there as soon as that one has room.
 One move is off an account that is not at its limit: a waiting agent's off one that is refused (C7).
 Before that is decided, and before an agent opens with its account at its limit, also one the open's own check just
 found, each other account it may get whose last check is

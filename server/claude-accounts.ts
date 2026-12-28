@@ -932,7 +932,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           if (without)
             notify(
               `switch:${agentId}:${without.until}`,
-              notifications.switched(label(without.from), label(account), without.until, without.at, staysThere(without)),
+              notifications.switched(
+                label(without.from),
+                label(account),
+                without.until,
+                without.at,
+                staysThere(without),
+              ),
               agentId,
             );
           notify(`resume:${agentId}:${waiting.since}`, notifications.resumed(label(account)), agentId);
