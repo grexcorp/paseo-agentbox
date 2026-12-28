@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { EMPTY, MAX_FILE_BYTES } from "../server/queue/format";
-import type { Answers } from "../server/queue/rules";
+import { placesHeld, type Answers } from "../server/queue/rules";
 import type { Held } from "../server/queue/store";
 import { manualClock } from "./manual-clock";
 import { add, begin, disk, line, make, next, noStart, ORDER, queueOf, ROOM, type Disk } from "./queue-fixtures";
@@ -276,6 +276,27 @@ test("Q3: a start that throws as it is handed out stays reserved, and the queue 
   );
   await assert.rejects(thrown, /no Paseo/);
   assert.deepEqual(line(await queueOf(store)), ["1 starting"]);
+});
+
+test("Q5: at a limit of one chat an entry's own place refuses neither its start nor Try Again", async () => {
+  const on = disk();
+  const store = on.open();
+  await make(store, add("a"), add("b", "none"));
+  /** What counts the places as they are in the file, before the reservation and after it. */
+  const counted = (number: number) => (): Answers => ({
+    ...ROOM,
+    chats: placesHeld(on.queue()!, number).length < 1 ? "room" : "none",
+  });
+  const first = await store.start(2, next(1), counted(1), ({ entry }) => entry.start.agentId);
+  assert.ok(first.is === "begun", JSON.stringify(first));
+  const failed = { do: "notStarted", agentId: first.answer, outcome: "failed", detail: null } as const;
+  const { revision } = await make(store, failed);
+  const again = await store.start(revision, { do: "again", number: 1 }, counted(1), ({ entry }) => entry.number);
+  assert.ok(again.is === "begun", JSON.stringify(again));
+  const works = await make(store, { do: "works", agentId: first.answer });
+  const other = await store.start(works.revision, next(2), counted(2), noStart);
+  assert.ok(other.is === "refused", "another's place counts");
+  assert.deepEqual(other.refusal, { why: "held", holds: [{ by: "chats", answer: "none" }] });
 });
 
 test("Q6: Try Again hands the same start out once more, and says so", async () => {

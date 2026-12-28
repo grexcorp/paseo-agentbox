@@ -83,10 +83,13 @@ export function whatHolds(queue: Queue, unsaved: boolean, answers: Answers): Hol
 
 /**
  * The chats that take a place: every entry started and not closed, whatever its chat does, as only the owner knows when
- * it is done. By their agent IDs, to be counted once with the host's open chats.
+ * it is done. By their agent IDs, to be counted once with the host's open chats. `leaveOut` is the number of the entry a
+ * start is asked for, null when for none: its own place (held already once it is reserved, or not started) is the one it
+ * is to take, so counted it would refuse every *Try Again* at the limit. Its chat, when the host lists one, is left out
+ * there by who counts.
  */
-export const placesHeld = (queue: Queue): string[] =>
-  queue.entries.flatMap((e) => (e.state === "waiting" ? [] : [e.start.agentId]));
+export const placesHeld = (queue: Queue, leaveOut: number | null): string[] =>
+  queue.entries.flatMap((e) => (e.state === "waiting" || e.number === leaveOut ? [] : [e.start.agentId]));
 
 // ---- The changes ----
 

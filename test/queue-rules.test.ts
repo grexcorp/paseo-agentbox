@@ -179,10 +179,18 @@ test("Q5: a pause, a failed write, a start under way, a start not made and a cha
   for (const why of ["question", "failed", "interrupted"] as const) {
     const asks = after(starting, works(1), { do: "needsYou", agentId: uuid(1), why, detail: null });
     assert.deepEqual(whatHolds(asks, false, ROOM), []);
-    assert.deepEqual(placesHeld(asks), [uuid(1)]);
+    assert.deepEqual(placesHeld(asks, null), [uuid(1)]);
   }
   assert.deepEqual(whatHolds(after(failed, { do: "skip", number: 1, others: "stay" }), false, ROOM), []);
-  assert.deepEqual(placesHeld(after(failed, { do: "skip", number: 1, others: "stay" })), []);
+  assert.deepEqual(placesHeld(after(failed, { do: "skip", number: 1, others: "stay" }), null), []);
+});
+
+test("Q5: an entry holds its place until it is closed, but none against its own start", () => {
+  const two = after(started(after(three, { do: "edit", number: 2, waits: "none" }), 1), works(1));
+  const not = after(started(two, 2), { do: "notStarted", agentId: uuid(2), outcome: "failed", detail: null });
+  assert.deepEqual(placesHeld(not, null), [uuid(1), uuid(2)]);
+  assert.deepEqual(placesHeld(not, 2), [uuid(1)]);
+  assert.deepEqual(placesHeld(not, 3), [uuid(1), uuid(2)], "one that waits holds none");
 });
 
 test("Q5: only the first entry that waits for none starts, with the values of its start whole", () => {
