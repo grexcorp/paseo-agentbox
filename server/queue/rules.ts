@@ -216,7 +216,7 @@ const detailOf = (detail: string | null): string | null =>
 
 /** Moves the waiting `entry` right above the entry `before`, or to the end (null). */
 function moved(queue: Queue, entry: WaitingEntry, before: number | null): Decided {
-  const entries = movedTo<Entry>(queue.entries, entry, before);
+  const entries = movedTo<Entry>(queue.entries, entry.number, before);
   if (entries === null) return refused({ why: "unknownEntry" });
   return { ok: true, queue: entries === queue.entries ? queue : { ...queue, entries } };
 }
@@ -281,7 +281,7 @@ export function applyStep(queue: Queue, step: Step, now: number): Decided {
     case "remove": {
       const found = waitingIn(queue, step.number);
       if (!found.ok) return found;
-      return { ok: true, queue: { ...queue, entries: takenOut(queue.entries, found.entry) } };
+      return { ok: true, queue: { ...queue, entries: [...takenOut<Entry>(queue.entries, found.entry.number)] } };
     }
     case "pause":
       return { ok: true, queue: queue.paused === step.paused ? queue : { ...queue, paused: step.paused } };

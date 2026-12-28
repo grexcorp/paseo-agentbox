@@ -24,15 +24,22 @@ export function rewaited<E extends InLine>(entries: readonly E[], number: number
   return entries.map((e) => (e.waits?.on === "entry" && e.waits.number === number ? { ...e, waits } : e));
 }
 
+type Waiting<E> = E & { readonly waits: LineWaits };
+/** The entry `number`, if it waits. */
+const waitingIn = <E extends InLine>(entries: readonly E[], number: number): Waiting<E> | undefined =>
+  entries.find((e): e is Waiting<E> => e.number === number && e.waits !== undefined);
+
 /**
- * `entries` without the waiting `entry`: what waited for it waits for what it waited for itself, or for the one above it
- * when it didn't wait by choice, as that choice was made for this entry alone.
+ * `entries` without the waiting entry `number`: what waited for it waits for what it waited for itself, or for the one
+ * above it when it didn't wait by choice, as that choice was made for this entry alone.
  */
-export function takenOut<E extends InLine>(entries: readonly E[], entry: E & { waits: LineWaits }): E[] {
+export function takenOut<E extends InLine>(entries: readonly E[], number: number): readonly E[] {
+  const entry = waitingIn(entries, number);
+  if (entry === undefined) return entries;
   const waits = entry.waits.on === "none" ? behind(entries[entries.indexOf(entry) - 1]) : entry.waits;
   return rewaited(
     entries.filter((e) => e !== entry),
-    entry.number,
+    number,
     waits,
   );
 }
@@ -42,7 +49,7 @@ export function takenOut<E extends InLine>(entries: readonly E[], entry: E & { w
  * the line there: it waits for the entry right above it, and the one right below waits for it, if that waited for the
  * same one or for none any more. One that waits for the owner's word after a skip goes on waiting for it.
  */
-function putIn<E extends InLine>(entries: readonly E[], entry: E & { waits: LineWaits }, index: number): E[] {
+function putIn<E extends InLine>(entries: readonly E[], entry: Waiting<E>, index: number): E[] {
   const above = entries[index - 1];
   const below = entries[index];
   const rest = entries.slice(index);
@@ -54,17 +61,18 @@ function putIn<E extends InLine>(entries: readonly E[], entry: E & { waits: Line
 }
 
 /**
- * `entries` with the waiting `entry` right above the entry `before`, or at the end (null); the same ones where it stands
- * there already, null where no other entry has that number.
+ * `entries` with the waiting entry `number` right above the entry `before`, or at the end (null); the same ones where it
+ * stands there already, null where no other entry has the number `before`, or none that waits has `number`.
  */
 export function movedTo<E extends InLine>(
   entries: readonly E[],
-  entry: E & { waits: LineWaits },
+  number: number,
   before: number | null,
 ): readonly E[] | null {
-  const at = entries.indexOf(entry);
-  if (before === entry.number || (entries[at + 1]?.number ?? null) === before) return entries;
-  const rest = takenOut(entries, entry);
+  const entry = waitingIn(entries, number);
+  if (entry === undefined) return null;
+  if (before === number || (entries[entries.indexOf(entry) + 1]?.number ?? null) === before) return entries;
+  const rest = takenOut(entries, number);
   const index = before === null ? rest.length : rest.findIndex((e) => e.number === before);
   return index === -1 ? null : putIn(rest, entry, index);
 }
