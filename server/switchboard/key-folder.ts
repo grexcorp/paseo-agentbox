@@ -105,6 +105,18 @@ export class KeyFolder {
   }
 
   /**
+   * Deletes what a write of the keys cut off by the end of the process left beside them, last written before `before`
+   * (epoch ms), as a newer one may be a write another process is still at. Refuses what `open` refuses of the folder.
+   * Returns how many newer ones it left.
+   */
+  async removeCutOff(before: number): Promise<number> {
+    const uid = process.getuid?.();
+    if (!((await checkFolder(this.#data.dir, uid, false)) && (await checkFolder(this.#dir, uid, true)))) return 0;
+    const files = [SECRET_FILE, TOKEN_HASH_FILE, FINGERPRINT_FILE].map((name) => join(this.#dir, name));
+    return (await this.#data.removeCutOff(files, before)).left;
+  }
+
+  /**
    * What `parse` makes of `hosts.json`, null while there is none. Refuses what `open` refuses of the folder and its
    * files, and content `parse` answers null for, and leaves the file as it is. What a write cut off in the middle left
    * beside it goes first, as it holds private keys; what cannot be removed now is tried again at the next start.

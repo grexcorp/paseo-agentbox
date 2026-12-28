@@ -245,6 +245,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `switchboard/fingerprint` (mode 600): a SHA-256 hash of the secret and the token hash, so a set whose change was
   cut off between its files is refused rather than used. A link, a file or folder of another user, one other users
   can open and a value that is not 64 hex digits are refused too.
+- What a write of these three left beside them when the daemon ended in the middle is deleted after the next start, once
+  it is 10 minutes old.
 - `switchboard/hosts.json` (mode 600): the hosts paired with this one, each with a private key made for that pairing
   alone, the other host's public key, its ID, name and address and the service that leads to it. A private key never
   leaves this file. No screen pairs hosts yet, so the file is not there. A file that cannot be read is left as it is,

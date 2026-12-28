@@ -24,7 +24,7 @@ import {
   type JobStatus,
 } from "../../shared/switchboard/rpc";
 import { jobAssigned, settingsDefinition, stage3Rules, type Settings } from "../../shared/switchboard/settings";
-import type { DataFolder } from "../data-dir";
+import { CUT_OFF_AFTER_MS, type DataFolder } from "../data-dir";
 import type { Deadline } from "../deadline";
 import type { Registration, Registrar } from "../lifetime";
 import type { LogText } from "../log-text";
@@ -123,6 +123,15 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
       return null;
     },
   );
+
+  // What a write of the keys cut off by the end of the process left beside them goes at the start. One new enough to
+  // be another process's write still under way goes in a second look, once it is old. What can't be deleted waits for the
+  // next start.
+  const removeCutOffKeys = (): Promise<number> =>
+    keyFolder.removeCutOff(now().getTime() - CUT_OFF_AFTER_MS).catch(() => 0);
+  void removeCutOffKeys().then((left) => {
+    if (left > 0) stop.later(CUT_OFF_AFTER_MS, () => void removeCutOffKeys());
+  });
 
   // The part's count of thread replies, opened in the same folder once the keys are: without it no reply could be
   // decided, so stage 2 stays off as without the keys (whose failure is logged once, above).

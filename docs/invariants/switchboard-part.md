@@ -36,6 +36,7 @@ Its only write: a start with no stored secret (`SwitchboardKeys.open`) removes a
 left there without its secret, writes a new `switchboard/secret` and `switchboard/fingerprint` (replacing a fingerprint
 left there without its secret) and makes the data folder and `switchboard/` private (mode 0700), creating them, and the
 data folder's missing parents, when missing.
+Any start removes what a cut-off write left beside the keys (SK3).
 Nothing else in the data folder is written, removed or changed in mode.
 
 **Test:**

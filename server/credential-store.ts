@@ -9,7 +9,7 @@ import {
   type CredentialFiles,
   type CredentialPair,
 } from "./credentials";
-import type { DataFolder } from "./data-dir";
+import { CUT_OFF_AFTER_MS, type DataFolder } from "./data-dir";
 import { logLine, outside } from "./log-text";
 import { RpcError } from "./stop";
 import { wallMs } from "./time";
@@ -19,12 +19,6 @@ const VALUE = /^[\x21-\x7e]+$/;
 
 /** In the fingerprint file, for a pair of an earlier version that belongs to no address known. */
 const NO_ADDRESS = "none";
-
-/**
- * How long ago the last write to what a save left beside the files must be before a start takes it for cut off: far
- * longer than a save takes, so a save of another process still under way keeps its files.
- */
-const CUT_OFF_AFTER_MS = 10 * 60_000;
 
 /** Scheme, host and port of an Infisical URL, spelled one way: what a stored pair belongs to. */
 const addressOf = (infisicalUrl: string): string => new URL(infisicalUrl).origin;

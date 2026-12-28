@@ -6,13 +6,25 @@
 // logged once and keeps it off; a read over its time limit fails closed.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join, relative } from "node:path";
 import { createPlugin, type PluginDeps } from "../server/plugin";
 import { DataFolder } from "../server/data-dir";
 import { logLine } from "../server/log-text";
 import { CLI_LIMITS, PaseoCli } from "../server/paseo-cli";
 import { Lifetime } from "../server/lifetime";
+import { REAL_CLOCK, type Clock } from "../server/time";
 import { PluginStop } from "../server/stop";
 import { createSwitchboard } from "../server/switchboard/index";
 import { SwitchboardKeys, sha256 } from "../server/switchboard/keys";
@@ -35,7 +47,9 @@ import {
 } from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
 import { createHarness, until, boundChecked } from "./harness";
+import { cutsOf } from "./disk-cuts";
 import { manualClock } from "./manual-clock";
+import { tempDir } from "./temp-dir";
 import { allowed, answer, createHost, prompt, startPart, wallAt, type Host } from "./switchboard/harness";
 import { inProcessPaseo } from "./switchboard/fake-paseo";
 import { hostReads, paseoOf } from "./switchboard/host-reads";
@@ -529,6 +543,99 @@ test("keys that do not belong together are logged as such, holding neither value
 
 // docs/classes/more-than-linear-work.md: an agent writes its answer and nothing else bounds it, so the read bounds it
 // before the protocol or anything else reads it.
+/** The part on the data folder `dir`, as a next start finds it, on `clock`. */
+function startOn(dir: string, clock: Clock) {
+  const logs: string[] = [];
+  const stop = new Lifetime({ clock });
+  const part = createSwitchboard(stop.host(createHost().server), {
+    data: new DataFolder(dir, stop),
+    stop,
+    cli: new PaseoCli({ lifetime: stop, profile: hostProfile({}), env: {} }),
+    log: (line) => logs.push(line),
+  });
+  const end = async () => {
+    await part.close();
+    await stop.end();
+  };
+  return { logs, end };
+}
+
+const KEY_FILES = ["secret", "token-sha256", "fingerprint"];
+const keyFiles = (dir: string) =>
+  KEY_FILES.map((name) => join(dir, "switchboard", name)).map((path) =>
+    existsSync(path) ? readFileSync(path, "utf8") : "",
+  );
+/** What lies in the keys' folder beside them. */
+const besideKeys = (dir: string) => readdirSync(join(dir, "switchboard")).filter((name) => name.endsWith(".tmp"));
+
+test("B278: a write of the keys cut off at any step leaves nothing beside them after the next start, and keys in their place stay", async () => {
+  for (const first of [true, false]) {
+    const live = tempDir("sb-cut-live-");
+    const folder = KeyFolder.in(new DataFolder(live, { land: (write) => write() }));
+    let write: () => Promise<unknown> = () => SwitchboardKeys.open(folder);
+    if (!first) {
+      const keys = await SwitchboardKeys.open(folder);
+      await keys.setTokenHash(sha256("service-token-1"), allowed);
+      write = () => keys.setTokenHash(sha256("service-token-2"), allowed);
+    }
+    let left = 0;
+    for (const { at, dataDir } of await cutsOf(live, "switchboard", write)) {
+      const what = `${first ? "a first start" : "a new token"}, ${at}`;
+      const placed = keyFiles(dataDir);
+      const beside = besideKeys(dataDir);
+      // As a restart an hour later finds them.
+      const hourAgo = Date.now() / 1000 - 3600;
+      for (const name of beside) utimesSync(join(dataDir, "switchboard", name), hourAgo, hourAgo);
+      const values = [...placed, ...beside.map((name) => readFileSync(join(dataDir, "switchboard", name), "utf8"))];
+      if (beside.length > 0) left++;
+      const { logs, end } = startOn(dataDir, REAL_CLOCK);
+      await until(
+        () => beside.every((name) => !besideKeys(dataDir).includes(name)),
+        `${what}: nothing beside the keys`,
+      );
+      await end();
+      assert.deepEqual(besideKeys(dataDir), [], what);
+      if (placed[0] !== "") assert.deepEqual(keyFiles(dataDir), placed, `${what}: the keys stay as they are`);
+      assert.match(keyFiles(dataDir)[0]!, /^[0-9a-f]{64}$/, what);
+      for (const value of values)
+        assert.ok(value === "" || !logs.join("\n").includes(value), `${what}: no value logged`);
+    }
+    assert.ok(left >= 3, `${left} cuts leave a file beside the keys`);
+  }
+});
+
+test("B278: what another process may still be writing beside the keys stays until it is old, and a folder the part refuses is left as it is", async () => {
+  const dir = tempDir("sb-cut-");
+  const folder = join(dir, "switchboard");
+  mkdirSync(folder, { mode: 0o700 });
+  /** A file as a write of the secret leaves it, last written `minutes` ago. */
+  const left = (name: string, minutes: number) => {
+    const path = join(folder, name);
+    const at = Date.now() / 1000 - minutes * 60;
+    writeFileSync(path, "ab".repeat(32), { mode: 0o600 });
+    utimesSync(path, at, at);
+    return path;
+  };
+  const young = left(".secret.0123456789ab.tmp", 9);
+  const old = left(".fingerprint.0123456789ab.tmp", 11);
+  const time = manualClock({ wall: Date.now() });
+  const { end } = startOn(dir, time.clock);
+  await until(() => !existsSync(old), "an old one goes");
+  assert.ok(existsSync(young), "looked at in the same run, before the old one");
+  await until(() => time.dueIn().includes(10 * 60_000), "a second look is set");
+  time.advance(10 * 60_000);
+  await until(() => !existsSync(young), "it goes once it is old, without another start");
+  await end();
+
+  const kept = left(".secret.0123456789ab.tmp", 11);
+  renameSync(folder, join(dir, "elsewhere"));
+  symlinkSync(join(dir, "elsewhere"), folder);
+  const refused = startOn(dir, REAL_CLOCK);
+  await until(() => refused.logs.some((line) => line.includes("private folder")), "the folder is refused");
+  await refused.end();
+  assert.ok(existsSync(kept), "nothing deleted through a link");
+});
+
 test("a run's first answer is read no further than ANSWER_MAX code units, never splitting a character", async (t: TestContext) => {
   const { host, reads } = await hostReads(t);
   seedRun(host);

@@ -2,7 +2,6 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cpSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -12,8 +11,6 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import fsp from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { CredentialStore } from "../server/credential-store";
 import { DataFolder } from "../server/data-dir";
@@ -21,6 +18,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { createPlugin } from "../server/plugin";
 import type { Settings } from "../shared/settings";
 import { agreeToBuilds } from "./box-fixtures";
+import { cutsOf } from "./disk-cuts";
 import { workspace } from "./fake-host";
 import { boundChecked, builtInEnv, createHarness, openRequest, replaceSettingsRead, until } from "./harness";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
@@ -71,40 +69,17 @@ const named = (dir: string, name: string) => join(dir, "credentials", name);
 const text = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
 
 /**
- * Stores `NEW` in a data folder that holds `OLD` when `over`, and gives that folder as it was before each of the
- * save's calls on the disk, and at its end: what the end of the process at that moment leaves. Each is set an hour
- * back, as a restart an hour later finds it.
+ * Stores `NEW` in a data folder that holds `OLD` when `over`: what a cut at each step leaves of it (`cutsOf`), each file
+ * set an hour back, as a restart an hour later finds it.
  */
 async function cutsOfStore(over: boolean): Promise<{ at: string; dataDir: string }[]> {
   const live = tempDir("agentbox-cut-live-");
   const store = new CredentialStore(new DataFolder(live, { land: (write) => write() }));
   if (over) await store.save(OLD.clientId, OLD.clientSecret, mock.url);
-  const cuts: { at: string; dataDir: string }[] = [];
-  const keep = (at: string) => {
-    if (!existsSync(join(live, "credentials"))) return;
-    const dataDir = tempDir("agentbox-cut-");
-    cpSync(live, dataDir, { recursive: true });
-    const hourAgo = Date.now() / 1000 - 3600;
+  const cuts = await cutsOf(live, "credentials", () => store.save(NEW.clientId, NEW.clientSecret, mock.url));
+  const hourAgo = Date.now() / 1000 - 3600;
+  for (const { dataDir } of cuts)
     for (const name of readdirSync(join(dataDir, "credentials"))) utimesSync(named(dataDir, name), hourAgo, hourAgo);
-    cuts.push({ at: `${cuts.length}: ${at}`, dataDir });
-  };
-  const real = { open: fsp.open, rename: fsp.rename, rm: fsp.rm, readdir: fsp.readdir, stat: fsp.stat };
-  const calls = fsp as unknown as Record<string, (...args: unknown[]) => unknown>;
-  for (const [name, call] of Object.entries(real))
-    calls[name] = async (...args: unknown[]) => {
-      keep(`before ${name}`);
-      const done: unknown = await (call as (...args: unknown[]) => unknown)(...args);
-      if (name === "open") keep("an empty file");
-      return done;
-    };
-  syncBuiltinESMExports();
-  try {
-    await store.save(NEW.clientId, NEW.clientSecret, mock.url);
-  } finally {
-    Object.assign(fsp, real);
-    syncBuiltinESMExports();
-  }
-  keep("stored");
   return cuts;
 }
 

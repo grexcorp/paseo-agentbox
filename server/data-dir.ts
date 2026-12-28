@@ -39,6 +39,12 @@ export interface Landing {
   land<T>(write: () => Promise<T>): Promise<T>;
 }
 
+/**
+ * How long ago the last write to what a write left beside its file must be before a start takes it for cut off
+ * (`DataFolder.removeCutOff`): far longer than a write takes, so one of another process still under way keeps its files.
+ */
+export const CUT_OFF_AFTER_MS = 10 * 60_000;
+
 /** A file to write: its content and its mode. */
 export interface FileWrite {
   path: string;

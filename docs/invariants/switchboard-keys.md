@@ -45,6 +45,9 @@ which makes a new secret, so badges and the marks of schedules set by
 agents made with the old one no longer verify).
 A missing secret starts afresh (32 new random bytes, a leftover token hash removed first), so no token set for another
 secret counts.
+What a write of the keys cut off by the end of the process left beside them (an unused secret, the hash of a token) goes
+after the next start: at once when it is 10 minutes old, else in a second look 10 minutes later, since a newer one may be
+a write another process is still at. The keys in their place stay, and so does all in a folder SK4 refuses.
 
 **Test:**
 
@@ -52,6 +55,9 @@ secret counts.
 - "a setTokenHash cut off between its files leaves a set the next open refuses"
 - "a missing secret starts afresh: a leftover token hash is dropped, not taken for the new secret"
 - "a first start cut off after the fingerprint landed starts afresh on the next open"
+- "B278: a write of the keys cut off at any step leaves nothing beside them after the next start, and keys in their place
+  stay", "B278: what another process may still be writing beside the keys stays until it is old, and a folder the part
+  refuses is left as it is" (`test/sb-core.test.ts`)
 
 ### SK4
 
