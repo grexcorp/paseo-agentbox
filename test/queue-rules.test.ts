@@ -155,7 +155,7 @@ test("Q5: every answer must be room: none and unknown each hold a start up, and 
     ]);
 });
 
-test("Q5: a pause, a failed write, a start under way, a start not made and a chat nobody knows finished hold all starts up", () => {
+test("Q5: a pause, a failed write, a start under way, a start not made and a chat nobody knows finished hold all the planner's starts up; of these only a pause holds Try Again", () => {
   const free = after(three, { do: "edit", number: 2, waits: "none" });
   const paused = after(free, { do: "pause", paused: true });
   const starting = started(free, 1);
@@ -183,6 +183,26 @@ test("Q5: a pause, a failed write, a start under way, a start not made and a cha
   }
   assert.deepEqual(whatHolds(after(failed, { do: "skip", number: 1, others: "stay" }), false, ROOM), []);
   assert.deepEqual(placesHeld(after(failed, { do: "skip", number: 1, others: "stay" }), null), []);
+  // Try Again is the owner's own press on the start not made, whatever else waits for him.
+  const both = after(
+    started(after(starting, works(1)), 2),
+    { do: "notStarted", agentId: uuid(2), outcome: "failed", detail: null },
+    { do: "needsYou", agentId: uuid(1), why: "unclear", detail: null },
+  );
+  const holds = [
+    { by: "unclear", number: 1 },
+    { by: "notStarted", number: 2 },
+  ];
+  assert.deepEqual(whatHolds(both, false, ROOM), holds);
+  assert.deepEqual(start(after(both, add("d", "none")), next(4), 9), {
+    ok: false,
+    refusal: { why: "held", holds },
+  });
+  for (const unsaved of [false, true]) assert.equal(start(both, again(2), 9, ROOM, unsaved).ok, true);
+  assert.deepEqual(start(after(both, { do: "pause", paused: true }), again(2), 9), {
+    ok: false,
+    refusal: { why: "held", holds: [{ by: "paused" }] },
+  });
 });
 
 test("Q5: an entry holds its place until it is closed, but none against its own start", () => {

@@ -353,7 +353,8 @@ export type StartDecided =
  * The queue with the start of `step` reserved, or why it is refused. A start once more keeps its ID, its key and all it
  * was asked with, so Paseo knows it for the first one and makes no second chat. Only when no chat can come of the old IDs
  * any more (`spent`) does it get new ones (`ids`), and with them the order of now: so a model that is gone since is no
- * dead end.
+ * dead end. As the owner's own press it is held by a pause and by missing room, not by a chat nobody knows finished,
+ * which holds only the planner.
  */
 export function applyStart(
   queue: Queue,

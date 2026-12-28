@@ -94,16 +94,17 @@ a moved one waits for the one above its new place, and the one below it for it.
 Nothing starts unless every question is answered with room: turned on, setup, chats, the host's memory, the box's
 memory, the Claude account.
 *Unknown* is an answer of its own, told apart from *none*; an answer left out counts as unknown.
-A pause, a start under way, a start not made and a chat nobody knows finished each hold all starts up.
+A pause, a start under way, a start not made and a chat nobody knows finished each hold all the planner's starts up.
+*Try Again* is the owner's own press: a pause and an answer without room hold it, a chat nobody knows finished does not.
 Only the first entry that waits for none starts; an entry holds its place until the owner closes it.
 Its own place never counts against its own start or *Try Again*, so these work at the limit too.
 
 **Test:**
 
 - "Q5: every answer must be room: none and unknown each hold a start up, and are told apart", "Q5: a pause, a failed
-  write, a start under way, a start not made and a chat nobody knows finished hold all starts up", "Q5: only the first
-  entry that waits for none starts, with the values of its start whole", "Q5: an entry holds its place until it is closed, but none
-  against its own start" in `test/queue-rules.test.ts`
+  write, a start under way, a start not made and a chat nobody knows finished hold all the planner's starts up; of these
+  only a pause holds Try Again", "Q5: only the first entry that waits for none starts, with the values of its start
+  whole", "Q5: an entry holds its place until it is closed, but none against its own start" in `test/queue-rules.test.ts`
 - "Q5: at a limit of one chat an entry's own place refuses neither its start nor Try Again" in
   `test/queue-store.test.ts`
 - "Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: …" in
