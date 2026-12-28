@@ -1793,10 +1793,11 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   other, and a refused one holds up none after it. A call whose answer does not come ends them all and says that more may be done
   (`unread`). Downloads of several files go the same way, except that one whose answer does not come is only not downloaded; each is handed
   over for saving once all of it is there, at least `SAVES_APART_MS` after the one before, at most `DOWNLOADS_MAX` at once. An archive is made within one call or not at all (`tooMuch`).
-- **An archive says what it lacks.** `tar` ends well (exit 0 or 1) also without a socket, without what went before it came to it, and
+- **An archive says what it lacks.** `tar` ends well (exit 0 or 1) also without a socket, without what went below a marked folder before it came to it, and
   with a file or folder that changed while it was read. The answer names each (`notWhole`: `socket`, `gone`, `changed`), at most
   `PACK_NAMED_MAX` names a reason, each at most `PACK_NAME_CHARS` of its end, and counts the rest; the screen says it under the
-  folder's row. What `tar` can't read, a word of it the program doesn't know, and sockets alone are a refusal, without an archive. A pipe and a
+  folder's row, beside what became of any other action, until it is dismissed or the folder left. A marked entry that itself went before `tar` came
+  to it (`gone`), what `tar` can't read, a word of it the program doesn't know, and sockets alone are a refusal, without an archive. A pipe and a
   device are in the archive as such. One that holds everything has the plain answer.
 - **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
   not `.` or `..`, at most 255 bytes; at most `PATH_MAX` of them). The place's folder comes from the box's record. Anything
@@ -1875,6 +1876,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: several downloads reach the browser so far apart that Chromium, which takes ten within a second, drops none"
   - "B43: what became of several things says how many were done, also after Cancel, and each reason why others were not"
   - "B43: an archive that lacks something says so with its name, what is not in it and why; one that holds everything says nothing"
+  - "B43: what an archive lacks and what became of another action stand side by side, whichever ends first, until each is dismissed"
   - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"
   - "B43: a file goes up and comes down part by part, unchanged, an empty one too"
   - "B43: an upload that is refused, given up or fails leaves nothing of it in the box; a refused name or size is never sent"

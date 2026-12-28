@@ -2,6 +2,7 @@
 // a box, part by part (client/box-files-transfer.ts).
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
 import {
   FILE_MAX_BYTES,
   FILE_PART_BYTES,
@@ -11,6 +12,7 @@ import {
   type FileRefusal,
   type NotWhole,
 } from "../shared/box-files";
+import * as transfer from "../client/box-files-transfer";
 import {
   doEach,
   download,
@@ -26,6 +28,7 @@ import {
   type PickedFile,
   type TransferCalls,
 } from "../client/box-files-transfer";
+import * as view from "../client/box-files-view";
 import {
   above,
   archiveName,
@@ -51,7 +54,10 @@ import {
   type At,
   type Carried,
 } from "../client/box-files-view";
+import type { ListRow, RowAction } from "../client/list";
+import { known } from "../client/sb-route-reads";
 import { nth } from "./harness";
+import { drawnIn, mounted, type Drawn } from "./source-code";
 
 const TOP: At = { place: "project", path: [] };
 const SRC: At = { place: "project", path: ["src"] };
@@ -498,6 +504,105 @@ test("B43: an archive that lacks something says so with its name, what is not in
     "Compressed into “shop.tar.gz”. Not in it, as no longer there: “a b”, “c”. " +
       "Changed meanwhile, so perhaps not whole in it: “log” and 12 more.",
   );
+});
+
+/** The Files screen itself over the project folder with `src` and `old`; a change waits until the test answers it. */
+function filesScreen() {
+  const waiting: Record<"change" | "changeEach", Array<(answer: object) => void>> = { change: [], changeEach: [] };
+  const wait = (which: keyof typeof waiting) => () => new Promise<object>((go) => waiting[which].push(go));
+  const reads = {
+    places: { ok: true, places: [{ place: "project", folder: "/projects/web-shop" }] },
+    folder: { ok: true, entries: [file("src", { kind: "folder" }), file("old")], more: 0, unnamable: 0, kept: 0 },
+  };
+  const calls = { ...view, ...transfer, known, change: wait("change"), changeEach: wait("changeEach") };
+  const draw = mounted<[object], Drawn>("client/box-files-screen.tsx", "Files", {
+    ...calls,
+    ...{ filePlacesRpc: null, fileListRpc: null, fileReadRpc: null, fileWriteRpc: null },
+    ...{ fileChangeRpc: calls.change, fileEntriesRpc: calls.changeEach, useRpc: (call: unknown) => call },
+    ...{ BOX_FILES_KEY: "files", FILES_KEYS: [], SPACE: {}, readAgainHead: () => null, useReadAgain: () => null },
+    ...{ boxPlacesKey: () => "places", boxFolderKey: () => "folder", useNav: () => ({}) },
+    useQueryClient: () => ({ invalidateQueries: async () => undefined }),
+    useQuery: ({ queryKey }: { queryKey: keyof typeof reads }) => ({ data: reads[queryKey], isSuccess: true }),
+  });
+  const shows = () => draw({ box: "web-shop", theme: {}, layout: { platform: "web", compact: false } });
+  const rows = () => drawnIn(shows(), "List")[0]!.props.rows as ListRow[];
+  const row = (title: string) => rows().find((one) => one.title === title)!;
+  const press = (title: string, label: string) => {
+    const { more, below } = row(title);
+    const { actions } = ((more ?? below) as unknown as Drawn).props as { actions: RowAction[] };
+    actions.find((action) => action.label === label)!.onPress();
+  };
+  const dialog = <Props>(tag: string) => drawnIn(shows(), tag)[0]!.props as Props;
+  return {
+    rows,
+    go: (title: string) => row(title).go!(),
+    /** What each row tells, by its title. */
+    told: () =>
+      rows().flatMap(({ title, notes = [] }) => (notes.length === 0 ? [] : [[title, ...notes.map((n) => n.text)]])),
+    dismiss: (title: string) => row(title).notes![0]!.onDismiss(),
+    /** *Compress…* of `src` into `as`, its dialog closed by Cancel while it goes on. */
+    pack(as: string) {
+      press("This folder", "Select");
+      row("src").tick!.onToggle();
+      press("1 selected", "Compress…");
+      const { send, close } = dialog<{ send(as: string): Promise<unknown>; close(): void }>("NameModal");
+      void send(as);
+      close();
+      row("1 selected").action!.onPress!();
+    },
+    remove(name: string) {
+      press(name, "Delete…");
+      dialog<{ remove(): void }>("RemoveModal").remove();
+    },
+    async answer(which: keyof typeof waiting, answer: object) {
+      waiting[which].shift()!(answer);
+      await turn();
+    },
+  };
+}
+
+test("B43: what an archive lacks and what became of another action stand side by side, whichever ends first, until each is dismissed", async () => {
+  const lacks = { ok: true, notWhole: [{ why: "socket", names: ["src/a.sock"], more: 0 }] };
+  const text = (as: string) => packText(as, lacks.notWhole as NotWhole[])!.text;
+  const stayed: EachEnded["stayed"] = [{ name: "old", why: "denied" }];
+  const kept = { ok: true, did: 1, stayed };
+  const denied = eachText("remove", [{ name: "old" }], { did: 1, stayed, early: null }).text;
+  const screen = filesScreen();
+  screen.go("Project folder");
+  // The archive's answer comes while another action runs, whose end leaves it there; so does the next one's start.
+  screen.pack("a.tar.gz");
+  screen.remove("old");
+  await screen.answer("change", lacks);
+  assert.deepEqual(screen.told(), [["This folder", text("a.tar.gz")]]);
+  await screen.answer("changeEach", kept);
+  const both = [
+    ["This folder", text("a.tar.gz")],
+    ["old", denied],
+  ];
+  assert.deepEqual(screen.told(), both);
+  screen.remove("old");
+  assert.deepEqual(screen.told(), [["This folder", text("a.tar.gz")]]);
+  await screen.answer("changeEach", kept);
+  // The other way round: an archive's late answer leaves what another action, or another archive, said.
+  screen.pack("b.tar.gz");
+  await screen.answer("change", lacks);
+  assert.deepEqual(screen.told(), [["This folder", text("a.tar.gz"), text("b.tar.gz")], both[1]]);
+  screen.dismiss("This folder");
+  assert.deepEqual(screen.told(), [["This folder", text("b.tar.gz")], both[1]]);
+  // An archive made anew under a name says what it lacks itself.
+  screen.pack("b.tar.gz");
+  await screen.answer("change", { ok: true });
+  assert.deepEqual(screen.told(), [both[1]]);
+  // Read where they stood they are gone with the folder; what comes later stands in the folder's row, which leads there.
+  screen.pack("c.tar.gz");
+  screen.pack("d.tar.gz");
+  screen.go("src");
+  assert.deepEqual(screen.told(), []);
+  await screen.answer("change", lacks);
+  await screen.answer("change", lacks);
+  assert.deepEqual(screen.told(), [["Project folder", text("c.tar.gz"), text("d.tar.gz")]]);
+  const keys = screen.rows().map(({ key }) => key);
+  assert.equal(new Set(keys).size, keys.length);
 });
 
 test("B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it", () => {
