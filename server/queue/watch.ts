@@ -22,6 +22,8 @@ export const WATCH_LIMITS = {
   lookMs: 20_000,
   /** For one call. */
   callMs: 10_000,
+  /** The most pages read back of one turn: 200 entries or 512 KiB each. */
+  pages: 10,
   /** From when an entry works to when a chat without a trace of its turn counts as at rest: the turn has yet to begin. */
   beginsMs: 120_000,
 };
@@ -127,19 +129,52 @@ export class QueueWatch {
   /** How the last turn of `chat` ended; null without an answer. Read once for each change of the chat. */
   async #lastTurn(time: Deadline, { id, updatedAt }: Agent): Promise<LastTurn | null> {
     if (this.#ended.get(id) === updatedAt) return "ended";
-    let page: Page;
-    try {
-      page = await time.run(WATCH_LIMITS.callMs, () =>
-        this.#deps.paseo().agents.ref(id).timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true }),
-      );
-    } catch {
-      return null;
+    const last = await this.#readBack(time, id);
+    if (last === "ended") this.#ended.set(id, updatedAt);
+    return last;
+  }
+
+  /**
+   * Reads the last turn of the chat `id` from its end. Paseo marks a turn's last answer, or without one its last entry
+   * but a prompt (`findTimelineTurnFooter`), and cuts a page at 200 entries or 512 KiB, also within a turn
+   * (`TIMELINE_PAGE_BUDGET`, both 0.23.0): so while a page has neither mark nor answer, the turn's page before it is read.
+   */
+  async #readBack(time: Deadline, id: string): Promise<LastTurn | null> {
+    let page: Page | null = null;
+    for (let read = 0; read < WATCH_LIMITS.pages; read++) {
+      const cursor: Page["startCursor"] = page && page.startCursor;
+      const later: Page["entries"][number] | undefined = page?.entries[0];
+      try {
+        page = await time.run(WATCH_LIMITS.callMs, () =>
+          this.#deps
+            .paseo()
+            .agents.ref(id)
+            .timeline.refetch({
+              ...(cursor ? { direction: "before", cursor } : { direction: "tail" }),
+              limit: 1,
+              wholeTurns: true,
+            }),
+        );
+      } catch {
+        return null;
+      }
+      // The history changed since the page before, so Paseo served the end of it once more.
+      if (later && (page.reset || page.staleCursor)) return null;
+      if (page.error !== null || page.gap || page.staleCursor) return "unread";
+      const { entries } = page;
+      if (later) {
+        const turnId = entries.at(-1)?.turnId;
+        if (turnId === undefined || later.turnId === undefined) return "unread";
+        if (turnId !== later.turnId) return "noEnd";
+      }
+      if (entries.length === 0) return "none";
+      if (entries.some((entry) => entry.turnMetrics !== undefined)) return "ended";
+      if (!page.hasOlder || entries.some(({ item }) => item.type === "assistant_message")) return "noEnd";
+      // A prompt with a turn ID may have come into a turn under way; one without begins its turn.
+      if (entries[0]!.turnId === undefined && entries[0]!.item.type === "user_message") return "noEnd";
+      if (page.startCursor === null) return "unread";
     }
-    if (page.error !== null || page.gap || page.staleCursor) return "unread";
-    if (page.entries.length === 0) return "none";
-    if (!page.entries.some((entry) => entry.turnMetrics !== undefined)) return "noEnd";
-    this.#ended.set(id, updatedAt);
-    return "ended";
+    return "unread";
   }
 }
 
