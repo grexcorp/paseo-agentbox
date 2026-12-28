@@ -144,10 +144,13 @@ export const CONNECTION_TEXTS = {
     archiveOn: "On",
     askTitle: (title: string) => `Remove the Route to ${quoted(title)}?`,
     askText: "Agents here can't message it any more. Ticking it again doesn't bring these settings back.",
+    /** The same once nothing goes with the route any more, while the question stands. */
+    askTextAlone: "Agents here can't message it any more.",
     /** The same for the route within the project, which a switch removes. */
     askWithin: titleCase("Remove the Route Within This Project?"),
     askWithinText:
       "Agents here can't message each other any more. Switching it on again doesn't bring these settings back.",
+    askWithinTextAlone: "Agents here can't message each other any more.",
     askRemove: titleCase("Remove Route"),
     removing: "Removing…",
     twoRules: sentence(ROUTE_WRITE_TEXTS.twoRules),

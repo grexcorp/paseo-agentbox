@@ -440,7 +440,8 @@ control the sheet does not have: a way on that needs one names the Agent Vault t
 Unticking a route asks first, and names what goes with it, where ticking it again would not bring the route back as it
 was: with an agent other than the usual one, with *Archive when done*, with a second rule, or while Paseo's providers are
 not known (`tickPress` in `client/connections-sheet-view.ts`). Switching off messages within the project removes a route
-too, and asks the same. Nothing is written before the answer, and the question goes with its route (`askedAbout`).
+too, and asks the same. Nothing is written before the answer, and the question goes with its route (`askedAbout`), but not
+because Paseo's providers were read meanwhile and nothing would be lost any more: it closes only by an answer.
 Where something is added, the control says why before it is pressed when the write would refuse it: the list of rules,
 the approvals' cap (`MAX_APPROVED`) and the record of projects (`canAddProject`) for messages within the project and for
 rules for schedules set by agents.
@@ -470,6 +471,8 @@ Names and fixed words only (N2).
   the route as it is, Remove Route takes that one alone", "N14: switching off messages within the project asks first
   too, where its route has settings of its own", "N14: the question about a route goes with the route, and never comes
   up by itself once the route is set again" (the sheet run from its source, `mounted` in `test/source-code.ts`)
+- in `test/connections-page.test.ts`: "the question before a route is removed stays until it is answered, also where
+  nothing goes with the route any more: Paseo's lists read meanwhile say that it has the usual agent"
 - "no route can be added while the list of rules is full, Paseo's providers are read or can't be, or none is offered;
   one set can still be unticked"
 - "a project without the messages service: one sentence above Add the Service, and why it can't be added while the

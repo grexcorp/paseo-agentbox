@@ -11,6 +11,7 @@ import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/
 import { kept, type Curve } from "../client/connections-place";
 import type { useKeptInSight } from "../client/connections-spots";
 import { listedServices } from "../client/connection-state";
+import { askedAbout } from "../client/connections-sheet-view";
 import { CONNECTION_TEXTS, leading } from "../client/connections-texts";
 import type { ListRow } from "../client/list";
 import { CORNERS } from "../client/edges";
@@ -19,7 +20,18 @@ import { CONNECTIONS_SCREEN, navOf, SETTINGS_TABS, tabTitle, type TabId } from "
 import { accountLabel, claudeSettingsSchema, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
-import { answer, anyHost, inputs, JOB_ACTIVE, params, read, ROUTES, service, valueOf } from "./connections.fixtures";
+import {
+  answer,
+  anyHost,
+  inputs,
+  JOB_ACTIVE,
+  params,
+  read,
+  ROUTES,
+  service,
+  UNLISTED,
+  valueOf,
+} from "./connections.fixtures";
 import {
   commentedOut,
   drawnIn,
@@ -1106,6 +1118,19 @@ test("N5: the number after a title is that of the lines under it, for a group of
     jsxIn(functionIn(PICTURE, "Picture"), "Section").map((e) => e.attributes.get("title")),
     ["T.groupTitle(group.title, group.links.length)", "T.middle[middle.thing.kind]"],
   );
+});
+
+test("the question before a route is removed stays until it is answered, also where nothing goes with the route any more: Paseo's lists read meanwhile say that it has the usual agent", () => {
+  const { sheet } = CONNECTION_TEXTS;
+  const route = { id: "p-notes", title: "research-notes", on: true, pill: null, hint: null, disabled: false };
+  const own = [{ label: sheet.agent, value: "Claude · Opus · Plan" }];
+  const about = (lost: typeof own, on = true) =>
+    askedAbout({ ticks: [{ ...route, on, lost }], within: { on, lost } } as never, "p-shop", "p-notes");
+  assert.deepEqual([about(own)?.text, about(own)?.lost], [sheet.askText, own]);
+  // It says no more that settings are lost, and names none.
+  assert.deepEqual([about([])?.title, about([])?.lost], [sheet.askTitle("research-notes"), []]);
+  assert.equal(about([])?.text, "Agents here can't message it any more.");
+  assert.equal(about([], false), null);
 });
 
 test("a route's pill in the sheet stands in a slot as wide as the widest of the route words", () => {
