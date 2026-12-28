@@ -1066,7 +1066,7 @@ for the next job or start of the plugin. A box without a container (deleted with
 `stop`, `rename` or `rm`.
 
 A swap that fails, whatever the step, ends the job with that step's reason after this, within a limit of its own (60 s):
-where the new container runs all the same it stays; else it is removed, the record's `worktrees` and the home are as
+where the new container runs all the same it stays, which the note says before the old one is removed; else it is removed, the record's `worktrees` and the home are as
 before the swap, the old container gets its name back and is started when it ran before; last the copy of the home goes,
 only the very folder the note names by its inode (the old home was never touched). One that does not start then is a stopped box, with a log line. Where no old container is there, or
 Podman does not give it its name back, the box is marked missing, its home and project folder as they are; in the second
@@ -1075,10 +1075,12 @@ case the note stays. A swap the daemon's end cut off is ended the same way from 
 then the mark, whose process is gone, keeps every start out of the box (B33), and no box is made while the old
 container can come back.
 A creation that has marked the box while the plugin's start ends the swap (a start right after Paseo's own) finds the
-note still there, saying that nothing is to be undone: so it knows that the box is there, makes none, and removes the note.
+note still there, saying that nothing is to be undone: so it knows that the box is there, makes none, and ends the mark,
+then the note.
 Podman may go on with a `rename` alone and put the old container aside only after the plugin has looked: then the box has
 only that one, and *Create Box* gives it its name back, when Podman says it is this project's
-(`docs/classes/state-per-box-name.md`).
+(`docs/classes/state-per-box-name.md`). A creation that finds the box's own container with neither the swap's note nor
+the note of a run (B33) ends as done: only what ended an earlier cut was cut off, and the box is there.
 
 **Test:**
 
@@ -1105,6 +1107,10 @@ only that one, and *Create Box* gives it its name back, when Podman says it is t
   the plugin starts anew, and a start, one that comes before the plugin has ended the swap, one after Podman's call under
   way went on without it, the same action again, *Set Up Again*, *Delete Box* with data and the other project of the name
   each get a host of their own (`test/box-cut-off.test.ts`)
+- "B30 B33 B40 box mode: Set Up Again of a box that runs, cut off after any of its steps, and what ends that cut off
+  once more, leaves a box that comes back with one try" (also outside box mode, and for a stopped box and *Update All*):
+  the start that ends a cut, and the *Create Box* after a late `rename`, are cut after each of their steps too
+  (`test/box-cut-off.test.ts`)
 - "B29 B30 box mode: another project's container put aside under the box's name never becomes the box (Create Box)" (also
   *Set Up Again*, and outside box mode), and "B30 box mode: a container put aside stays so while Podman does not say what
   it mounts, and Create Box ends with that" (also outside box mode) (`test/box-cut-off.test.ts`)

@@ -497,10 +497,8 @@ for (const home of ["takeOver", "setAside"] as const)
     podman: ["run"],
   });
 
-/** Runs the scenario's action to its end: the host after each step that changed something. */
-async function cutsOf(w: World, s: Scenario): Promise<Cut[]> {
-  await s.before?.(w);
-  const p = w.start(s.boxMode);
+/** Runs `work` to its end: the host before it and after each step that changed something. */
+async function stepsOf(w: World, work: () => Promise<void>): Promise<Cut[]> {
   const cuts: Cut[] = [];
   let [last, lastPlaced] = ["", ""];
   const keep: typeof changed = (after, { half, podman: call } = {}) => {
@@ -521,16 +519,26 @@ async function cutsOf(w: World, s: Scenario): Promise<Cut[]> {
     cuts.push({ after: after.replaceAll(w.root, ""), beside: placed === lastPlaced, host });
     [last, lastPlaced] = [now, placed];
   };
-  await p.boxes.goOnUpdating();
   keep("nothing");
   changed = keep;
   try {
-    const job = await s.action(p);
-    assert.ok(job === undefined || job.state === "done", p.logs.join("\n"));
+    await work();
   } finally {
     changed = null;
-    p.end();
   }
+  return cuts;
+}
+
+/** The cuts of the scenario's action. */
+async function cutsOf(w: World, s: Scenario): Promise<Cut[]> {
+  await s.before?.(w);
+  const p = w.start(s.boxMode);
+  await p.boxes.goOnUpdating();
+  const cuts = await stepsOf(w, async () => {
+    const job = await s.action(p);
+    assert.ok(job === undefined || job.state === "done", p.logs.join("\n"));
+  });
+  p.end();
   for (const verb of s.podman) assert.ok(p.verbs.has(verb), `podman ${verb}`);
   return cuts;
 }
@@ -544,6 +552,40 @@ function chatsAfter(w: World, s: Scenario, home: string): void {
 
 /** *Create Box*, with what the scenario answers about a home without a record. */
 const createAgain = (s: Scenario, p: Plugin) => p.create(OWN, s.home);
+
+/** One try: a start in the box or, where the tab shows none, *Create Box* and then the start. */
+async function oneTry(w: World, s: Scenario, p: Plugin): Promise<void> {
+  await p.begin();
+  await p.quiet();
+  if ((await p.boxes.answer()).homesWithoutRecord.length > 0) return;
+  if (!(await p.enters(OWN))) {
+    assert.deepEqual((await p.boxes.answer()).boxes, [], "the start is refused, and the tab shows a box");
+    const job = await createAgain(s, p);
+    assert.equal(job.state, "done", `ended ${job.reason}`);
+    assert.ok(await p.enters(OWN), "the start is refused");
+  }
+  chatsAfter(w, s, theBox(w, "running"));
+}
+
+/**
+ * What ends an earlier cut and is itself cut off after each of its steps: the start that comes before the plugin has
+ * ended it, and *Create Box* once Podman's call under way went on without the plugin.
+ */
+const ENDS: Record<string, (s: Scenario, p: Plugin, cut: Cut) => Promise<(() => Promise<void>) | null>> = {
+  "a start that comes before the plugin has ended what was cut off": async (_s, p) => async () => {
+    await p.enters(OWN, p.begin);
+  },
+  "Podman's call under way goes on, then Create Box": async (s, p, { under }) => {
+    if (under === undefined) return null;
+    await p.begin();
+    await p.quiet();
+    p.podman(under);
+    if ((await p.boxes.answer()).boxes.length > 0) return null;
+    return async () => {
+      await createAgain(s, p);
+    };
+  },
+};
 
 const DELETES = "Delete Box with its data";
 /** What is tried on the host after a cut, each on the host as the cut left it, with the plugin just started. */
@@ -653,6 +695,44 @@ for (const s of SCENARIOS)
         await p.boxes.settled();
       }
     assert.deepEqual(failures, [], `${cuts.length} cuts`);
+  });
+
+for (const s of SCENARIOS.filter(({ state, creates }) => state !== null && creates !== true))
+  test(`B30 B33 B40${s.boxMode ? " box mode" : ""}: ${s.name}, cut off after any of its steps, and what ends that cut off once more, leaves a box that comes back with one try`, async () => {
+    const w = world();
+    const failures: string[] = [];
+    const seen = new Set<string>();
+    const reached = new Set<string>();
+    for (const cut of await cutsOf(w, s))
+      for (const [by, ends] of Object.entries(ENDS)) {
+        if (cut.beside) continue;
+        putBack(w.root, cut.host);
+        const p = w.start(s.boxMode);
+        const work = await ends(s, p, cut);
+        const again = work === null ? [] : await stepsOf(w, work);
+        p.end();
+        await p.boxes.settled();
+        for (const second of again) {
+          // Many first cuts lead to the same second one.
+          const text = JSON.stringify(second.host.map((entry) => ({ ...entry, inode: "" })));
+          if (second.beside || seen.has(text)) continue;
+          seen.add(text);
+          reached.add(by);
+          putBack(w.root, second.host);
+          const next = w.start(s.boxMode);
+          try {
+            await oneTry(w, s, next);
+          } catch (error) {
+            failures.push(
+              `cut after ${cut.after}, then ${by}, cut after ${second.after}: ${(error as Error).message}\n${next.logs.join("\n")}`,
+            );
+          }
+          next.end();
+          await next.boxes.settled();
+        }
+      }
+    assert.deepEqual(failures, [], `${seen.size} second cuts`);
+    assert.deepEqual([...reached].sort(), Object.keys(ENDS).sort(), "what was cut a second time");
   });
 
 /** The box of the project `OWN` stopped and put aside, as Podman leaves it when it ends a `rename` alone. */

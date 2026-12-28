@@ -949,6 +949,8 @@ export class BuiltInBoxes {
     }
     // A *Set Up Again* cut off comes to its end first: no new box while the old one can come back (B30).
     const settled = own.record === null ? null : await this.settle(name, left);
+    // What vouches for the box, its note, goes last: a creation cut off here leaves a box to start, or the note.
+    if (settled === "there") await this.boxRan(name);
     if (settled === "there" || settled === "gone") await data.remove(this.swapPath(name)).catch(() => undefined);
     if (settled === "there" || settled === "withOld") return done();
     if (settled !== null && settled !== "gone") return settled;
@@ -984,15 +986,23 @@ export class BuiltInBoxes {
   }
 
   /**
-   * How a creation of the box `name` of `record` ends that finds its container put aside with no swap to end, done with
-   * the box there; null when there is none. Podman went on with that alone and did it only after the plugin's next start
-   * had looked; it may run and hold the box's ports, and the box list has no box then. Only when it is this box's (`isOwn`).
+   * How a creation of the box `name` of `record` ends that meets its container with no swap to end, done with the box
+   * there; null when there is none. Either it has the box's name and no run is left to look after (`RUN_FILE`): what
+   * ended a cut-off before was itself cut off with only the box's mark still there. Or it lies put aside: Podman went on
+   * with that alone and did it only after the plugin's next start had looked; it may run and hold the box's ports, and
+   * the box list has no box then. Both only when it is this box's (`isOwn`).
    */
   private async thereAlready(record: BoxRecord, name: string, left: Deadline): Promise<BoxOutcome | null> {
     const now = await this.containers(name, left);
     if ("kind" in now) return now;
-    const back = now.box !== null || now.aside === null ? "notOwn" : await this.bringBack(record, name, left);
-    return back === "notOwn" ? null : (back ?? done());
+    if (now.box === null) {
+      const back = now.aside === null ? "notOwn" : await this.bringBack(record, name, left);
+      return back === "notOwn" ? null : (back ?? done());
+    }
+    if (await exists(this.runPath(name))) return null;
+    const own = await this.isOwn("box", record, name, left);
+    if (typeof own !== "boolean") return own;
+    return own ? done() : null;
   }
 
   /**
@@ -1975,6 +1985,10 @@ export class BuiltInBoxes {
     // Until the old container is put aside, the one of the box's name is the old one.
     const isNew = now.aside !== null || !swap.there;
     if (swap.done || (isNew && now.box === "running")) {
+      // Said before the old one goes, as only that one tells the new one from it: a cut in between would take the new one
+      // for the old and its home, the swap's copy, away from it.
+      const kept = swap.done ? null : await this.keepNow(name, swap);
+      if (kept !== null) return kept;
       const rm = now.aside === null ? null : await this.step("rm", podmanRmArgv(name, "aside"), left);
       if (now.box === null) return rm ?? "gone";
       if (rm !== null) log(logLine`box ${outside(name)}: the old container stays for now, as it could not be removed`);
