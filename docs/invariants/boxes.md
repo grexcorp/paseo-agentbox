@@ -1793,6 +1793,11 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   other, and a refused one holds up none after it. A call whose answer does not come ends them all and says that more may be done
   (`unread`). Downloads of several files go the same way, except that one whose answer does not come is only not downloaded; each is handed
   over for saving once all of it is there, at least `SAVES_APART_MS` after the one before, at most `DOWNLOADS_MAX` at once. An archive is made within one call or not at all (`tooMuch`).
+- **An archive says what it lacks.** `tar` ends well (exit 0 or 1) also without a socket, without what went before it came to it, and
+  with a file or folder that changed while it was read. The answer names each (`notWhole`: `socket`, `gone`, `changed`), at most
+  `PACK_NAMED_MAX` names a reason, each at most `PACK_NAME_CHARS` of its end, and counts the rest; the screen says it under the
+  folder's row. What `tar` can't read, a word of it the program doesn't know, and sockets alone are a refusal, without an archive. A pipe and a
+  device are in the archive as such. One that holds everything has the plain answer.
 - **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
   not `.` or `..`, at most 255 bytes; at most `PATH_MAX` of them). The place's folder comes from the box's record. Anything
   else runs nothing, whether Paseo checked the input or not.
@@ -1838,6 +1843,9 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: a request for many entries that takes too long at one of them says how far it came, so the next begins with that one"
   - "B43: a request for many entries begins with none of them once its time is over, and says how far it came"
   - "B43: marked entries go into one archive, links as links, which shows only once it is whole and never over what is there"
+  - "B43: a socket, which tar leaves out, is named as not in the archive, by its path and only so many, the rest counted; a pipe is in it"
+  - "B43: what goes or changes while tar packs it is named as not in the archive or perhaps not whole in it"
+  - "B43: an archive tar could not read all of, or of which it says what the program doesn't know, is refused, and nothing of it is left"
   - "B43: an archive that takes too long is given up in time, without a rest"
   - "B43: Claude's and Codex's own files in the home are not listed, read, changed, made or taken; elsewhere such names are files as any"
   - "B43: the program answers once the whole request is there, without its input's end, and ends by itself in time"
@@ -1845,6 +1853,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: a place is only one the box's record has, its home without a record too, and a box that is not there or does not run is told"
   - "B43: the home is the box's own, asked for as the place whose Claude and Codex files are kept"
   - "B43: what a box prints that is no answer is none, and why nothing ran is told from the box's state"
+  - "B43: what an archive lacks reaches the app only in its form and bounds, never the log; an answer without it is whole"
   - "B43: a request that is not one of the form runs nothing, whether Paseo checked it or not"
   - "B43: a file of the largest size goes both ways in full parts, a larger one is not read"
 - (`test/box-files.view.test.ts`)
@@ -1865,6 +1874,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: of several downloads a file this app can't save holds up none after it, and is counted and named with words of its own"
   - "B43: several downloads reach the browser so far apart that Chromium, which takes ten within a second, drops none"
   - "B43: what became of several things says how many were done, also after Cancel, and each reason why others were not"
+  - "B43: an archive that lacks something says so with its name, what is not in it and why; one that holds everything says nothing"
   - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"
   - "B43: a file goes up and comes down part by part, unchanged, an empty one too"
   - "B43: an upload that is refused, given up or fails leaves nothing of it in the box; a refused name or size is never sent"

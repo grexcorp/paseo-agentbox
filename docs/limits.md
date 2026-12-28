@@ -291,7 +291,9 @@ What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
   it, so the screen says only what it handed over for saving, and after a download from a file's own row nothing at all. If a
   file is missing, allow several downloads for Paseo's page in the browser and press *Download* again.
 - **Much to compress:** an archive has to be done within about 12 seconds, else nothing of it is kept. Pack larger folders in a
-  terminal of the box (`tar czf shop.tar.gz shop`). A file that changes meanwhile is packed as it was read.
+  terminal of the box (`tar czf shop.tar.gz shop`). What `tar` leaves out (a
+  socket, a file that is gone by then) and a file that changes meanwhile, which is packed as it was read, are named afterwards.
+  A file the box's user can't read ends it without an archive.
 - **Moving** goes only within one of the box's folders: from the project to the home, download and upload, or use a terminal.
   A folder mounted from another disk below them counts as another one too.
 - **Paseo's phone app** gives a plugin no way to pick or save a file: there the screen lists, renames, moves, compresses and deletes,

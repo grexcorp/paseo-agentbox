@@ -39,6 +39,7 @@ import {
   markedDownload,
   nameRefusal,
   namesText,
+  packText,
   pathText,
   placesView,
   REFUSAL_TEXTS,
@@ -444,13 +445,25 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     ...(view.state === "read" ? view.said.map(saidRow) : []),
   ];
   const close = () => setDialog(null);
-  /** Sends a change; its refusal's words, or null once it is done and the list is read again. */
-  const send = async (request: Parameters<typeof change>[0]): Promise<string | null> => {
+  type Changed = Extract<Awaited<ReturnType<typeof change>>, { ok: true }>;
+  /** Sends a change; its refusal's words, or null once it is done and the list is read again. `done` gets the answer. */
+  const send = async (
+    request: Parameters<typeof change>[0],
+    done?: (answer: Changed) => void,
+  ): Promise<string | null> => {
     const answer = await change(request).catch(() => null);
     void readFiles();
     if (answer === null) return FILES_TEXTS.unread;
-    return answer.ok ? null : REFUSAL_TEXTS[answer.why];
+    if (!answer.ok) return REFUSAL_TEXTS[answer.why];
+    done?.(answer);
+    return null;
   };
+  /** Packs `entries` of the folder `at`; what the archive lacks stands under that folder's row. */
+  const pack = (at: At, entries: Marked[], as: string) =>
+    send({ does: "pack", ...entryAt(at), entries, as }, ({ notWhole }) => {
+      const said = packText(as, notWhole);
+      if (said !== null) setOutcome({ folder: at, on: null, ...said });
+    });
   /** Whether the screen stands in what `target` names, so it has to follow it. */
   const inside = (target: Target) => at !== null && at.path.length === target.at.path.length;
 
@@ -516,7 +529,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
           name={archiveName(dialog.entries, dialog.at)}
           theme={theme}
           close={close}
-          send={(as) => send({ does: "pack", ...entryAt(dialog.at), entries: dialog.entries, as })}
+          send={(as) => pack(dialog.at, dialog.entries, as)}
           then={() => setMarks(null)}
         />
       ) : null}

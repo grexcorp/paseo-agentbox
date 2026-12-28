@@ -532,7 +532,7 @@ its size and date.
 - **Several at once.** After *Select* a press on a row marks it, *Select All* marks all that are listed. *Move* takes the marked
   entries along: open the folder they go to and press *Move Here*. That works within one of the box's folders, not from the project to the
   home, and what has the name of something there already stays where it was. *Compress…* packs them into one `.tar.gz`
-  in the same folder, a way to download a whole folder. *Delete…* asks once and names all that goes. A line says how many were done, what stayed and why.
+  in the same folder, a way to download a whole folder. What the archive lacks ([Limits](limits.md#files-of-a-box)) is named under the folder's row. *Delete…* asks once and names all that goes. A line says how many were done, what stayed and why.
   *Download* takes marked files, one after the other, and works while only files are marked, at most 50. For more, a folder
   or a link press *Compress…*, then download the archive; a socket, a pipe or a device can't be downloaded.
   Your browser may ask whether the page may download several files ([Limits](limits.md#files-of-a-box)).
@@ -555,7 +555,7 @@ The calls behind it take the box's name, `place` (`project`, `worktrees` or `hom
 answer `{ ok: true, … }` or `{ ok: false, why }` with one of `FILE_REFUSALS`: `agentbox.files.places` (only the box),
 `agentbox.files.list`, `agentbox.files.read` and `agentbox.files.write` (one part of a file each), `agentbox.files.entries`
 (deletes or moves entries of one folder; answers how many it came to in its time and which stayed) and `agentbox.files.change`
-(a new folder, a rename, an archive, or the end of an upload given up). Every field: `shared/box-files.ts`.
+(a new folder, a rename, an archive, or the end of an upload given up; for an archive that lacks something also `notWhole`). Every field: `shared/box-files.ts`.
 
 ## The snapshots of a box
 

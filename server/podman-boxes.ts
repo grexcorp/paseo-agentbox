@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import { z } from "zod";
-import { fileDoneSchema, fileEachSchema, fileListSchema, filePartSchema, fileRefusedSchema } from "../shared/box-files";
+import { fileChangedSchema, fileDoneSchema, fileEachSchema, fileListSchema, filePartSchema, fileRefusedSchema } from "../shared/box-files";
 import { BOX_MEMORY, type BoxMemory } from "../shared/box-memory";
 import { CONTAINER_PREFIX, isFirstPreviewPort, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
 import { SNAPSHOT_REFUSALS, snapshotChangesSchema, snapshotId, snapshotSchema } from "../shared/box-snapshots";
@@ -670,6 +670,7 @@ const FILE_ANSWERS = {
   list: fileListSchema,
   part: filePartSchema,
   done: fileDoneSchema,
+  changed: fileChangedSchema,
   each: fileEachSchema,
 } as const;
 export type FileAnswer<K extends keyof typeof FILE_ANSWERS> =

@@ -10,6 +10,7 @@ import {
   type FileRefusal,
   FILES_LISTED_MAX,
   isNewName,
+  type NotWhole,
 } from "../shared/box-files";
 import { oneLine } from "../shared/one-line";
 import { BOX_TEXTS } from "./boxes-texts";
@@ -132,6 +133,13 @@ export const FILES_TEXTS = {
     confirm: "Compress",
     working: "Compressing…",
   }),
+  /** What stands after *Compress…* when the archive lacks something. */
+  packed: (name: string) => `Compressed into ${quoted(shown(name))}.`,
+  notWhole: {
+    socket: "Not in it, as sockets can't be compressed",
+    gone: "Not in it, as no longer there",
+    changed: "Changed meanwhile, so perhaps not whole in it",
+  } satisfies Record<NotWhole["why"], string>,
   removeDialog: {
     title: (entries: readonly Marked[]) =>
       entries.length === 1 ? `Delete ${quoted(shown(entries[0]!.name))}?` : "Delete the Selection?",
@@ -349,6 +357,16 @@ export function markedDownload(
         ? T.many
         : null;
   return { ready: why === null && marked.length > 0, why };
+}
+
+/** What the archive `as` does not hold as it was marked, each reason once; null when it holds everything. */
+export function packText(as: string, notWhole: readonly NotWhole[] = []): { tone: "warning"; text: string } | null {
+  if (notWhole.length === 0) return null;
+  const lacks = notWhole.map(({ why, names, more }) => {
+    const others = more === 0 ? "" : ` and ${more} more`;
+    return `${FILES_TEXTS.notWhole[why]}: ${names.map((name) => quoted(shown(name))).join(", ")}${others}.`;
+  });
+  return { tone: "warning", text: [FILES_TEXTS.packed(as), ...lacks].join(" ") };
 }
 
 const ARCHIVE = ".tar.gz";

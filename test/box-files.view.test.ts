@@ -9,6 +9,7 @@ import {
   type FileEntry,
   type FileKind,
   type FileRefusal,
+  type NotWhole,
 } from "../shared/box-files";
 import {
   doEach,
@@ -40,6 +41,7 @@ import {
   markedDownload,
   nameRefusal,
   namesText,
+  packText,
   placesView,
   REFUSAL_TEXTS,
   removeText,
@@ -479,6 +481,22 @@ test("B43: what became of several things says how many were done, also after Can
       `danger: 1 of 3 files handed over for saving. Then the box didn't answer. ${asks}`,
       `danger: “a” wasn't downloaded. ${REFUSAL_TEXTS.gone}`,
     ],
+  );
+});
+
+test("B43: an archive that lacks something says so with its name, what is not in it and why; one that holds everything says nothing", () => {
+  const text = (...notWhole: NotWhole[]) => packText("shop.tar.gz", notWhole);
+  assert.equal(text(), null);
+  assert.equal(packText("shop.tar.gz", undefined), null);
+  assert.deepEqual(text({ why: "socket", names: ["run/a.sock"], more: 0 }), {
+    tone: "warning",
+    text: "Compressed into “shop.tar.gz”. Not in it, as sockets can't be compressed: “run/a.sock”.",
+  });
+  // Names from the box stand on one line, and what turned them round is gone.
+  assert.equal(
+    text({ why: "gone", names: ["a\nb", "c\u202e"], more: 0 }, { why: "changed", names: ["log"], more: 12 })?.text,
+    "Compressed into “shop.tar.gz”. Not in it, as no longer there: “a b”, “c”. " +
+      "Changed meanwhile, so perhaps not whole in it: “log” and 12 more.",
   );
 });
 
