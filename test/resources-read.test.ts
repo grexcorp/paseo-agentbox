@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { ANSWER_MS } from "../client/hosts";
 import { oldestRead, readFailed } from "../client/read-again";
-import { hostQuery, hostRead, hostsTried, type Tries } from "../client/resources-read";
+import { hostQuery, hostRead, hostsTried, keepTries, keptTries, type Tries } from "../client/resources-read";
 import { type AppHost, firstRead, hostLine, hostsView, type ShownHost } from "../client/resources-view";
 import type { Resources } from "../shared/resources";
 import { until } from "./harness";
@@ -99,7 +99,7 @@ test("B50: a host the app lost is asked nothing and holds no numbers that would 
 
 /**
  * What the screen says of a host whose state the app gives at these times (in seconds), and in how many ms it looks again
- * by itself. Nothing but the tries goes from one look to the next, as when the screen was closed in between.
+ * by itself. Nothing but the tries goes from one look to the next.
  */
 function looks(steps: readonly (readonly [at: number, status: AppHost["status"]])[]) {
   let tries: Tries = new Map();
@@ -127,7 +127,7 @@ test("B50: a host the app can't reach is being connected with only in its first 
     ]),
     [["coming", 10_000], ...Array.from({ length: 5 }, () => ["off", null]), ["on", null]],
   );
-  // No try ever ends; the screen looks again when its time is up, and also after it was closed for long.
+  // No try ever ends; the screen looks again when its time is up, and also after it was not drawn for long.
   const endless = [0, 4, 9.999, 10, 11, 3_600].map((at) => [at, "connecting"] as const);
   const waited = [
     ["coming", 10_000],
@@ -183,4 +183,27 @@ test("B50: each host has a time of its own, the screen looks again at the first 
   const later = hostsTried([host("a"), host("b")], both.tries, 11_000);
   assert.deepEqual([later.hosts.map(({ status }) => status), later.left], [["offline", "connecting"], 4_000]);
   assert.deepEqual([...hostsTried([host("b")], later.tries, 12_000).tries.keys()], ["b"]);
+});
+
+test("B50: a host given up on the Resources screen of one host is so on another's, whose plugin the app runs apart", async (t) => {
+  t.after(() => keepTries(new Map()));
+  // The app evaluates the plugin once for each host: the module a second time, with variables of its own.
+  const again = new URL("../client/resources-read.ts?srv-b", import.meta.url).href;
+  const other = (await import(again)) as typeof import("../client/resources-read");
+  assert.notEqual(other.hostsTried, hostsTried);
+  const off = [{ serverId: "srv-off", label: "server-off", status: "connecting" }] as const;
+  keepTries(hostsTried(off, keptTries(), 0).tries);
+  keepTries(hostsTried(off, keptTries(), 10_000).tries);
+  assert.equal(other.hostsTried(off, other.keptTries(), 11_000).hosts[0]!.status, "offline");
+  // What another version of the plugin may keep there in another form is taken for nothing known.
+  for (const form of [
+    null,
+    "tries",
+    { "srv-off": null },
+    new Map([["srv-off", "soon"]]),
+    new Map([["srv-off", NaN]]),
+  ]) {
+    keepTries(form as unknown as Tries);
+    assert.deepEqual([...other.keptTries()], []);
+  }
 });

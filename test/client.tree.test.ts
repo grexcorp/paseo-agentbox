@@ -103,12 +103,13 @@ test("B43: a file reaches or leaves this device only through client/box-files-tr
   const files = [...sourcesIn(["client"]), ["index.client.tsx", readFileSync(join(ROOT, "index.client.tsx"), "utf8")]];
   const uses = files.flatMap(([file, code]) => pageUses(file!, code!).map((use) => `${file}: ${use}`));
   const transfer = (use: string) => use.startsWith(`${home}: `);
-  // Elsewhere only the place where the plugin's runs for several hosts find each other (B50), and the question whether the
-  // reader wants less movement.
+  // Elsewhere only the places where the plugin's runs for several hosts find each other and what they saw of a host the app
+  // can't reach (B50), and the question whether the reader wants less movement.
   assert.deepEqual(
     uses.filter((use) => !transfer(use)),
     [
       "client/hosts.ts: globalThis as { [PLACE]?: Set<Voice>; }",
+      "client/resources-read.ts: globalThis as { [PLACE]?: unknown; }",
       "client/visuals.tsx: globalThis as { matchMedia?: (query: string) => { matches: boolean; }; }",
     ],
   );
