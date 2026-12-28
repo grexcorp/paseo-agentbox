@@ -1246,6 +1246,30 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     }
   }
 
+  /** The agents whose failed turn is being looked into or gone on from, by how many such works are under way. */
+  const deciding = new Map<string, number>();
+  async function whileDeciding(agentId: string, work: () => Promise<void>): Promise<void> {
+    deciding.set(agentId, (deciding.get(agentId) ?? 0) + 1);
+    try {
+      await work();
+    } finally {
+      const left = deciding.get(agentId)! - 1;
+      if (left > 0) deciding.set(agentId, left);
+      else deciding.delete(agentId);
+    }
+  }
+
+  /**
+   * Whether this part sees to an agent whose turn failed, so that it is not left to its user yet: it `waits` for an
+   * account with room, or this part `decides` whether it goes on, or has it go on right now. Null for any other agent.
+   */
+  const seesTo = (agentId: string): "waits" | "decides" | null =>
+    store.waitingOf(agentId) ? "waits" : deciding.has(agentId) ? "decides" : null;
+
+  /** Whether an address of the gateway is set that accounts can be checked at; null while the settings were not read. */
+  const gatewaySet = (): boolean | null =>
+    applied ? settings.gatewayUrl !== "" && gatewayUrlProblem(settings.gatewayUrl) === null : null;
+
   /**
    * After a turn that failed: checks the agent's account now. At its limit, with automatic
    * switching on, the agent gets the next account (`decideSwitch`), is opened again with it and told to go on. With none to
@@ -1379,7 +1403,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       case "switch": {
         const { account: to, until } = decision.move;
         if (!(await step("turn: move", move(decided, record.projectId, decision.move)))) return;
-        lifetime.background(async () => {
+        const goesOn = async () => {
           const outcome = await step("turn: go on", goOn(paseo, decided));
           if (outcome.kind === "failed") {
             log(
@@ -1419,7 +1443,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
               : notifications.moveFailed(label(from), label(to)),
             agentId,
           );
-        });
+        };
+        lifetime.background(() => whileDeciding(agentId, goesOn));
         return;
       }
     }
@@ -1510,7 +1535,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       deps.turnEnded?.();
       if (outcome.kind !== "failed") return;
       await lifetime.answerWithin(TURN_AFTER_BOUND_MS, () =>
-        onTurnFailed(agent.id, agent.background, paseo).catch((error: unknown) =>
+        whileDeciding(agent.id, () => onTurnFailed(agent.id, agent.background, paseo)).catch((error: unknown) =>
           log(logLine`could not handle the failed turn of agent ${outside(agent.id)}: ${failure(error)}`),
         ),
       );
@@ -1615,7 +1640,19 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     await store.idle();
   }
 
-  return { accountForOpen, roomForStart, seen, untrack, forget, idle: () => store.idle(), runRound, status };
+  return {
+    accountForOpen,
+    roomForStart,
+    seesTo,
+    gatewaySet,
+    label,
+    seen,
+    untrack,
+    forget,
+    idle: () => store.idle(),
+    runRound,
+    status,
+  };
 }
 
 export type ClaudeAccounts = ReturnType<typeof createClaudeAccounts>;

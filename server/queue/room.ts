@@ -35,9 +35,11 @@ export interface Unknown {
   answer: "unknown";
   why: LogText;
 }
-export type ChatsRoom = { answer: "room" } | { answer: "none"; chats: number; most: number } | Unknown;
-/** `free` and `needs` in bytes. */
-export type MemoryRoom = { answer: "room" } | { answer: "none"; free: number; needs: number } | Unknown;
+/** `chats` take a place beside the one that is to start, `others` of them are none of the queue's. */
+export type ChatsRoom = { answer: "room" | "none"; chats: number; others: number; most: number } | Unknown;
+/** `free` and `needs` in bytes; `free` is null for a box that doesn't run, which holds nothing up. */
+export type MemoryRoom =
+  { answer: "room"; free: number | null; needs: number } | { answer: "none"; free: number; needs: number } | Unknown;
 
 /** The answers that take time, by the question of the rules each is for. */
 export interface SlowAnswers {
@@ -67,7 +69,7 @@ const unknown = (why: LogText): Unknown => ({ answer: "unknown", why });
 
 /** Whether `free` bytes are enough where `needs` are needed. */
 const enough = (free: number, needs: number): MemoryRoom =>
-  free >= needs ? { answer: "room" } : { answer: "none", free: Math.max(0, free), needs };
+  free >= needs ? { answer: "room", free, needs } : { answer: "none", free: Math.max(0, free), needs };
 
 /** `freemem` is what the kernel says programs can still get (`MemAvailable`), the files it would drop for them included. */
 const hostNow = () => ({ free: freemem(), all: totalmem() });
@@ -136,10 +138,14 @@ export class QueueRoom {
     if (listed === null) return unknown(logLine`Paseo's list of agents did not end`);
     const now = queue();
     const chats = new Set(placesHeld(now, number));
-    for (const { agent } of listed) if (works(agent)) chats.add(agent.id);
-    const own = now.entries.find((e) => e.number === number);
-    if (own !== undefined && own.state !== "waiting") chats.delete(own.start.agentId);
-    return chats.size < most ? { answer: "room" } : { answer: "none", chats: chats.size, most };
+    const queues = new Set(placesHeld(now, null));
+    let others = 0;
+    for (const { agent } of listed) {
+      if (!works(agent) || queues.has(agent.id)) continue;
+      chats.add(agent.id);
+      others++;
+    }
+    return { answer: chats.size < most ? "room" : "none", chats: chats.size, others, most };
   }
 
   /**
@@ -151,7 +157,7 @@ export class QueueRoom {
     if (name === null) return unknown(logLine`the project's folder has no name a box can have`);
     const now = await this.#deps.boxes.memoryNow(name);
     if (now.is === "unknown") return unknown(now.why);
-    if (now.is === "atRest") return { answer: "room" };
+    if (now.is === "atRest") return { answer: "room", free: null, needs: memoryGb * GB };
     return enough(now.has - now.uses, Math.min(memoryGb * GB, now.has / 2));
   }
 }

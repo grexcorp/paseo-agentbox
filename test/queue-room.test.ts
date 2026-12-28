@@ -67,7 +67,7 @@ const started = (number: number, state: "working" | "yourTurn" | "notStarted", o
   const start = { ...ORDER, agentId: randomUUID(), key: randomUUID(), sent: true };
   if (state === "working") return { ...base, start, state, ...over };
   if (state === "yourTurn") return { ...base, start, state, why: "rests", told: [], ...over };
-  return { ...base, start, state, outcome: "unclear", detail: null, told: [], ...over };
+  return { ...base, start, state, outcome: "unclear", chat: false, detail: null, told: [], ...over };
 };
 const queueWith = (...entries: Entry[]): Queue => ({ ...EMPTY, next: 100, entries });
 const chatOf = (entry: Entry): string => ("start" in entry ? entry.start.agentId : assert.fail("not started"));
@@ -94,14 +94,14 @@ test("Q13: what counts as a chat at work: one that works, starts, waits for an a
   now.paseo = () => ({ agents: { list } }) as never;
   assert.deepEqual(
     (await ask(next(9), { ...LIMITS, chats: 1 })).chats,
-    { answer: "room" },
+    { answer: "room", chats: 0, others: 0, most: 1 },
     "also where Paseo lists it",
   );
   for (const [what, over, counts] of cases) {
     const { ask, chat } = stage();
     chat("one", over);
     const { chats } = await ask(next(9), { ...LIMITS, chats: 1 });
-    assert.deepEqual(chats, counts ? { answer: "none", chats: 1, most: 1 } : { answer: "room" }, what);
+    assert.deepEqual(chats, { answer: counts ? "none" : "room", chats: +counts, others: +counts, most: 1 }, what);
   }
 });
 
@@ -113,11 +113,15 @@ test("Q13: the chats are counted over all pages of the list, each once with the 
   chat(chatOf(working), { running: true });
   chat(chatOf(resting));
   for (let i = 0; i < 4; i++) chat(`rests-${i}`);
-  assert.deepEqual((await ask()).chats, { answer: "room" }, "two, though one works and holds a place");
+  const counted = async () => {
+    const { chats } = await ask();
+    return chats.answer === "unknown" ? chats : [chats.answer, chats.chats, chats.others, chats.most];
+  };
+  assert.deepEqual(await counted(), ["room", 2, 0, 3], "two, though one works and holds a place");
   chat("by-hand", { running: true });
-  assert.deepEqual((await ask()).chats, { answer: "none", chats: 3, most: 3 }, "the last page has a third");
+  assert.deepEqual(await counted(), ["none", 3, 1, 3], "the last page has a third");
   chat("another", { running: true });
-  assert.deepEqual((await ask()).chats, { answer: "none", chats: 4, most: 3 }, "over the limit");
+  assert.deepEqual(await counted(), ["none", 4, 2, 3], "over the limit");
 });
 
 test("Q13: an entry tried again counts neither with its place nor with its chat, so Try Again works at the limit", async () => {
@@ -127,10 +131,11 @@ test("Q13: an entry tried again counts neither with its place nor with its chat,
   chat(chatOf(failed), { running: true });
   chat("b", { running: true });
   const one = { ...LIMITS, chats: 2 };
-  assert.deepEqual((await ask(again(1), one)).chats, { answer: "room" });
-  assert.deepEqual((await ask(next(9), one)).chats, { answer: "none", chats: 2, most: 2 }, "another entry's start");
+  assert.deepEqual((await ask(again(1), one)).chats, { answer: "room", chats: 1, others: 1, most: 2 });
+  const full = { answer: "none", chats: 2, others: 1, most: 2 };
+  assert.deepEqual((await ask(next(9), one)).chats, full, "another entry's start");
   chat("c", { running: true });
-  assert.deepEqual((await ask(again(1), one)).chats, { answer: "none", chats: 2, most: 2 }, "the others count");
+  assert.deepEqual((await ask(again(1), one)).chats, { ...full, others: 2 }, "the others count");
 });
 
 test("Q13: the places are those the queue holds once the list is read, not before", async () => {
@@ -142,7 +147,8 @@ test("Q13: the places are those the queue holds once the list is read, not befor
   now.queue = queueWith(started(1, "working"));
   host.late["agents.list"] = false;
   host.release("agents.list");
-  assert.deepEqual((await asked).chats, { answer: "room" }, "two were closed while Paseo answered");
+  const left = { answer: "room", chats: 1, others: 0, most: 3 };
+  assert.deepEqual((await asked).chats, left, "two were closed while Paseo answered");
 });
 
 test("Q13: a list that fails, does not end, says there is more without saying where, or comes late is unknown, never room", async () => {
@@ -200,7 +206,7 @@ test("Q14: the host has room from the memory asked for on, by its number of now;
     now.host = { free, all };
     return room.hostMemory(LIMITS);
   };
-  assert.deepEqual(at(3 * GB), { answer: "room" });
+  assert.deepEqual(at(3 * GB), { answer: "room", free: 3 * GB, needs: 3 * GB });
   assert.deepEqual(at(3 * GB - 1), { answer: "none", free: 3 * GB - 1, needs: 3 * GB });
   for (const [free, all] of [
     [0, 20 * GB],
@@ -226,13 +232,15 @@ test("Q14: a box that runs needs the memory asked for free, a small one half of 
     now.box = async (name) => (assert.equal(name, "project-a"), { is: "running", has, uses });
     return (await ask()).boxMemory;
   };
-  assert.deepEqual(await using(16 * GB, 13 * GB), { answer: "room" });
+  assert.deepEqual(await using(16 * GB, 13 * GB), { answer: "room", free: 3 * GB, needs: 3 * GB });
   assert.deepEqual(await using(16 * GB, 13 * GB + 1), { answer: "none", free: 3 * GB - 1, needs: 3 * GB });
-  assert.deepEqual(await using(4 * GB, 2 * GB), { answer: "room" }, "half of a small one");
+  const half = { answer: "room", free: 2 * GB, needs: 2 * GB };
+  assert.deepEqual(await using(4 * GB, 2 * GB), half, "half of a small one");
   assert.deepEqual(await using(4 * GB, 2 * GB + 1), { answer: "none", free: 2 * GB - 1, needs: 2 * GB });
   assert.deepEqual(await using(4 * GB, 5 * GB), { answer: "none", free: 0, needs: 2 * GB }, "swapped out over it");
   now.box = async () => ({ is: "atRest" });
-  assert.deepEqual((await ask()).boxMemory, { answer: "room" });
+  const asleep = { answer: "room", free: null, needs: 3 * GB };
+  assert.deepEqual((await ask()).boxMemory, asleep, "no number of it is told");
 });
 
 test("Q14: a box whose numbers are not known is unknown, with why, never one at rest", async () => {

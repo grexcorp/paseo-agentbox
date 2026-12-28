@@ -135,7 +135,14 @@ export type SeenStep =
   | { do: "works"; agentId: string }
   | { do: "needsYou"; agentId: string; why: "question" | "failed" | "interrupted" | "unclear"; detail: string | null }
   | { do: "yourTurn"; agentId: string; why: "rests" | "archived" | "gone" }
-  | { do: "notStarted"; agentId: string; outcome: "failed" | "spent" | "unclear"; detail: string | null };
+  | {
+      do: "notStarted";
+      agentId: string;
+      outcome: "failed" | "spent" | "unclear";
+      /** Whether Paseo has a chat of it, as far as it said; not where left out. */
+      chat?: boolean;
+      detail: string | null;
+    };
 
 /** The task is about to be sent into the chat: in the file before Paseo is asked to (`Start.sent`). */
 export type SendStep = { do: "sends"; agentId: string };
@@ -368,6 +375,7 @@ function seenAs(step: SeenStep, start: Start) {
       return {
         state: "notStarted" as const,
         outcome: step.outcome === "spent" ? spentOutcome(start) : step.outcome,
+        chat: step.chat ?? false,
         detail: detailOf(step.detail),
         told: [],
       };

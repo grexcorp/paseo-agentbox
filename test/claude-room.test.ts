@@ -42,12 +42,14 @@ function stage(
   const logs: string[] = [];
   const says: Record<string, Says> = { a: { used: 0.2 }, b: { used: 0.2 }, c: { used: 0.2 }, ...saysNow };
   const asked: string[] = [];
+  /** Ends each check that never answers, as the plugin's own check does by its time limit. */
+  const timesOut: (() => void)[] = [];
   const lifetime = new Lifetime({ clock: time.clock });
   const probe = async (url: string, _signal?: AbortSignal, model = PROBE_MODEL): Promise<CheckAnswer> => {
     const account = /^https:\/\/gateway\.example\.com\/([a-z]+)\//.exec(url)![1]!;
     asked.push(model === PROBE_MODEL ? account : `${account} ${model}`);
     const say = says[`${account} ${model}`] ?? says[account]!;
-    if (say === "never") return new Promise(() => undefined);
+    if (say === "never") return new Promise((_, reject) => timesOut.push(() => reject(new Error("no answer"))));
     if (say === "fails") return { status: 529, headers: { "request-id": "req_1" } };
     // Something on the way answers with a page of its own.
     if (say === "page") return { status: 200, headers: {} };
@@ -85,7 +87,7 @@ function stage(
     const { switches, waiting, agents } = accounts.status();
     return structuredClone({ switches, waiting, agents, told: h.notifications, logs });
   };
-  return { h, time, logs, says, asked, accounts, open, room, traces };
+  return { h, time, logs, says, asked, timesOut, accounts, open, room, traces };
 }
 
 const at = (clock: ReturnType<typeof stage>["time"], ms: number) => clock.clock.wall().getTime() + ms;
@@ -236,4 +238,34 @@ test("C17: asked is the account the open right after gets, and asking leaves not
     ),
     propertyOptions({ seed: 20261228, numRuns: 150 }),
   );
+});
+
+test("C17: an agent whose turn failed is seen to while its account is checked and while it waits for one, and no longer once it is left alone", async () => {
+  const { h, time, says, timesOut, accounts, open } = stage({ autoSwitch: true }, { b: "refuses", c: "refuses" });
+  const failed = { outcome: { kind: "failed" }, agent: { id: "agent-1", provider: "claude", background: false } };
+  const ends = () => h.runHook("agent.turn.after", failed);
+  await until(() => accounts.gatewaySet() === true, "the settings are read");
+  await open("agent-1");
+  assert.equal(accounts.seesTo("agent-1"), null);
+  time.advance(10 * MINUTE);
+  says.a = "never";
+  void ends();
+  await until(() => accounts.seesTo("agent-1") === "decides", "its account is checked");
+  await until(() => {
+    for (const end of timesOut.splice(0)) end();
+    return accounts.seesTo("agent-1") === null;
+  }, "no answer: it is left alone");
+
+  time.advance(10 * MINUTE);
+  says.a = "refuses";
+  void ends();
+  await until(() => accounts.seesTo("agent-1") === "waits", "every account is at its limit");
+  accounts.forget("agent-1");
+  await until(() => accounts.seesTo("agent-1") === null, "archived");
+});
+
+test("C17: whether a gateway is set is not known before the settings were read, and no address is none", async () => {
+  const { accounts } = stage({ gatewayUrl: "" });
+  assert.equal(accounts.gatewaySet(), null);
+  await until(() => accounts.gatewaySet() === false, "the settings say none");
 });

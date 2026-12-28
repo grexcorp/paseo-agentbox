@@ -81,7 +81,7 @@ const entrySchema = z.discriminatedUnion("state", [
   /** The chat rests (done, or it asks in its text), or the owner archived it, or deleted it (`gone`). */
   z.object({ state: z.literal("yourTurn"), ...started, why: z.enum(["rests", "archived", "gone"]), told }).strict(),
   /**
-   * `failed`: Paseo said no and has no chat with the ID. `spent`: as failed, and no chat with the task can come of this ID
+   * `chat`: Paseo had the chat when it was asked last. `failed`: Paseo said no and has no chat with the ID. `spent`: as failed, and no chat with the task can come of this ID
    * and key any more, so *Try Again* takes new ones and the settings of then (`spentOutcome` in `rules.ts`). `unclear`: anything else, so there may be a chat, also one that has its task.
    */
   z
@@ -89,6 +89,7 @@ const entrySchema = z.discriminatedUnion("state", [
       state: z.literal("notStarted"),
       ...started,
       outcome: z.enum(["failed", "spent", "unclear"]),
+      chat: z.boolean(),
       detail,
       told,
     })

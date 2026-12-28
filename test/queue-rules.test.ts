@@ -430,7 +430,7 @@ test("Q8: at most MAX_ENTRIES are open and the newest CLOSED_KEPT closed ones ar
       text: e.text,
       since: Number.MAX_SAFE_INTEGER,
       start: startOf(500 + i, order),
-      ...(i === 0 ? { outcome: "failed" } : { why: "question" }),
+      ...(i === 0 ? { outcome: "failed", chat: false } : { why: "question" }),
       detail: wide(DETAIL_MAX),
       told: [...TOLD],
     })) as Entry[],
@@ -484,7 +484,7 @@ test("Q1: a file that is no queue, or one that does not hold together, is none",
     "two starts at once": at(
       [
         { ...first, state: "starting" },
-        { ...other, state: "notStarted", outcome: "unclear", detail: null, told: [] },
+        { ...other, state: "notStarted", outcome: "unclear", chat: false, detail: null, told: [] },
       ],
       { next: 10 },
     ),
