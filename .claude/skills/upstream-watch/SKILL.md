@@ -96,7 +96,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   made by the script) and saves them with a link to a `Blob`, as the SDK has neither (what could replace it:
   `plugin-files` in "Chances"). A page that forbids either (a sandboxed frame for plugins, a content security policy
   without `blob:`) is a finding. The daemon ends a connection from which nothing came for `APPLICATION_SOCKET_LEASE_MS`
-  (45 s, `packages/server/src/server/websocket/physical-socket.ts` as of 0.22.4): a file goes in parts of
+  (45 s, `packages/server/src/server/websocket/physical-socket.ts` as of 0.23.0): a file goes in parts of
   `FILE_PART_BYTES`, each a message of its own, so a slow connection stays; a much shorter time asks for smaller parts.
 - **Paseo CLI** (`server/paseo-cli.ts`, docs/setup.md "Paseo CLI"): the program `paseo` on the daemon's `PATH`
   (`packages/cli/bin/paseo`, which runs `node`); `schedule ls --json`, `schedule delete <id> --json` and
@@ -109,13 +109,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   relies on both, since the CLI gets only `PATH`, `HOME` and `PASEO_HOME`. A new variable the CLI needs for these
   commands is a finding.
 - **Paseo, lists read in pages** (`server/paged-list.ts`: all open agents by `created_at`, all workspaces by
-  `project_id`, the agents since a time by `created_at` descending; invariants Q13, BM8, as of 0.22.4)
+  `project_id`, the agents since a time by `created_at` descending; invariants Q13, BM8, as of 0.23.0)
   (premise `paged-list-order`: `packages/server/src/server/workspace-directory.ts`,
   `packages/server/src/server/agent/directory.ts`, `packages/server/src/server/pagination/sortable-pager.ts`): without
   a `sort` both lists go by the last activity, so an entry moves while they are read; with one, ties go by ID and the
   cursor names the place of the last entry read (`compareWithCursor`). A sort key taken away
   (`FETCH_AGENTS_SORT_KEYS`, `FETCH_WORKSPACES_SORT_KEYS`), or a cursor that counts entries instead, is a finding.
-- **Paseo CLI, its home folder** (`server/paseo-cli.ts`, invariant PC2, as of 0.22.4) (premise `cli-home`:
+- **Paseo CLI, its home folder** (`server/paseo-cli.ts`, invariant PC2, as of 0.23.0) (premise `cli-home`:
   `packages/client/src/node/transport.ts`): the CLI asks for the home folder (`homedir()`) whenever it reaches the
   daemon over a Unix socket, so without `HOME` it fails for a uid without a passwd entry; in box mode `HOME` is
   `/nonexistent`, which it only needs as a text. A CLI that reads or writes a file in the home folder for these
@@ -190,7 +190,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `run-git-command.ts`), and its background fetch is the only `fetch --dry-run --porcelain`
   (`git-quarantined-fetch.ts`, Git 2.41 or later). A `git` started by path or with its own `PATH`, or another fetch
   with those two options, is a finding. The wrapper takes a `GIT_DIR` only as `.git`, `.` or the folder git runs in
-  (`git-repository-discovery.ts`, `diff/git.ts`, `diff/revision-probe.ts`), an index only in
+  (`git-repository-discovery.ts`, `diff/git.ts`, `diff/revision-probe.ts`), `--git-dir` with `--work-tree` only as that
+  folder too (`countUnpushedCommits` in `worktree.ts`), an index only in
   `paseo-comparison-index-*` in `TMPDIR` (`checkout-git.ts`), worktrees only in the folder named by
   `deriveWorktreeProjectHash` (`worktree.ts`), and of the commands whose answer names worktrees only
   `worktree list --porcelain`, with or without `-z`, and `for-each-ref --format=%(refname)%00%(worktreepath)%00`: another
@@ -205,9 +206,11 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   folder or call for it is a finding, as the store then shows git's own error again.
   The plugin runs only the forms of `"fetch"`, `"pull"` and `"push"`, and the `-c` pairs
   before them, that `server/app-git-form.ts` lists (from `checkout-git.ts`, `worktree.ts`, `worktree-base-ref.ts` and
-  `git-quarantined-fetch.ts` in `packages/server/src/utils`), and ends them after 110
-  seconds, before Paseo kills a pull or push (120 seconds; `fetchRemoteRef` waits only 15 and then takes the ref it has):
-  a new form, a new pair or a shorter limit for a pull or push is a finding.
+  `git-quarantined-fetch.ts` in `packages/server/src/utils`, and `workspace-git-fetch.ts` for the remotes of the
+  background fetch), and ends them after 110 seconds, before Paseo kills a fetch for a worktree (120 seconds;
+  `fetchRemoteRef` waits only 15 and then takes the ref it has) and a pull, a push or the app's *Fetch* and *Sync* (300
+  seconds for all their calls together, `USER_OPERATION_TIMEOUT_MS`): a new form, a new pair or a shorter limit is a
+  finding.
   Box mode's patch (`box-mode/apply-patch.mjs`, docs/setup.md "Box mode: a Paseo patched for it") relies on
   `packages/server/src/server/workspace-service-port-allocator.ts` being the only place that runs a `portScript`, and
   on it running the script only through `prepareLifecycleCommand` (`command.run.before`, purpose `port`, as
@@ -227,7 +230,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   carries a digest of every edit (its one added line), so its sha256 stands for the whole patch: any change to the
   patch or to the allocator needs a new hash in `box-mode/allocator-sha256.txt`.
 - **Paseo, the plugin's least version** (`requirements.paseo` in `paseo-plugin.json`, `requires` in
-  `box-mode/plugin-version.mjs`, docs/limits.md, as of 0.22.4) (premise `least-version-checked`:
+  `box-mode/plugin-version.mjs`, docs/limits.md, as of 0.23.0) (premise `least-version-checked`:
   `packages/protocol/src/plugin-requirements.ts`, `packages/server/src/server/plugins/index.ts`,
   `packages/server/src/server/plugins/compiler-build.ts`, `packages/app/src/plugins/registry.ts`):
   `assertPluginCompatibility` runs at install, before an update is built, and at each load, and in the app before it runs
@@ -261,40 +264,43 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `nosymfollow`. A save that no longer goes through a path inside the project, or an explorer that follows links
   itself (`readlink` and join), is a finding: `nosymfollow` does not stop a link Paseo resolves by hand.
 - **Paseo, the providers it turns on by itself** (`box-mode/providers.mjs`, invariant BM33, docs/limits.md "Boxes:
-  what Paseo runs on the host", as of 0.22.4) (premise `paseo-providers`:
+  what Paseo runs on the host", as of 0.23.0) (premise `paseo-providers`:
   `packages/protocol/src/provider-manifest.ts`, `packages/protocol/src/provider-config.ts`,
   `packages/server/src/server/agent/provider-registry.ts`,
   `packages/server/src/server/agent/provider-launch-config.ts`, `plugins/antigravity-provider`, `plugins/fx-provider`,
   `plugins/goose-provider`, `plugins/hermes-provider`, `plugins/hoplite-provider`, `plugins/muse-provider`,
-  `plugins/mistral-vibe-provider`, `plugins/opencode-go-usage-source`, `plugins/omp-usage-source`): Paseo's providers are those of its manifest
+  `plugins/mistral-vibe-provider`, `plugins/opencode-go-usage-source`, `plugins/omp-usage-source`,
+  `plugins/codex-usage-source`): Paseo's providers are those of its manifest
   (`AGENT_PROVIDER_DEFINITIONS`) and those its built-in plugins register (`PASEO_PROVIDERS` lists them; a test compares
   it with the devDependency); each is on without an entry in `config.json` unless `enabledByDefault` is false, a
   configured one unless `enabled` is false; `agents.providers.<id>.enabled: false` turns any of them off, and Paseo
   keeps `enabled` only of an entry its `ProviderOverrideSchema` takes as it stands (`migrateProviderSettings`), which
-  `fitsOverride` mirrors. Only the usage sources of OpenCode Go and omp start a provider's program without its
-  provider (`opencode`, `omp` by name). A new provider, another default, a new key in the override schema or another
+  `fitsOverride` mirrors. Only the usage sources of OpenCode Go, omp and Codex start a provider's program without
+  its provider (`opencode`, `omp`, `codex` by name; Codex for a login in the keyring, `keyring-login.ts`). A new provider, another default, a new key in the override schema or another
   usage source that starts a program is a finding: box mode's setup must turn it off, or the limit must name it.
-- **Paseo, what an app that got in may read** (docs/security.md, "Settings that name an address or a file", as of 0.22.4)
-  (premise `app-is-owner`: `packages/server/src/server/session-admission-auth.ts`,
+- **Paseo, what an app that got in may read** (docs/security.md, "Settings that name an address or a file" and "Who may call the plugin", as of 0.23.0)
+  (premise `app-is-owner`: `packages/server/src/server/access/index.ts`,
   `packages/server/src/server/daemon-state-guard.ts`, `packages/server/src/server/authorization/index.ts`,
-  `packages/server/src/server/session.ts`): every app that got in has all of the owner's rights (`OWNER_PERMISSIONS`), and
-  its file requests read each file the daemon's user can read but a few of Paseo's own, the plugin's data folder included
-  (`canAccessDaemonState`). A narrower right for some apps, or a plugin's data folder no app can read, is a finding: the
-  page can say so then.
+  `packages/server/src/server/session.ts`): an app has the rights of its account: the daemon's password and a local
+  connection give the owner's (`OWNER_PERMISSIONS`), an invited account those it was given. Its file requests read each
+  file the daemon's user can read, but Paseo's own state, the plugin's data folder in it, only with `daemon.manage` and
+  `access.manage` (`canAccessDaemonState`), and a few secrets of Paseo's never. A plugin's data folder that another
+  account can read, or no app at all, is a finding: the page says who can.
 - **Paseo, the plugin's own client and who called** (`PluginStop` in `server/stop.ts`, `server/caller.ts`, invariants P6
-  and P7, docs/limits.md, docs/security.md, read in 0.22.5-nightly.20261227.1)
+  to P8, docs/limits.md, docs/security.md, as of 0.23.0)
   (premise `own-client`: `packages/plugin/src/server/contracts.ts`,
   `packages/server/src/server/plugins/plugin-process.ts`,
   `packages/server/src/server/plugins/plugin-process-protocol.ts`,
   `packages/server/src/server/plugins/runtime.ts`, `packages/server/src/server/plugins/publish-order.ts`,
-  `packages/server/src/server/authorization/index.ts`): from the nightlies of 0.22.5 on Paseo hands the plugin a client
+  `packages/server/src/server/authorization/index.ts`): Paseo hands the plugin a client
   of its own (`paseo: PaseoApi` in `PluginServerContext`), which only the plugin's stop closes (`daemonClient`), while
   the one an app's call brings ends with that call (`openScopedPaseo`). Paseo takes in the plugin's hooks only once every
   plugin listed before it has started or failed (`publishPlugin`, which waits for its `publishTurn`), gives each plugin
   30 s to start and tells the plugin nothing, so without a call of Paseo's the own client counts after
   `OWN_CLIENT_AFTER_MS`. Every handler gets `account` and `origin`; for a caller Paseo does not know, the account
   `system` (`SYSTEM_PLUGIN_ACCOUNT`) and an empty origin stand in (`toDaemonCaller`). Only an account with
-  `daemon.manage` may call the plugin's RPCs (`DEFAULT_PLUGIN_RPC_PERMISSIONS`). A finding: the field gone or renamed,
+  `daemon.manage` may call the plugin's RPCs, subscriptions and settings (`DEFAULT_PLUGIN_RPC_PERMISSIONS`), as the
+  plugin asks for no other permission. A finding: the field gone or renamed,
   the own client closed earlier, another order or start limit, another stand-in, another default permission, and also a
   signal that Paseo knows the hooks, as the wait can go then.
 - **Paseo, the variables it sets for a start** (`server/start-env.mjs`, invariants OS10 and OS11, as of 0.21.6)
@@ -417,7 +423,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   message to the agent. A reload that closes the agent on success, a close.after sent after the
   reload's error, an agent's lifecycle steps no longer run one after another, or `send` answering before the turn's
   `agent.turn.before` is a finding.
-- **Paseo, a chat's process after a plugin was loaded again** (`server/agent-reopen.ts`, invariant S11, as of 0.22.4):
+- **Paseo, a chat's process after a plugin was loaded again** (`server/agent-reopen.ts`, invariant S11, as of 0.23.0):
   before a chat's next message Paseo runs the open hook again with the reason `refresh`, and reopens the chat when the
   answer differs, but not while its process has background work or a subagent (`reloadStalePluginSession`,
   `isPluginSessionIdle`), nor while its provider says it may not end (`canStopPluginSession`, `canStopRuntime`: Claude with a
@@ -428,16 +434,19 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   any, the snapshot has no `backgroundWork`, and reading the list fails (`readAgentBackgroundWork` in `session.ts`). A
   reopening that no longer waits, other IDs for the daemon's work, or a list that answers otherwise is a finding.
 - **Paseo, a create and a message known again** (the start of a queue's chat: `server/queue/start.ts`, Q9 to Q12, as of
-  0.22.4): a create asked again with its `agentId` and `idempotencyKey` joins the one under way or answers with its chat,
+  0.23.0): a create asked again with its `agentId` and `idempotencyKey` joins the one under way or answers with its chat,
   is refused with another request, and says in its last event whether it ended for good (`outcomeUnknown`); a message
   with a known `messageId` is not delivered again (premise `creates-and-messages-known-again`:
   `packages/server/src/server/creation/index.ts`, `packages/server/src/server/message-receipts/index.ts`,
-  `packages/server/src/server/agent/agent-messages/delivery.ts`, `packages/client/src/creation/index.ts`).
+  `packages/server/src/server/agent/agent-messages/delivery.ts`, `packages/server/src/server/receipt-lifecycle.ts`,
+  `packages/client/src/creation/index.ts`).
   `test/paseo-receipts.test.ts` runs both against the pinned package. `fetch_agent` answers null for a chat it doesn't
   have and for one in a workspace without a project, and the chat's timeline then fails with exactly
   `Agent not found: <id>` (`handleFetchAgent`, `loadAgentHistory`), the only error taken for "no such chat".
-  Receipts Paseo forgets are a finding: how long it keeps them decides what *Try Again* may do.
-- **Paseo, how a turn ended** (the chats of the queue: `server/queue/watch.ts`, Q18, as of 0.22.4): a turn that came to its
+  Paseo forgets a creation that ended and a message it delivered after 14 days (`receipt-lifecycle.ts` in
+  `packages/server/src/server`), one the daemon died in never. A shorter time is a finding: how long it keeps them decides
+  what *Try Again* may do.
+- **Paseo, how a turn ended** (the chats of the queue: `server/queue/watch.ts`, Q18, as of 0.23.0): a turn that came to its
   end has `turnMetrics` on an entry of its timeline page (`wholeTurns`), taken from the provider's `turn_completed`; a
   failed or stopped one has none, and a failed
   one leaves `lastError` with the agent until its next turn (premise `turn-metrics-mark-the-end`:
@@ -448,12 +457,14 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `writes.ts`; its reads in `reads.ts`): `agent.turn.after` with the agent's `background`, `parentAgentId` and
   `metadata`, the `turnId` and `outcome.kind` (anything but `completed` keeps a run); the labels Paseo gives a
   run's agent (`paseo.schedule-id`, `paseo.schedule-run`) and a subagent (`paseo.parent-agent-id`), read from
-  `refresh()`'s snapshot with its `pendingPermissions`, `archivedAt` and `workspaceId`; a whole-turn timeline page
-  from the tail with its `assistant_message` items; the run record in the agent's metadata
+  `refresh()`'s snapshot with its `pendingPermissions`, `archivedAt` and `workspaceId`; a timeline page
+  from the tail with its `assistant_message` items, which holds the whole turn but never more than 200 rows or 512 KiB
+  (`packages/server/src/server/agent/timeline/internal`, since 0.23.0), so a page with `hasOlder` says nothing of the
+  number of turns, and the run's first entry is asked for too (`firstTurn` in `reads.ts`); the run record in the agent's metadata
   (`switchboard/handled`, the key of Switchboard's record, so a run it marked stays handled); an agent and a
   workspace archive that leave the files on disk; and `notifications.send`'s answers (`sent`, `deduplicated`,
   `rate_limited`, `suppressed`; any other is logged as a status the plugin does not know), none of which is
-  retried. A new outcome kind or label name, or a timeline page that no longer holds a whole turn, is a question
+  retried. A new outcome kind or label name, or a smaller bound of a timeline page, is a question
   for the decision table.
 - **Paseo, the Scheduled runs tab** (`client/sb-runs-screen.tsx`, `client/nav.tsx`): `client.onNotificationOpen`
   gets a tapped push's `data` as the server sent it (`{ kind: "agent-schedule" }` for a schedule an agent set up,
@@ -618,7 +629,7 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
   `getpaseo/paseo/discussions#14377`; search `prepareLifecycleCommand` (the port allocator asks `command.run.before`).
   Own part went: the patch no longer edits the allocator for the port script, it only reads that Paseo sends it
   through `command.run.before` with purpose `port` and refuses a Paseo without that. #14382 is merged (b1b4d5d80), first in
-  Paseo 0.22.4-nightly.20261222.4 and the release 0.22.4, which box mode now requires.
+  Paseo 0.22.4-nightly.20261222.4 and the release 0.22.4.
 - `fail-closed`: `getpaseo/paseo#11290` (closed unmerged); search `requirePlugin`. Own part: the edits of
   `withTerminalCreateHook` and `prepareLifecycleCommand` in `box-mode/apply-patch.mjs`.
 - `daemon-git`: search `"git.run.before"` (a hook name of the form `"git.<name>.before"` or `.after`). Own part: the
@@ -628,11 +639,10 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
   `box-mode/providers.mjs`.
 - `agent-tools`: `getpaseo/paseo#10925` (open); search `PluginAgentHelper`. Own part: Paseo's agent tools off for
   every provider in box mode, `box-mode/paseo-tools.mjs` and `box-mode/setup-config.mjs`.
-- `access-v2`: the series `[access-v2 n/8]` from `#14216`, merged on `main` but in no stable release yet, its later
-  parts without a number; search `PluginAccount`, `access.invitation.before` (the caller's account in hooks, the
-  invite-only relay), so the first release that ships them is the signal. Own part: the plugin's own
-  checks in place of the caller, `server/paseo-cli.ts` (never `PASEO_AGENT_ID`) and the RPC limits in
-  `docs/security.md`.
+- `access-v2`: shipped in 0.23.0, which hands each handler the caller's account; search `PluginAccount`,
+  `access.invitation.before` for what comes on top. Own part: the plugin's own checks in place of the caller,
+  `server/paseo-cli.ts` (never `PASEO_AGENT_ID`) and the RPC limits in `docs/security.md`. They stay as of 0.23.0: an
+  agent in a box gets no account of its own, and Paseo names no agent for a call over a connection it opened itself.
 - `plugin-files`: search `pickFile`, `saveFile` (the SDK gives a plugin a way to pick or save a file on the reader's
   device, also in the phone app). Own part: `pickFiles` and `saveFile` in `client/box-files-transfer.ts`, and the
   sentence that the phone app has neither (`docs/limits.md`, "Files of a box").
