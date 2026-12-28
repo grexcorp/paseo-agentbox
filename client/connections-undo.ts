@@ -16,7 +16,8 @@ import { notHereRefusal } from "./sb-phase";
 /*
  * What a change of a connection wrote, kept beside its write, so it can be taken back: the one part of the document it
  * touched, as it was right before and right after, on the document it was made on. Undo puts that part back exactly as
- * it was, and only where it is still as the change left it: what was changed there since stays, and Undo says so.
+ * it was, and only where it is still as the change left it: what was changed there since stays, and Undo says so. Where
+ * it is as it was already there is nothing to write.
  */
 
 /** One part of a document a change touches: read from it as data, and put back as an older document had it. */
@@ -53,10 +54,15 @@ function keeping<Doc, Problem>(make: (doc: Doc) => Changed<Doc, Problem | string
     back: () => {
       if (last === null) return null;
       const { was, left } = last;
-      return (doc: Doc): Changed<Doc, Problem | string> =>
-        sameData(part.of(doc), left) && part.holds(doc, was)
-          ? part.put(doc, was)
-          : { values: doc, problem: CONNECTION_TEXTS.change.since };
+      return (doc: Doc): Changed<Doc, Problem | string> => {
+        const now = part.of(doc);
+        if (part.holds(doc, was)) {
+          // Back already, as where it was saved and the answer was lost: there is nothing left to write.
+          if (sameData(now, part.of(was))) return { values: doc, problem: null };
+          if (sameData(now, left)) return part.put(doc, was);
+        }
+        return { values: doc, problem: CONNECTION_TEXTS.change.since };
+      };
     },
   };
 }

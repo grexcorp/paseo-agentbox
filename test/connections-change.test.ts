@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import fc from "fast-check";
 import { deciding, type ChangeInputs, type Connection, type Making, type Write } from "../client/connections-change";
 import { choiceView } from "../client/connections-choice";
@@ -343,6 +344,10 @@ test("N18: a change and its Undo give exactly the documents from before: bundles
       const again = made(after.docs, back);
       assert.equal(again.problem, null);
       assert.deepEqual(again.docs, docs);
+      // Saved, its answer lost: made again there is nothing to do, and it isn't said to have failed.
+      const twice = made(again.docs, back);
+      assert.equal(twice.problem, null);
+      for (const part of ["services", "account", "messages"] as const) assert.equal(twice.docs[part], again.docs[part]);
     }),
     params,
   );
@@ -358,6 +363,10 @@ test("N18: a change and its Undo give exactly the documents from before: bundles
 
 test("N18: Undo after changes elsewhere keeps them, and where the same part was changed again it writes nothing and says so", () => {
   const seen = { kept: 0, since: 0 };
+  const inOrder = (all: Docs) => ({
+    ...all,
+    messages: { ...all.messages, pairs: all.messages.pairs.map((r) => JSON.stringify(r)).sort() },
+  });
   fc.assert(
     fc.property(anyDocs, anyConnection, fc.boolean(), anyConnection, fc.boolean(), (docs, c, to, d, then) => {
       const first = deciding(hostOf(docs)).decide(c, to);
@@ -372,9 +381,11 @@ test("N18: Undo after changes elsewhere keeps them, and where the same part was 
       const samePart =
         c.kind === d.kind && c.project === d.project && (c.kind !== "message" || c.to === (d as { to: string }).to);
       if (samePart) {
-        seen.since++;
+        // Changed back exactly there, it is undone already.
+        const undone = isDeepStrictEqual(inOrder(changed), inOrder(docs));
+        if (!undone) seen.since++;
         // The very same object: nothing is written.
-        assert.equal(again.problem, T.since);
+        assert.equal(again.problem, undone ? null : T.since);
         for (const part of ["services", "account", "messages"] as const) assert.equal(again.docs[part], changed[part]);
         return;
       }
@@ -384,10 +395,6 @@ test("N18: Undo after changes elsewhere keeps them, and where the same part was 
       // The other change alone gives the same, wherever its route then stands in the list.
       if (alone.no !== null) return;
       const only = made(docs, alone.write).docs;
-      const inOrder = (all: Docs) => ({
-        ...all,
-        messages: { ...all.messages, pairs: all.messages.pairs.map((r) => JSON.stringify(r)).sort() },
-      });
       assert.deepEqual(inOrder(again.docs), inOrder(only));
     }),
     params,
