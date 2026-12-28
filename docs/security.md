@@ -61,9 +61,9 @@ settings. What it gets by that:
 
 ## Who may call the plugin
 
-From 0.23.0 on Paseo knows accounts, each with permissions of its own. The plugin grants nobody anything there: it
-declares no permission on any of its calls, so Paseo asks for `daemon.manage` for each (invariant P8), and so it does
-for the plugin's settings.
+From 0.23.0 on Paseo knows accounts, each with permissions of its own. The plugin grants nobody anything there: none of
+its calls asks for less than `daemon.manage` (invariant P8). The queue's four name it themselves, for the others Paseo asks
+for it by default, and so it does for the plugin's settings.
 
 | Who | What he gets of the plugin |
 | --- | --- |

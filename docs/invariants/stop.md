@@ -245,8 +245,10 @@ never "from the app".
 
 ### P8
 
-No RPC and no subscription of the plugin names a permission of its own, so Paseo asks for `daemon.manage` for each, as
-for its settings, and an account with fewer calls none of them.
+No RPC and no subscription of the plugin asks for less than `daemon.manage`, as none of its settings does, so an account
+without it calls none of them.
+The four calls of the [queue's tab](queue-tab.md) name that permission themselves; every other call names none, and Paseo
+asks for it by default.
 What Paseo itself opens with less, such as its usage list with the Claude accounts, is no call of the plugin's
 ([Security: Who may call the plugin](../security.md#who-may-call-the-plugin)).
 

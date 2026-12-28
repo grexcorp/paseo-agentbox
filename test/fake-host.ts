@@ -1271,6 +1271,13 @@ export function createHost() {
     rpcNames: () => [...rpcs.keys()],
     /** The names of every subscription registered on the host, in order. */
     subscriptionNames: () => [...subscriptions.keys()],
+    /** The permission each RPC and subscription names, as its contract has it; those that name none are left out. */
+    namedPermissions: (): Record<string, unknown> =>
+      Object.fromEntries(
+        [...rpcs, ...subscriptions].flatMap(([name, { contract }]) =>
+          contract.permissions === undefined ? [] : [[name, contract.permissions]],
+        ),
+      ),
     /** The names of every hook a handler is registered for on the host, in order. */
     hookNames: () => [...hooks.keys()],
     /**

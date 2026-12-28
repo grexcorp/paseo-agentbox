@@ -31,6 +31,7 @@ import {
   type PaseoCli,
 } from "../server/paseo-cli";
 import { createSwitchboard } from "../server/switchboard/index";
+import { queueChangeRpc, queueRpc, queueSettingsRpc, queueTextRpc } from "../shared/queue-rpc";
 import { catalogRpc, proxyCaRpc, statusRpc, testConnectionRpc } from "../shared/rpc";
 import { settingsDefinition } from "../shared/settings";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
@@ -177,6 +178,9 @@ test("P8: Paseo lets no account without daemon.manage call the plugin: no RPC or
   });
   const refused = /^Session is not authorized for plugin RPC agentbox\./;
   assert.ok(h.rpcNames().length > 40, "every RPC is there");
+  // Those of the queue name it themselves; any other leaves it to Paseo's default.
+  const named = [queueRpc, queueTextRpc, queueChangeRpc, queueSettingsRpc].map(({ name }) => [name, ["daemon.manage"]]);
+  assert.deepEqual(h.namedPermissions(), Object.fromEntries(named));
   for (const name of h.rpcNames())
     await assert.rejects(h.rpc(name, {}), (error: Error) => refused.test(error.message), name);
   for (const name of h.subscriptionNames())
