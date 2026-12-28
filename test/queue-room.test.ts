@@ -64,7 +64,7 @@ function stage() {
 /** An entry that was started, `number`, in the state `state`, with its chat's ID. */
 const started = (number: number, state: "working" | "yourTurn" | "notStarted", over: object = {}): Entry => {
   const base = { number, title: "t", text: "x", since: 1 };
-  const start = { ...ORDER, agentId: randomUUID(), key: randomUUID() };
+  const start = { ...ORDER, agentId: randomUUID(), key: randomUUID(), sent: true };
   if (state === "working") return { ...base, start, state, ...over };
   if (state === "yourTurn") return { ...base, start, state, why: "rests", ...over };
   return { ...base, start, state, outcome: "unclear", detail: null, ...over };
