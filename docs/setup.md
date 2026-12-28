@@ -446,7 +446,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
     log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
-- **Delete Box** removes the box's container (`podman rm --force`), also an old one *Set Up Again* put aside. With *Also delete the box's chats and settings* it
+- **Delete Box** removes the box's container (`podman rm --force`), also an old one of this box *Set Up Again* put aside. With *Also delete the box's chats and settings* it
   also removes its [snapshots](#snapshots) (`podman volume rm`), its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
   worktrees') and its record, which frees the preview ports. The project folder and its files always stay, and stay the
   box's ([Take a project back](#take-a-project-back)).
@@ -460,7 +460,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   then, unless it ran once, and a missing history link is made (a file or folder in its place stays). A build that
   fails ends it as *build failed* and leaves the box as it was. The old container goes only once the new one runs: until
   then it is stopped and put aside as `paseo-agentbox-<name>.old`, and when the new one does not start it comes back, as
-  it was before, running or stopped, also after Paseo itself ended midway. A box that was stopped is stopped again
+  it was before, running or stopped, also after Paseo itself ended midway. Where another project's container has that name,
+  the plugin never touches it: *Set Up Again* ends with *Podman refused to set the old box aside*, the box as it was, and
+  the log names the container; once you know it isn't needed, remove it with `podman rm <its name>`. A box that was stopped is stopped again
   afterwards. The whole job may take the build's 30 minutes and a
   set up's 15. Programs installed by hand inside the box are gone afterwards; the files in the home stay. The exact
   calls: invariant B30.

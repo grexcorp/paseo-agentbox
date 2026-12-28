@@ -715,8 +715,11 @@ the project folder as working folder and the plugin's image; then one `exec` as 
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
 of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
 daemon user's history link, which is made only where nothing else is. Delete runs exactly
+`container exists paseo-agentbox-<name>.old`, then
 `rm --force --ignore paseo-agentbox-<name> paseo-agentbox-<name>.old` (the second one is put aside by B30; when Podman
-refuses it, B30's look at the box's containers comes after it, B33); with data also what is left of the snapshots' container and their volume (`volume rm paseo-agentbox-<name>.snapshots`, B46),
+refuses it, B30's look at the box's containers comes after it, B33). Where one lies aside, B30's look says first whose it
+is: another project's stays, with a log line, and only `paseo-agentbox-<name>` goes; any other answer ends the job with
+nothing removed. With data also what is left of the snapshots' container and their volume (`volume rm paseo-agentbox-<name>.snapshots`, B46),
 `unshare rm -rf -- <home>-removed`, where the home was renamed to first (B33), and removes every link in the
 daemon user's `~/.claude/projects` that points into that home (the project folder's and the worktrees'), the record and
 the folder; never the project folder. Exit 0 of every step is `done`; a step
@@ -1078,8 +1081,15 @@ A creation that has marked the box while the plugin's start ends the swap (a sta
 note still there, saying that nothing is to be undone: so it knows that the box is there, makes none, and ends the mark,
 then the note.
 Podman may go on with a `rename` alone and put the old container aside only after the plugin has looked: then the box has
-only that one, and *Create Box* gives it its name back, when Podman says it is this project's
-(`docs/classes/state-per-box-name.md`). A creation that finds the box's own container with neither the swap's note nor
+only that one, and *Create Box* gives it its name back.
+
+A container put aside is given back its name or removed only when it is the box's own: the swap's note vouches for it, or
+`container inspect --format={{json .Mounts}} paseo-agentbox-<name>.old` names the project folder of the record and the
+box's home (`docs/classes/state-per-box-name.md`). Another project's stays, with a log line, whatever ends or is cut off;
+a *Set Up Again* of a box with a container then ends `refused` at setting the old one aside, before the box is stopped,
+as the name is taken. When Podman does not say what it mounts, the job ends so, with nothing removed.
+
+A creation that finds the box's own container with neither the swap's note nor
 the note of a run (B33) ends as done: only what ended an earlier cut was cut off, and the box is there.
 
 **Test:**
@@ -1114,6 +1124,12 @@ the note of a run (B33) ends as done: only what ended an earlier cut was cut off
 - "B29 B30 box mode: another project's container put aside under the box's name never becomes the box (Create Box)" (also
   *Set Up Again*, and outside box mode), and "B30 box mode: a container put aside stays so while Podman does not say what
   it mounts, and Create Box ends with that" (also outside box mode) (`test/box-cut-off.test.ts`)
+- "B29 B30 B33 box mode: Set Up Again and Delete Box leave another project's container put aside under the box's name,
+  also cut off after any of their steps", "B30 box mode: a swap whose note can't be read is ended without another
+  project's container put aside under the box's name", "B30 B33 box mode: the box's own container put aside goes with Set
+  Up Again and Delete Box, also without its project folder, its record or a container beside it", "B30 B33 box mode: while
+  Podman does not say what a container put aside mounts, Set Up Again and Delete Box remove nothing and end with that"
+  (all also outside box mode) (`test/box-cut-off.test.ts`)
 - "B30 box mode: a swap cut off once the copied home is in place, before the new container runs, gives the home back
   too" (`test/built-in-boxes.test.ts`)
 - "B30: an old container that can't be brought back leaves the box missing with home and project, and the next start
