@@ -18,7 +18,7 @@ import { PASEO_PROVIDERS } from "../../box-mode/providers.mjs";
 import { until } from "../harness";
 import { tempDir } from "../temp-dir";
 import { BOX_MODE, PASEO, sh } from "./daemon";
-import { connect, type Client } from "./ports";
+import { connect, giveServerId, type Client } from "./ports";
 
 /** The unpatched Paseo to measure, or none for the patched one, whose port scripts reach the hook in any version. */
 const UNPATCHED = process.env.START_ENV_PASEO;
@@ -134,6 +134,7 @@ before(async () => {
   git(project, "add", ".");
   git(project, "commit", "--quiet", "--message", "start");
   const port = randomInt(20_000, 40_000);
+  const serverId = giveServerId(home);
   writeFileSync(
     join(home, "config.json"),
     JSON.stringify({
@@ -169,7 +170,7 @@ before(async () => {
   daemonEnv.BOX_MODE_TERMINAL_WORKER_COPIES = copies;
   daemon = spawn(PROGRAM, ["daemon", "run", "--home", home], { env: daemonEnv, stdio: ["ignore", "pipe", "pipe"] });
   for (const stream of [daemon.stdout, daemon.stderr]) stream?.on("data", (chunk: Buffer) => (output += String(chunk)));
-  client = await connect(port, daemon, () => output);
+  client = await connect(port, daemon, () => output, serverId);
 
   const opened = await c().openProject(project);
   assert.ok(opened.workspace, JSON.stringify(opened));

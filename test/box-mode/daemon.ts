@@ -30,7 +30,7 @@ import { CLIENT_ID, CLIENT_SECRET, PROJECT_ID } from "../mock-infisical";
 import { until } from "../harness";
 import { installDir } from "../install-dir";
 import { tempDir } from "../temp-dir";
-import { connect, firstDaemonPort, freePortOf, socketRelay, startOnDaemonPort } from "./ports";
+import { connect, firstDaemonPort, freePortOf, giveServerId, socketRelay, startOnDaemonPort } from "./ports";
 import type { Client, SocketRelay } from "./ports";
 
 const ROOT = join(import.meta.dirname, "..", "..");
@@ -463,6 +463,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
       },
     }),
   );
+  const serverId = giveServerId(home);
   writeFileSync(join(outside, "host-secret.txt"), "outside\n");
   setup.files?.(layout);
   sh("podman", [
@@ -557,7 +558,7 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   };
   const connected = async (): Promise<Client> => {
     assert.ok(daemon);
-    return (client = await connect(port, daemon, () => output, relay?.check));
+    return (client = await connect(port, daemon, () => output, serverId, relay?.check));
   };
   /** Starts the daemon and connects; a daemon on TCP whose port another process took moves to another one. */
   const start = (): Promise<Client> => {

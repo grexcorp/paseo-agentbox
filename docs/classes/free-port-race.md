@@ -20,8 +20,9 @@ settings itself and moves to another port through `onFreePort`, takes its first 
 The box mode tests' daemons (`test/box-mode/ports.ts`): the relay to a daemon on a Unix socket binds a port the system
 picks and holds it (`socketRelay`), and `connect` fails at once with its output when it has ended. A daemon on TCP
 starts, and starts again after a stop, through `startOnDaemonPort`, which moves it to another free port while its output
-says that its port is in use. `test/box-mode/host.ts` and `test/box-mode/start-env.test.ts` still take a random port
-without that.
+says that its port is in use. The process that took the port may be another Paseo daemon: `connect` accepts only the one
+with the server id the test gave its PASEO_HOME (`giveServerId`). `test/box-mode/host.ts` still takes a random port
+without any of that, `test/box-mode/start-env.test.ts` one it does not move from.
 
 **Covered by:**
 
@@ -29,8 +30,8 @@ without that.
   compile.
 - `test/sb-free-port.test.ts`: `listenOnFreePort` and `startOnFreePort` move to another port while the part's bind
   fails with EADDRINUSE, and give up after five binds.
-- `test/box-mode-test-ports.test.ts`: the relay's own port, its end at once, and a daemon's move to another port, with a
-  stand-in for Podman
+- `test/box-mode-test-ports.test.ts`: the relay's own port, its end at once, and a daemon's move to another port, also
+  when another daemon answers on it, with stand-ins for Podman and Paseo's daemon
 - "a busy port leaves the listener off with a log entry; the part keeps running" in `test/sb-listener.test.ts` (the
   logged failure `loggedBindStatus` reads)
 - "request model: a listen port another process took before the first bind moves to a free one" and "request model: a

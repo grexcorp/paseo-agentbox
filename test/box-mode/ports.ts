@@ -1,10 +1,13 @@
-// The host ports of the box mode tests' daemons and the connection to them (docs/classes/free-port-race.md): a relay holds the port it bound
-// itself, and a daemon whose port another process took starts again on another one. test/box-mode-test-ports.test.ts
-// covers them without Podman.
+// The host ports of the box mode tests' daemons and the connection to them (docs/classes/free-port-race.md): a relay
+// holds the port it bound itself, a daemon whose port another process took starts again on another one, and a
+// connection counts only when the daemon that answers is the test's own. test/box-mode-test-ports.test.ts covers them
+// without Podman.
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { join } from "node:path";
 import { createHostClient } from "@getpaseo/client/node";
 import { MORE_PREVIEW_PORTS } from "../../shared/box-record";
 import { until } from "../harness";
@@ -112,14 +115,23 @@ export async function socketRelay(path: string): Promise<SocketRelay> {
   return { port: port!, check, end };
 }
 
+/** Gives the daemon that will start on the new PASEO_HOME `home` its server id, by which `connect` knows it. */
+export function giveServerId(home: string): string {
+  const serverId = `srv_${randomBytes(9).toString("base64url")}`;
+  writeFileSync(join(home, "server-id"), `${serverId}\n`, { mode: 0o600 });
+  return serverId;
+}
+
 /**
  * The daemon answers only once its worker is ready (`/ws` says 503 until then): tries until it does, or the starter
- * ends, or `check` throws (a relay between them that ended).
+ * ends, or `check` throws (a relay between them that ended). Another daemon on `port`, one without `serverId`
+ * (`giveServerId`), does not count: the test's own then ends, as its port is in use.
  */
 export async function connect(
   port: number,
   daemon: ChildProcess,
   output: () => string,
+  serverId: string,
   check?: () => void,
 ): Promise<Client> {
   let connected: Client | undefined;
@@ -137,6 +149,8 @@ export async function connect(
       });
       try {
         await attempt.connect();
+        const answered = attempt.getLastServerInfoMessage()?.serverId;
+        if (answered !== serverId) throw new Error(`another daemon (${answered}) answers on port ${port}`);
         connected = attempt;
         return true;
       } catch (error) {

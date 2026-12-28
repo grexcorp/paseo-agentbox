@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { settlesWithin, until } from "./harness";
 import { heldPort } from "./switchboard/stage2";
 import { tempDir } from "./temp-dir";
-import { connect, firstDaemonPort, socketRelay, startOnDaemonPort } from "./box-mode/ports";
+import { connect, firstDaemonPort, giveServerId, socketRelay, startOnDaemonPort } from "./box-mode/ports";
 
 /** Puts a `podman` first on PATH whose `unshare` runs `script`, a line of sh, with the program and its arguments. */
 function standInPodman(t: TestContext, script: string): string {
@@ -63,7 +63,7 @@ test("connect fails at once with the relay's output when the relay is dead", asy
   const daemon = node(t, "setInterval(() => {}, 1000)");
   relay.end();
   const error = await failsAtOnce(
-    connect(relay.port, daemon, () => "", relay.check),
+    connect(relay.port, daemon, () => "", "srv_own", relay.check),
     "connect without its relay",
   );
   assert.match(error, /the relay to the daemon's socket ended \(exit 0\):\n[^]*the last words/);
@@ -113,6 +113,56 @@ test("a daemon whose port another process took starts again on another port, whi
   const port = await startOnDaemonPort(taken, start, () => output);
   assert.deepEqual(ports, [taken, port]);
   assert.ok(port < 32_768, `${port} is one Linux hands out itself`);
+});
+
+/**
+ * A stand-in for Paseo's daemon on port argv[1] (0: one the system picks) and PASEO_HOME argv[2]: it tells a client
+ * the id in the home's `server-id`, and one whose port is taken says so and ends a moment later, as Paseo's does.
+ */
+const STAND_IN_DAEMON = `const http = require("node:http"), { createHash } = require("node:crypto");
+  const [port, home] = process.argv.slice(1);
+  const serverId = require("node:fs").readFileSync(home + "/server-id", "utf8").trim();
+  const info = { type: "session", message: { type: "status", payload: { status: "server_info", serverId } } };
+  const server = http.createServer();
+  server.on("upgrade", (request, socket) => {
+    const key = request.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+    const said = Buffer.from(JSON.stringify(info));
+    if (said.length > 125) throw new Error("too long for a frame's one length byte");
+    socket.on("error", () => {});
+    socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\n" +
+      "Sec-WebSocket-Accept: " + createHash("sha1").update(key).digest("base64") + "\\r\\n\\r\\n");
+    socket.write(Buffer.concat([Buffer.from([0x81, said.length]), said]));
+  });
+  server.on("error", (error) => {
+    console.error(String(error));
+    setTimeout(() => process.exit(1), 300);
+  });
+  server.listen(Number(port), "127.0.0.1", () => console.error("up on " + server.address().port));`;
+
+test("a daemon whose port another daemon took moves too: that one's answer does not count", async (t) => {
+  const otherHome = tempDir("h");
+  const other = giveServerId(otherHome);
+  const holder = node(t, STAND_IN_DAEMON, "0", otherHome);
+  const [said] = (await once(holder.stderr!, "data")) as [Buffer];
+  const taken = Number(/^up on (\d+)\n$/.exec(String(said))?.[1]);
+
+  const home = tempDir("h");
+  const own = giveServerId(home);
+  assert.notEqual(own, other);
+  const ports: number[] = [];
+  let output = "";
+  const start = (port: number) => {
+    ports.push(port);
+    output = "";
+    const daemon = node(t, STAND_IN_DAEMON, String(port), home);
+    daemon.stderr!.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    return connect(port, daemon, () => output, own);
+  };
+  const client = await startOnDaemonPort(taken, start, () => output);
+  t.after(() => client.close());
+  assert.equal(client.getLastServerInfoMessage()?.serverId, own);
+  assert.equal(ports.length, 2);
+  assert.equal(ports[0], taken);
 });
 
 test("a daemon that fails for another reason, or finds five ports taken, is not started again", async () => {
