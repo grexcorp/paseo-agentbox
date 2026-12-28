@@ -541,8 +541,6 @@ test("keys that do not belong together are logged as such, holding neither value
   assert.deepEqual(files(), before, "nothing changed in the private folder");
 });
 
-// docs/classes/more-than-linear-work.md: an agent writes its answer and nothing else bounds it, so the read bounds it
-// before the protocol or anything else reads it.
 /** The part on the data folder `dir`, as a next start finds it, on `clock`. */
 function startOn(dir: string, clock: Clock) {
   const logs: string[] = [];
@@ -636,6 +634,8 @@ test("B278: what another process may still be writing beside the keys stays unti
   assert.ok(existsSync(kept), "nothing deleted through a link");
 });
 
+// docs/classes/more-than-linear-work.md: an agent writes its answer and nothing else bounds it, so the read bounds it
+// before the protocol or anything else reads it.
 test("a run's first answer is read no further than ANSWER_MAX code units, never splitting a character", async (t: TestContext) => {
   const { host, reads } = await hostReads(t);
   seedRun(host);
