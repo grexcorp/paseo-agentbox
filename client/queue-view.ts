@@ -501,6 +501,8 @@ export function statusSaid(answer: QueueAnswer, press: StatusPress | "turnOff"):
 
 /** What a dialog says of an `answer` that left it open; `typed`: something the owner typed stands in it. */
 export function dialogSaid(answer: QueueAnswer, dialog: "add" | "edit" | "other"): string | null {
+    case "unreadable":
+      return { tone: "warning", text: press === "readAgain" ? A.stillUnread : A.unreadable };
   const D = T.dialog;
   const typed = dialog !== "other";
   switch (answer.is) {

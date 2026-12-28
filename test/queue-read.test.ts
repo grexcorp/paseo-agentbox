@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerOf, LOOK_MS, queueReader } from "../client/queue-read";
+import { answerOf, LOOK_MS, queueReader, readAgainAnswer } from "../client/queue-read";
 import type { QueueRead } from "../shared/queue-rpc";
 
 /** A daemon that answers each read with the next of `answers`, whether it still looks, and a clock that `wait` moves. */
@@ -65,4 +65,11 @@ test("QT8: Check Again looks anew, also at a file that could not be read, and en
 test("QT8: a change without an answer is not known, never done and never undone", async () => {
   assert.deepEqual(await answerOf(() => Promise.resolve({ is: "done" })), { is: "done" });
   assert.deepEqual(await answerOf(() => Promise.reject(new Error("connection lost"))), { is: "unknown" });
+});
+
+test("QT5: Read Again went through only where the queue could be read then", () => {
+  const read = (cause: QueueRead["cause"]) => readAgainAnswer({ cause } as QueueRead);
+  assert.deepEqual(read({ why: "unreadable" }), { is: "unreadable" });
+  assert.deepEqual(readAgainAnswer(undefined), { is: "unreadable" }, "no answer");
+  assert.deepEqual([read(null), read({ why: "setup" })], [{ is: "done" }, { is: "done" }], "its row says the rest");
 });

@@ -65,6 +65,11 @@ export async function answerOf(ask: () => Promise<QueueAnswer>): Promise<QueueAn
   }
 }
 
+/** What came of *Read Again*, by the `read` that followed it: undefined where that one was not answered. */
+export const readAgainAnswer = (read: QueueRead | undefined): QueueAnswer => ({
+  is: read === undefined || read.cause?.why === "unreadable" ? "unreadable" : "done",
+});
+
 const later = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /** The queue for as long as what calls it is shown, and its changes, each of which ends once the queue is read again. */
@@ -100,15 +105,21 @@ export function useQueue() {
     },
     [fresh],
   );
+  const lookAnew = () => {
+    reads.press();
+    void client.invalidateQueries({ queryKey: SB_LISTS_KEY });
+  };
   return {
     read: query.data,
     failed: query.isError || (query.data === undefined && query.errorUpdateCount > 0),
     /** Before `fresh`, or a press of `useReadAgain`: that read then looks at everything anew. */
-    lookAnew: () => {
-      reads.press();
-      void client.invalidateQueries({ queryKey: SB_LISTS_KEY });
+    lookAnew,
+    readAgain: async () => {
+      lookAnew();
+      await fresh();
+      const now = client.getQueryState<QueueRead>(QUEUE_KEY);
+      return readAgainAnswer(now?.status === "success" ? now.data : undefined);
     },
-    fresh,
     change: (revision: number, step: QueueStep) => answered(() => change({ revision, step })),
     set: (revision: string, setting: QueueSetting) => answered(() => set({ revision, change: setting })),
   };

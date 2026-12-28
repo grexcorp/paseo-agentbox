@@ -328,11 +328,7 @@ function Status({
   };
   const pressed = (does: StatusPress) => {
     const send = async (): Promise<QueueAnswer> => {
-      if (does === "readAgain") {
-        queue.lookAnew();
-        await queue.fresh();
-        return { is: "done" };
-      }
+      if (does === "readAgain") return queue.readAgain();
       if (does === "turnOn") {
         const { settings } = read;
         return settings.is === "read" ? queue.set(settings.revision, { do: "on", on: true }) : { is: "unreadable" };

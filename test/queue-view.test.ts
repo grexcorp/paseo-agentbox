@@ -601,6 +601,10 @@ test("QT5: every answer to a press has a sentence of the design under its row, a
   );
 });
 
+  assert.equal(
+    status_({ is: "unreadable" }, "readAgain"),
+    "The queue still can't be read. Look at the file, then press Read Again.",
+  );
 const line = (...of: [number, string, EntryStatus | null][]): EntryStatus[] =>
   of.map(([number, title, entry]) => ({ ...(entry ?? waiting({ why: "next" })), number, title }));
 const after = (number: number): EntryStatus =>
