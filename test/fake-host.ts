@@ -1101,6 +1101,8 @@ export function createHost() {
       /** Delivers what waits for the agent `id`, once its turn has ended. */
       deliver: (id: string) => sent.deliver(id),
       waiting: () => sent.waiting(),
+      /** Drops what waits for the agent `id`, as Paseo does once it is archived or deleted. */
+      withdraw: (id: string) => sent.withdraw(id),
     },
     fail,
     hang,

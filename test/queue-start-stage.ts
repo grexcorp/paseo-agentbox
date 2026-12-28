@@ -10,7 +10,7 @@ import type { SeenStep, StartStep, Step } from "../server/queue/rules";
 import { QueueStarter, taskText, type Settled } from "../server/queue/start";
 import type { QueueStore } from "../server/queue/store";
 import type { PaseoCalls } from "../server/stop";
-import { createHost } from "./fake-host";
+import { createHost, type FakeAgent } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { again, disk, next, ORDER, queueOf, ROOM } from "./queue-fixtures";
 
@@ -43,6 +43,8 @@ export function stage() {
   /** Answers given right before the time limit. */
   let justInTime: (() => void)[] = [];
   let cutOff = () => {};
+  /** The chats the owner deleted, as they were then. */
+  const deleted: FakeAgent[] = [];
 
   /** A process of the plugin, on what the one before left. */
   function open() {
@@ -155,8 +157,22 @@ export function stage() {
     on,
     fates,
     calls,
+    deleted,
     run,
     restart,
+    /** The owner deletes a chat in Paseo, whatever is under way for it. */
+    deletes(id: string): void {
+      deleted.push(host.agents.get(id)!);
+      host.agents.delete(id);
+      host.receipts.withdraw(id);
+    },
+    /** The owner archives a chat in Paseo, which stops it. */
+    archives(id: string): void {
+      const agent = host.agents.get(id)!;
+      agent.archivedAt ??= "2026-12-04T09:00:00.000Z";
+      agent.running = false;
+      host.receipts.withdraw(id);
+    },
     /** The time of the running process, in ms since it began. */
     now: () => running.clock.now(),
     queue: () => queueOf(running.store),
@@ -193,21 +209,26 @@ export function stage() {
 
 export type Stage = ReturnType<typeof stage>;
 
-/** The chats made for the entry titled `title` in its own project, archived ones too. */
+/** The chats there are of the entry titled `title` in its own project, archived ones too. */
 export const chatsOf = ({ host }: Stage, title: string, projectId: string = ORDER.projectId): string[] =>
   [...host.agents.values()]
     .filter((a) => a.title === title && host.workspaces.get(a.workspaceId ?? "")?.projectId === projectId)
     .map((a) => a.id);
 
-/** How often the task `text` was given to any chat, delivered or still waiting at Paseo. */
-export function tasksOf({ host }: Stage, text: string): number {
-  const given = [...host.agents.values()].flatMap((a) => (a.timeline === "unreadable" ? [] : a.timeline));
+/** How often the task `text` was given to any chat, delivered or still waiting at Paseo, also to one deleted since. */
+export function tasksOf({ host, deleted }: Stage, text: string): number {
+  const given = [...host.agents.values(), ...deleted].flatMap((a) => (a.timeline === "unreadable" ? [] : a.timeline));
   const waits = host.receipts.waiting().filter((m) => m.text === taskText(text));
   return given.filter(({ item }) => item.type === "user_message" && item.text === taskText(text)).length + waits.length;
 }
 
 /** Nothing is cut off or lost any more: looks, then *Try Again* as long as the entry needs it. How often that was. */
 export async function broughtHome(on: Stage, order: Order = ORDER): Promise<number> {
+  return (await triedHome(on, order)) ?? assert.fail("five times Try Again, and still no chat with its task");
+}
+
+/** As `broughtHome`, but null when the entry is still not started after five presses. */
+export async function triedHome(on: Stage, order: Order = ORDER): Promise<number | null> {
   for (let presses = 0; presses < 5; presses++) {
     await on.look();
     const entry = await on.entry();
@@ -215,7 +236,7 @@ export async function broughtHome(on: Stage, order: Order = ORDER): Promise<numb
     if (entry.state !== "notStarted") return presses;
     await on.start(again(entry.number, order));
   }
-  return assert.fail("five times Try Again, and still no chat with its task");
+  return null;
 }
 
 /** The step a start or a look came to, for an assertion. */

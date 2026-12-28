@@ -18,8 +18,11 @@ Not covered: a write of the queue's file that never answers holds a start up for
 Paseo itself may deliver a task twice when its daemon dies while handing it over and can't read the chat's history at
 its next start.
 Paseo 0.22.4 never forgets a creation or a message it took (premise `creates-and-messages-known-again`); should a later
-one forget a chat's creation once the owner deleted that chat, *Try Again* on its unclear entry makes the chat, and
-sends the task, anew.
+one forget the creation of a chat that is still there without its task, it refuses that chat's create, and *Skip* is the
+only way out of that entry.
+After a failed write of the queue's file the store starts nothing until another write lands; nothing here makes that
+write.
+Two processes of the plugin on one queue's file at once can make two chats: each has a line and a queue of its own.
 A send without an answer may still reach its chat after *Skip*: one chat with one task then, which the queue no longer
 follows.
 A create still under way at the *Skip* may leave an empty chat behind.
@@ -129,8 +132,8 @@ Its own place never counts against its own start or *Try Again*, so these work a
 
 *Try Again* starts the same chat once more: the same ID, key, project, folder, model, mode and task, so Paseo knows it
 for the first try.
-Only when no chat can come of the old ID and key any more (`spent`) does it get new ones, and with them the project,
-folder, model and mode the settings say by then; the task stays.
+Only when no chat with the task can come of the old ID and key any more (`spent`, Q11) does it get new ones, and with
+them the project, folder, model and mode the settings say by then; the task stays.
 Nothing but the owner's press starts an entry a second time.
 
 **Test:**
@@ -178,6 +181,8 @@ A start creates the chat without its task, looks where it landed, and only then 
 Each start, *Try Again* and look at an old start runs alone in the process, so none judges another that is under way.
 The chat's ID, its key and the message's ID are in the file before Paseo is asked, and what is asked with them is the
 same at every try.
+That a send of the task begins (`sent`) is in the file before Paseo is asked to send it; when that can't be written,
+nothing is sent.
 
 **Test:**
 
@@ -201,7 +206,8 @@ else it is unclear, and *Try Again* goes on from what is there.
 **Test:**
 
 - "Q10: a first start: cut, unanswered or late after every step, there is one chat and one task at the end", the same
-  for *Try Again* after a lost create, a lost chat and a lost send, and for the look after a cut, "Q10: an answer after
+  for *Try Again* after a lost create, a lost chat, a lost send, a send Paseo never got and a creation that broke off, and
+  for the look after a cut, "Q10: an answer after
   its deadline is put away: the late chat gets no task by itself, and the next look finds it", "Q10: Try Again joins a
   create that is still under way instead of making a second chat", "Q10: a task Paseo kept is found by the next look
   once it is delivered, also by the daemon's next start", "Q10: the whole of a start ends by its deadline, whatever
@@ -216,10 +222,16 @@ else it is unclear, and *Try Again* goes on from what is there.
 An entry is `spent`, so that *Try Again* takes new IDs and the settings of now, only when Paseo said that the creation
 ended without a chat, or that it was cut off, and has no chat with the ID when asked right after; or when the chat was
 made in another project, got no task and is archived (Q12).
-Paseo's word is what it reports of the creation (`outcomeUnknown`), not the words of its error; that there is no chat
+Never is it once a send of its task has begun (`sent`, which goes with the IDs), whatever Paseo says of the creation and
+whatever the history shows, as a send may still be under way (`spentOutcome` in `server/queue/rules.ts`, the one place
+that decides it).
+Into a chat that was there already, *Try Again* sends only once Paseo, asked for it again with the same ID and key, says
+that this chat is made; without an answer, or refused, it sends nothing and the entry stays unclear.
+Paseo's word on a creation is what it reports of it (`outcomeUnknown`), not the words of its error; that there is no chat
 with the ID is its one sentence for this ID (`Agent not found: <id>`), and any other error is not known.
 A chat Paseo names no project for, or hides, is no chat in another project and not a missing one: it gets no task, and
 nothing new is made.
+A chat that is gone and may have had its task is not asked for again.
 A create Paseo refuses without such a word (a chat deleted since, a key asked with something else) stays unclear, and
 *Skip* is the way out.
 
@@ -231,8 +243,15 @@ A create Paseo refuses without such a word (a chat deleted since, a key asked wi
   "Q11: a chat Paseo hides is not one it doesn't have: nothing new is made", "Q11: only Paseo's own sentence for this
   chat says that there's none; any other error of a hidden one is unknown", "Q11: a chat Paseo names no project for is
   not one in another project: it gets no task and stays", "Q11: a chat the owner deleted is not made again, as nobody
-  can tell whether it had its task; Skip is the way out", "Q11: a chat in another project gets no task and is archived;
-  Try Again makes one anew" in `test/queue-start.test.ts`
+  can tell whether it had its task; Skip is the way out", "Q11: a chat whose creation Paseo never closed, deleted
+  once it had the task, is not made again", "Q11: a chat whose creation Paseo never closed, deleted before a send began,
+  is spent: Try Again makes one anew", "Q11: a chat that may have had its task and is gone is not asked for again, also
+  when Paseo has forgotten its creation", "Q11: Try Again sends into a chat that's there only once Paseo says again that
+  the chat is made", "Q11: that a send begins is in the file before Paseo is asked, and nothing is sent when it can't be
+  written", "Q11: a chat in another project gets no task and is archived; Try Again makes one anew" in
+  `test/queue-start.test.ts`
+- "Q11: once a send of its task has begun, a chat's IDs are never spent, whatever a start came to" in
+  `test/queue-rules.test.ts`
 - "Paseo and the fake, a creation: …", "Paseo and the fake: the history of a chat that isn't there fails with the one
   sentence for its ID" in `test/paseo-receipts.test.ts`
 - "Q9 to Q12 over random starts, looks, Try Again, Skip, cuts, restarts, and a Paseo that is slow, silent, refuses or

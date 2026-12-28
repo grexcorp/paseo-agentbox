@@ -8,10 +8,13 @@
 //   its chat. What is asked with them must stay the same (`createOf`, `taskText`): Paseo refuses a known key or message
 //   ID with another request.
 // - An entry gets new IDs only once Paseo itself said that the old ones came to nothing and has no chat of them
-//   (`spent`). What Paseo did not say, or not in time, is `unclear` and nothing else, and an answer after its deadline
-//   is put away.
+//   (`spent`), and never once a send of its task has begun, which is in the file before Paseo is asked (`spentOutcome`
+//   in `rules.ts`). What Paseo did not say, or not in time, is `unclear` and nothing else, and an answer after its
+//   deadline is put away.
 // - A task whose arrival is not known is never sent again by itself. *Try Again* reads the chat's history first and
-//   sends only when all of it was read and the task isn't there, as Paseo may have forgotten the message by then.
+//   sends only when all of it was read and the task isn't there, as Paseo may have forgotten the message by then, and
+//   only once Paseo says again that this chat is made. That closes a creation it had left open, so it never says of this
+//   chat, deleted since, that none came of it.
 // - Each call to Paseo has a deadline, and so has the whole of a start: then the entry is `notStarted`, which *Skip*
 //   closes without asking Paseo anything.
 //
@@ -24,7 +27,7 @@ import { SerialQueue } from "../host-lock";
 import type { Lifetime } from "../lifetime";
 import type { PaseoCalls } from "../stop";
 import type { StartedEntry } from "./format";
-import type { Answers, SeenStep, StartStep, Step } from "./rules";
+import { spentOutcome, type Answers, type SeenStep, type StartStep, type Step } from "./rules";
 import type { Outcome, QueueStore, StartOrder } from "./store";
 
 export interface StartLimits {
@@ -57,6 +60,8 @@ export const START_TEXTS = {
   noAnswer: "Paseo didn't answer in time, so it isn't known whether there's a chat.",
   notAsked: "Paseo couldn't be asked whether there's a chat.",
   noChat: "Paseo has no chat for this entry, but may still be making it.",
+  chatGone: "The chat is gone, and it may have had its task.",
+  notSaved: "The queue couldn't be saved, so the chat got no task.",
   cutOff: "Paseo was cut off while it made the chat, and there's none now.",
   taskUnknown: "It's not clear whether the chat got its task.",
   noTask: "There's a chat, but its history doesn't show the task.",
@@ -196,16 +201,18 @@ export class QueueStarter {
     return this.#within(this.#limits.startMs, async (time) => {
       const { agentId } = entry.start;
       let chat: Chat = again ? await this.#chat(time, agentId) : { is: "none" };
-      if (chat.is === "none") {
+      const wasThere = chat.is === "there";
+      // One that may have had its task and is gone is not asked for again: should Paseo have forgotten its creation, it
+      // would make the chat anew.
+      if (chat.is === "none" && !entry.start.sent) {
         const created = await this.#create(time, entry);
         // Asked after the create, whatever it answered: only then does "none" say anything about it.
         chat = await this.#chat(time, agentId);
-        if (created.is === "over" && chat.is === "none") return notStarted(agentId, "spent", created.detail);
+        if (created.is === "over" && chat.is === "none") return spent(entry, created.detail);
         if (created.is !== "made")
           return notStarted(agentId, "unclear", chat.is === "there" ? START_TEXTS.notSent : created.detail);
       }
-      if (chat.is !== "there")
-        return notStarted(agentId, "unclear", chat.is === "none" ? START_TEXTS.noChat : chat.detail);
+      if (chat.is !== "there") return withoutChat(entry, chat);
       if (again) {
         const { task } = await this.#history(time, agentId, entry);
         if (task === "there") return { do: "works", agentId };
@@ -214,9 +221,11 @@ export class QueueStarter {
       if (chat.projectId === null) return notStarted(agentId, "unclear", START_TEXTS.noProject);
       if (chat.projectId !== entry.start.projectId) {
         return (await this.#archiveEmpty(time, agentId, chat))
-          ? notStarted(agentId, "spent", START_TEXTS.elsewhere)
+          ? spent(entry, START_TEXTS.elsewhere)
           : notStarted(agentId, "unclear", START_TEXTS.elsewhereOpen);
       }
+      if (wasThere && (await this.#create(time, entry)).is !== "made")
+        return notStarted(agentId, "unclear", START_TEXTS.noTask);
       return this.#send(time, entry);
     });
   }
@@ -225,17 +234,16 @@ export class QueueStarter {
   async #whatBecame(time: Deadline, entry: StartedEntry): Promise<SeenStep> {
     const { agentId, projectId } = entry.start;
     const chat = await this.#chat(time, agentId);
-    if (chat.is !== "there")
-      return notStarted(agentId, "unclear", chat.is === "none" ? START_TEXTS.noChat : chat.detail);
+    if (chat.is !== "there") return withoutChat(entry, chat);
     const { task } = await this.#history(time, agentId, entry);
     if (task === "there") return { do: "works", agentId };
     if (task === "unknown") return notStarted(agentId, "unclear", START_TEXTS.taskUnknown);
     if (chat.archived && chat.projectId !== null && chat.projectId !== projectId)
-      return notStarted(agentId, "spent", START_TEXTS.elsewhere);
+      return spent(entry, START_TEXTS.elsewhere);
     return notStarted(agentId, "unclear", START_TEXTS.noTask);
   }
 
-  /** Asks Paseo for the chat, without its task. */
+  /** Asks Paseo for the chat, without its task; for one it has made it only says so again. */
   async #create(time: Deadline, entry: StartedEntry): Promise<Created> {
     // The client's error holds Paseo's words only; whether it was a no for good stands in what it reports of the
     // creation (`CreationSnapshot`), and that comes before the error.
@@ -334,6 +342,9 @@ export class QueueStarter {
   /** Sends the task. Any answer but a yes leaves open whether Paseo took it: its no may come after it did. */
   async #send(time: Deadline, entry: StartedEntry): Promise<SeenStep> {
     const { agentId, key } = entry.start;
+    // From here on the chat may have its task, also when this process ends at once.
+    const marked = await this.#write({ do: "sends", agentId });
+    if (marked.is !== "saved" && marked.is !== "same") return notStarted(agentId, "unclear", START_TEXTS.notSaved);
     try {
       await time.run(this.#limits.sendMs, () =>
         this.#paseo().agents.ref(agentId).send(taskText(entry.text), { messageId: key, activeTurnBehavior: "queue" }),
@@ -382,14 +393,17 @@ export class QueueStarter {
     }
   }
 
-  /** Writes `step` on the queue of now: it is about this chat alone, whatever else changed meanwhile. */
   async #note(step: SeenStep): Promise<Settled> {
-    const change: Step = step;
+    return { step, noted: await this.#write(step) };
+  }
+
+  /** Writes `step` on the queue of now: it is about this chat alone, whatever else changed meanwhile. */
+  async #write(step: Step): Promise<Outcome> {
     for (;;) {
       const held = await this.#store.read();
-      if (held.is === "unreadable") return { step, noted: held };
-      const noted = await this.#store.change(held.queue.revision, change);
-      if (noted.is !== "refused" || noted.refusal.why !== "stale") return { step, noted };
+      if (held.is === "unreadable") return held;
+      const made = await this.#store.change(held.queue.revision, step);
+      if (made.is !== "refused" || made.refusal.why !== "stale") return made;
     }
   }
 }
@@ -400,3 +414,13 @@ const notStarted = (agentId: string, outcome: "spent" | "unclear", detail: strin
   outcome,
   detail,
 });
+
+/** What a start is whose chat came to nothing: new IDs at the next *Try Again*, if its task was never sent. */
+const spent = ({ start }: StartedEntry, detail: string): SeenStep =>
+  notStarted(start.agentId, spentOutcome(start), detail);
+
+/** What a start is without a chat known at Paseo. */
+function withoutChat({ start }: StartedEntry, chat: Exclude<Chat, { is: "there" }>): SeenStep {
+  const none = start.sent ? START_TEXTS.chatGone : START_TEXTS.noChat;
+  return notStarted(start.agentId, "unclear", chat.is === "none" ? none : chat.detail);
+}

@@ -100,7 +100,7 @@ interface Scene {
 const start = (on: Stage) => on.start(next(1));
 const tryAgain = (on: Stage) => on.start(again(1));
 const SCENES: Scene[] = [
-  { name: "a first start", before: async () => {}, event: start, calls: ["create", "refresh", "send"], writes: 2 },
+  { name: "a first start", before: async () => {}, event: start, calls: ["create", "refresh", "send"], writes: 3 },
   {
     name: "Try Again after a create Paseo never got",
     before: async (on) => {
@@ -109,7 +109,7 @@ const SCENES: Scene[] = [
     },
     event: tryAgain,
     calls: ["refresh", "history", "create", "refresh", "history", "send"],
-    writes: 2,
+    writes: 3,
   },
   {
     name: "Try Again after a create whose answer was lost",
@@ -118,8 +118,28 @@ const SCENES: Scene[] = [
       assert.equal(outcomeOf(await start(on)), "unclear");
     },
     event: tryAgain,
-    calls: ["refresh", "history", "send"],
+    calls: ["refresh", "history", "create", "send"],
+    writes: 3,
+  },
+  {
+    name: "Try Again after a send Paseo never got",
+    before: async (on) => {
+      on.fates.push("comes", "comes", "deaf");
+      assert.equal(outcomeOf(await start(on)), "unclear");
+    },
+    event: tryAgain,
+    calls: ["refresh", "history", "create", "send"],
     writes: 2,
+  },
+  {
+    name: "Try Again after a creation that broke off once its chat was there",
+    before: async (on) => {
+      on.host.creating.after = () => Promise.reject(new Error("went wrong after it"));
+      assert.equal(outcomeOf(await start(on)), "unclear");
+    },
+    event: tryAgain,
+    calls: ["refresh", "history", "create", "send"],
+    writes: 3,
   },
   {
     name: "Try Again after a send whose answer was lost and whose chat could not be read then",
@@ -229,7 +249,7 @@ test("Q10: a task Paseo kept is found by the next look once it is delivered, als
   assert.equal(outcomeOf(await on.look()), "unclear");
   const agent = await agentOf(on);
   agent.running = true;
-  on.fates.push("comes", "comes", "lost");
+  on.fates.push("comes", "comes", "comes", "lost");
   assert.equal(outcomeOf(await tryAgain(on)), "unclear");
   assert.equal(await on.look(), "nothing", "it still waits behind the turn");
   assert.equal(outcomeOf(await tryAgain(on)), "works", "Paseo knows it again, and it is still to come");
@@ -389,15 +409,128 @@ test("Q11: a chat Paseo names no project for is not one in another project: it g
 });
 
 test("Q11: a chat the owner deleted is not made again, as nobody can tell whether it had its task; Skip is the way out", async () => {
+  // The answer to the send is lost, or the one to the create: then no send had begun, and Paseo refuses the create.
+  for (const fates of [["comes", "comes", "lost", "deaf"], ["lost"]] as const) {
+    const on = await oneWaiting();
+    on.fates.push(...fates);
+    assert.equal(outcomeOf(await start(on)), "unclear");
+    on.host.agents.clear();
+    for (let i = 0; i < 2; i++) assert.equal(outcomeOf(await tryAgain(on)), "unclear");
+    assert.equal(on.host.agents.size, 0);
+    assert.equal((await on.skip(1))?.made.is, "saved");
+    const [closed] = (await on.queue()).closed;
+    assert.equal(closed?.text, TASK, "the text is kept");
+  }
+});
+
+/** A chat Paseo made and whose creation it never closed, with a task whose answer was lost and that nobody has seen. */
+const OPEN_CREATIONS: [string, (on: Stage) => Promise<unknown>][] = [
+  [
+    "the creation failed after the chat was saved",
+    (on) => {
+      on.host.creating.after = () => Promise.reject(new Error("went wrong after it"));
+      return start(on);
+    },
+  ],
+  [
+    "the daemon died after the chat was saved",
+    async (on) => {
+      on.host.creating.after = never;
+      await start(on);
+      await on.host.receipts.daemonDies();
+      on.restart();
+      await on.look();
+    },
+  ],
+];
+
+test("Q11: a chat whose creation Paseo never closed, deleted once it had the task, is not made again", async () => {
+  for (const [what, make] of OPEN_CREATIONS) {
+    const on = await oneWaiting();
+    await make(on);
+    const { agentId } = startOf(await on.entry());
+    // The task is sent, but neither its answer nor the look at the history after it comes.
+    on.fates.push("comes", "comes", "comes", "lost", "deaf");
+    assert.equal(outcomeOf(await tryAgain(on)), "unclear", what);
+    assert.equal(tasksOf(on, TASK), 1, what);
+    on.deletes(agentId);
+    for (let i = 0; i < 3; i++) assert.equal(outcomeOf(await tryAgain(on)), "unclear", what);
+    assert.equal(startOf(await on.entry()).agentId, agentId, what);
+    assert.equal(tasksOf(on, TASK), 1, `the task once: ${what}`);
+    assert.equal(on.host.agents.size, 0, what);
+    assert.equal((await on.skip(1))?.made.is, "saved", what);
+  }
+});
+
+test("Q11: a chat whose creation Paseo never closed, deleted before a send began, is spent: Try Again makes one anew", async () => {
+  for (const [what, make] of OPEN_CREATIONS) {
+    const on = await oneWaiting();
+    await make(on);
+    on.deletes(startOf(await on.entry()).agentId);
+    on.host.creating.after = () => Promise.resolve();
+    assert.equal(outcomeOf(await tryAgain(on)), "spent", what);
+    assert.equal(outcomeOf(await tryAgain(on)), "works", what);
+    await assertHome(on, what);
+  }
+});
+
+test("Q11: a chat that may have had its task and is gone is not asked for again, also when Paseo has forgotten its creation", async () => {
   const on = await oneWaiting();
   on.fates.push("comes", "comes", "lost", "deaf");
   assert.equal(outcomeOf(await start(on)), "unclear");
-  on.host.agents.clear();
+  on.host.receipts.forget();
+  on.deletes(startOf(await on.entry()).agentId);
+  on.calls.length = 0;
   assert.equal(outcomeOf(await tryAgain(on)), "unclear");
+  assert.deepEqual(on.calls, ["refresh", "history"]);
+  const entry = await on.entry();
+  assert.ok(entry?.state === "notStarted");
+  assert.equal(entry.detail, START_TEXTS.chatGone);
   assert.equal(on.host.agents.size, 0);
   assert.equal((await on.skip(1))?.made.is, "saved");
-  const [closed] = (await on.queue()).closed;
-  assert.equal(closed?.text, TASK, "the text is kept");
+});
+
+test("Q11: Try Again sends into a chat that's there only once Paseo says again that the chat is made", async () => {
+  const cases: [string, (on: Stage) => void][] = [
+    ["no answer", (on) => on.fates.push("comes", "comes", "deaf")],
+    ["the answer is lost", (on) => on.fates.push("comes", "comes", "lost")],
+    ["an error", (on) => on.fates.push("comes", "comes", "breaks")],
+    ["refused, as Paseo has forgotten the creation", (on) => on.host.receipts.forget()],
+  ];
+  for (const [what, prepare] of cases) {
+    const on = await oneWaiting();
+    on.fates.push("lost");
+    assert.equal(outcomeOf(await start(on)), "unclear");
+    prepare(on);
+    on.calls.length = 0;
+    assert.equal(outcomeOf(await tryAgain(on)), "unclear", what);
+    assert.deepEqual(on.calls, ["refresh", "history", "create"], what);
+    const entry = await on.entry();
+    assert.ok(entry?.state === "notStarted");
+    assert.equal(entry.detail, START_TEXTS.noTask);
+    assert.equal(tasksOf(on, TASK), 0, what);
+    assert.equal(chatsOf(on, "A").length, 1, what);
+    assert.equal((await on.skip(1))?.tidied, "archived", what);
+  }
+});
+
+test("Q11: that a send begins is in the file before Paseo is asked, and nothing is sent when it can't be written", async () => {
+  const on = await oneWaiting();
+  // The mark is the second write of a start; the queue can't be saved.
+  on.on.fates.push("lands", "fails");
+  on.calls.length = 0;
+  assert.equal(outcomeOf(await start(on)), "unclear");
+  assert.deepEqual(on.calls, ["create", "refresh"]);
+  const entry = await on.entry();
+  assert.ok(entry?.state === "notStarted");
+  assert.equal(entry.detail, START_TEXTS.notSaved);
+  assert.equal(entry.start.sent, false);
+  on.fates.push("comes", "comes", "comes", "cutBefore");
+  assert.equal(await tryAgain(on), null, "the process ends right before the send");
+  assert.equal(startOf(await on.entry()).sent, true);
+  assert.equal(tasksOf(on, TASK), 0);
+  await broughtHome(on);
+  await assertHome(on, "sent in the end");
 });
 
 test("Q11: a chat in another project gets no task and is archived; Try Again makes one anew", async () => {

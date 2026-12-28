@@ -136,7 +136,17 @@ export type SeenStep =
   | { do: "yourTurn"; agentId: string; why: "rests" | "archived" }
   | { do: "notStarted"; agentId: string; outcome: "failed" | "spent" | "unclear"; detail: string | null };
 
-export type Step = OwnerStep | SeenStep;
+/** The task is about to be sent into the chat: in the file before Paseo is asked to (`Start.sent`). */
+export type SendStep = { do: "sends"; agentId: string };
+
+export type Step = OwnerStep | SeenStep | SendStep;
+
+/**
+ * What a start is whose chat can come to nothing more: `spent`, so that *Try Again* takes new IDs and sends the task into
+ * another chat. Never once a send into this one has begun: its chat may have had the task, and not even a history
+ * without it shows that a send still under way won't put it there.
+ */
+export const spentOutcome = ({ sent }: Start): "spent" | "unclear" => (sent ? "unclear" : "spent");
 
 /** A change decided: the new queue (the same one when there is nothing to change), its revision not yet counted up. */
 export type Decided = { ok: true; queue: Queue } | { ok: false; refusal: Refusal };
@@ -147,6 +157,7 @@ const refused = (refusal: Refusal): { ok: false; refusal: Refusal } => ({ ok: fa
 const FROM = {
   close: ["needsYou", "yourTurn"],
   skip: ["needsYou", "yourTurn", "notStarted"],
+  sends: ["starting"],
   works: ["starting", "notStarted", "working", "needsYou", "yourTurn"],
   needsYou: ["working", "needsYou", "yourTurn"],
   yourTurn: ["working", "needsYou", "yourTurn"],
@@ -306,6 +317,7 @@ export function applyStep(queue: Queue, step: Step, now: number): Decided {
       const waits: Waits = step.others === "start" ? { on: "settled" } : { on: "skipped", number: step.number };
       return closed(queue, found.entry, "skipped", waits, now);
     }
+    case "sends":
     case "works":
     case "needsYou":
     case "yourTurn":
@@ -315,14 +327,16 @@ export function applyStep(queue: Queue, step: Step, now: number): Decided {
         step.do,
       );
       if (!found.ok) return found;
-      const { number, title, text, start } = found.entry;
-      return replaced(queue, found.entry, { number, title, text, start, since: now, ...seenAs(step) });
+      const { entry } = found;
+      if (step.do === "sends") return replaced(queue, entry, { ...entry, start: { ...entry.start, sent: true } });
+      const { number, title, text, start } = entry;
+      return replaced(queue, entry, { number, title, text, start, since: now, ...seenAs(step, start) });
     }
   }
 }
 
 /** The state a seen step puts its entry in. */
-function seenAs(step: SeenStep) {
+function seenAs(step: SeenStep, start: Start) {
   switch (step.do) {
     case "works":
       return { state: "working" as const };
@@ -331,7 +345,11 @@ function seenAs(step: SeenStep) {
     case "yourTurn":
       return { state: "yourTurn" as const, why: step.why };
     case "notStarted":
-      return { state: "notStarted" as const, outcome: step.outcome, detail: detailOf(step.detail) };
+      return {
+        state: "notStarted" as const,
+        outcome: step.outcome === "spent" ? spentOutcome(start) : step.outcome,
+        detail: detailOf(step.detail),
+      };
   }
 }
 
@@ -351,8 +369,8 @@ export type StartDecided =
 
 /**
  * The queue with the start of `step` reserved, or why it is refused. A start once more keeps its ID, its key and all it
- * was asked with, so Paseo knows it for the first one and makes no second chat. Only when no chat can come of the old IDs
- * any more (`spent`) does it get new ones (`ids`), and with them the order of now: so a model that is gone since is no
+ * was asked with, so Paseo knows it for the first one and makes no second chat. Only when no chat with the task can come of
+ * the old IDs any more (`spent`) does it get new ones (`ids`), and with them the order of now: so a model that is gone since is no
  * dead end. As the owner's own press it is held by a pause and by missing room, not by a chat nobody knows finished,
  * which holds only the planner.
  */
@@ -371,7 +389,7 @@ export function applyStart(
   };
   const reservedAnew = (before: Entry): StartDecided => {
     const order = orderSchema.safeParse(step.order);
-    return order.success ? reserved(before, { ...order.data, ...ids }) : refused({ why: "badOrder" });
+    return order.success ? reserved(before, { ...order.data, ...ids, sent: false }) : refused({ why: "badOrder" });
   };
   if (step.do === "again") {
     const found = startedIn(

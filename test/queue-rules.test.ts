@@ -31,6 +31,8 @@ import { add, again, line, next, ORDER, ROOM } from "./queue-fixtures";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const idsOf = (n: number) => ({ agentId: uuid(n), key: uuid(1000 + n) });
+/** A start with these IDs, whose task no send has begun for. */
+const startOf = (n: number, order = ORDER) => ({ ...order, ...idsOf(n), sent: false });
 
 /** The queue after `steps`, each of which must be taken; what comes out must be one a file may hold. */
 function after(queue: Queue, ...steps: Step[]): Queue {
@@ -58,6 +60,7 @@ const refusalOf = (queue: Queue, step: Step): Refusal["why"] | null => {
   return made.ok ? null : made.refusal.why;
 };
 
+const sends = (n: number): Step => ({ do: "sends", agentId: uuid(n) });
 const works = (n: number): Step => ({ do: "works", agentId: uuid(n) });
 const rests = (n: number): Step => ({ do: "yourTurn", agentId: uuid(n), why: "rests" });
 const three = after(EMPTY, add("a"), add("b"), add("c"));
@@ -230,7 +233,7 @@ test("Q5: only the first entry that waits for none starts, with the values of it
     number: 1,
     title: "a",
     text: "Build a.",
-    start: { ...ORDER, ...idsOf(1) },
+    start: startOf(1),
     since: 6,
   });
   assert.equal(nextUp(made.queue)?.number, 3);
@@ -242,7 +245,7 @@ test("Q6: Try Again keeps the chat's ID, its key and all it was asked with; once
     const not = after(started(three, 1), { do: "notStarted", agentId: uuid(1), outcome, detail: "Setup\nneeded" });
     const made = start(not, again(1, now), 2);
     assert.ok(made.ok);
-    assert.deepEqual(made.entry.start, outcome === "spent" ? { ...now, ...idsOf(2) } : { ...ORDER, ...idsOf(1) });
+    assert.deepEqual(made.entry.start, outcome === "spent" ? startOf(2, now) : startOf(1));
     assert.equal(made.entry.text, "Build a.");
     // Settings no chat can be asked with refuse it only where they are taken.
     const without = start(not, again(1, { ...now, model: "" }), 2);
@@ -255,6 +258,21 @@ test("Q6: Try Again keeps the chat's ID, its key and all it was asked with; once
     ok: false,
     refusal: { why: "wrongState", state: "waiting" },
   });
+});
+
+test("Q11: once a send of its task has begun, a chat's IDs are never spent, whatever a start came to", () => {
+  const spent: Step = { do: "notStarted", agentId: uuid(1), outcome: "spent", detail: "gone" };
+  const sent = after(started(three, 1), sends(1));
+  assert.deepEqual(applyStep(sent, sends(1), 9), { ok: true, queue: sent }, "said already");
+  const not = after(sent, spent);
+  const [entry] = not.entries;
+  assert.ok(entry?.state === "notStarted");
+  assert.deepEqual([entry.outcome, entry.detail, entry.start], ["unclear", "gone", { ...startOf(1), sent: true }]);
+  // Try Again keeps the mark with the IDs, as often as it is pressed.
+  const more = start(not, again(1), 2);
+  assert.ok(more.ok);
+  assert.deepEqual(more.entry.start, { ...startOf(1), sent: true });
+  assert.deepEqual(after(more.queue, spent).entries[0], { ...entry, since: 5 });
 });
 
 /** An entry in each state, alone in its queue. */
@@ -278,6 +296,7 @@ test("Q7: each step is taken in its states alone, and refused in every other", (
     remove: [{ do: "remove", number: 1 }, ["waiting"]],
     close: [{ do: "close", number: 1, how: "merged" }, ["needsYou", "yourTurn"]],
     skip: [{ do: "skip", number: 1, others: "start" }, ["needsYou", "yourTurn", "notStarted"]],
+    sends: [sends(1), ["starting"]],
     works: [works(1), ["starting", "notStarted", "working", "needsYou", "yourTurn"]],
     needsYou: [{ do: "needsYou", agentId: uuid(1), why: "failed", detail: "x" }, ["working", "needsYou", "yourTurn"]],
     yourTurn: [{ do: "yourTurn", agentId: uuid(1), why: "archived" }, ["working", "needsYou", "yourTurn"]],
@@ -390,7 +409,7 @@ test("Q8: at most MAX_ENTRIES are open and the newest CLOSED_KEPT closed ones ar
       title: e.title,
       text: e.text,
       since: Number.MAX_SAFE_INTEGER,
-      start: { ...order, ...idsOf(500 + i) },
+      start: startOf(500 + i, order),
       ...(i === 0 ? { outcome: "failed" } : { why: "question" }),
       detail: wide(DETAIL_MAX),
     })) as Entry[],
@@ -411,7 +430,7 @@ test("Q1: a file that is no queue, or one that does not hold together, is none",
   const [first, second, third] = good.entries as [Entry, Entry, Entry];
   const at = (entries: readonly unknown[], more: object = {}) => JSON.stringify({ ...good, entries, ...more });
   const waits = (e: Entry, on: string, number?: number) => ({ ...e, waits: { on, ...(number ? { number } : {}) } });
-  const other = { ...first, number: 9, start: { ...ORDER, ...idsOf(9) } };
+  const other = { ...first, number: 9, start: startOf(9) };
   const closed = { number: 1, title: "a", text: null, how: "done", at: 1, agentId: uuid(7) };
   assert.deepEqual(parseQueue(queueText(good)), good);
   const none: Record<string, string> = {
@@ -423,7 +442,12 @@ test("Q1: a file that is no queue, or one that does not hold together, is none",
     "a key more": at(good.entries, { more: 1 }),
     "no revision": at(good.entries, { revision: undefined }),
     "a state nobody knows": at([{ ...first, state: "merged" }, second, third]),
-    "a start without its key": at([{ ...first, start: { ...ORDER, agentId: uuid(1) } }, second, third]),
+    "a start without its key": at([{ ...first, start: { ...startOf(1), key: undefined } }, second, third]),
+    "a start that doesn't say whether its task was sent": at([
+      { ...first, start: { ...ORDER, ...idsOf(1) } },
+      second,
+      third,
+    ]),
     "a waiting entry with a chat": at([{ ...second, waits: { on: "none" }, start: ORDER }]),
     "a number twice": at([first, second, { ...third, number: 2, waits: { on: "none" } }]),
     "a number open and closed": at([first, second, third], { closed: [closed] }),
