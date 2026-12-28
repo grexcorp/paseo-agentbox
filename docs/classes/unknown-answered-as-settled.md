@@ -26,6 +26,8 @@ so no box is called out of date for it (B28).
 
 A queue file that is there and cannot be read is `unreadable`, never an empty queue (`server/queue/store.ts`, Q1), and
 a question about room that has no answer is `unknown`, which starts nothing (`noRoom` in `server/queue/rules.ts`, Q5).
+Projects Paseo didn't say are `projectUnknown`, never "nothing in the way" or "off" (`stands` and `reasonOf` in
+`server/queue/status.ts`, `tryAgain` in `server/queue/planner.ts`, Q19).
 What Paseo did not say about a start in time is `unclear`, never "no chat" (`server/queue/start.ts`, Q10 and Q11).
 
 **Covered by:**
@@ -46,4 +48,5 @@ What Paseo did not say about a start in time is `unclear`, never "no chat" (`ser
 - "Check Again never passes the list from before off as new: it waits for its own read past the 10 s of a tab's read, and
   says so when that gets no answer" (`test/plugin.test.ts`)
 - Q1 and Q5 (`test/queue-store.test.ts`, `test/queue-rules.test.ts`, `test/queue-store.properties.test.ts`)
+- Q19 (`test/queue-status.test.ts`, `test/queue-planner.test.ts`)
 - Q10 and Q11 (`test/queue-start.test.ts`, `test/queue-start.properties.test.ts`)
