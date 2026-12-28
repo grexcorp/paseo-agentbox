@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { cappedRecord } from "../shared/capped";
@@ -12,6 +12,13 @@ export const CONNECTIONS_ICON = "Network";
 /** The Resources screen's ID and Lucide icon: a screen of Paseo's main window, opened from the Boxes tab. */
 export const RESOURCES_SCREEN = "resources";
 export const RESOURCES_ICON = "Gauge";
+
+/**
+ * The ID of the plugin's one settings page. It holds all the tabs (`client/settings-tabs.tsx`): Paseo draws a bar of its
+ * own as soon as a plugin has two such pages, one that is cut off where it does not fit. It was the first tab's before,
+ * so a link to it still opens.
+ */
+export const SETTINGS_PAGE = "settings";
 
 /**
  * The plugin's settings tabs, in their order; the first opens when the plugin's settings open. `connections` is a page
@@ -32,12 +39,53 @@ export type TabId = (typeof SETTINGS_TABS)[number]["id"];
 /** Whether an entry of `SETTINGS_TABS` is a page of its own, which gets no tab. */
 export const isPage = (id: TabId): id is "connections" => id === "connections";
 
-/** The navigation every surface of the plugin gets: a tab by the client's settings, a page by its screens. */
-export const navOf = (client: {
-  openSettings(id: string): void;
-  openScreen(input: { screenId: string }): void;
-}): Omit<Nav, "openThreads" | "openResources" | "openFiles" | "openSnapshots"> => ({
-  openTab: (id) => (isPage(id) ? client.openScreen({ screenId: CONNECTIONS_SCREEN }) : client.openSettings(id)),
+/** A tab of the settings page: every entry but a page of its own. */
+export type SettingsTab = Exclude<TabId, "connections">;
+export const settingsTabs: readonly SettingsTab[] = SETTINGS_TABS.flatMap(({ id }) => (isPage(id) ? [] : [id]));
+
+/** The tab a host's settings page shows. */
+export interface ChosenTab {
+  get(): SettingsTab;
+  choose(id: SettingsTab): void;
+  subscribe(changed: () => void): () => void;
+}
+
+/**
+ * The tab the settings page shows, the first one to begin with, kept for as long as the app keeps the plugin. Paseo runs
+ * the plugin once for each host, and each run makes one, so no host changes the tab of another.
+ */
+export function chosenTab(): ChosenTab {
+  let chosen = settingsTabs[0]!;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => chosen,
+    choose: (id) => {
+      chosen = id;
+      for (const changed of listeners) changed();
+    },
+    subscribe: (changed) => {
+      listeners.add(changed);
+      return () => void listeners.delete(changed);
+    },
+  };
+}
+
+/** The tab `chosen` holds, drawn anew when it is another. */
+export const useChosenTab = (chosen: ChosenTab): SettingsTab =>
+  useSyncExternalStore(chosen.subscribe, chosen.get, chosen.get);
+
+/**
+ * The navigation every surface of the plugin gets: a tab by the settings page with that tab chosen, a page by its screens.
+ */
+export const navOf = (
+  client: { openSettings(id: string): void; openScreen(input: { screenId: string }): void },
+  chosen: ChosenTab,
+): Omit<Nav, "openThreads" | "openResources" | "openFiles" | "openSnapshots"> => ({
+  openTab: (id) => {
+    if (isPage(id)) return client.openScreen({ screenId: CONNECTIONS_SCREEN });
+    chosen.choose(id);
+    client.openSettings(SETTINGS_PAGE);
+  },
 });
 
 /** A tab's title, as its tab says it: the one name each screen, line and hint uses for it. */
@@ -56,7 +104,7 @@ export function openPushTab({
   openSettings,
 }: {
   event: { data: Readonly<Record<string, unknown>> | undefined };
-  openSettings(id: string): void;
+  openSettings(id: TabId): void;
 }): void {
   if (event.data?.kind !== SCHEDULE_PUSH_KIND) throw new Error("not a push about a schedule set by an agent");
   openSettings(SCHEDULE_PUSH_TAB);
@@ -64,7 +112,7 @@ export function openPushTab({
 
 /**
  * Where a settings tab or a screen of the plugin can send the owner. Paseo gives settings screens no navigation of their
- * own, so `openTab` is the client's `openSettings`, and `openThreads`, `openResources`, `openFiles` and `openSnapshots` its `openScreen`,
+ * own, so `openTab` is the client's `openSettings` (`navOf`), and `openThreads`, `openResources`, `openFiles` and `openSnapshots` its `openScreen`,
  * set at registration (`index.client.tsx`).
  */
 export interface Nav {

@@ -20,7 +20,7 @@ import { accountOptions } from "../client/claude-view";
 import { loaded, type Known } from "../client/known";
 import { boxNote, boxSays, boxShares, moreSays, servicesSay } from "../client/project-sheet-view";
 import { ROW, SPACE, TARGET } from "../client/shapes";
-import { CONNECTIONS_SCREEN, navOf, SETTINGS_TABS, tabTitle, type TabId } from "../client/nav";
+import { chosenTab, CONNECTIONS_SCREEN, navOf, SETTINGS_TABS, settingsTabs, tabTitle, type TabId } from "../client/nav";
 import { claudeSettingsSchema, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
@@ -1282,10 +1282,14 @@ test("a route's pill in the sheet stands before its switch, so no word of it mov
 
 test("every way to Connections opens the page: whatever opened its tab before goes through openTab, which opens the page for it and the settings tab for any other", () => {
   const opened: string[] = [];
-  const nav = navOf({
-    openSettings: (id) => opened.push(`settings ${id}`),
-    openScreen: ({ screenId }) => opened.push(`screen ${screenId}`),
-  });
+  const chosen = chosenTab();
+  const nav = navOf(
+    {
+      openSettings: (id) => opened.push(`${id} ${chosen.get()}`),
+      openScreen: ({ screenId }) => opened.push(`screen ${screenId}`),
+    },
+    chosen,
+  );
   for (const { id } of SETTINGS_TABS) nav.openTab(id);
   assert.deepEqual(
     opened,
@@ -1298,7 +1302,7 @@ test("every way to Connections opens the page: whatever opened its tab before go
       .filter((n): n is ts.CallExpression => ts.isCallExpression(n))
       .filter(({ expression: to }) => ts.isPropertyAccessExpression(to) && to.name.text === "openSettings")
       .map((call) => call.arguments.map(printed).join());
-    assert.deepEqual(asked, { [entry]: ['"vault"'], "client/nav.tsx": ["id"] }[file] ?? [], file);
+    assert.deepEqual(asked, { "client/nav.tsx": ["SETTINGS_PAGE"] }[file] ?? [], file);
   }
   // And it is registered under that ID, with the title every line to it says: as a screen, never as a settings tab.
   const source = parseSource(entry, code(entry));
@@ -1307,7 +1311,7 @@ test("every way to Connections opens the page: whatever opened its tab before go
   );
   assert.ok(added.some((s) => s.get("id") === "CONNECTIONS_SCREEN" && s.get("title") === 'tabTitle("connections")'));
   assert.equal(tabTitle("connections"), "Connections");
-  assert.ok(nodesIn(source).some((n) => ts.isIfStatement(n) && printed(n) === "if (isPage(id)) return [];"));
+  assert.ok(!settingsTabs.some((id) => id === ("connections" as TabId)));
 });
 
 // ---- The frame the curves are drawn in ---------------------------------------------------------------

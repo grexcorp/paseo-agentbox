@@ -330,13 +330,18 @@ function usesIn(
  * `client/soft.tsx` (`SoftPart`, `useGlide`) takes it, with client/motion.ts's length and curve (L11).
  * The More line's measures are `client/visuals.tsx`'s, which draws every More line (`Facts`, `LearnMore`), so no other
  * building block sizes a view as one. Paseo's frame for a page of HTML draws the curves of the Connections page and
- * nothing else, so only `client/connections-frame.tsx` takes it (N12).
+ * nothing else, so only `client/connections-frame.tsx` takes it (N12). Paseo's settings rows stand on the card's edge in
+ * some of its places, so only `client/paseo-rows.tsx` takes them, which gives each the padding it lacks (L29).
  */
 const ONE_HOME: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "react-native": { Animated: "client/soft.tsx" },
   "@getpaseo/plugin/client/ui": {
     HtmlFrame: "client/connections-frame.tsx",
     HtmlFrameHandle: "client/connections-frame.tsx",
+    SettingsInput: "client/paseo-rows.tsx",
+    SettingsRow: "client/paseo-rows.tsx",
+    SettingsSelect: "client/paseo-rows.tsx",
+    SettingsSwitch: "client/paseo-rows.tsx",
   },
   "client/shapes.ts": {
     MORE_BLEED: "client/visuals.tsx",
@@ -389,6 +394,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "list-room.ts",
     "list.tsx",
     "motion.ts",
+    "paseo-rows.tsx",
     "shapes.ts",
     "soft.tsx",
     "type-scale.ts",
@@ -488,6 +494,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "sb-threads-screen.tsx",
     "sb-threads-view.ts",
     "settings-screen.tsx",
+    "settings-tabs.tsx",
     "setup-section.tsx",
     "setup-view.ts",
     "snapshots-screen.tsx",
@@ -512,7 +519,14 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "Icon",
       "Modal",
       "ProjectIcon",
+      "SettingsInput",
+      "SettingsInputProps",
       "SettingsRow",
+      "SettingsRowProps",
+      "SettingsSelect",
+      "SettingsSelectProps",
+      "SettingsSwitch",
+      "SettingsSwitchProps",
       "TextInput",
       "WorkspaceRowBadge",
     ],
@@ -571,6 +585,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/list-room.ts": ["ButtonWords", "buttonRoom"],
     "client/list.tsx": ["RowAction"],
     "client/motion.ts": ["glideFrom", "motionEasing", "partLook"],
+    "client/paseo-rows.tsx": ["SettingsRow"],
     "client/resources-view.ts": ["Bar", "Figure"],
     "client/settings-store.ts": ["useVaultSettings"],
     "client/shapes.ts": [
@@ -586,7 +601,9 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "MORE_GAP",
       "MORE_LINE",
       "PHONE_MAX",
+      "PILL_TRACK",
       "PROJECT_MARK",
+      "Placed",
       "ROW",
       "ROW_PADDING",
       "SMALL_RADIUS",
@@ -594,6 +611,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SWITCH",
       "TARGET",
       "controlSizing",
+      "missingPadding",
       "moreLabel",
     ],
     "client/soft.tsx": ["SoftPart"],
@@ -839,13 +857,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "HtmlFrameHandle",
       "Icon",
       "ScrollView",
-      "SettingsAction",
-      "SettingsCard",
-      "SettingsInput",
-      "SettingsRow",
-      "SettingsSection",
-      "SettingsSelect",
-      "SettingsSwitch",
       "SidebarRow",
       "copyText",
       "useToast",
@@ -1251,10 +1262,17 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/nav.tsx": [
       "CONNECTIONS_ICON",
       "CONNECTIONS_SCREEN",
+      "ChosenTab",
+      "Nav",
+      "NavProvider",
       "RESOURCES_ICON",
       "SETTINGS_TABS",
+      "SettingsTab",
       "TabId",
+      "isPage",
+      "settingsTabs",
       "tabTitle",
+      "useChosenTab",
       "useNav",
     ],
     "client/order-dialog.tsx": ["OrderDialog"],
@@ -1288,6 +1306,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "unreadSettings",
       "vaultPart",
     ],
+    "client/paseo-rows.tsx": ["SettingsInput", "SettingsRow", "SettingsSelect", "SettingsSwitch"],
     "client/project-account.tsx": ["ProjectAccount", "ProjectOrder", "useWayBack"],
     "client/project-messages.tsx": ["MessagesDocuments", "ProjectLeft", "useProjectMessages"],
     "client/project-services.tsx": ["ProjectServicesEditor", "ProjectsSection"],
@@ -1961,7 +1980,7 @@ test("L12: the import allowlist finds a name or module a screen may not use, how
     refusedIn([
       [
         "allowed.tsx",
-        `import { View as Box } from "react-native";\nimport * as ui from "${UI}";\nexport const a = [Box, ui.Icon, ui["SettingsRow"]];\n`,
+        `import { View as Box } from "react-native";\nimport * as ui from "${UI}";\nexport const a = [Box, ui.Icon, ui["SidebarRow"]];\n`,
       ],
       [
         "allowed-loaded.tsx",
@@ -2431,6 +2450,28 @@ test("L12: the import allowlist gives the More line's measures to client/visuals
       f.replace(/^[^:]*:\d+: /, ""),
     );
     assert.ok(found.includes(`client/shapes.ts: ${name}`), `${name}: ${found.join(", ")}`);
+  }
+});
+
+test("L29: the import allowlist gives Paseo's settings rows to client/paseo-rows.tsx alone, and its cards and sections to no file: a screen or another building block that takes one is refused, in every form", () => {
+  const names = ["Action", "Card", "Input", "Row", "Section", "Select", "Switch"].map((name) => `Settings${name}`);
+  const cases = names.flatMap((name) =>
+    [
+      `import { ${name} as Line } from "${UI}";\nexport const a = Line;\n`,
+      `import * as ui from "${UI}";\nexport const a = ui.${name};\n`,
+      `export const a = require("${UI}")["${name}"];\n`,
+      `export { ${name} } from "${UI}";\n`,
+    ].map((code, form) => ({ name, file: `${name}-${form}.tsx`, code })),
+  );
+  for (const group of ["screens", "blocks"] as const) {
+    const found = refusedIn(
+      cases.map(({ file, code }) => [file, code]),
+      group,
+    );
+    assert.deepEqual(
+      cases.flatMap(({ name, file }, i) => (found[i]!.includes(`${UI}: ${name}`) ? [] : [`${group}: ${file}`])),
+      [],
+    );
   }
 });
 

@@ -1,4 +1,4 @@
-import { Children, createContext, isValidElement, useContext, useState, type ReactNode } from "react";
+import { Children, createContext, isValidElement, useContext, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
@@ -37,6 +37,7 @@ import {
   MORE_LINE,
   moreLabel,
   PHONE_MAX,
+  PILL_TRACK,
   PROJECT_MARK,
   ROW,
   ROW_PADDING,
@@ -78,7 +79,8 @@ export function useCardLines(): CardLines {
 /**
  * A tab's page: measures its width and tells the pieces drawn in it whether it is a phone's (narrower than
  * `PHONE_MAX`), so every row and More line with a pill follows one phone rule. Until measured, Paseo's compact
- * layout says it. It also keeps the room above what every tab starts with, on top of the 16 Paseo gives a settings page.
+ * layout says it. It also keeps the room above what a page starts with (the settings page: its bar of tabs), on top of
+ * what Paseo gives it: 16, or 4 under the name of the host in the card it draws for each of several hosts.
  */
 export function Page({ compact, children }: { compact: boolean; children: ReactNode }) {
   const [width, setWidth] = useState<number | null>(null);
@@ -384,12 +386,32 @@ export function Button({
   );
 }
 
+/** The keys that go through a tab list, as the web gives a press of one. */
+interface KeyPress {
+  key: string;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  preventDefault(): void;
+}
+
+/** The tab a key goes to from the one at `at` of `count`; null for a key that is not the list's, or with another held. */
+function arrowed({ key, altKey, ctrlKey, metaKey, shiftKey }: KeyPress, at: number, count: number): number | null {
+  if (altKey || ctrlKey || metaKey || shiftKey) return null;
+  if (key === "ArrowRight") return (at + 1) % count;
+  if (key === "ArrowLeft") return (at + count - 1) % count;
+  if (key === "Home") return 0;
+  return key === "End" ? count - 1 : null;
+}
+
 /**
- * A row of a few segments of which one is chosen (Projects, Services or Accounts), drawn as Paseo's segmented control:
- * the chosen one a light pill on the grey track, its word in the text colour, the others quiet (`selectionColors`,
- * `segmentTrack`). Paseo's `SettingsSelect` is the choice wherever a whole settings row fits (the Connections sheet,
- * Messages, Claude accounts); this one stands where none does, above the Connections page's list and above the hosts of
- * the Resources screen, since Paseo hands plugins no bare segmented control.
+ * A row of a few segments of which one is chosen (the tabs of the settings page; Projects, Services or Accounts), drawn as
+ * Paseo's segmented control: the chosen one a light pill on the grey track, its word in the text colour, the others quiet
+ * (`selectionColors`, `segmentTrack`). Where they don't fit in one line they break into several, so each is in sight. A
+ * tab list to a screen reader, and to the keyboard on the web: Tab reaches the chosen one, the arrow keys, Home and End
+ * go to the others. Paseo's `SettingsSelect` is the choice wherever a whole settings row fits (the Connections sheet,
+ * Messages, Claude accounts); this one stands where none does, as Paseo hands plugins no bare segmented control.
  */
 export function Segments<T extends string>({
   options,
@@ -406,29 +428,61 @@ export function Segments<T extends string>({
 }) {
   const scale = typeScale(theme.fontSize);
   const sizing = useControlSizing();
+  const pressed = useRef(new Map<T, View>());
   // What a finger hits is higher than the pill (its word with 5 above and below); that room takes none in the layout.
   const room = Math.max(0, (TARGET[sizing] - scale.smallLine - 10) / 2);
+  const onKeyDown = (press: KeyPress) => {
+    const to = arrowed(press, options.indexOf(chosen), options.length);
+    if (to === null) return;
+    press.preventDefault();
+    onChoose(options[to]!);
+    pressed.current.get(options[to]!)?.focus();
+  };
+  // React Native's types know no keys; the web hands them on.
+  const keys = { onKeyDown };
   return (
     <View
       accessibilityRole="tablist"
+      {...keys}
       style={{
         flexDirection: "row",
+        flexWrap: "wrap",
         padding: 2,
-        gap: 2,
-        borderRadius: 9999,
+        columnGap: 2,
+        // Where they break into lines, what a finger hits of one ends where that of the next begins.
+        rowGap: Math.max(2, 2 * room),
+        borderRadius: scale.px(PILL_TRACK),
         backgroundColor: segmentTrack(theme.colors),
       }}
     >
       {options.map((option) => {
         const on = option === chosen;
         const colors = selectionColors(on, theme.colors);
+        const word = (strong: boolean) => (
+          <Text
+            key={String(strong)}
+            style={{
+              color: on ? colors.text : colors.quiet,
+              fontSize: scale.small,
+              lineHeight: scale.smallLine,
+              fontWeight: strong ? WEIGHTS.semibold : WEIGHTS.normal,
+            }}
+          >
+            {label(option)}
+          </Text>
+        );
         return (
           <Pressable
             key={option}
+            ref={(view) => {
+              if (view === null) pressed.current.delete(option);
+              else pressed.current.set(option, view);
+            }}
             accessibilityRole="tab"
             accessibilityLabel={label(option)}
             accessibilityState={{ selected: on }}
             aria-selected={on}
+            tabIndex={on || Platform.OS !== "web" ? 0 : -1}
             onPress={() => onChoose(option)}
             style={{ paddingVertical: room, marginVertical: -room }}
           >
@@ -442,16 +496,7 @@ export function Segments<T extends string>({
                 backgroundColor: colors.fill,
               }}
             >
-              <Text
-                style={{
-                  color: on ? colors.text : colors.quiet,
-                  fontSize: scale.small,
-                  lineHeight: scale.smallLine,
-                  fontWeight: on ? WEIGHTS.semibold : WEIGHTS.normal,
-                }}
-              >
-                {label(option)}
-              </Text>
+              <WordSlot sizers={[word(true), word(false)]} shown={word(on)} align="center" />
             </View>
           </Pressable>
         );

@@ -254,7 +254,7 @@ function RestoreModal({
       ) : groups.length === 0 ? (
         <DialogText text={nothingText(changes ?? [])} tone="quiet" theme={theme} />
       ) : (
-        <AttentionCard lines="paseo" theme={theme}>
+        <AttentionCard lines="strong" theme={theme}>
           {groups.map((group) => (
             <SettingsSwitch
               key={group.name}

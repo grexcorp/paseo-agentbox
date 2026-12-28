@@ -55,7 +55,7 @@ const UPDATE_ICON = "CircleArrowUp";
 
 function Boxes({ theme, host }: PluginSurfaceProps) {
   const folded = useDeviceSetting("collapsedGroups");
-  const work = useBoxWork({ hostId: host.id, theme }, collapsedIn(folded.value, host.id));
+  const work = useBoxWork({ hostId: host.id, lines: "strong", theme }, collapsedIn(folded.value, host.id));
   const { answer, last, view, refs, asked, press, actionOf, notesOf, boxSettings } = work;
   const sheet = useProjectSheet();
   const nav = useNav();

@@ -55,7 +55,7 @@ import {
   type TabRequest,
   type TabState,
 } from "./boxes-view";
-import { mutedTextColor } from "./colors";
+import { mutedTextColor, type CardLines } from "./colors";
 import { useCopy } from "./copy";
 import { useDialogWrite } from "./dialog-write";
 import { BOXES_KEY, SETUP_KEY } from "./keys";
@@ -110,8 +110,14 @@ function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K
 
 const NONE_FOLDED: ReadonlySet<string> = new Set();
 
-/** `collapsed`: the groups folded away on this device, for the tab that shows them. */
-export function useBoxWork({ hostId, theme }: { hostId: string; theme: PluginTheme }, collapsed = NONE_FOLDED) {
+/**
+ * `lines`: the card line of the tab the work stands in (L7), for the cards in its dialogs. `collapsed`: the groups folded
+ * away on this device, for the tab that shows them.
+ */
+export function useBoxWork(
+  { hostId, lines, theme }: { hostId: string; lines: CardLines; theme: PluginTheme },
+  collapsed = NONE_FOLDED,
+) {
   const queryClient = useQueryClient();
   const act = useRpc(boxActionRpc);
   const askUpdates = useRpc(boxUpdateRpc);
@@ -352,7 +358,14 @@ export function useBoxWork({ hostId, theme }: { hostId: string; theme: PluginThe
         />
       ) : null}
       {dialog?.kind === "delete" ? (
-        <DeleteModal key={dialog.name} name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
+        <DeleteModal
+          key={dialog.name}
+          name={dialog.name}
+          lines={lines}
+          theme={theme}
+          close={close}
+          send={(r) => void send(r)}
+        />
       ) : null}
       {dialog?.kind === "move" && saved !== null ? (
         <MoveModal
@@ -609,7 +622,7 @@ function BoxModeModal({
  * until the box name is typed exactly (B25); switching the option clears what was typed, and closing unmounts the
  * dialog, so an old entry never unlocks a later delete.
  */
-function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }) {
+function DeleteModal({ name, lines, theme, close, send }: ModalProps & { name: string; lines: CardLines }) {
   const [withData, setWithData] = useState(false);
   const [typed, setTyped] = useState("");
   const dialog = deleteDialog(name, withData, typed);
@@ -622,7 +635,7 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />
-      <AttentionCard lines="paseo" theme={theme}>
+      <AttentionCard lines={lines} theme={theme}>
         <SettingsSwitch
           label={dialog.option}
           hint={dialog.optionHint}

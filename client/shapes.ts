@@ -44,6 +44,12 @@ export function missingPadding(box: Placed, mark: Placed, size: number): number 
  */
 export const SMALL_RADIUS = { dot: 4, mark: 9, radio: 8, radioDot: 4, meter: 3, chip: 6, field: 8 } as const;
 
+/**
+ * The radius of the track pills stand on (`Segments`): half of one line of it at scale 1, drawn at `px`. So it is round
+ * around one line, and one that breaks into several keeps those corners, where 9999 would cut into its pills.
+ */
+export const PILL_TRACK = 16;
+
 /** The width of a More panel's label column at scale 1, where the panel's card has no columns of its own to line up with. */
 export const MORE_LABEL = 150;
 

@@ -934,12 +934,13 @@ const SCREENS: Record<string, "strong" | "paseo"> = {
 };
 /**
  * What index.client.tsx imports that is no screen: the app's word that it is connected, who speaks for the host, the
- * navigation, the shared pieces (`Page`) and the texts of the threads screen, the Files and the Snapshots screen and Resources (their titles).
+ * navigation, the settings page around the tabs, the shared pieces (`Page`) and the texts of the threads screen, the Files and the Snapshots screen and Resources (their titles).
  */
 const NOT_SCREENS = new Set([
   "client/connected.ts",
   "client/hosts.ts",
   "client/nav.tsx",
+  "client/settings-tabs.tsx",
   "client/visuals.tsx",
   "client/sb-threads-view.ts",
   "client/resources-texts.ts",

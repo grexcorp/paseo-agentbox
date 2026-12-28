@@ -16,6 +16,7 @@ import {
   MORE_CHEVRON,
   MORE_LABEL,
   MORE_LINE,
+  PILL_TRACK,
   ROW,
   ROW_PADDING,
   SMALL_RADIUS,
@@ -1290,9 +1291,9 @@ test("L15: every date and clock time of the client is written by client/clock.ts
 
 /**
  * The radii a style may take, by the declaration a name stands for (not by its text): the card's, the named small
- * shapes, and a pill's 9999.
+ * shapes, a pill's 9999 and the one of the track pills stand on.
  */
-const RADII = new Set(["shapes.ts:CARD_RADIUS"]);
+const RADII = new Set(["shapes.ts:CARD_RADIUS", "shapes.ts:PILL_TRACK"]);
 const NAMED_RADII = /^shapes\.ts:SMALL_RADIUS\.\w+$/;
 
 /** Whether `call` is the type scale's `px` (`TypeScale.px`, client/type-scale.ts), by the declaration it stands for. */
@@ -1437,6 +1438,8 @@ test("L3: every card, notice and the card in the middle of Connections has the o
   assert.doesNotMatch(readFileSync(join(CLIENT, "shapes.ts"), "utf8"), /PROJECT_CARD/);
   // A named small shape is small: a dot, a mark (half its 18 px), a radio, a meter's track, a chip, a text field.
   for (const [name, radius] of Object.entries(SMALL_RADIUS)) assert.ok(radius <= 9, name);
+  // The track of pills: half of one line of it, a word with 5 above and below and the 2 around the pill.
+  assert.equal(PILL_TRACK, (typeScale(undefined).smallLine + 2 * 5 + 2 * 2) / 2);
   const program = clientProgram();
   const files = program.getSourceFiles().filter((f) => f.fileName.startsWith(CLIENT + "/"));
   assert.ok(files.length > 20, String(files.length));
