@@ -187,7 +187,7 @@ one whose token ends within 7 days. The account you put first, for all or for a 
   account (the one it stopped on, or was moved off) once a check finds room there, and the notification and *Recent
   switches* say what is wrong with the new one, such as a token that no longer works. Refused means that Claude no longer
   accepts the token, the Agent Vault session is no longer valid, the Claude service is missing or the gateway doesn't know
-  the account; a check that got no answer or another error says nothing, so the agent waits on. Waiting agents are kept in a
+  the account; a check that got no answer or another error says nothing, so the agent waits on, and so does one without an old account, whose first account is refused. Waiting agents are kept in a
   file, so a restart of the plugin or the daemon does not lose them; after a restart they go on once Paseo has called
   the plugin for anything (an agent, a terminal, a command, the tab), as timers get no access to the agents. Writing to
   the agent (any new turn, also while the plugin still checks after the failed one, also right after a restart) or

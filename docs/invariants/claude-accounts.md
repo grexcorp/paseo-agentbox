@@ -152,12 +152,13 @@ model, which the wait keeps across a restart, also by a check with that model th
 when it is over nine minutes old), while switching is on: switched off, also while that check runs, it
 keeps waiting (`resumeAccount` gives no account then, and C12 stops what was decided before); at most once, and a
 failure to open it again is told.
-No agent waits without end for an account that is refused (`REFUSALS` in `shared/claude-model.ts`: the token, the session or
+No agent with an old account waits on for a new one that is refused (`REFUSALS` in `shared/claude-model.ts`: the token, the session or
 the service behind the account no longer works, or the gateway doesn't know it): once its old account has room by a check,
 made anew like any before it goes on, the agent goes on there alone, and the notification and the switch log name why the
 check of the new one failed (`oldAccount`). The old one is the one it stopped on, else the one its move left; it has to be
 one that may be chosen now, and not one it was moved off in the last 30 minutes. A check without an answer, or with an
-error that may pass, is no refusal, and nor is one older than 30 minutes: the agent waits on.
+error that may pass, is no refusal, and nor is one older than 30 minutes: the agent waits on. So does one without an old account, as when the account it stopped on, its project's first, is
+refused since.
 The account the notification names as free first is the one it goes on with then, by the checks so far: also its project's
 own where that is never chosen by itself, and one it left in the last 30 minutes once these are over.
 While an agent waits for an account it may get of which the checks say neither that it has room for it nor until when it
