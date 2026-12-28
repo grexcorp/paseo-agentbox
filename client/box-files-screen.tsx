@@ -210,7 +210,8 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
         (name, index) => going(here, `${FILES_TEXTS.downloading} ${shown(name)}`, FILES_TEXTS.downloading, nth(index)),
       );
       const said = eachText("download", files, ended);
-      // Of a file downloaded in its own row the browser says enough, and Cancel was the reader's own.
+      // The browser shows what is downloaded in a file's own row, unless it holds it back (docs/limits.md); Cancel was
+      // the reader's own.
       return on !== null && said.tone !== "danger" ? null : said;
     });
   };

@@ -414,12 +414,12 @@ test("B43: what became of several things says how many were done, also after Can
     eachText("upload", entries, { did: 1, stayed: [], early: "cancelled" }).text,
     "Stopped: 1 of 3 files uploaded.",
   );
-  // The browser may hold back all but the first and says nothing of it, so more than one is only said to be handed over.
+  // Whether a file was kept is never told, not of one alone either, so it is only said to be handed over.
   const got = (n: number, ended: Partial<EachEnded>) => {
     const { tone, text } = eachText("download", entries.slice(0, n), { did: n, stayed: [], early: null, ...ended });
     return `${tone}: ${text}`;
   };
-  const asks = "If any are missing, let this page download several files in your browser.";
+  const asks = "If a file handed over is missing, allow several downloads for Paseo and press Download again.";
   assert.deepEqual(
     [
       got(1, {}),
@@ -427,20 +427,22 @@ test("B43: what became of several things says how many were done, also after Can
       got(3, { stayed: [stay("b", "tooBig")] }),
       got(3, { stayed: [stay("a", "gone"), stay("b", "changed")] }),
       got(3, { did: 1, early: "cancelled" }),
+      got(3, { did: 0, early: "cancelled" }),
       got(1, { did: 0, early: "cancelled" }),
       got(1, { did: 0, early: "unread" }),
       got(3, { did: 1, early: "unread" }),
       got(1, { stayed: [stay("a", "gone")] }),
     ],
     [
-      "success: Downloaded “a”.",
-      `success: 3 of 3 files handed to your browser. ${asks}`,
-      `danger: 2 of 3 files handed to your browser. “b”: ${REFUSAL_TEXTS.tooBig} ${asks}`,
-      `danger: 1 of 3 files handed to your browser. “a”: ${REFUSAL_TEXTS.gone} “b”: ${REFUSAL_TEXTS.changed}`,
-      "warning: Stopped: 1 of 3 files handed to your browser.",
+      `success: “a” handed over for saving. ${asks}`,
+      `success: 3 of 3 files handed over for saving. ${asks}`,
+      `danger: 2 of 3 files handed over for saving. “b”: ${REFUSAL_TEXTS.tooBig} ${asks}`,
+      `danger: 1 of 3 files handed over for saving. “a”: ${REFUSAL_TEXTS.gone} “b”: ${REFUSAL_TEXTS.changed} ${asks}`,
+      `warning: Stopped: 1 of 3 files handed over for saving. ${asks}`,
+      "warning: Stopped: 0 of 3 files handed over for saving.",
       "warning: “a” wasn't downloaded.",
       "danger: “a” wasn't downloaded. The box didn't answer.",
-      "danger: 1 of 3 files handed to your browser. Then the box didn't answer.",
+      `danger: 1 of 3 files handed over for saving. Then the box didn't answer. ${asks}`,
       `danger: “a” wasn't downloaded. ${REFUSAL_TEXTS.gone}`,
     ],
   );

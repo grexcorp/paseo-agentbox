@@ -103,8 +103,11 @@ export const FILES_TEXTS = {
   /** One of several files, after its name. */
   nth: (nth: number, of: number) => `${nth} of ${of}`,
   onlyFiles: "To download these, press Compress…",
-  /** After several downloads: the browser may hold back all but the first, and tells the page nothing of it. */
-  browserAsks: "If any are missing, let this page download several files in your browser.",
+  /**
+   * After any download: a browser may ask, or refuse, from the second file since the page was loaded on. Until it is
+   * allowed there, it holds back every later one, one alone too, and tells the page nothing of it.
+   */
+  ifMissing: "If a file handed over is missing, allow several downloads for Paseo and press Download again.",
   newFolderDialog: {
     title: "Create a Folder",
     label: "Name",
@@ -367,7 +370,12 @@ const DOING = {
   remove: { now: FILES_TEXTS.deleting, done: "Deleted", not: "deleted", things: ["entry", "entries"] },
   move: { now: "Moving", done: "Moved", not: "moved", things: ["entry", "entries"] },
   upload: { now: "Uploading", done: "Uploaded", not: "uploaded", things: ["file", "files"] },
-  download: { now: FILES_TEXTS.downloading, done: "Downloaded", not: "downloaded", things: ["file", "files"] },
+  download: {
+    now: FILES_TEXTS.downloading,
+    done: "handed over for saving",
+    not: "downloaded",
+    things: ["file", "files"],
+  },
 } as const;
 
 /** What stands in the list while entries are deleted or moved. */
@@ -396,13 +404,14 @@ export function eachText(
 ): { tone: "success" | "warning" | "danger"; text: string } {
   const { done, not } = DOING[does];
   const all = these(things, ...DOING[does].things);
-  // Of several downloads only so much is known: the browser took them, or asks the reader first.
-  const handed = does === "download" && things.length > 1;
+  // Of a download only so much is known: whether it was kept, the browser or Paseo's desktop app never tells.
+  const handed = does === "download";
   const whole = early === null && stayed.length === 0;
   if (whole && !handed) return { tone: "success", text: `${done} ${all}.` };
   const tone = whole ? "success" : early === "cancelled" && stayed.length === 0 ? "warning" : "danger";
   const why = early === null || early === "cancelled" || early === "unread" ? null : REFUSAL_TEXTS[early];
   if (things.length === 1) {
+    if (whole) return { tone, text: `${all} ${done}. ${FILES_TEXTS.ifMissing}` };
     if (early === "unread" && does === "download") return { tone, text: `${all} wasn't ${not}. ${FILES_TEXTS.unread}` };
     if (early === "unread") return { tone, text: `The box didn't answer. Look in the list whether ${all} was ${not}.` };
     const because = why ?? (stayed.length === 0 ? null : REFUSAL_TEXTS[stayed[0]!.why]);
@@ -410,13 +419,13 @@ export function eachText(
   }
   const got = did - stayed.length;
   const sentences = [
-    `${early === "cancelled" ? "Stopped: " : ""}${got} of ${all} ${handed ? "handed to your browser" : not}.`,
+    `${early === "cancelled" ? "Stopped: " : ""}${got} of ${all} ${handed ? done : not}.`,
     ...stayedTexts(stayed),
     ...(why === null ? [] : [why]),
     ...(early !== "unread"
       ? []
       : [`Then the box didn't answer${handed ? "." : `, so more may be ${not}. Look in the list.`}`]),
-    ...(handed && got > 1 ? [FILES_TEXTS.browserAsks] : []),
+    ...(handed && got > 0 ? [FILES_TEXTS.ifMissing] : []),
   ];
   return { tone, text: sentences.join(" ") };
 }

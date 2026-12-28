@@ -503,7 +503,8 @@ its size and date.
   home, and what has the name of something there already stays where it was. *Compress…* packs them into one `.tar.gz`
   in the same folder, a way to download a whole folder. *Delete…* asks once and names all that goes. A line says how many were done, what stayed and why.
   *Download* takes marked files, one after the other, and works while only files are marked; what else is marked goes with
-  *Compress…*. Your browser may ask once whether the page may download several files.
+  *Compress…*. Your browser may ask whether the page may download several
+  files ([Limits](limits.md#files-of-a-box)).
 - **Upload.** Files with the names of files already there are replaced only after a dialog that names them. A file shows
   under its name only once all of it is there. A file that can't be uploaded holds up none of the others. One upload, download,
   move or deletion runs at a time. A row says how far it is, with *Cancel*: that of the file or folder it was started from, or one

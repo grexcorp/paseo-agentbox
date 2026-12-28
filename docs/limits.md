@@ -277,8 +277,10 @@ What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
 - **Files over 100 MB** go neither up nor down. A file goes in parts of 1 MB, each its own call, so a large one takes a while.
 - **Whole folders** can't be downloaded or uploaded as they are. For a download select the folder and press *Compress…*, then download
   the archive.
-- **Several downloads:** a browser may ask before the second file, or hold back all but the first where you blocked that for
-  Paseo's page. It tells the page nothing of it, so the screen says only how many files it handed over.
+- **Several downloads:** a browser may ask before it takes the second file from Paseo's page. Until you allow it, while it
+  still asks or because you blocked it, no later one arrives, nor does one from a file's own row. It tells the page nothing of
+  it, so the screen says only what it handed over for saving, and after a download from a file's own row nothing at all. If a
+  file is missing, allow several downloads for Paseo's page in the browser and press *Download* again.
 - **Much to compress:** an archive has to be done within about 12 seconds, else nothing of it is kept. Pack larger folders in a
   terminal of the box (`tar czf shop.tar.gz shop`). A file that changes meanwhile is packed as it was read.
 - **Moving** goes only within one of the box's folders: from the project to the home, download and upload, or use a terminal.
