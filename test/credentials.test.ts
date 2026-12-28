@@ -441,6 +441,40 @@ test("B278: a Store beside own files on a mount that is gone ends, revokes the s
     });
 });
 
+test("B278: a stored pair beside own files on a mount that never answers is not taken back nor called unused, and starts go on", async () => {
+  const time = manualClock({ wall: Date.now() });
+  const { h, stop, open } = start({}, { time: time.clock });
+  const own = join(h.dir, "mount");
+  mkdirSync(own);
+  for (const name of ["client-id", "client-secret"]) copyFileSync(join(h.dir, name), join(own, name));
+  h.setSettings({ clientIdFile: join(own, "client-id"), clientSecretFile: join(own, "client-secret") });
+  assert.ok((await open())?.AGENT_VAULT_PROXY);
+  const { storedAt, clientIdFile, clientSecretFile } = await h.rpc("agentbox.credentials.save", {
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+    infisicalUrl: mock.url,
+    besideOwnFiles: true,
+  });
+  const never = () => new Promise<never>(() => undefined);
+  await withDeadMount(own, never, async () => {
+    /** What `call` answers once its look at the files has run out of time. */
+    const outOfTime = async <Answer>(call: () => Promise<Answer>): Promise<Answer> => {
+      const mark = time.mark();
+      const answer = call();
+      await until(() => time.setSince(mark).includes(CREDENTIALS_LOOK_MS), "the look at the files has a time limit");
+      time.advance(CREDENTIALS_LOOK_MS);
+      return answer;
+    };
+    assert.equal((await outOfTime(() => h.rpc("agentbox.credentials", {}))).unused, false);
+    const taken = await outOfTime(() => h.rpc("agentbox.credentials.delete-unused", { storedAt }));
+    assert.deepEqual(taken, { removed: false });
+    assert.ok(existsSync(clientIdFile) && existsSync(clientSecretFile), "the pair stays");
+    h.setSettings({ clientIdFile, clientSecretFile });
+    assert.ok((await open())?.AGENT_VAULT_PROXY, "a start uses the stored pair");
+  });
+  await stopOnManualClock(stop, time.advance);
+});
+
 test("B278: a Store beside a pair the settings name by hard links, which keep it, revokes nothing", async () => {
   const { h, stop, open, save } = await storedAndNamed((h, file) => {
     const hard = join(h.dir, `hard-${basename(file)}`);

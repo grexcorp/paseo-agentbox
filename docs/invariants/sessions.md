@@ -359,7 +359,8 @@ reads it is, and applies nothing. The stop ends the retries.
   sessions, or says which it could not, as over one named directly", "B278: a Store over a pair the settings name
   through a link revokes its sessions also while the stored files are missing or links themselves, as over one named
   directly", "B278: a Store beside own files on a mount that is gone ends, revokes the sessions as it can't know whether
-  they change, and starts go on with the stored pair", "B278: a Store beside a pair the settings name by hard links, which
+  they change, and starts go on with the stored pair", "B278: a stored pair
+  beside own files on a mount that never answers is not taken back nor called unused, and starts go on", "B278: a Store beside a pair the settings name by hard links, which
   keep it, revokes nothing"
 
 ### S9

@@ -1217,8 +1217,17 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       clientSecretFile: credentials.clientSecretFile,
       inUse: s ? credentials.inUse(s) : false,
       setByHand: s ? credentials.setByHand(s) : false,
-      unused: s ? await credentials.unused(s) : false,
+      unused: s ? await unusedBy(s) : false,
     };
+  }
+
+  /**
+   * Whether the stored pair is one none of these settings lead to. Where that can't be known in `CREDENTIALS_LOOK_MS`
+   * they may lead to it, so it is not called unused.
+   */
+  async function unusedBy(...all: Settings[]): Promise<boolean> {
+    const looks = Promise.all(all.map((s) => credentials.unused(s)));
+    return (await stop.within(CREDENTIALS_LOOK_MS, looks, { resolve: [false] })).every(Boolean);
   }
 
   /**
@@ -1318,9 +1327,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       const state = await settingsHandle.read();
       const unused =
         state.status === "ready" &&
-        (await credentials.unused(state.values as Settings)) &&
         // The connection of settings changed just now revokes its sessions with the files they named.
-        (!connection || (await credentials.unused(connection.settings))) &&
+        (await unusedBy(state.values as Settings, ...(connection ? [connection.settings] : []))) &&
         (await credentials.storedAt()) === storedAt;
       if (!unused) return { removed: false };
       const removed = await credentials.remove();
