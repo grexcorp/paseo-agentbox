@@ -141,6 +141,22 @@ test("Q19: each question without room, or without an answer, holds the start up 
   }
 });
 
+test("Q19: an emptied queue no longer tells what Paseo said of its projects before, and a look at it asks anew", async () => {
+  const on = stage();
+  await on.quiet();
+  on.host.projects.clear();
+  await on.add("a");
+  await on.passes(BEAT_MS);
+  assert.deepEqual((await on.status()).cause, { why: "project" });
+  await on.press({ do: "remove", number: 1 });
+  on.host.projects.set(ORDER.projectId, { projectId: ORDER.projectId, name: "Alpha", rootPath: ORDER.folder });
+  await on.passes(BEAT_MS);
+  const { state, cause } = await on.status();
+  assert.deepEqual([state, cause, on.process.pending()], ["running", null, 0]);
+  const looked = (await on.run((planner) => planner.look()))!;
+  assert.deepEqual([looked.cause, looked.project?.name], [null, "Alpha"]);
+});
+
 test("Q19: what changes while the slow questions are asked holds the start: the settings, a pause, the host's memory", async () => {
   for (const what of ["off", "model", "pause", "memory"] as const) {
     const on = stage();

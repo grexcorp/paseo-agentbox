@@ -98,7 +98,8 @@ waiting alone can change that: an account whose gateway leaves out the numbers o
 - "Q19: an entry starts a moment after it was added, the next one once the one before is closed and two minutes have
   passed", "Q19: off, outside box mode or without a client of its own it reads nothing, asks nobody and has no timer",
   "Q19: turned off or emptied it goes quiet, and on again it goes on", "Q19: each question without room, or without an
-  answer, holds the start up and says so, and the next look goes on", "Q19: what changes while the slow questions are
+  answer, holds the start up and says so, and the next look goes on", "Q19: an emptied queue no longer
+  tells what Paseo said of its projects before, and a look at it asks anew", "Q19: what changes while the slow questions are
   asked holds the start: the settings, a pause, the host's memory", "Q19: settings changed while the start is being
   written take it back before Paseo is asked", "Q19: Try Again is held by a pause and by missing room, asked anew, and not
   by the rest after a start", "Q19: Try Again that can't be made says what is missing or not known, and never that the queue

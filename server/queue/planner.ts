@@ -413,6 +413,8 @@ export class QueuePlanner {
   /** Nothing is to be looked at until something happens, and nothing stands still. */
   #quiet(): void {
     this.#stood = null;
+    // Nobody asks for them any more, so what Paseo said last may be long over.
+    this.#projects = null;
     this.#noBeat();
   }
 
