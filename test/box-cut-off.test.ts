@@ -805,6 +805,40 @@ for (const s of TAKES_OVER)
     assert.deepEqual(failures, []);
   });
 
+for (const s of TAKES_OVER)
+  test(`B166 box mode: ${s.name}, cut off after any of its steps, and then several starts at once, lead each history link to the home of the box and never log that one stays`, async () => {
+    const w = world();
+    const failures: string[] = [];
+    let old = 0;
+    for (const cut of await cutsOf(w, s)) {
+      putBack(w.root, cut.host);
+      const p = w.start(true);
+      const links = () => historyNames(w).map((name) => fs.readlinkSync(historyOf(w, name)));
+      await p.begin();
+      await p.quiet();
+      if (links().some((link) => link.startsWith(w.boxHome(false)))) old++;
+      try {
+        const entered = await Promise.all([1, 2, 3, 4].map(() => p.enters(OWN)));
+        assert.deepEqual(entered, [true, true, true, true], "a start is refused");
+        const home = theBox(w, "running");
+        assert.deepEqual(
+          links(),
+          historyNames(w).map((name) => join(home, ".claude", "projects", name)),
+        );
+        assert.deepEqual(
+          p.logs.filter((line) => line.includes("its history links to its old home stay")),
+          [],
+        );
+      } catch (error) {
+        failures.push(`cut after ${cut.after}: ${(error as Error).message}`);
+      }
+      p.end();
+      await p.boxes.settled();
+    }
+    assert.ok(old > 0, "a cut leaves a link to the old home");
+    assert.deepEqual(failures, []);
+  });
+
 for (const boxMode of [false, true])
   test(`B29${boxMode ? " box mode" : ""}: Create Box of a box that ran puts no Git identity into a home its user emptied`, async () => {
     const w = world();

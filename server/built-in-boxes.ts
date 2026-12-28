@@ -481,6 +481,8 @@ export class BuiltInBoxes {
   private readonly swapping = new Set<string>();
   /** The `settle` under way of each box, joined by whoever comes next. */
   private readonly settling = new Map<string, Promise<Left | BoxOutcome | null>>();
+  /** The `renewHistoryLinks` under way of each box, joined by whoever comes next. */
+  private readonly renewingLinks = new Map<string, Promise<void>>();
   /** The boxes whose removed homes the plugin's start removes the rest of (`clearRemoved`). */
   private readonly clearing = new Map<string, Promise<void>>();
 
@@ -785,18 +787,25 @@ export class BuiltInBoxes {
 
   /**
    * In box mode, points every history link into the box `name`'s old home (`OLD_HOME`), the project folder's and those of
-   * worktrees, to the same place in its home now, which has the chats. Outside box mode nothing. Never throws.
+   * worktrees, to the same place in its home now, which has the chats. One at a time for a box, as starts come at once: a
+   * call while one runs joins it. Outside box mode nothing. Never throws.
    */
-  private async renewHistoryLinks(name: string): Promise<void> {
-    if (!this.boxMode) return;
+  private renewHistoryLinks(name: string): Promise<void> {
+    if (!this.boxMode) return Promise.resolve();
+    const underWay = this.renewingLinks.get(name);
+    if (underWay !== undefined) return underWay;
     const { data, log } = this.options;
-    try {
-      for (const link of await this.historyLinksInto(this.oldHomePath(name))) {
-        await data.relink(link.target, join(this.homePath(name), link.below), link.path);
+    const run = (async () => {
+      try {
+        for (const link of await this.historyLinksInto(this.oldHomePath(name))) {
+          await data.relink(link.target, join(this.homePath(name), link.below), link.path);
+        }
+      } catch (error) {
+        log(logLine`box ${outside(name)}: its history links to its old home stay (${outside(errorCode(error))})`);
       }
-    } catch (error) {
-      log(logLine`box ${outside(name)}: its history links to its old home stay (${outside(errorCode(error))})`);
-    }
+    })().finally(() => this.renewingLinks.delete(name));
+    this.renewingLinks.set(name, run);
+    return run;
   }
 
   /**

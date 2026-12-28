@@ -808,7 +808,7 @@ as B30 says; the plugin's stop waits at most half a second for that clean-up, an
 with the next try. After a copy of the neutral box's home that failed no upkeep tick tries again, only a start without a project, *Set Up Again* or a
 new start of the plugin. The old home stays; a log line names the box taken over.
 Then every history link of the daemon user into the old home points to the same place in the new one, each renamed over
-the old in one step; after a cut before that the next start in the project does it. *Delete Box* with data
+the old in one step; after a cut before that the next start in the project does it, several at once together. *Delete Box* with data
 removes the old home, first of all renamed to `home-removed` in one step, before the box's own home goes, so one cut off
 leaves nothing to take over, and the links into it too. A *Create Box* that wrote a new record and could not make the
 home removes that record, so the next one takes no old home of an unknown project for this project's.
@@ -993,8 +993,10 @@ there, as above); *Set Up Again* runs it from the own image its build made.
 - "B29 box mode: Delete Box with data removes the home itself, never through a link, and runs no unshare"
   (`test/built-in-boxes.test.ts`)
 - "B166 box mode: Set Up Again that takes over the home from outside box mode, cut off after any of its steps, leaves no
-  moment without a history link, and the next start leads each to the home of the box" (also *Create Box*)
-  (`test/box-cut-off.test.ts`)
+  moment without a history link, and the next start leads each to the home of the box" (also *Create Box*),
+  "B166 box mode: Set Up Again that takes over the home from outside box mode, cut off after any of its steps, and then
+  several starts at once, lead each history link to the home of the box and never log that one stays" (also *Create
+  Box*) (`test/box-cut-off.test.ts`)
 - "B166 box mode: Set Up Again of a box made outside box mode takes a copy of its old home over once the box has
   stopped, with its port, project and history links, and a second one copies nothing", "B166 box mode: Create Box
   after Delete Box without data takes a copy of the old home over, and after Delete Box with data begins empty", "B166

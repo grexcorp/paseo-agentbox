@@ -216,7 +216,7 @@ export class DataFolder {
 
   /**
    * Makes the link `path` to `from` one to `to`, in one step: written beside it, then renamed over it, so no moment is
-   * without a link. Anything else at `path` stays.
+   * without a link. Anything else at `path` stays. One call at a time for a `path`: two would share the name beside it.
    */
   relink(from: string, to: string, path: string): Promise<void> {
     return this.landing.land(async () => {
