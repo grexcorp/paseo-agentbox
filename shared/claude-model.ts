@@ -599,6 +599,8 @@ export function stands(
   if (order.own) return then.length === order.names!.length && then.every((name, i) => name === order.names![i]);
   // A project's account goes with the account taken off the list; else the project went back to the one for all, or left it.
   if (move.fixed !== order.fixed && (move.order[0] === undefined || listed.has(move.order[0]))) return false;
+  // Nothing but that account was known of the order then: the one for all that follows it now is no choice made since.
+  if (move.fixed && !order.fixed && move.order.length === 1) return true;
   return (then[0] ?? null) === order.first;
 }
 

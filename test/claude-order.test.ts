@@ -12,6 +12,7 @@ import {
   resumeAccount,
   stateFor,
   SWITCH_COOLDOWN_MS,
+  type MadeUnder,
   type ModelChecks,
   type Move,
   type Place,
@@ -312,6 +313,27 @@ test("C11: a project's move outlives an account taken off the list, also the fir
   const same = settings("abc", { projectAccounts: { p: "a" } });
   assert.equal(moved(same, "b")(same), "b");
   assert.equal(moved(same, "b")(setProjectAccount(same, "p", null).values), "a");
+});
+
+test("C11: with no order set, a project's move outlives its own account taken off the list, and ends with a choice made since", () => {
+  const s = settings("xab", { projectAccounts: { p: "a" } });
+  const place: Place = { account: "b", from: "a", at: NOW, order: ["a"], own: false, fixed: true };
+  const home = (...changes: ClaudeSettings[]) => {
+    let kept: Place | null = place;
+    for (const s of changes) {
+      const under: MadeUnder | null = kept && carriedOver(kept, accountOrder(s, "p"), s.accounts);
+      kept = kept && under && { ...kept, ...under };
+    }
+    const last = changes.at(-1)!;
+    return homeAccount(standing(last, "p", { place: kept }), last.accounts);
+  };
+  const without = removeAccount(s, "a");
+  assert.equal(home(s), "b");
+  assert.equal(home(without), "b");
+  assert.equal(home(without, useAccount(addAccount(without, "c").values, "c")), "c", "another account for all");
+  assert.equal(home(setProjectAccount(without, "p", "x").values), "x", "another account of its own");
+  assert.equal(home(setProjectAccount(s, "p", null).values), "x", "back to the account for all, a still listed");
+  assert.equal(home(removeAccount(s, "b")), "a", "the account it is on taken off the list");
 });
 
 test("an order goes with the last account beside the active one, so accounts added later are used", () => {
