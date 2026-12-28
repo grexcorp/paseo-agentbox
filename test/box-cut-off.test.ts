@@ -16,6 +16,7 @@ import { creationMark, JOB_FILE } from "../server/box-lock";
 import { Boxes, boxStateFolder } from "../server/boxes";
 import { RIGHTS_FILE, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
 import { SWAP_FILE } from "../server/box-swap";
+import { UPDATES_FILE } from "../server/box-updates";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { holderOf, holds } from "../server/lock-reader.mjs";
@@ -633,6 +634,14 @@ const ENDS: Record<string, (s: Scenario, p: Plugin, cut: Cut) => Promise<(() => 
   },
 };
 
+/** Whether an *Update All* is under way by the queue's file. */
+function updating(w: World): boolean {
+  const file = join(w.root, "data", UPDATES_FILE);
+  if (!fs.existsSync(file)) return false;
+  const { run } = JSON.parse(fs.readFileSync(file, "utf8")) as { run: { phase: string } | null };
+  return run !== null && run.phase !== "done";
+}
+
 const DELETES = "Delete Box with its data";
 /** What is tried on the host after a cut, each on the host as the cut left it, with the plugin just started. */
 const NEXT: Record<string, (w: World, s: Scenario, p: Plugin, cut: Cut) => Promise<void>> = {
@@ -647,8 +656,13 @@ const NEXT: Record<string, (w: World, s: Scenario, p: Plugin, cut: Cut) => Promi
   // As Paseo starts its agents again right after its own start.
   "a start that comes before the plugin has ended what was cut off": async (w, s, p) => {
     if ((await p.boxes.answer()).homesWithoutRecord.length > 0) return;
+    const asked = updating(w);
     assert.ok(await p.enters(OWN, p.begin), "the start is refused");
     homeAfter(s, theBox(w, "running"));
+    if (!asked) return;
+    const { boxes, updates } = await p.boxes.answer();
+    const ended = [boxes[0]?.imageCurrent, updates?.run?.phase, updates?.run?.updated, updates?.failures];
+    assert.deepEqual(ended, [true, "done", 1, []], "the update goes on after the start");
   },
   // Podman does not end with the daemon: what it had begun it ends all the same.
   "Podman's call under way goes on, then a start in the box": async (w, s, p, { under }) => {

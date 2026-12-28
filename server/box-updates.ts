@@ -438,7 +438,8 @@ export class BoxUpdates {
     const mine = action === "update" ? (this.active.get(name) ?? null) : null;
     if (action === "update") this.active.delete(name);
     if (outcome.kind !== "inUse") this.usedOnce.delete(name);
-    if (outcome.kind === "done") {
+    // A creation that found the box there made nothing: what waits for the box, and why its last update failed, stay.
+    if (outcome.kind === "done" && outcome.found !== true) {
       this.wantCa.delete(name);
       if (action === "rm" || action === "new") this.forget(name);
       else if (action === "update") this.updated(name, mine);

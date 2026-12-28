@@ -1128,7 +1128,7 @@ the note of a run (B33) ends as done: only what ended an earlier cut was cut off
   call of Podman and each change of a file it really makes, so a new step is covered by itself; on what each cut leaves
   the plugin starts anew, and a start, one that comes before the plugin has ended the swap, one after Podman's call under
   way went on without it, the same action again, *Set Up Again*, *Delete Box* with data and the other project of the name
-  each get a host of their own (`test/box-cut-off.test.ts`)
+  each get a host of their own; an *Update All* under way goes on after the start that comes first, to its end (`test/box-cut-off.test.ts`)
 - "B30 B33 B40 box mode: Set Up Again of a box that runs, cut off after any of its steps, and what ends that cut off
   once more, leaves a box that comes back with one try" (also outside box mode, and for a stopped box and *Update All*):
   the start that ends a cut, and the *Create Box* after a late `rename`, are cut after each of their steps too
@@ -1597,7 +1597,8 @@ takes the image that is there, also one that waits for days. The queue starts ea
   one: a value this version doesn't know, as another version may write it, costs at most its entry, with a log line. A
   failure then stays with `could not start`, a run in a phase it doesn't know builds anew, a box of the run stays as it is.
 - **After a restart** a run cut off in its build builds anew, and one cut off in its swaps goes on with the boxes that
-  are left, also when the file could only be read later. A job the plugin's stop ended is no failure. The queue goes on
+  are left, also when the file could only be read later or an agent started first: that start's *Create Box* only finds the
+  box there or has it back (`BoxOutcome`'s `found`), and the queue forgets nothing for it. A job the plugin's stop ended is no failure. The queue goes on
   only once the settings were read and applied, so a new box gets the CA launches get. Until then nothing is built
   either: an *Update All* asked for meanwhile is kept, its boxes wait for the settings (`settings`), and it begins by itself.
 - **The proxy's CA** is never taken from a box by an update. While launches are to get one and none can be had (the proxy

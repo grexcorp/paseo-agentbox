@@ -338,10 +338,11 @@ type HistoryMissing = "too long" | "taken" | "another box's";
 /**
  * How a box action ended (`server/box-actions.ts`): done, refused because a session holds the box (`inUse`), refused
  * otherwise (the step of Podman that ended with another exit code, and that code and why for the log), or failed with a
- * fixed kind and a reason for the log (`build`: its image build failed, whatever the kind).
+ * fixed kind and a reason for the log (`build`: its image build failed, whatever the kind). `found`: a creation that made
+ * nothing, as the box was there already or came back with the end of what was cut off.
  */
 export type BoxOutcome =
-  | { kind: "done" }
+  | { kind: "done"; found?: true }
   | { kind: "inUse" }
   | { kind: "refused"; step: PodmanStep; why: LogText }
   | { kind: "failed"; failure: RunFailure; reason: LogText; build?: true; port?: number; stays?: true };
@@ -359,6 +360,8 @@ const refused = (step: PodmanStep, run: PodmanExit): BoxOutcome => ({
   why: whyRefused(step, run),
 });
 const done = (): BoxOutcome => ({ kind: "done" });
+/** A creation that finds its box there, as its outcome. */
+const boxFound = (): BoxOutcome => ({ kind: "done", found: true });
 /** A run that gave no exit code, as an action's outcome. */
 export const failedRun = (run: RunResult & { ok: false }): Failed => ({
   kind: "failed",
@@ -999,7 +1002,7 @@ export class BuiltInBoxes {
     // What vouches for the box, its note, goes last: a creation cut off here leaves a box to start, or the note.
     if (settled === "there") await this.boxRan(name);
     if (settled === "there" || settled === "gone") await data.remove(this.swapPath(name)).catch(() => undefined);
-    if (settled === "there" || settled === "withOld") return done();
+    if (settled === "there" || settled === "withOld") return boxFound();
     if (settled !== null && settled !== "gone") return settled;
     const there = own.record === null || neverMade(own.record) ? null : await this.thereAlready(own.record, name, left);
     if (there !== null) return there;
@@ -1045,12 +1048,12 @@ export class BuiltInBoxes {
     if (now.box === null) {
       const own = now.aside === null ? false : await this.ownAside(name, null, left);
       if (typeof own !== "boolean") return own;
-      return own ? ((await this.step("bringBack", podmanRenameArgv(name, "back"), left)) ?? done()) : null;
+      return own ? ((await this.step("bringBack", podmanRenameArgv(name, "back"), left)) ?? boxFound()) : null;
     }
     if (await exists(this.runPath(name))) return null;
     const own = await this.isOwn("box", record, name, left);
     if (typeof own !== "boolean") return own;
-    return own ? done() : null;
+    return own ? boxFound() : null;
   }
 
   /**

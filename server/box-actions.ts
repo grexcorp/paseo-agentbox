@@ -337,7 +337,7 @@ export class BoxActions {
   ): Promise<BoxOutcome | null> {
     if ((await creationMark(this.options.stateFolder(name))) !== "none") return null;
     const end = await this.options.builtIn.alreadyThere(name, project, projects, this.options.source);
-    return forStart && end?.failure === "nameTaken" ? { kind: "done" } : end;
+    return forStart && end?.failure === "nameTaken" ? { kind: "done", found: true } : end;
   }
 
   /** How many jobs have ended so far: what `list` takes as the moment a box list was read. */

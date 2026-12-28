@@ -49,7 +49,8 @@ The other places take a container by its name or its id alone, and this holds th
 - The container at a box's snapshots is the plugin's own for their volume, both named after the box, and holds nothing.
 
 What waits for an update, and a box's failed update, lie by the box's name too (`server/box-updates.ts`): the job that
-deletes or makes a box takes them away in the step that ends it, before the next job can start; and an update makes
+deletes or makes a box takes them away in the step that ends it, before the next job can start (one that only finds the
+box there made none and takes nothing away); and an update makes
 no container where there is none, so what was kept too long never brings a deleted box back.
 
 **Covered by:**
