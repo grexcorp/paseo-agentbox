@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  appendFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -16,8 +17,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
-import { BOXES_FOLDER, DATA_FOLDER, RECORD_FILE } from "../shared/box-record";
+import { dirname, join, relative } from "node:path";
+import { BOXES_FOLDER, CREATING_FILE, DATA_FOLDER, RECORD_FILE } from "../shared/box-record";
 import { changing, contents, cuts, host, keptCopies, pathsIn, setupToCut } from "./box-mode-cut";
 import { PATCHED_FILES } from "./box-mode-install";
 import {
@@ -243,6 +244,48 @@ test("setup B264: on killed at a step leaves what was kept of that moment", () =
     cut.at(null);
     assert.deepEqual(filesOf(m, m.user), filesOf(m, wanted.folder), wanted.call);
   }
+});
+
+test("setup B271: a box the old daemon made after on was cut off stays with its home when off runs, which removes only a box whose home lies in the box homes' folder, and names one whose home went aside with PASEO_HOME", () => {
+  const { m, cut, left } = shared();
+  const state = join(libDir(m), "state");
+  const seen = new Set<string>();
+  const met = { kept: 0, aside: 0 };
+  for (const cutOff of left) {
+    const at = `${cutOff.point}: ${cutOff.call}`;
+    // From the list of the boxes on: before it `off` looks at none.
+    if (!existsSync(join(cutOff.folder, relative(m.user, state), "boxes"))) continue;
+    const same = JSON.stringify([filesOf(m, cutOff.folder), cutOff.boxes]);
+    if (seen.has(same)) continue;
+    seen.add(same);
+    cut.restore(cutOff);
+    record(m.paseoHome, "mine", join(m.projects, "mine"));
+    const home = join(m.paseoHome, DATA_FOLDER, BOXES_FOLDER, "mine", "home");
+    mkdirSync(home);
+    writeFileSync(join(home, "chat"), "a chat since\n");
+    const [mine, boxModes] = ["c".repeat(64), "d".repeat(64)];
+    appendFileSync(
+      boxesFile(m),
+      `${mine} paseo-agentbox-mine ${home}\n${boxModes} paseo-agentbox-other ${m.boxHomes}/other\n`,
+    );
+    const copied = existsSync(join(state, "home"));
+    const off = setup(m, ["off"]);
+    assert.equal(off.status, 0, `${at}: ${off.stderr}`);
+    const there = readFileSync(boxesFile(m), "utf8");
+    assert.ok(there.includes(mine), `${at}: the box made since stays`);
+    assert.ok(there.includes(OLD_BOX), `${at}: the box from before stays`);
+    assert.ok(!there.includes(boxModes), `${at}: the box of box mode goes`);
+    // PASEO_HOME comes back as `on` copied it: what was written there since lies in the folder aside.
+    const names = off.stdout.includes("these boxes stay, but their homes went aside with PASEO_HOME: mine. ");
+    assert.equal(names, copied, `${at}: ${off.stdout}`);
+    if (copied) met.aside++;
+    else {
+      met.kept++;
+      assert.equal(readFileSync(join(home, "chat"), "utf8"), "a chat since\n", at);
+      assert.ok(!existsSync(join(dirname(home), CREATING_FILE)), `${at}: not marked missing`);
+    }
+  }
+  for (const [way, times] of Object.entries(met)) assert.ok(times > 0, way);
 });
 
 test("setup B271: the files on tells one mount from two by are gone after the next on, also those of one cut off, and nothing else goes with them", () => {

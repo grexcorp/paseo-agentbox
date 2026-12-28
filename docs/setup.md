@@ -1366,6 +1366,9 @@ it `off` refuses with both sizes, before it changes anything, and box mode runs 
 `PASEO_HOME` lies in is not there, `off` refuses. Cut off after `PASEO_HOME` was back, the next `off` keeps the copy it came
 from in `~/.local/lib/paseo-box/kept` and names it: delete it once you see that `PASEO_HOME` is complete.
 
+A box you made with the old daemon after `on` was cut off stays when you run `off`; where its home went aside with
+`PASEO_HOME`, `off` names the box and what to do.
+
 Before you run `off`, connect the disk `PASEO_HOME` lies on, and do not start the old daemon by hand between a cut off
 `off` and the next one. `off` does not notice a missing disk whose empty mount point is the folder `PASEO_HOME` lies in:
 it puts the copy there, and once the disk is connected again, that copy is hidden and the disk holds `PASEO_HOME` as box

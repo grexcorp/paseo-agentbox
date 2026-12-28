@@ -256,14 +256,33 @@ STAT
     [ -z "$1" ] || podman rm --force -- $1 >/dev/null
   }
 
-  # Removes every box that was not there when `on` listed them ($listed): box mode made it. By the id, not the name: a box
-  # deleted and made anew in box mode is a box of box mode.
+  # Removes every box box mode made, by what its container shows: the folder it mounts as its home (BOX_HOME in
+  # server/podman-boxes.ts) lies in the box homes' folder. Not by $listed: the old daemon, started by hand after an `on`
+  # cut off, makes boxes too, with their homes in PASEO_HOME. One of those whose home went aside with it is named.
   remove_new_boxes() {
+    box_homes=$(awk 'last == "--box-homes" { found = $0 } { last = $0 } END { print found }' "$state/args") &&
+      [ -n "$box_homes" ] || return 1
     there=$(all_boxes) || return 1
-    made=$(printf '%s\n' "$there" | awk -v listed="$listed" '
-      BEGIN { while ((got = (getline line < listed)) > 0) { split(line, part, " "); old[part[1]] = 1 } if (got < 0) exit 1 }
-      NF && !($1 in old) { print $1 }') || return 1
-    remove_boxes "$made"
+    made=
+    lost=
+    untold=0
+    while read -r id name; do
+      [ -n "$id" ] || continue
+      box_home=$(podman container inspect \
+        --format '{{range .Mounts}}{{if eq .Destination "/home/node"}}{{.Source}}{{end}}{{end}}' "$id" </dev/null) || {
+        untold=1
+        continue
+      }
+      case "$box_home" in
+        "$box_homes"/*) made="$made $id" ;;
+        "$home"/*) [ -d "$box_home" ] || lost="$lost ${name#paseo-agentbox-}" ;;
+      esac
+    done <<BOXES
+$there
+BOXES
+    [ -z "$lost" ] ||
+      tell "Box mode setup: these boxes stay, but their homes went aside with PASEO_HOME:$lost. Delete each on the Boxes tab without its chats, then choose Create Box."
+    remove_boxes "${made# }" && [ "$untold" = 0 ]
   }
 
   # Without that list (box mode set up by an older version, or its `off` ran): removes every box recorded only in a
@@ -1200,7 +1219,7 @@ $2
 
   step="list the boxes there are"
   all_boxes >"$listed.new"
-  # On the disk before it has its name: to `off` an empty list says that box mode made every box there is.
+  # On the disk before it has its name: an empty list would have every box PASEO_HOME records marked missing.
   sync -f "$state"
   mv -- "$listed.new" "$listed"
 

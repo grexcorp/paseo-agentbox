@@ -3,6 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { BOX_HOME } from "../server/podman-boxes";
 import { PATCHED_FILES, paseoInstall } from "./box-mode-install";
 import { installDir } from "./install-dir";
 
@@ -52,13 +53,20 @@ printf 'podman %s\\n' "$*" >> '${log}'
 case "$1" in
   ps)
     [ ! -e '${join(dir, "ps-fails")}' ] || exit 125
-    case " $* " in *' -a '*) cat '${join(dir, "boxes-there")}' 2>/dev/null; exit 0 ;; esac
+    case " $* " in *' -a '*) cut -d' ' -f1,2 '${join(dir, "boxes-there")}' 2>/dev/null; exit 0 ;; esac
     [ ! -e '${join(dir, "boxes-running")}' ] || cat '${join(dir, "boxes-running")}'; exit 0 ;;
   rm)
     [ ! -e '${join(dir, "rm-fails")}' ] || exit 125
     shift 3
     for id; do sed -i "/^$id /d" '${join(dir, "boxes-there")}'; done
     exit 0 ;;
+  # The home on the host the container of the last argument mounts, the third word of its line: empty without one.
+  container)
+    [ ! -e '${join(dir, "inspect-fails")}' ] || exit 125
+    case "$2 $*" in inspect*'"${BOX_HOME}"'*) ;; *) exit 99 ;; esac
+    for id; do :; done
+    grep -q "^$id " '${join(dir, "boxes-there")}' || exit 125
+    sed -n "s/^$id [^ ]* *//p" '${join(dir, "boxes-there")}'; exit 0 ;;
   stop) [ ! -e '${join(dir, "stop-fails")}' ]; exit ;;
   unshare) shift ;;
   *) exit 99 ;;

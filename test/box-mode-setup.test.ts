@@ -1476,13 +1476,16 @@ test("setup: off says the folder aside holds clear-text copies of the credential
 // ------------------------------------------------------------------------------------------ B168: the boxes of box mode ---
 
 const idOf = (n: number) => n.toString(16).padStart(64, "0");
-/** The containers there are, as `box name: number of its id`. */
-function boxesThere(m: Machine, boxes: Record<string, number>): void {
-  const lines = Object.entries(boxes).map(([name, n]) => `${idOf(n)} paseo-agentbox-${name}\n`);
+/** The line of the container `n` of the box `name`, whose home lies in the box homes' folder when box mode made it. */
+const boxLine = (m: Machine, name: string, n: number, inBoxMode: boolean) =>
+  `${idOf(n)} paseo-agentbox-${name} ${inBoxMode ? join(m.boxHomes, name) : join(boxFolder(m.paseoHome, name), "home")}\n`;
+/** The containers there are, as `box name: number of its id`; those `inBoxMode` names were made in box mode. */
+function boxesThere(m: Machine, boxes: Record<string, number>, inBoxMode: readonly string[] = []): void {
+  const lines = Object.entries(boxes).map(([name, n]) => boxLine(m, name, n, inBoxMode.includes(name)));
   writeFileSync(join(m.dir, "boxes-there"), lines.join(""));
 }
 const namesThere = (m: Machine) =>
-  [...readFileSync(join(m.dir, "boxes-there"), "utf8").matchAll(/ paseo-agentbox-(\S+)$/gm)].map((match) => match[1]);
+  [...readFileSync(join(m.dir, "boxes-there"), "utf8").matchAll(/ paseo-agentbox-(\S+) /g)].map((match) => match[1]);
 const boxFolder = (home: string, name: string) => join(defaultDataDir({ PASEO_HOME: home }), "boxes", name);
 /** Writes the record of the box `name` of the project folder `project` into the Paseo home `home`. */
 function recordOf(home: string, name: string, project: string | null, port = 47100): void {
@@ -1513,13 +1516,13 @@ function roundWithoutList(m: Machine, change: () => void) {
   return run(m, ["off"]);
 }
 
-test("setup B168: off removes every box made since on, by its id, the neutral one and one made anew too; the boxes from before stay", () => {
+test("setup B168: off removes every box made in box mode, by the home it mounts, the neutral one and one made anew too; the boxes from before stay", () => {
   const m = machine();
   boxesThere(m, { web: 1, api: 2 });
   mkdirSync(join(m.boxHomes, "shop"));
   run(m, onArgs(m));
   // In box mode: web deleted and made anew, shop and none made.
-  boxesThere(m, { web: 3, api: 2, shop: 4, none: 5 });
+  boxesThere(m, { web: 3, api: 2, shop: 4, none: 5 }, ["web", "shop", "none"]);
   run(m, ["off"]);
   assert.deepEqual(namesThere(m), ["api"]);
   assert.ok(existsSync(join(m.boxHomes, "shop")), "the homes stay");
@@ -1533,7 +1536,8 @@ test("setup B168: an on that fails after box mode started removes the boxes made
   boxesThere(m, { web: 1 });
   writeFileSync(join(m.dir, "daemon-fails"), "");
   // The daemon makes the neutral box before setup sees that it does not stay up: here as PASEO_HOME is handed over.
-  writeFileSync(join(m.dir, "on-chown"), `echo '${idOf(9)} paseo-agentbox-none' >> '${join(m.dir, "boxes-there")}'\n`);
+  const none = boxLine(m, "none", 9, true);
+  writeFileSync(join(m.dir, "on-chown"), `printf '%s' '${none}' >> '${join(m.dir, "boxes-there")}'\n`);
   assert.notEqual(setup(m, onArgs(m)).status, 0);
   assert.deepEqual(namesThere(m), ["web"]);
 
@@ -1544,15 +1548,18 @@ test("setup B168: an on that fails after box mode started removes the boxes made
   assert.match(r.stderr, /^Box mode setup: everything is back;/m);
 });
 
-test("setup B168: a box that cannot be removed keeps off from nothing, and off says what to do", () => {
-  const m = machine();
-  boxesThere(m, {});
-  run(m, onArgs(m));
-  boxesThere(m, { none: 5 });
-  writeFileSync(join(m.dir, "rm-fails"), "");
-  const r = run(m, ["off"]);
-  assert.match(r.stderr, /^Box mode setup: could not remove every box made in box mode;/m);
-  assert.equal(m.calls().at(-1), `systemctl --user start ${OLD_UNIT}`);
+test("setup B168: a box that cannot be removed, or of which Podman does not say what it mounts, keeps off from nothing, and off says what to do", () => {
+  for (const fails of ["rm-fails", "inspect-fails"]) {
+    const m = machine();
+    boxesThere(m, {});
+    run(m, onArgs(m));
+    boxesThere(m, { none: 5 }, ["none"]);
+    writeFileSync(join(m.dir, fails), "");
+    const r = run(m, ["off"]);
+    assert.match(r.stderr, /^Box mode setup: could not remove every box made in box mode;/m, fails);
+    assert.deepEqual(namesThere(m), ["none"], fails);
+    assert.equal(m.calls().at(-1), `systemctl --user start ${OLD_UNIT}`);
+  }
 });
 
 test("setup B168: without the list off removes only the boxes recorded in the folder aside alone; one recorded in both, in none or unreadably stays and is named", () => {
@@ -1617,7 +1624,7 @@ test("setup B168: a box from before box mode made anew in it is marked missing a
   run(m, onArgs(m));
   assert.deepEqual([markOf(m, "shop"), markOf(m, "api")], [undefined, undefined]);
   mkdirSync(join(m.boxHomes, "shop"));
-  boxesThere(m, { shop: 3, api: 2 });
+  boxesThere(m, { shop: 3, api: 2 }, ["shop"]);
   run(m, ["off"]);
   assert.deepEqual(namesThere(m), ["api"]);
   assert.deepEqual([markOf(m, "shop"), markOf(m, "api")], [CREATE_MISSING, undefined]);

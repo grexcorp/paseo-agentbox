@@ -91,7 +91,7 @@ test("setup B189: on has what off puts PASEO_HOME back from on the disk before i
     at(`mv -- ${state}/setup.env.new ${state}/setup.env`),
     at(`mv -- ${libDir(m)}/new/server ${libDir(m)}/server`),
   );
-  // The list `off` tells the boxes of box mode by, before it gets its name: an empty one would make every box one of them.
+  // The list of the boxes there are, before it gets its name: an empty one would mark every box missing.
   assert.equal(calls[at(`mv -- ${state}/boxes.new ${state}/boxes`) - 1], `sync -f ${state} was`, calls.join("\n"));
   // The copy, before it gets the name of the whole one, and that name, before anything in PASEO_HOME changes.
   const placed = at(`mv -T -- ${state}/home.new ${state}/home`);
@@ -213,7 +213,7 @@ function withBox(): Machine {
 
 test("setup B189: off has its note that the boxes of box mode are gone on the disk before the old daemon runs, so a box made from then on is never taken for one of them", () => {
   const m = withBox();
-  writeFileSync(join(m.dir, "boxes-there"), `${OLD_BOX} paseo-old\n${NEW_BOX} paseo-new\n`);
+  writeFileSync(join(m.dir, "boxes-there"), `${OLD_BOX} paseo-old\n${NEW_BOX} paseo-new ${m.boxHomes}/new\n`);
   const state = join(libDir(m), "state");
   // Each sync is a call among podman's and systemctl's, and says whether the note is there by then.
   executable(

@@ -1191,9 +1191,11 @@ variables in box mode, also one the plugin refuses, and outside box mode none of
 
 ### BM39
 
-`setup.sh off` leaves no box of box mode, and no box home goes to another project. `on` lists the ids of all built-in
+`setup.sh off` leaves no box of box mode, and no box home goes to another project. `on` lists all built-in
 boxes, also stopped ones, before box mode starts (a list that fails ends `on`); `off`, also the way back of an `on` that
-fails, removes every built-in box whose id is not listed, before the old daemon starts. Without that list (box mode of
+fails and got as far as that list, removes every built-in box whose container mounts a folder in the box homes' folder as
+its home, and no other, before the old daemon starts. So a box the old daemon made after an `on` was cut off stays; where its home went aside with
+`PASEO_HOME` (BM42), `off` names it. Without that list (box mode of
 an older version) `off`, and the next `on` after an older `off`, removes only a box whose record stands in a folder `off`
 moved aside and not in `PASEO_HOME`, or there marked missing (a creation its name refused); every other stays and is
 named. A removal that fails is one sentence. No home is removed. After both, each box `PASEO_HOME` records without a
@@ -1205,10 +1207,10 @@ plugin's own form in `shared/box-record.ts`), and nothing in a box home is read 
 
 **Test:**
 
-- "setup B168: off removes every box made since on, by its id, the neutral one and one made anew too; the boxes from
+- "setup B168: off removes every box made in box mode, by the home it mounts, the neutral one and one made anew too; the boxes from
   before stay", "setup B168: an on that fails after box mode started removes the boxes made meanwhile; one that cannot
-  list the boxes puts everything back", "setup B168: a box that cannot be removed keeps off from nothing, and off says
-  what to do", "setup B168: without the list off removes only the boxes recorded in the folder aside alone; one recorded
+  list the boxes puts everything back", "setup B168: a box that cannot be removed, or of which Podman does not say what
+  it mounts, keeps off from nothing, and off says what to do", "setup B168: without the list off removes only the boxes recorded in the folder aside alone; one recorded
   in both, in none or unreadably stays and is named", "setup B168: on after the off of an older version, which left the
   boxes, removes them, and names each box home as no project's, with the way out", "setup B168: on gives a box home an earlier box mode left to no project: not to the one it was made for, nor to one a
   box outside box mode has, nor by a record in the home; off puts PASEO_HOME back as it was", "setup B168: a box from before box mode made anew in it is marked missing after off and
@@ -1217,6 +1219,9 @@ plugin's own form in `shared/box-record.ts`), and nothing in a box home is read 
   `test/box-mode-setup.test.ts`
 - "box mode setup B168: off and on in turn with a real Podman: off removes box mode's boxes and no other, the neutral box
   starts again on its home and a project's on its old home or an empty one, as Create Box is told, also after the off of an older version" in `test/box-mode/setup.test.ts`
+- "setup B271: a box the old daemon made after on was cut off stays with its home when off runs, which removes only a box
+  whose home lies in the box homes' folder, and names one whose home went aside with PASEO_HOME" in
+  `test/box-mode-on-cut.test.ts`
 
 ### BM40
 
