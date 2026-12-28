@@ -211,15 +211,17 @@ account, its messages), however deep (the sheet's box is changed as the Boxes ta
 it, B51): no daemon code; no request but the box list
 (`useRpc(boxesRpc)` and its query, only in `client/box-list.ts`; Paseo's `ProjectIcon` loads a project's icon through
 Paseo's own cache, which is Paseo's read, not a plugin request), the two reads of a route's state
-(`useRpc(pairNotesRpc)`, `useRpc(listenerStatusRpc)` and their queries, only in `client/sb-route-reads.ts`, called by
-the page once each with the box list's pace), the part's status (`useRpc(jobStatusRpc)` and its query, only
+(`useRpc(pairNotesRpc)`, `useRpc(listenerStatusRpc)` and their queries, only in `client/sb-route-reads.ts`, called
+once each by the page and by the open sheet's messages, with the box list's pace and the same keys), the part's status (`useRpc(jobStatusRpc)` and its query, only
 in `client/sb-job-reads.ts`, with the tabs' key, read by the page and the sheet only through `phaseView`,
 MT6), the Claude accounts' status, for the account a project was moved to at a limit (`useRpc(claudeStatusRpc)` with its
 query, only in `client/claude-status.ts`, with the Claude accounts tab's key), Agent Vault's services (`catalogRpc` with its query, only in `client/service-list.ts`, with the settings tabs'
 key, and once more in `client/read-again.ts`, which asks Infisical itself on *Check Again*) and the sheet's (`listsRpc`,
-read only while the job is here, and, each while the row that shows it is open, `agentSchedulesRpc` and
+read by the page only while the job is here, and by the sheet while one of its two rows of messages is open, also while
+the job is turned off, and, each while the row that shows it is open, `agentSchedulesRpc` and
 `instructionsRpc`, and `deleteAgentScheduleRpc`, with their queries, only in
-`client/connections-sheet-reads.ts`), and the way back to the account a project was moved from at a limit
+`client/connections-sheet-reads.ts`), the project's status with how many of its agents work, for the open sheet's box
+(`statusRpc` and its query, once a minute, only in `client/project-sheet.tsx`), and the way back to the account a project was moved from at a limit
 (`claudeBackRpc`, only in `client/project-account.tsx`); no other RPC hook, query, mutation, `fetch`,
 socket or link; no settings document but this plugin's Agent Vault, Claude account and messages settings.
 Nothing asks for an answer again on its own, but for the services while a read of them goes on (L25): *Check Again* does, for the reads the page shows (`READS`), the sheet for
@@ -245,6 +247,8 @@ The checks are shown to fail on each thing planted in any file of the graph: a r
 document, a reload (of another key, a second one, or one under another name such as `resetQueries` or `.refetch`), a
 link, a write in a helper of another module or under another name, and each write of something else from the sheet
 (another function, another project's route or entry, another `id`, the delete beside the writer).
+The sheet's own file (`client/project-sheet.tsx`) is looked through like every other; only what it imports for the box
+alone is left out.
 
 **Test:**
 

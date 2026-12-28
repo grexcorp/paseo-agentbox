@@ -99,12 +99,14 @@ const REQUESTS: Allowed = {
   // The accounts projects were moved to at a limit.
   "client/claude-status.ts": ["claudeStatusRpc"],
   [ROUTE_READS]: ["pairNotesRpc", "listenerStatusRpc"],
-  // While the job is here Paseo's lists; while a sheet is open the rest.
+  // Paseo's lists: the page while the job is here, the sheet while a row that shows them is open; the rest only the sheet.
   [SHEET_READS]: ["listsRpc", "agentSchedulesRpc", "instructionsRpc", "deleteAgentScheduleRpc"],
   // Check Again asks Infisical itself for the services.
   "client/read-again.ts": ["catalogRpc"],
   // Back to the account a project was moved from at a limit.
   [ACCOUNT]: ["claudeBackRpc"],
+  // The project's status with how many of its agents work, for its box, and nothing else the sheet asks for itself.
+  [SHEET]: ["statusRpc"],
 };
 const QUERIES = Object.keys(REQUESTS).filter((file) => file !== "client/read-again.ts" && file !== ACCOUNT);
 
@@ -112,6 +114,7 @@ const QUERIES = Object.keys(REQUESTS).filter((file) => file !== "client/read-aga
 const DOCUMENTS: Allowed = {
   [STORE]: ["settingsDefinition", "deviceSettings"],
   [PAGE]: ["claudeSettingsDefinition", "messagesDefinition"],
+  [SHEET]: ["claudeSettingsDefinition", "messagesDefinition"],
 };
 
 /** What asks for a query's answer again or changes it, in every file of the graph. */
@@ -142,10 +145,14 @@ const SETTINGS_WRITERS = {
   functions: ["useSettingsUpdater", "updateDocument", "resetDocument", "resetAndSay"],
   methods: ["save", "reset", "reload"],
 };
-/** The functions a settings write may stand in: the plugin's one updater and reset; the page and the sheet's parts have none. */
+/**
+ * The functions a settings write may stand in: the plugin's one updater and reset, and the sheet, whose every use of it
+ * `UPDATERS` names; the page and the sheet's parts have none.
+ */
 const WRITING: Allowed = {
   [STORE]: ["useSettingsUpdater", "useDeviceSetting"],
   [UPDATE]: ["updateDocument", "resetDocument", "resetAndSay"],
+  [SHEET]: ["ProjectSheet"],
 };
 /** Every place the sheet names an updater: one made for each document it writes, handed to the parts that save with it. */
 const UPDATERS = [
@@ -241,8 +248,6 @@ function graphOf(override: ReadonlyMap<string, string>): Map<string, string> {
 function pageProblems(override: ReadonlyMap<string, string> = new Map()): string[] {
   const problems: string[] = [];
   const graph = graphOf(override);
-  const sheet = graph.get(SHEET) ?? "";
-  graph.delete(SHEET);
   const only = (allowed: Allowed, file: string, found: Iterable<string>, what: string) => {
     for (const one of found) if (!allowed[file]?.includes(one)) problems.push(`${file} ${what} ${one}`);
   };
@@ -262,11 +267,9 @@ function pageProblems(override: ReadonlyMap<string, string> = new Map()): string
   for (const { file, write, inside } of writesIn(graph, SETTINGS_WRITERS))
     if (inside === null || !WRITING[file]?.includes(inside))
       problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
-  if (sheet !== "")
-    for (const place of updaterPlaces(sheet))
-      if (!UPDATERS.includes(place)) problems.push(`${SHEET} uses an updater: ${place}`);
-  for (const file of OWN)
-    if (!(file === SHEET ? sheet !== "" : graph.has(file))) problems.push(`${file} is not in the page's graph`);
+  for (const place of graph.has(SHEET) ? updaterPlaces(graph.get(SHEET)!) : [])
+    if (!UPDATERS.includes(place)) problems.push(`${SHEET} uses an updater: ${place}`);
+  for (const file of OWN) if (!graph.has(file)) problems.push(`${file} is not in the page's graph`);
   return problems;
 }
 
@@ -334,6 +337,19 @@ test("N7: the check of what the page may do fails on a request, a reload or a wr
     [SERVICES, other, `${SERVICES} writes settings in useOther`],
     [ACCOUNT, other, `${ACCOUNT} writes settings in useOther`],
   );
+  // The sheet itself, whose imports for its box alone are left out: beside its project's status it asks for nothing.
+  finds(
+    [SHEET, after("export const useSet = () => useRpc(setTokenRpc);"), `${SHEET} requests setTokenRpc`],
+    [
+      SHEET,
+      after("export const useIt = () => useSettings(boxesDefinition);"),
+      `${SHEET} reads the settings boxesDefinition`,
+    ],
+    [SHEET, again("invalidateQueries"), `${SHEET} reloads: invalidateQueries`],
+    [SHEET, after('export const go = () => openExternalUrl("https://example.com");'), `${SHEET}: \\bopenExternalUrl`],
+    [SHEET, other, `${SHEET} writes settings in useOther`],
+  );
+  finds([PAGE, after("export const useIt = () => useRpc(statusRpc);"), `${PAGE} requests statusRpc`]);
   // The sheet reads' one reload: a second one beside it, and one of another key.
   const moreThanItsKey = `${SHEET_READS} reloads: more than its key`;
   finds([SHEET_READS, again("invalidateQueries"), moreThanItsKey]);
