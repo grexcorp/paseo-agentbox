@@ -856,7 +856,7 @@ for (const boxMode of [false, true]) {
     q.end();
   });
 
-  test(`B30 B33${mode}: the box's own container put aside goes with Set Up Again and Delete Box, also without its project folder, its record or a container beside it`, async () => {
+  test(`B30 B33${mode}: the box's own container put aside goes with Set Up Again and Delete Box, with Delete Box also when its project folder, its record or the container beside it is gone`, async () => {
     const only = (w: World) => w.start(boxMode).podman(["rm", "--force", containerName(BOX)]);
     for (const [what, request, before] of [
       ["Set Up Again", { action: "renew" }, () => undefined],

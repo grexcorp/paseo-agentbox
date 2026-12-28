@@ -718,8 +718,8 @@ daemon user's history link, which is made only where nothing else is. Delete run
 `container exists paseo-agentbox-<name>.old`, then
 `rm --force --ignore paseo-agentbox-<name> paseo-agentbox-<name>.old` (the second one is put aside by B30; when Podman
 refuses it, B30's look at the box's containers comes after it, B33). Where one lies aside, B30's look says first whose it
-is: another project's stays, with a log line, and only `paseo-agentbox-<name>` goes; any other answer ends the job with
-nothing removed. With data also what is left of the snapshots' container and their volume (`volume rm paseo-agentbox-<name>.snapshots`, B46),
+is: the box's own goes too; one that is not, or that nothing tells of, stays, with a log line, and only
+`paseo-agentbox-<name>` goes; when Podman does not say what it mounts, the job ends with nothing removed. With data also what is left of the snapshots' container and their volume (`volume rm paseo-agentbox-<name>.snapshots`, B46),
 `unshare rm -rf -- <home>-removed`, where the home was renamed to first (B33), and removes every link in the
 daemon user's `~/.claude/projects` that points into that home (the project folder's and the worktrees'), the record and
 the folder; never the project folder. Exit 0 of every step is `done`; a step
@@ -1085,9 +1085,12 @@ only that one, and *Create Box* gives it its name back.
 
 A container put aside is given back its name or removed only when it is the box's own: the swap's note vouches for it, or
 `container inspect --format={{json .Mounts}} paseo-agentbox-<name>.old` names the project folder of the record and the
-box's home (`docs/classes/state-per-box-name.md`). Another project's stays, with a log line, whatever ends or is cut off;
+box's home (`docs/classes/state-per-box-name.md`). Without a readable record the project folder is the working folder of
+the box's own container (`container inspect --format={{json .Config.WorkingDir}} paseo-agentbox-<name>`); without that
+container too, the one put aside stays. Another project's stays, with a log line, whatever ends or is cut off;
 a *Set Up Again* of a box with a container then ends `refused` at setting the old one aside, before the box is stopped,
-as the name is taken. When Podman does not say what it mounts, the job ends so, with nothing removed.
+as the name is taken. When Podman does not say what it mounts, the job ends so, with nothing removed, and a deletion cut
+off keeps its note and the box's mark: the next start of the plugin, or the box's next job, tries again.
 
 A creation that finds the box's own container with neither the swap's note nor
 the note of a run (B33) ends as done: only what ended an earlier cut was cut off, and the box is there.
@@ -1127,8 +1130,11 @@ the note of a run (B33) ends as done: only what ended an earlier cut was cut off
 - "B29 B30 B33 box mode: Set Up Again and Delete Box leave another project's container put aside under the box's name,
   also cut off after any of their steps", "B30 box mode: a swap whose note can't be read is ended without another
   project's container put aside under the box's name", "B30 B33 box mode: the box's own container put aside goes with Set
-  Up Again and Delete Box, also without its project folder, its record or a container beside it", "B30 B33 box mode: while
-  Podman does not say what a container put aside mounts, Set Up Again and Delete Box remove nothing and end with that"
+  Up Again and Delete Box, with Delete Box also when its project folder, its record or the container beside it is gone",
+  "B29 B30 B33 box mode: without a readable record, Delete Box leaves a container put aside unless it is of the project of
+  the box's own container", "B33 box mode: a Delete Box cut off stays one to end while Podman does not say what lies put
+  aside", "B30 B33 box mode: while Podman does not say what a container put aside mounts, Set Up Again and Delete Box
+  remove nothing and end with that"
   (all also outside box mode) (`test/box-cut-off.test.ts`)
 - "B30 box mode: a swap cut off once the copied home is in place, before the new container runs, gives the home back
   too" (`test/built-in-boxes.test.ts`)

@@ -15,24 +15,32 @@ A history link is made only where `historyFree` finds no other box's project of 
 into another box's home; *Create Box* refuses such a folder, and the start refuses such a worktree.
 
 A container carries only the box's name too, and one a swap put aside (`paseo-agentbox-<name>.old`) can outlive the
-record of its project. `BuiltInBoxes.isOwn` tells whose one is: it reads in Podman right then whether the container
-mounts the project folder of this record and the home of this box (in box mode also the one it had outside it). Every
-version of the plugin mounted both so, and a folder that is gone counts by its path. *Create Box* takes a container that
-is there for the box only after that look.
+record of its project.
+`BuiltInBoxes.isOwn` tells whose one is: it reads in Podman right then whether the container mounts the project folder
+of this record and the home of this box (in box mode also the one it had outside it).
+Every version of the plugin mounted both so, and a folder that is gone counts by its path.
+*Create Box* takes a container that is there for the box only after that look.
 
-No list shows a container put aside, so nobody ever chose it: `BuiltInBoxes.ownAside` is asked before *Create Box*, *Set Up
-Again*, *Delete Box* or the end of a swap or deletion cut off gives it the box's name back or removes it. It is the box's
-own where the note of a *Set Up Again* of a box with a container vouches for it, as that swap put that very one there,
-once none lay there; else where `isOwn` says so. Without a readable record no project is known, and the home alone
-counts, so such a box can still be deleted whole. Another project's stays put aside, and a log line of the job says so:
-*Create Box* and *Delete Box* go on without it; *Set Up Again*, which needs its name, ends before the box is touched.
-Without an answer of Podman nothing is renamed, removed or made, and the job ends with that reason.
+No list shows a container put aside, so nobody ever chose it: `BuiltInBoxes.ownAside` is asked before *Create Box*, *Set
+Up Again*, *Delete Box* or the end of a swap or deletion cut off gives it the box's name back or removes it.
+It is the box's own where the note of a *Set Up Again* of a box with a container vouches for it, as that swap put that
+very one there, once none lay there; else where `isOwn` says so.
+Without a readable record the project folder is the one of the box's own container (`BuiltInBoxes.madeFor`), so such a
+box is still deleted whole.
+The home alone never counts: its path comes from the box's name, so another project's box of that name had the same.
+Another project's stays put aside, and so does one with neither a record nor a container of the box to compare it with;
+a log line of the job says why.
+*Create Box* and *Delete Box* go on without it, and so does *Set Up Again* of a box without a container; that of a box
+with one needs the name, and ends before the box is touched.
+Without an answer of Podman nothing is renamed, removed or made, and the job ends with that reason; a deletion cut off
+stays one to end.
 
 The other places take a container by its name or its id alone, and this holds there:
 
 - *Delete Box*, *Set Up Again*, *Stop*, *Start* and *Restart* take the container of the box's own name whatever it mounts:
-  it is the one box of that name in the list, which the user saw and chose. *Set Up Again* is also what mends one whose
-  mounts are no longer right, and no project folder or home goes with it. Podman lets no second one have the name.
+  it is the one box of that name in the list, which the user saw and chose.
+  *Set Up Again* is also what mends one whose mounts are no longer right, and no project folder or home goes with it.
+  Podman lets no second one have the name.
 - A *Set Up Again* that goes through removes the one it put aside itself, in the same job with the box held alone.
 - A swap that failed removes the new container by the box's name: the look right before found none of that name, or had it
   put aside.
@@ -54,9 +62,11 @@ no container where there is none, so what was kept too long never brings a delet
 - B29 B30 B33 (`test/box-cut-off.test.ts`, all also outside box mode): "B29 B30 B33 box mode: Set Up Again and Delete Box
   leave another project's container put aside under the box's name, also cut off after any of their steps", "B30 box mode:
   a swap whose note can't be read is ended without another project's container put aside under the box's name", "B30 B33
-  box mode: the box's own container put aside goes with Set Up Again and Delete Box, also without its project folder, its
-  record or a container beside it", and "B30 B33 box mode: while Podman does not say what a container put aside mounts, Set
-  Up Again and Delete Box remove nothing and end with that".
+  box mode: the box's own container put aside goes with Set Up Again and Delete Box, with Delete Box also when its project
+  folder, its record or the container beside it is gone", "B29 B30 B33 box mode: without a readable record, Delete Box
+  leaves a container put aside unless it is of the project of the box's own container", "B33 box mode: a Delete Box cut off
+  stays one to end while Podman does not say what lies put aside", and "B30 B33 box mode: while Podman does not say what a
+  container put aside mounts, Set Up Again and Delete Box remove nothing and end with that".
 - B29 (`test/box-ownership.test.ts`): random orders of *Create Box*, *Delete Box* with and without data and starts,
   for project folders of one name or one chat history name; no project gets another's home, history link or port.
 - B29 and LW3 (`test/built-in-boxes.test.ts`, `test/launch-wrap.test.ts`): the instances. They stay, as they check

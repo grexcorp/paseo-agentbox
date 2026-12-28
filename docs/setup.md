@@ -461,8 +461,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   fails ends it as *build failed* and leaves the box as it was. The old container goes only once the new one runs: until
   then it is stopped and put aside as `paseo-agentbox-<name>.old`, and when the new one does not start it comes back, as
   it was before, running or stopped, also after Paseo itself ended midway. Where another project's container has that name,
-  the plugin never touches it: *Set Up Again* ends with *Podman refused to set the old box aside*, the box as it was, and
-  the log names the container; once you know it isn't needed, remove it with `podman rm <its name>`. A box that was stopped is stopped again
+  the plugin never touches it: *Set Up Again* of a box with a container ends with *Podman refused to set the old box
+  aside*, the box as it was, and the log names the container; once you know it isn't needed, remove it with
+  `podman rm <its name>`. A box that was stopped is stopped again
   afterwards. The whole job may take the build's 30 minutes and a
   set up's 15. Programs installed by hand inside the box are gone afterwards; the files in the home stay. The exact
   calls: invariant B30.
