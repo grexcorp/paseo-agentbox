@@ -26,7 +26,7 @@ import { checkFolder, readPrivateFile } from "../switchboard/private-file";
 import { storeError } from "../switchboard/texts";
 import { wallMs } from "../time";
 import { EMPTY, MAX_FILE_BYTES, parseQueue, queueText, type Entry, type Queue } from "./format";
-import { QueueHolder } from "./holder";
+import { QUEUE_FILES, QueueHolder } from "./holder";
 import {
   applyStart,
   applyStep,
@@ -39,8 +39,7 @@ import {
   type Step,
 } from "./rules";
 
-const FOLDER = "queue";
-const FILE = "queue.json";
+const { folder: FOLDER, queue: FILE } = QUEUE_FILES;
 /** How long a read of the file may take; one without an answer by then counts as failed. */
 export const READ_LIMIT_MS = 10_000;
 /** How long who asked waits for a write of the file. */

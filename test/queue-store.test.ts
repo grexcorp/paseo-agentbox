@@ -3,7 +3,7 @@
 // test/queue-store.properties.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, lstatSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { EMPTY, MAX_FILE_BYTES } from "../server/queue/format";
 import { placesHeld, type Answers } from "../server/queue/rules";
@@ -461,6 +461,20 @@ test("Q17: the file is given up only once what takes a late start back has ended
   on.letGo();
   await closing;
   assert.deepEqual(line(await queueOf(young)), ["1 settled"]);
+});
+
+test("Q17: what a write cut off by the end of the process left beside the queue's files is gone once the next one has them", async () => {
+  const on = disk();
+  await make(on.open(), add("a"));
+  const folder = dirname(on.path);
+  const names = [".queue.json.0123456789ab.tmp", ".settings.json.0123456789ab.tmp", "notes.txt"];
+  for (const name of names) writeFileSync(join(folder, name), "Build a.", { mode: 0o600 });
+  on.together = true;
+  assert.equal((await on.open().read()).is, "elsewhere");
+  assert.equal(readdirSync(folder).length, 4, "the other one may be at a write");
+  on.together = false;
+  assert.deepEqual(line(await queueOf(on.open())), ["1 settled"]);
+  assert.deepEqual(readdirSync(folder), ["notes.txt", "queue.json"]);
 });
 
 test("Q17: of processes that ask at the same time one at most has the file, and one of them comes to it", async () => {

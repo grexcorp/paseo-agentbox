@@ -16,9 +16,9 @@ import { DeadlineError } from "../deadline";
 import { SerialQueue } from "../host-lock";
 import type { Lifetime } from "../lifetime";
 import { checkFolder, readPrivateFile } from "../switchboard/private-file";
+import { QUEUE_FILES } from "./holder";
 
-const FOLDER = "queue";
-const FILE = "settings.json";
+const { folder: FOLDER, settings: FILE } = QUEUE_FILES;
 const MAX_BYTES = 64 * 1024;
 export const SETTINGS_READ_MS = 10_000;
 export const SETTINGS_WRITE_MS = 10_000;

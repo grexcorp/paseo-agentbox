@@ -227,7 +227,8 @@ Paseo does not remove it when you uninstall the plugin.
   (invariant B33); gone afterwards.
 - `queue/queue.json` (mode 600): the queue of tasks, with each entry's title and text, what its chat was started with, what
   its owner was told of it, and the last 100 closed entries ([Security](security.md#queue-of-tasks)). It is written once
-  the queue changes; while it is there but can't be read, the queue starts nothing and leaves it as it is.
+  the queue changes; while it is there but can't be read, the queue starts nothing and leaves it as it is. What a write of it
+  left beside it when the daemon ended in the middle is deleted once the queue is read again.
 - `queue/settings.json` (mode 600): what is set for the queue in the [*Queue* tab](#the-queue-tab): on or off, project, model,
   mode and limits; no title and no text. Without it the queue is off.
 - `queue-holders/<id>` (mode 600): the pid and start time of the process of the plugin that has the queue's file (invariant

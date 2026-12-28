@@ -11,6 +11,8 @@ import { holderOf, holds } from "../lock-reader.mjs";
 import { checkFolder, readPrivateFile } from "../switchboard/private-file";
 
 const FOLDER = "queue-holders";
+/** The files only the process that has the queue writes. */
+export const QUEUE_FILES = { folder: "queue", queue: "queue.json", settings: "settings.json" } as const;
 /** A file of a process; one cut off while it was written has another name. */
 const NAME = /^[0-9a-f-]{36}$/;
 const MAX_BYTES = 200;
@@ -80,6 +82,11 @@ export class QueueHolder {
     this.#held = true;
     // What is left there names no live process, now or later.
     if (dead.length > 0) await this.#data.remove(...dead).catch(() => undefined);
+    // Nor is any other process at a write of the queue's files: what one cut off left beside them, the tasks' texts in
+    // it, goes.
+    const { folder, queue, settings } = QUEUE_FILES;
+    const files = [queue, settings].map((name) => join(this.#data.dir, folder, name));
+    await this.#data.removeCutOff(files).catch(() => undefined);
     return true;
   }
 
