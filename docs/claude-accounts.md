@@ -184,11 +184,14 @@ one whose token ends within 7 days. The account you put first, for all or for a 
   its own also with that model), the plugin opens it again and sends `Continue.`, and a
   notification says so; if it has to move to another account for this, it opens on the account the notification names.
   When the agent cannot be opened again, a notification says to open it and send a message.
-  When the account it would get is refused, it does not wait for that one without end: it goes on alone with its old
-  account (the one it stopped on, or was moved off) once a check finds room there, and the notification and *Recent
-  switches* say what is wrong with the new one, such as a token that no longer works. Refused means that Claude no longer
-  accepts the token, the Agent Vault session is no longer valid, the Claude service is missing or the gateway doesn't know
-  the account; a check that got no answer or another error says nothing, so the agent waits on, and so does one without an old account, whose first account is refused. Waiting agents are kept in a
+  When the account it would get is refused, it does not wait for that one without end: the next account is chosen for it
+  as for an agent of the project that stops at that moment, in the same order and with the same 30 minutes, and the
+  account it stopped on counts too. As with an agent that stops, its project moves with it only where the project's
+  account is at its limit itself; where that one is refused, the agent goes on alone and keeps the account until it is
+  closed or that one is full too, also once the refused one works again. The notification and *Recent switches* say what
+  is wrong with the refused one, such as a token that no longer works. Refused means that Claude no longer accepts the
+  token, the Agent Vault session is no longer valid, the Claude service is missing or the gateway doesn't know the
+  account; a check that got no answer or another error says nothing, so the agent waits on. Waiting agents are kept in a
   file, so a restart of the plugin or the daemon does not lose them; after a restart they go on once Paseo has called
   the plugin for anything (an agent, a terminal, a command, the tab), as timers get no access to the agents. Writing to
   the agent (any new turn, also while the plugin still checks after the failed one, also right after a restart) or

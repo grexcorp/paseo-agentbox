@@ -170,7 +170,7 @@ export const notifications = {
     title: "All Claude accounts are at their limit",
     body: firstFree
       ? `${from} is at its limit. ${firstFree.name} is free first, ${inTime(firstFree.at - now)}. The agent ${GOES_ON_BY_ITSELF}`
-      : `${from} is at its limit, and no other account can be chosen. The agent ${GOES_ON_BY_ITSELF}`,
+      : `${from} is at its limit, and it isn't known yet which account has room first. The agent ${GOES_ON_BY_ITSELF}`,
   }),
   /** `other`: an account with room, and what brings the agent there (`HintWay`). */
   hint: (from: string, until: number, other: { name: string; way: HintWay } | null, now: number) => ({
@@ -181,8 +181,8 @@ export const notifications = {
     title: `Agent goes on with Claude account ${account}`,
     body: `${account} has room again, so the agent was opened again and told to go on.`,
   }),
-  /** It waited, and goes on with its old account `to`, as its project's, `from`, is refused. */
-  resumedOld: (from: string, to: string, failed: CheckError) => ({
+  /** It waited, and goes on with `to`, as the account it would have got, `from`, is refused. */
+  resumedElsewhere: (from: string, to: string, failed: CheckError) => ({
     title: `Agent goes on with Claude account ${to}`,
     body: `${whyLeft(from, failed)}, so the agent was opened again with ${to}, which has room, and told to go on. See Settings, Claude accounts.`,
   }),

@@ -317,14 +317,14 @@ export class ClaudeStore {
    * (`Move.goes`), and the account it left. All of it in the same run of code; answers once the files are written.
    */
   async addMove(agentId: string, projectId: string | null, move: Move): Promise<void> {
-    const { goes, from, at } = move;
+    const { goes, from, at, leaves = from } = move;
     const away = (leftAt: number) => leftAt <= at && at - leftAt < SWITCH_COOLDOWN_MS;
     const left = Object.entries(this.moved.left).flatMap(([id, accounts]) => {
       const kept = Object.entries(accounts).filter(([, leftAt]) => away(leftAt));
       return kept.length === 0 ? [] : [[id, Object.fromEntries(kept)] as const];
     });
     const all: Places["left"] = Object.fromEntries(left);
-    all[agentId] = { ...all[agentId], [from]: at };
+    if (leaves !== null) all[agentId] = { ...all[agentId], [leaves]: at };
     const places =
       goes.with === "project"
         ? { ...this.moved.places, [projectId ?? NO_PROJECT]: { ...goes.place, order: [...goes.place.order] } }

@@ -152,15 +152,18 @@ model, which the wait keeps across a restart, also by a check with that model th
 when it is over nine minutes old), while switching is on: switched off, also while that check runs, it
 keeps waiting (`resumeAccount` gives no account then, and C12 stops what was decided before); at most once, and a
 failure to open it again is told.
-No agent with an old account waits on for a new one that is refused (`REFUSALS` in `shared/claude-model.ts`: the token, the session or
-the service behind the account no longer works, or the gateway doesn't know it): once its old account has room by a check,
-made anew like any before it goes on, the agent goes on there alone, and the notification and the switch log name why the
-check of the new one failed (`oldAccount`). The old one is the one it stopped on, else the one its move left; it has to be
-one that may be chosen now, and not one it was moved off in the last 30 minutes. A check without an answer, or with an
-error that may pass, is no refusal, and nor is one older than 30 minutes: the agent waits on. So does one without an old account, as when the account it stopped on, its project's first, is
-refused since.
-The account the notification names as free first is the one it goes on with then, by the checks so far: also its project's
-own where that is never chosen by itself, and one it left in the last 30 minutes once these are over.
+No agent waits on for an account that is refused (`REFUSALS` in `shared/claude-model.ts`: the token, the session or the
+service behind the account no longer works, or the gateway doesn't know it), as no time ends that. While the account at
+its next open is, one is chosen for it as for an agent of the project that stops at that moment (`moveOff`, C4 and C5):
+the same order, the same 30 minutes, and the account it stopped on counts with the others. Its project moves with it
+only where the project's account is at its limit itself, as with any agent that stops (C11); where that one is refused,
+the agent goes on alone and the project stays. The notification and the switch log name why the check of the refused one
+failed. The account it goes on with has room by a check, made anew like any before it goes on: no answer, a 502 or a 529
+is neither a refusal nor room. A refusal older than 30 minutes counts no more: the agent waits on.
+The account the notification names as free first is the one it goes on with then, by the checks so far, and the one an agent
+of the project that stops then goes on with: also a third one while the new one is refused, its project's own where that is
+never chosen by itself, and one it left in the last 30 minutes once these are over. It names none (`firstToGoOn`) that is
+free only while the agent waits for an account of which no check says when it has room.
 While an agent waits for an account it may get of which the checks say neither that it has room for it nor until when it
 is at its limit, a round runs every ten minutes, also with the timed checks off: no check just after a reset is planned then.
 The move its open would make to that account is kept first, with its model, so the open after it gets the account the
@@ -197,8 +200,12 @@ that agent gets `Continue.` once more, unless Paseo recorded the first one by th
   last 30 minutes" (`test/claude-order.test.ts`), "C7: an agent that waits while its project's new account may no longer be chosen by itself
   goes on once its own has room", "C7: a waiting agent goes on at once when its project is sent back to an
   account with room"
-- "C7: a waiting agent goes on with its old account while the project's new one is refused for good, never while its check
-  only got no answer" (`test/claude-order.test.ts`), "C7: a waiting agent whose project's new account is refused goes on
+- "C7: while the account a waiting agent would go on with is refused for good, it goes on with the next one that has room,
+  never while its check only got no answer", "C7: a third account named as free first is the one a waiting agent goes on
+  with once it has room, as an agent that stops then does", "C7: the account named as free first is the one a waiting agent
+  goes on with, not before and not another, and the one an agent that stops then goes on with" (`test/claude-order.test.ts`),
+  "C7: a waiting agent whose project's new account is refused goes on with the third account its notification named, and is
+  not moved back within 30 minutes", "C7: a waiting agent whose project's new account is refused goes on
   with its old one once that has room, and the app says why", "C7: a waiting agent whose project's new account only gives
   no usable answer keeps waiting, though its old one has room", "C7: a waiting agent that can't be opened again with its
   old account is told that the check of the new one failed"

@@ -627,12 +627,12 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    */
   const waitsUnseen = () =>
     settings.autoSwitch &&
-    Object.entries(store.waiting()).some(([agentId, { projectId }]) => {
+    Object.entries(store.waiting()).some(([agentId, { projectId, from }]) => {
       const model = modelFor(agentId);
       const view = model ? { model, checks: store.modelChecks() } : null;
       const standing = standingOf(settings, agentId, projectId);
-      const own = [homeAccount(standing, settings.accounts), standing.override?.account];
-      const { names } = standing.order;
+      const { first, names } = standing.order;
+      const own = [homeAccount(standing, settings.accounts), standing.override?.account, from === first ? from : null];
       return settings.accounts.some(({ name, autoSelect }) => {
         if ((!autoSelect || names?.includes(name) === false) && !own.includes(name)) return false;
         const { kind } = stateFor(store.histories(), name, now(), view);
@@ -904,6 +904,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             );
             continue;
           }
+          // Named with why it doesn't go on there: the account at its limit, or refused. Else it was only left lately.
+          const without = made && (made.failed || made.until > made.at) ? made : null;
           if (outcome.kind === "failed") {
             await step("resume: off the waiting list", leave(decision));
             log(
@@ -911,26 +913,26 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
             );
             notify(
               `resume:${agentId}:${waiting.since}`,
-              made
-                ? notifications.moveFailed(label(made.from), label(account), made.failed)
+              without
+                ? notifications.moveFailed(label(without.from), label(account), without.failed)
                 : notifications.resumeFailed(label(account)),
               agentId,
             );
             continue;
           }
           log(logLine`agent ${outside(agentId)} goes on with Claude account ${outside(account)}`);
-          if (made?.failed) {
+          if (without?.failed) {
             notify(
               `resume:${agentId}:${waiting.since}`,
-              notifications.resumedOld(label(made.from), label(account), made.failed),
+              notifications.resumedElsewhere(label(without.from), label(account), without.failed),
               agentId,
             );
             continue;
           }
-          if (made)
+          if (without)
             notify(
-              `switch:${agentId}:${made.until}`,
-              notifications.switched(label(made.from), label(account), made.until, made.at, staysThere(made)),
+              `switch:${agentId}:${without.until}`,
+              notifications.switched(label(without.from), label(account), without.until, without.at, staysThere(without)),
               agentId,
             );
           notify(`resume:${agentId}:${waiting.since}`, notifications.resumed(label(account)), agentId);

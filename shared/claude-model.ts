@@ -490,7 +490,8 @@ export type Recommendation =
  * passed over. Within each group, longest means: no window runs out before its reset, else the latest
  * time one runs out; ties go to the lower weekly share, then the lower five-hour share, then the
  * name. With none left: the account at its limit that is free first. With an `order` (`AccountOrder.names`) only its
- * accounts count, and the first of them that may be chosen now is picked, also one running low.
+ * accounts count, and the first of them that may be chosen now is picked, also one running low. `always` counts also
+ * where it may not be chosen automatically.
  */
 export function recommend(
   accounts: readonly ClaudeAccount[],
@@ -499,10 +500,14 @@ export function recommend(
   exclude: readonly string[] = [],
   view: ModelView | null = null,
   order: readonly string[] | null = null,
+  always: string | null = null,
 ): Recommendation {
   const places = order === null ? null : new Map(order.map((name, place) => [name, place]));
   const candidates = accounts.filter(
-    (a) => a.autoSelect && !exclude.includes(a.name) && (places === null || places.has(a.name)) && tokenFit(a, now),
+    (a) =>
+      (a.name === always || (a.autoSelect && tokenFit(a, now))) &&
+      !exclude.includes(a.name) &&
+      (places === null || places.has(a.name)),
   );
   const scored: { name: string; room: boolean; lastsUntil: number | null; week: number; fiveHour: number }[] = [];
   let firstFree: { name: string; at: number } | null = null;
@@ -645,7 +650,9 @@ export interface Move {
   /** When `from` is free again; for one that is refused, which no time ends, when the move was made. */
   until: number;
   at: number;
-  /** Why `from` is refused, where that and no limit is why an agent that waited goes on without it (`oldAccount`). */
+  /** The account a waiting agent leaves, where that is not `from`: the one it stopped on; null: it goes on with that one. */
+  leaves?: string | null;
+  /** Why `from` is refused, where that and no limit is why an agent that waited goes on without it (`resumeAccount`). */
   failed?: CheckError;
   /**
    * What moves: the whole `project` (`place`), as its account is at its limit; the one `agent` (`override`), as only its
@@ -684,11 +691,14 @@ interface Judged extends ForModel {
  * another one with room, so agents that stop together move the project once; else with the account `recommend` picks in
  * the project's order. Never with one it was moved off in the last 30 minutes, so it is on each account once in that
  * time. Else the account that can take it first.
+ * A waiting agent is judged as one on the account its next open gives it; the one it stopped on (`stoppedOn`) counts beside
+ * the others then, as its project's first also where it may not be chosen by itself.
  */
 function moveOff(
   from: string,
   until: number,
   input: Judged,
+  stoppedOn: string | null = null,
 ): { move: Move } | { move: null; firstFree: { name: string; at: number } | null } {
   const { standing, accounts, histories, now } = input;
   const { order } = standing;
@@ -696,11 +706,12 @@ function moveOff(
   const away = awayFrom(standing.left, now).filter(({ name }) => name !== from);
   const isAway = new Set(away.map(({ name }) => name));
   const home = homeAccount(standing, accounts);
+  const always = stoppedOn === order.first ? stoppedOn : null;
   const base = { from, until, at: now };
   const other = home !== null && home !== from ? { name: home, state: stateFor(histories, home, now, view) } : null;
   if (other?.state.kind === "ok" && !isAway.has(other.name))
     return { move: { ...base, account: other.name, goes: { with: "home" } } };
-  const pick = recommend(accounts, histories, now, [from, ...isAway], view, order.names);
+  const pick = recommend(accounts, histories, now, [from, ...isAway], view, order.names, always);
   if (pick.kind === "pick") {
     const { name: account } = pick;
     const under = madeUnder(order);
@@ -708,7 +719,9 @@ function moveOff(
       return {
         move: { ...base, account, goes: { with: "project", place: { account, from: home, at: now, ...under } } },
       };
-    const override = { ...base, account, ...limitModel(histories, from, now, view), ...under };
+    // At no limit, `from` is refused or was left lately: no model is why.
+    const model = until > now ? limitModel(histories, from, now, view) : {};
+    const override = { from, until, at: now, account, ...model, ...under };
     return { move: { ...base, account, goes: { with: "agent", override } } };
   }
   // One it was moved off counts once it may go back there and the account has room, the later of the two.
@@ -729,6 +742,38 @@ function moveOff(
 }
 
 /**
+ * The account a waiting agent goes on with first, by the checks so far, as `resumeAccount` will decide it: its own, free
+ * again at `until`, where that may take it back, or `other`, the first of the rest. None that is free only once the agent
+ * waits for the account its next open gives it, of which no check tells when it has room.
+ */
+function firstToGoOn(
+  input: Judged & { from: string },
+  until: number,
+  other: { name: string; at: number } | null,
+): { name: string; at: number } | null {
+  const { from, standing, accounts, histories, now } = input;
+  const { order, left } = standing;
+  const view = viewOf(input.model, input.modelChecks);
+  const next = accountNow(input);
+  if (next === null) return null;
+  const given = from === next || from === homeAccount(standing, accounts);
+  const only = accounts.filter(({ name }) => name === from);
+  const own = recommend(only, histories, now, [], view, order.names, from === order.first ? from : null);
+  const state = stateFor(histories, next, now, view);
+  const unseen = state.kind === "unknown" || (state.kind === "error" && refusedFor(state) === null);
+  const waitsFrom = unseen ? (awayUntil(left[next] ?? Number.NEGATIVE_INFINITY, now) ?? now) : Number.POSITIVE_INFINITY;
+  const free = [
+    ...(given || (own.kind === "none" && own.firstFree !== null) ? [{ name: from, at: until }] : []),
+    ...(other === null ? [] : [other]),
+  ];
+  return free.filter(({ at }) => at < waitsFrom).sort((a, b) => a.at - b.at)[0] ?? null;
+}
+
+/** Why an account is refused until someone repairs it (`REFUSALS`); null for one that isn't. */
+const refusedFor = (state: AccountState): CheckError | null =>
+  state.kind === "error" && REFUSALS.has(state.error) ? state.error : null;
+
+/**
  * Whether an agent on `from` that stopped is moved to another account: only with automatic
  * switching on, only when `from` is at its limit, and only as `moveOff` says. Otherwise it says why not, and when an
  * account is free again. With none to go on with it is `all-full`: the agent then waits, which moves nothing.
@@ -740,11 +785,7 @@ export function decideSwitch(input: Judged & { from: string }): SwitchDecision {
   if (state.kind !== "limited") return { kind: "not-limited" };
   const next = moveOff(from, state.until, input);
   if (next.move !== null) return { kind: "switch", move: next.move };
-  // The agent's own account counts too, while it is one of the order's: it may be the one free first.
-  const { names } = input.standing.order;
-  const own = names === null || names.includes(from) ? { name: from, at: state.until } : null;
-  const firstFree = own === null || (next.firstFree && next.firstFree.at < own.at) ? next.firstFree : own;
-  return { kind: "all-full", limitedUntil: state.until, firstFree };
+  return { kind: "all-full", limitedUntil: state.until, firstFree: firstToGoOn(input, state.until, next.firstFree) };
 }
 
 /**
@@ -817,60 +858,40 @@ export interface Waiting {
 }
 
 /**
- * The old account of a waiting agent whose account at its next open, `current`, is refused (`REFUSALS`), with the move that
- * lets it stay there: the one it stopped on, else the one that its move to `current` left. Null unless that one has room
- * by a check and may be chosen now, and for one it was moved off in the last 30 minutes. The agent goes alone: its project
- * stays, as someone has to repair the project's account.
- */
-function oldAccount(
-  current: string,
-  failed: CheckError,
-  input: Judged & { from: string },
-): { account: string; move: Move } | null {
-  const { standing, accounts, histories, now, from } = input;
-  const { override, place, order } = standing;
-  const view = viewOf(input.model, input.modelChecks);
-  const away = new Set(awayFrom(standing.left, now).map(({ name }) => name));
-  const left = [override, place].flatMap((move) => (move?.account === current ? [move.from] : []));
-  const account = [from, ...left].find((name) => {
-    if (name === current || (name !== from && away.has(name))) return false;
-    // As everywhere, the first account may be one that is never chosen by itself.
-    if (name === order.first) return stateFor(histories, name, now, view).kind === "ok";
-    const only = accounts.filter((a) => a.name === name);
-    return recommend(only, histories, now, [], view, order.names).kind === "pick";
-  });
-  if (account === undefined) return null;
-  const made = { account, from: current, until: now, at: now };
-  const goes: Move["goes"] =
-    account === homeAccount(standing, accounts)
-      ? { with: "home" }
-      : { with: "agent", override: { ...made, ...madeUnder(order) } };
-  return { account, move: { ...made, failed, goes } };
-}
-
-/**
- * The account a waiting agent goes on with now, with the move its open would make to it (kept, so
- * the open after it gets that account), or null while it has to wait: only with automatic switching
+ * The account a waiting agent goes on with now, with the move that gives it that account (kept, so
+ * the open after it gets it), or null while it has to wait: only with automatic switching
  * on, the account it would get as it opens, once that one has room by a check made after the limit
- * (not merely by a reset that passed). `from` is the account it stopped on. Where it would get one it was moved off in
- * the last 30 minutes, as another agent moved the project back there, it goes on with the next one that has room, else it
- * waits until those are over. Where that account is refused, so that it would wait without end, it goes on with its old
- * one once that has room (`oldAccount`).
+ * (not merely by a reset that passed). `from` is the account it stopped on.
+ * While that account is at its limit or refused (`REFUSALS`), which no time ends, one is chosen for it as for an agent of
+ * its project that stops now (`moveOff`): the same order, the same 30 minutes, and its project goes along only where the
+ * project's account is at its limit. Where it is one the agent was moved off in the last 30 minutes, as another agent moved
+ * the project back there, it goes on with the next one that has room, else it waits until those are over. The account it
+ * stopped on is none it was moved off: it was opened there again since.
  */
 export function resumeAccount(input: Judged & { from: string }): { account: string; move: Move | null } | null {
   if (!input.autoSwitch) return null;
-  const { account, move } = accountAtOpen(input);
-  if (!account) return null;
   const { from, histories, now } = input;
+  const left = Object.fromEntries(Object.entries(input.standing.left).filter(([name]) => name !== from));
+  const judged = { ...input, standing: { ...input.standing, left } };
+  const current = accountNow(judged);
+  if (current === null) return null;
   const view = viewOf(input.model, input.modelChecks);
-  if (move === null && account !== from && awayFrom(input.standing.left, now).some(({ name }) => name === account)) {
-    const state = stateFor(histories, from, now, view);
-    const { move: next } = moveOff(from, state.kind === "limited" ? state.until : now, input);
-    return next && { account: next.account, move: next };
-  }
-  const state = stateFor(histories, account, now, view);
-  if (state.kind === "error" && REFUSALS.has(state.error)) return oldAccount(account, state.error, input);
-  return state.kind === "ok" ? { account, move } : null;
+  const state = stateFor(histories, current, now, view);
+  const failed = refusedFor(state);
+  const away = awayFrom(left, now).some(({ name }) => name === current);
+  if (state.kind === "ok" && !away) return { account: current, move: null };
+  if (state.kind !== "limited" && failed === null && !away) return null;
+  const own = stateFor(histories, from, now, view);
+  // One it can't go to yet, though not full or refused: it leaves the account it stopped on, unless that has room again.
+  const { move } =
+    state.kind === "limited" || failed !== null || own.kind === "ok"
+      ? moveOff(current, state.kind === "limited" ? state.until : now, judged, from)
+      : moveOff(from, own.kind === "limited" ? own.until : now, judged);
+  if (move === null) return null;
+  const { account } = move;
+  const leaves = account === from ? null : from;
+  const more = { ...(leaves === move.from ? {} : { leaves }), ...(failed === null ? {} : { failed }) };
+  return { account, move: { ...move, ...more } };
 }
 
 /** The window lengths, for Paseo's usage cards. */
