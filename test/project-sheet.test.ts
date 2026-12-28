@@ -10,10 +10,21 @@ import { statusKey } from "../client/keys";
 import { loaded } from "../client/known";
 import type { ListRow, RowAction } from "../client/list";
 import { CHANGE_ORDER, orderOffered, SET_OWN_ORDER, USE_ORDER_FOR_ALL } from "../client/order-view";
-import { SHEET_PARTS, type SheetPart } from "../client/project-sheet-view";
+import {
+  accountSays,
+  boxNote,
+  boxSays,
+  boxShares,
+  moreSays,
+  noticesOf,
+  servicesSay,
+  SHEET_PARTS,
+  type SheetPart,
+} from "../client/project-sheet-view";
 import type { BoxWork } from "../client/box-work";
 import type { SheetState } from "../client/project-sheet";
 import { resetOffered, SETTINGS_TEXTS, updateChanged } from "../client/settings-update";
+import { asWritten } from "../client/ui-texts";
 import { EMPTY_GROUPS } from "../shared/box-groups";
 import { DEFAULT_BOX_SETTINGS } from "../shared/box-settings";
 import { accountOrder, claudeSettingsSchema, setAccountOrder, setProjectAccount } from "../shared/claude-settings";
@@ -369,6 +380,54 @@ test("B51: the number of agents at work holds for the box's state it was read in
   assert.deepEqual([running().working, running().status !== undefined], [null, true]);
   stop();
   client.clear();
+});
+
+test("the sheet's row Box opens only what there is: without a box, or while the list can't be read, it has no chevron", () => {
+  const none = () => null;
+  const list = (row: object, working: number | null = null) => {
+    const draw = mounted<[object], Drawn>(FILE, "Sheet", {
+      ...{ BOX_TEXTS, boxShares, boxNote, boxSays, moreSays, noticesOf, accountSays, servicesSay, asWritten },
+      ...{ SETTINGS_UNREAD: "", ACCOUNT_NOTE: "", LIST_UNREAD: "" },
+      useProjectStatus: () => ({ status: undefined, working }),
+      useProjectWriting: () => false,
+      useClaudeStatus: () => ({}),
+      useWayBack: () => none,
+      useServices: none,
+      listedServices: () => ({ state: "read", value: [] }),
+      useAssigned: () => ({ view: { chosen: 0, total: 0, gone: [] } }),
+      assignedServices: () => [],
+      claudeProjectView: none,
+      projectRows: none,
+    });
+    const drawn = draw({
+      open: true,
+      hostId: "h",
+      project: PROJECT,
+      sheet: {},
+      parts: new Set(["box"]),
+      work: {
+        view: { projects: [{ projectId: "p1", notices: [], button: null, line: {}, ...row }] },
+        notesOf: () => [],
+      },
+      vault: settingsSchema.parse({}),
+      accounts: null,
+      theme: {},
+    });
+    const rows = drawnIn(drawn, "List")[0]!.props.rows as ListRow[];
+    return Object.fromEntries(rows.map(({ key, more, opened }) => [key, [more !== undefined, opened?.open]]));
+  };
+  const folder = { label: BOX_TEXTS.facts.folder, value: PROJECT.rootPath };
+  assert.deepEqual(list({ facts: [folder], buttons: [] }), {
+    box: [false, undefined],
+    services: [true, false],
+    more: [true, false],
+  });
+  const stop = { label: BOX_TEXTS.stop, act: null };
+  assert.deepEqual(list({ facts: [folder], buttons: [stop] }).box, [true, true]);
+  assert.deepEqual(list({ facts: [folder, { label: BOX_TEXTS.facts.error, value: "x" }], buttons: [] }).box, [
+    true,
+    true,
+  ]);
 });
 
 test("the sheet's end only closes it: no write holds Done or X back, and its rows stand in one card in their order", () => {

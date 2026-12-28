@@ -2219,11 +2219,15 @@ A project has one sheet, the same from the Boxes, Agent Vault and Claude account
   and `ProjectOrder`, as everywhere else.
 - **Done and X always work.** No write holds them back: the settings are written by the part of the sheet that stays
   while it is closed. A change of the services or the account that was not saved then says so at the project's row in
-  *Boxes*, until it is closed or a change of the same part was saved.
-- **One dialog at a time.** While a dialog of the box or the account's order is open the sheet waits, its rows as they
-  were. A project that goes away closes its sheet without an error.
-- **Agents that run.** The row *Box* says how many of the project's agents are at work, only where the number is known
-  (S15).
+  *Boxes*, until that is closed or a change of the same part was saved. Every such change goes through `projectWrite`
+  (`client/box-kept.ts`), those in the workspace's panel and on the Connections page too, so either holds wherever it was
+  made. While a part is written, its switches and choices are locked in every place that shows the editor, also once a row
+  or the sheet was closed and opened again.
+- **One dialog at a time.** While a dialog of the box or the account's order is drawn the sheet waits, its rows as they
+  were. One whose settings can't be read any more is dropped (`dialogShown`), so the sheet stands again. A project that goes away closes its sheet without an error.
+- **Agents that run.** The row *Box* says how many of the project's agents are at work, only while the box runs and where
+  the number is known (S15). The number holds for the box's state it was read in: with the next state it is read anew.
+- **Nothing to open.** The row *Box* has no chevron while it has no fact and no action, as without a box (L26).
 
 **Test:**
 
@@ -2235,5 +2239,14 @@ A project has one sheet, the same from the Boxes, Agent Vault and Claude account
 - "the sheet opens at the row it was asked for, its rows open and close each by itself, and closed the focus goes back to
   the row it came from", "Done and X close the sheet also while something is written; the write goes on, and what became
   of it stands at the project's row in Boxes", "a project that goes away closes its sheet without a word", "one dialog at
-  a time: while a dialog of the box or the order is open the sheet waits, its rows as they were"
+  a time: while a dialog of the box or the order is open the sheet waits, its rows as they were", "B51: the sheet waits
+  only for a dialog that is drawn: an order whose accounts can't be read any more is dropped, and so for good", "B51: the
+  sheet makes room for a box's dialog only while it is drawn: one whose document can't be read any more is dropped, and so
+  for good", "B51: while a part of a project is written every screen has it as being written; saved from anywhere, the row
+  in Boxes no longer says that it wasn't", "while a project's account is written its choice and its order can't be
+  changed", "B51: while a project's services are written every switch of them is locked, also in an editor opened
+  meanwhile", "B51: the number of agents at work holds for the box's state it was read in, and not once it can't be read",
+  "the sheet's row Box opens only what there is: without a box, or while the list can't be read, it has no chevron"
   (`test/project-sheet.test.ts`)
+- "B51: a service added in the sheet clears what the project's row in Boxes says of its services, and one refused says so
+  there" (`test/connections.sheet.test.ts`)

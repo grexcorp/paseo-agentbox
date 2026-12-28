@@ -238,18 +238,21 @@ function Sheet({
       {facts.length > 0 ? <Facts facts={facts} theme={theme} /> : null}
     </RowMore>
   );
+  const note = boxNote(box.buttons, working);
   const part = (
     key: SheetPart,
     lead: RowLead,
     rest: Pick<ListRow, "title" | "line" | "pill" | "action">,
-    opens: ReactNode,
+    /** Null while there is nothing to open: the row then has no chevron (L26). */
+    opens: ReactNode | null,
   ): ListRow => ({
     key,
     lead,
     ...rest,
     notes: work.notesOf(noticesOf(row.notices, key)),
-    more: opens,
-    opened: { open: parts.has(key), held: false, onToggle: () => sheet.toggle(key) },
+    ...(opens === null
+      ? {}
+      : { more: opens, opened: { open: parts.has(key), held: false, onToggle: () => sheet.toggle(key) } }),
   });
   // In the order of `SHEET_PARTS`; a part more is one more entry.
   const rows: (ListRow | null)[] = [
@@ -261,7 +264,9 @@ function Sheet({
         line: boxSays(row.line, working),
         action: row.button === null ? null : actionOf(row.button),
       },
-      <BoxOpened row={{ ...row, ...box }}>{(served) => share(served, boxNote(box.buttons, working))}</BoxOpened>,
+      box.facts.length + box.buttons.length === 0 && note === null ? null : (
+        <BoxOpened row={{ ...row, ...box }}>{(served) => share(served, note)}</BoxOpened>
+      ),
     ),
     account === null || accounts === null
       ? null
