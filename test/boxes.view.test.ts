@@ -4135,6 +4135,12 @@ test("the box mode dialog names the systemd user service the setup stops and tur
 /** What a row says in its quiet line, as it is drawn: its state, what asks for a look and the rest. */
 const drawn = ({ state, look, text }: RowLine) => [state?.word, look, text].filter((part) => part).join(" · ");
 
+test("the step for box mode's older files names all that off and on lose: Paseo's list of chats, the projects and the settings", () => {
+  const [step] = setupView(setupRead([setupLine("boxMode", "yellow", "boxModeHostFilesOld")]), LISTED).steps;
+  const { more } = step!.opens as { more: string };
+  assert.match(more, /which starts box mode's list of chats, projects and settings anew\.$/);
+});
+
 test("L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the quiet line at most 80; one sentence stands without its full stop, two each with it", () => {
   const said: Array<{ title: string | null; line: RowLine }> = [];
   const reasons = Object.keys(SETUP_SENTENCES) as SetupReason[];
