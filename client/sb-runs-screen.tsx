@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsRow } from "@getpaseo/plugin/client/ui";
 import { schedulesRpc } from "../shared/switchboard/rpc";
 import {
   confirmSilent,
@@ -19,6 +18,7 @@ import { useCopy } from "./copy";
 import { SB_SCHEDULES_KEY } from "./keys";
 import { List, ReadingSection, RowMore, Section, type ListRow, type RowAction, type RowLine } from "./list";
 import { useNav } from "./nav";
+import { SettingsRow } from "./paseo-rows";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { useJobStatus } from "./sb-job-reads";
 import { phaseWorded } from "./sb-phase";

@@ -3,13 +3,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { ScrollView, SettingsCard, SettingsRow, SettingsSwitch } from "@getpaseo/plugin/client/ui";
+import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { snapshotsDoRpc, snapshotsRpc, type SnapshotsDo } from "../shared/box-snapshots";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { useDialogWrite } from "./dialog-write";
 import { boxSnapshotsKey, BOX_SNAPSHOTS_KEY } from "./keys";
 import { List, RowMore, Section, type ListRow, type RowNote } from "./list";
 import { useNav } from "./nav";
+import { SettingsRow, SettingsSwitch } from "./paseo-rows";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { known } from "./sb-route-reads";
 import { SPACE } from "./shapes";
@@ -253,7 +254,7 @@ function RestoreModal({
       ) : groups.length === 0 ? (
         <DialogText text={nothingText(changes ?? [])} tone="quiet" theme={theme} />
       ) : (
-        <SettingsCard>
+        <AttentionCard lines="paseo" theme={theme}>
           {groups.map((group) => (
             <SettingsSwitch
               key={group.name}
@@ -263,7 +264,7 @@ function RestoreModal({
               onValueChange={(on) => setSwitched(new Map(switched).set(group.name, on))}
             />
           ))}
-        </SettingsCard>
+        </AttentionCard>
       )}
       <DialogFacts facts={texts.facts} theme={theme} />
       <DialogButtons

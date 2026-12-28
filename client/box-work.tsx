@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, useRpc, useSettings } from "@getpaseo/plugin/client";
-import { ExternalLink, SettingsCard, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
+import { ExternalLink, useToast } from "@getpaseo/plugin/client/ui";
 import type { BoxAction, BoxActionAnswer, Forceable, HomeChoice } from "../shared/box-actions";
 import {
   boxGroupsDefinition,
@@ -62,12 +62,13 @@ import { BOXES_KEY, SETUP_KEY } from "./keys";
 import { loaded } from "./known";
 import type { RowAction } from "./list";
 import { useNav } from "./nav";
+import { SettingsSwitch } from "./paseo-rows";
 import { useSettingsUpdater } from "./settings-store";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
 import { boxModeDialog, imageBuildDialog, type SetupRequest, type SetupSent } from "./setup-view";
 import { SPACE } from "./shapes";
 import { useTabProjects } from "./tab-projects";
-import { Button, Choice, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
+import { AttentionCard, Button, Choice, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
 import { Field, grow, Words } from "./words";
 
 /*
@@ -621,7 +622,7 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />
-      <SettingsCard>
+      <AttentionCard lines="paseo" theme={theme}>
         <SettingsSwitch
           label={dialog.option}
           hint={dialog.optionHint}
@@ -631,7 +632,7 @@ function DeleteModal({ name, theme, close, send }: ModalProps & { name: string }
             setTyped("");
           }}
         />
-      </SettingsCard>
+      </AttentionCard>
       {dialog.typeName !== null ? (
         <View style={{ gap: SPACE.xs }}>
           <DialogText text={dialog.typeName.hint} tone="quiet" theme={theme} />

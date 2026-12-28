@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, type PluginScreenProps } from "@getpaseo/plugin/client";
-import { ScrollView, SettingsRow } from "@getpaseo/plugin/client/ui";
+import { ScrollView } from "@getpaseo/plugin/client/ui";
 import {
   fileChangeRpc,
   fileEntriesRpc,
@@ -59,6 +59,7 @@ import { useDialogWrite } from "./dialog-write";
 import { BOX_FILES_KEY, boxFolderKey, boxPlacesKey } from "./keys";
 import { List, RowMore, Section, type ListRow, type RowAction, type RowLine, type RowNote } from "./list";
 import { useNav } from "./nav";
+import { SettingsRow } from "./paseo-rows";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { known } from "./sb-route-reads";
 import { DIALOG_NAMES, SPACE } from "./shapes";

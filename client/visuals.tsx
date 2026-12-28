@@ -2,7 +2,7 @@ import { Children, createContext, isValidElement, useContext, useState, type Rea
 import { ActivityIndicator, Platform, Pressable, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { ProjectRef } from "@getpaseo/plugin/client";
-import { ExternalLink, Icon, Modal, ProjectIcon, SettingsRow } from "@getpaseo/plugin/client/ui";
+import { ExternalLink, Icon, Modal, ProjectIcon } from "@getpaseo/plugin/client/ui";
 import type { BoxSign } from "./box-state";
 import type { Mark } from "./claude-view";
 import {
@@ -22,6 +22,7 @@ import {
   type CardLines,
   type Tone,
 } from "./colors";
+import { SettingsRow } from "./paseo-rows";
 import {
   ACCOUNT_MARK,
   BUTTON,

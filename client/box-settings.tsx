@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { SettingsRow, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { BOX_MEMORY } from "../shared/box-memory";
 import { PREVIEWS_MAX } from "../shared/box-record";
 import type { BoxSettings } from "../shared/box-settings";
@@ -12,6 +12,7 @@ import { BOX_TEXTS } from "./boxes-texts";
 import { unreadSettingsHint } from "./boxes-view";
 import { useDialogWrite } from "./dialog-write";
 import { ReadingSection, Section } from "./list";
+import { SettingsRow, SettingsSelect } from "./paseo-rows";
 import { RemoveRow } from "./remove-row";
 import { resetAndSay } from "./settings-update";
 import { SNAPSHOT_SPACES, SNAPSHOTS_TEXTS } from "./snapshots-view";

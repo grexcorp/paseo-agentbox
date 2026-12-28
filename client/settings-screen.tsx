@@ -2,14 +2,7 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "
 import { View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProjects, useRpc, type PluginSurfaceProps } from "@getpaseo/plugin/client";
-import {
-  SettingsCard,
-  SettingsRow,
-  SettingsSection,
-  SettingsSelect,
-  SettingsSwitch,
-  useToast,
-} from "@getpaseo/plugin/client/ui";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { catalogRpc } from "../shared/rpc";
 import {
@@ -62,6 +55,7 @@ import {
 } from "./credentials";
 import { CATALOG_KEY } from "./keys";
 import { InfoSection, List, ReadingSection, RowMore, Section, type ListRow } from "./list";
+import { SettingsRow, SettingsSelect, SettingsSwitch } from "./paseo-rows";
 import { ProjectsSection } from "./project-services";
 import { ProjectSheetHere, useProjectSheet } from "./project-sheet";
 import { PROXY_CA_KEY, useProxyCaRows } from "./proxy-ca";
@@ -72,7 +66,7 @@ import { goneProjects, removedProjectsView } from "./removed-projects";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { resetAndSay, resetOffered, SETTINGS_TEXTS } from "./settings-update";
 import { SPACE } from "./shapes";
-import { Button, Facts, SaveLine, StatusPill } from "./visuals";
+import { AttentionCard, Button, Facts, SaveLine, StatusPill } from "./visuals";
 import { messageOf } from "../shared/one-line";
 
 /** Fields of the Infisical connection; saving one revokes every session of the host. */
@@ -224,8 +218,8 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
     // The reset is shown exactly where the document is offered one (D5).
     const resetOffer = resetOffered(settings);
     return (
-      <SettingsSection title="Status">
-        <SettingsCard>
+      <Section title="Status" theme={theme}>
+        <AttentionCard lines="paseo" theme={theme}>
           <SettingsRow
             label="The settings can't be read"
             error={"error" in settings ? String(settings.error) : "Settings unavailable"}
@@ -244,8 +238,8 @@ function HostSettings({ theme, host }: PluginSurfaceProps) {
               theme={theme}
             />
           ) : null}
-        </SettingsCard>
-      </SettingsSection>
+        </AttentionCard>
+      </Section>
     );
   }
 
@@ -541,7 +535,7 @@ function Connected(tab: Tab) {
         />
         <ProjectSheetHere hostId={hostId} sheet={sheet} lines="paseo" theme={theme} />
         {stale.length > 0 ? (
-          <SettingsCard>
+          <AttentionCard lines="paseo" theme={theme}>
             <RemoveRow
               {...removedProjectsView(values, stale)}
               // Which projects are gone is asked again on each visit; nothing is deleted on the answer before it.
@@ -553,7 +547,7 @@ function Connected(tab: Tab) {
               }}
               theme={theme}
             />
-          </SettingsCard>
+          </AttentionCard>
         ) : null}
       </InfoSection>
 

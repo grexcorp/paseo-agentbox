@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { SettingsRow } from "@getpaseo/plugin/client/ui";
 import { useDialogWrite } from "./dialog-write";
+import { SettingsRow } from "./paseo-rows";
 import { Button, Dialog, DialogButtons, DialogText } from "./visuals";
 
 /*

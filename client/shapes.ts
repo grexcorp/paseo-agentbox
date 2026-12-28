@@ -20,6 +20,23 @@ export const CARD_RADIUS = 8;
 /** The padding of a row in a card at each side, and the inset of a More panel under it (`Facts`): every tab's lists. */
 export const ROW_PADDING = 16;
 
+/** Where something stands from left to right, as it is drawn. */
+export interface Placed {
+  readonly left: number;
+  readonly width: number;
+}
+
+/**
+ * What a row of Paseo lacks of that padding inside `box`, by where the `mark` at its end stands, which is `size` wide
+ * (`client/paseo-rows.tsx`): in a dialog that still grows both are drawn smaller. Null while it is not laid out.
+ */
+export function missingPadding(box: Placed, mark: Placed, size: number): number | null {
+  if (mark.width === 0) return null;
+  // A row that breaks into lines has its end at the left.
+  const room = Math.min(mark.left - box.left, box.left + box.width - (mark.left + mark.width)) * (size / mark.width);
+  return Math.max(0, Math.round(ROW_PADDING - room));
+}
+
 /**
  * The radii of the small shapes, each by its name, so no card, tile or notice takes a radius by hand: a state dot (8
  * px), an account's mark (18 px at scale 1) and a radio's ring (16 px at scale 1), each drawn at `px` of its radius as
