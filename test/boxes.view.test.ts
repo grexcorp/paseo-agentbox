@@ -552,6 +552,11 @@ test("B49: the dialog for the box's other devices says what its command is for, 
     );
 });
 
+test("where the command for the box's other devices could not be copied, the message names the button that opens its dialog again, as it is written there", () => {
+  const { open, notCopied } = BOX_TEXTS.servers.otherDevices;
+  assert.ok(notCopied.includes(` ${open} `), notCopied);
+});
+
 test("L24: the dialog for the box's other devices draws its two commands at the code size, to select, word for word as they are run and copied, each under its label once they cover several addresses", () => {
   const copied: string[] = [];
   const draw = mounted<[object], Drawn>("client/boxes-screen.tsx", "OtherDevicesModal", {

@@ -49,6 +49,9 @@ const LOADS = {
 /** The boxes of an *Update All*, by how far they are. */
 type UpdateCount = "updated" | "total" | "waiting" | "failed" | "left";
 
+/** The button that opens the dialog with the command for the box's other devices; a failed copy sends back to it. */
+const OTHER_DEVICES = "Preview on Other Devices…";
+
 /** What an update takes away: the dialogs of Set Up Again, Update and Update All say it alike. */
 const GOES = { label: "Goes", value: "Programs you installed in the box" };
 
@@ -211,7 +214,7 @@ export const BOX_TEXTS = {
     unread: "Couldn't be checked",
     /** On a host whose preview base is its name in a tailnet: the dialog with what makes the addresses answer there. */
     otherDevices: {
-      open: "Preview on Other Devices…",
+      open: OTHER_DEVICES,
       title: (title: string) => `Preview ${quoted(title)} on Other Devices`,
       what: "This command lets your phone and your other computers open the box's preview over Tailscale. The plugin never runs it and can't tell whether it was run.",
       command: "Command",
@@ -225,7 +228,7 @@ export const BOX_TEXTS = {
       off: (port: number) => `tailscale serve --https=${port} off`,
       confirm: "Copy Command",
       copied: "Command copied. Run it in a terminal on the computer Paseo runs on.",
-      notCopied: "The command couldn't be copied. Open the dialog again and select it there.",
+      notCopied: `The command couldn't be copied. Press ${OTHER_DEVICES} again and select it there.`,
     },
   },
   /** The opened row's button for the box's preview `nth`, from the second on. */
