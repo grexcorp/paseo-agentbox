@@ -49,6 +49,10 @@ export interface WatchDeps {
   accounts: Pick<ClaudeAccounts, "seesTo">;
 }
 
+/** Whether the chat of `entry` had a turn under way by what the queue knows, so that a restart may have interrupted it. */
+export const hadTurn = (entry: StartedEntry): boolean =>
+  entry.state === "working" || (entry.state === "needsYou" && entry.why === "question");
+
 export class QueueWatch {
   readonly #deps: WatchDeps;
   /** The chats whose last turn was seen to have ended, by Paseo's time of the change they were seen at. */
@@ -96,14 +100,13 @@ export class QueueWatch {
     if (last === null) return { is: "unknown", chat: true };
     if (last === "ended") return seen({ do: "yourTurn", agentId, why: "rests" });
     if (chat.lastError !== undefined && chat.lastError !== "") return needsYou(agentId, "failed", chat.lastError);
-    // The error may stand there a moment before the accounts part hears of the turn; so may the turn itself be late.
+    // Paseo took the task, and its turn may begin a moment later.
     const begins = entry.state === "working" && now >= entry.since && now - entry.since < WATCH_LIMITS.beginsMs;
     if (begins) return { ...working(agentId, "turn"), sure: false };
     if (last !== "noEnd") return needsYou(agentId, "unclear");
-    const atWork = entry.state === "working" || (entry.state === "needsYou" && entry.why === "question");
-    if (atWork && first) return needsYou(agentId, "interrupted");
+    if (hadTurn(entry) && first) return needsYou(agentId, "interrupted");
     // Nothing new of one that needs its owner already.
-    if (entry.state === "needsYou" && !atWork) return needsYou(agentId, entry.why, entry.detail);
+    if (entry.state === "needsYou" && !hadTurn(entry)) return needsYou(agentId, entry.why, entry.detail);
     return seen({ do: "yourTurn", agentId, why: "rests" });
   }
 

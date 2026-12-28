@@ -615,8 +615,9 @@ account by the general check alone.
 At its limit the answer says when the first account the chat may get is free.
 Asking moves nothing, notes no agent, logs no switch and tells nobody, and ends within `OPEN_ACCOUNT_MS`.
 A check it makes is one like any other: it is kept, and an agent that waited for that account goes on by it.
-Which agents this part sees to after a failed turn (`seesTo`) is told from the moment the turn's end is told until the
-agent is moved on or left alone, so nobody takes one that will go on by itself for a failed one.
+Which agents this part sees to after a failed turn (`seesTo`) is told from the moment Paseo tells the plugin of the turn's
+end until the agent is moved on or left alone.
+Who looks at the chat before that moment finds a failed turn that nobody sees to, and only his next look says better.
 
 **Test:**
 
