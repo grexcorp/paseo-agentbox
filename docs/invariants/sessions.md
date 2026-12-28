@@ -571,11 +571,12 @@ table of its own ([Security](../security.md#settings-that-name-an-address-or-a-f
 ### S15
 
 The status counts a project's agents that work (`working`) only as Paseo lists them, those in the background too, over
-every page; it is asked for by name (`countAgents`), as it takes a read of Paseo's agent list, within 5 s. A list that
-can't be read to its end is unknown (null), never none, and the rest of the status is there all the same.
+every page, in an order that nothing changes meanwhile (`openAgents` in `server/open-agents.ts`); it is asked for by
+name (`countAgents`), as it takes a read of Paseo's agent list, within 5 s. A list that can't be read to its end is unknown (null), never none, and the rest of the status is there all the same.
 
 **Test:**
 
 - "S15: the status counts the project's agents that work, over every page of Paseo's list, and no resting, archived or
   other project's", "S15: the status asks Paseo for its agents only when asked to count them, and a list that can't be
-  read is unknown, never none" (`test/working-agents.test.ts`)
+  read is unknown, never none", "S15: an agent that does something between two pages of Paseo's list is counted all the
+  same" (`test/working-agents.test.ts`)

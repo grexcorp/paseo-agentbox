@@ -4,7 +4,8 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { createPlugin } from "../server/plugin";
-import { workspace } from "./fake-host";
+import { workingAgents } from "../server/working-agents";
+import { hostInMotion, workspace } from "./fake-host";
 import { boundChecked, builtInEnv, createHarness } from "./harness";
 import { MockInfisical } from "./mock-infisical";
 
@@ -54,4 +55,8 @@ test("S15: the status asks Paseo for its agents only when asked to count them, a
   const answer = await status({ countAgents: true });
   assert.equal(answer.working, null);
   assert.deepEqual(answer.assigned, [], "the rest of the status is there all the same");
+});
+
+test("S15: an agent that does something between two pages of Paseo's list is counted all the same", async () => {
+  assert.equal(await workingAgents(hostInMotion(), "prj-a"), 1);
 });

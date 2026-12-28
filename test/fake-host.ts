@@ -1346,3 +1346,26 @@ export function createHost() {
 }
 
 export type Host = ReturnType<typeof createHost>;
+
+/**
+ * A host with the agents a0 to a3 of the project `prj-a`, of which a0 works, was idle for longest and does something
+ * between two pages. Its list goes by the last activity, the newest first, or by the creation, with a cursor that names
+ * the last one read.
+ */
+export function hostInMotion(): Pick<PaseoCalls, "agents"> {
+  const agents = Array.from({ length: 4 }, (_, i) => ({ id: `a${i}`, createdAt: i, updatedAt: i }));
+  const list = async ({ sort, page }: Parameters<PaseoCalls["agents"]["list"]>[0] & object) => {
+    const key = sort?.[0]?.key === "created_at" ? "createdAt" : "updatedAt";
+    const up = sort?.[0]?.direction === "asc" ? 1 : -1;
+    const after = page!.cursor === undefined ? -Infinity : Number(page!.cursor);
+    const rest = agents.sort((x, y) => up * (x[key] - y[key])).filter((a) => up * a[key] > after);
+    const entries = rest.slice(0, 2).map(({ id }) => ({
+      agent: { id, status: id === "a0" ? "running" : "idle" },
+      project: { projectKey: "prj-a" },
+    }));
+    const cursor = String(up * (rest[1]?.[key] ?? 0));
+    agents.find((a) => a.id === "a0")!.updatedAt = 10;
+    return { entries, pageInfo: { hasMore: rest.length > 2, nextCursor: cursor } };
+  };
+  return { agents: { list } } as never;
+}

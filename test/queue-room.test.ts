@@ -14,7 +14,7 @@ import { QueueRoom, ROOM_LIMITS, type RoomDeps, type RoomLimits } from "../serve
 import type { StartStep } from "../server/queue/rules";
 import type { PaseoCalls } from "../server/stop";
 import { GB } from "../shared/box-memory";
-import { createHost, workspace, type FakeAgent } from "./fake-host";
+import { createHost, hostInMotion, workspace, type FakeAgent } from "./fake-host";
 import { until } from "./harness";
 import { manualClock } from "./manual-clock";
 import { again, next, ORDER } from "./queue-fixtures";
@@ -183,20 +183,7 @@ test("Q13: a list that fails, does not end, says there is more without saying wh
 });
 
 test("Q13: a chat that does something between two pages is in the list all the same", async () => {
-  // Paseo's list by its last activity, the newest first, or by its creation, with a cursor that names the last one read.
-  const agents = Array.from({ length: 4 }, (_, i) => ({ id: `a${i}`, createdAt: i, updatedAt: i }));
-  const list = async ({ sort, page }: Parameters<PaseoCalls["agents"]["list"]>[0] & object) => {
-    const key = sort?.[0]?.key === "created_at" ? "createdAt" : "updatedAt";
-    const up = sort?.[0]?.direction === "asc" ? 1 : -1;
-    const after = page!.cursor === undefined ? -Infinity : Number(page!.cursor);
-    const rest = agents.sort((x, y) => up * (x[key] - y[key])).filter((a) => up * a[key] > after);
-    const entries = rest.slice(0, 2).map(({ id }) => ({ agent: { id } }));
-    const cursor = String(up * (rest[1]?.[key] ?? 0));
-    // The one that was idle for longest works now.
-    agents.find((a) => a.id === "a0")!.updatedAt = 10;
-    return { entries, pageInfo: { hasMore: rest.length > 2, nextCursor: cursor } };
-  };
-  const found = await openAgents({ agents: { list } } as never, true, (ask) => ask());
+  const found = await openAgents(hostInMotion(), true, (ask) => ask());
   assert.deepEqual(found?.map(({ agent }) => agent.id).sort(), ["a0", "a1", "a2", "a3"]);
 });
 
