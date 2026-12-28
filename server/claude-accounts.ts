@@ -10,6 +10,7 @@ import {
   classify,
   decideSwitch,
   failedCheck,
+  hasRoom,
   homeAccount,
   limitChecks,
   limitedUntil,
@@ -22,6 +23,7 @@ import {
   stands,
   stateFor,
   type CheckAnswer,
+  type CheckError,
   type Move,
   type Override,
   type Reading,
@@ -97,6 +99,22 @@ export interface OpenAccount {
   account: string;
   route: string | null;
 }
+
+/**
+ * Whether the account a new chat would get as it opens now has room for it (`roomForStart`). Unknown is an answer of its
+ * own, with why: never room, and never a full account.
+ */
+export type AccountRoom =
+  | { answer: "room"; account: string }
+  /** At its limit; `until`: when an account it may get is free first. */
+  | { answer: "none"; account: string; why: "atLimit"; until: number }
+  /** Not at its limit, but without room by the one rule for it (`hasRoom`); no check tells until when. */
+  | { answer: "none"; account: string; why: "runningLow" }
+  /** The settings were not read, or give the chat no account, or have no gateway address to check it at. */
+  | { answer: "unknown"; why: "settings" | "noAccount" | "noGateway" }
+  /** Its newest check, or the one with the chat's model, is missing, too old or had no answer in time. */
+  | { answer: "unknown"; account: string; why: "notChecked" }
+  | { answer: "unknown"; account: string; why: "checkFailed"; error: CheckError };
 
 /** The parts of an agent's open request this module reads. */
 export interface OpenFacts {
@@ -489,14 +507,14 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   /**
    * What an agent of `projectId` has now, by the settings `s` and the moves made: every judgment of an agent's account
    * starts from it. A move made under an order is judged only with
-   * the order of its project.
+   * the order of its project. `agentId` is null for a chat there is none of yet: it was moved nowhere.
    */
-  function standingOf(s: ClaudeSettings, agentId: string, projectId: string | null): Standing {
+  function standingOf(s: ClaudeSettings, agentId: string | null, projectId: string | null): Standing {
     return {
       order: accountOrder(s, projectId),
       place: store.place(projectId),
-      override: store.override(agentId),
-      left: store.left(agentId),
+      override: agentId === null ? null : store.override(agentId),
+      left: agentId === null ? {} : store.left(agentId),
     };
   }
 
@@ -976,6 +994,135 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   }
 
   /**
+   * The account an agent of `projectId` gets as it opens: what is checked before that is decided, and what it is by the
+   * checks there are then. The one way to it, for an open and for the question whether a chat has room (`roomForStart`),
+   * so the two can't differ. Changes nothing but the checks it makes; `goingTo` ends the log line of one that broke.
+   * With `anew` the accounts the agent may open with are checked again as in a round, not only after a limit that ended.
+   */
+  function openingOf(
+    agentId: string | null,
+    projectId: string | null,
+    model: string | null,
+    goingTo: LogText,
+    anew = false,
+  ) {
+    // Checked first, side by side and not for long: an account whose limit ended since its last
+    // check, so a start right after the reset gets it rather than another account or a full one;
+    // and, for an agent whose model has limits of its own, the accounts it may get, with that model.
+    const { override, ...standing } = standingOf(settings, agentId, projectId);
+    const near = [...new Set([homeAccount(standing, settings.accounts), override?.account, override?.from])].filter(
+      (n): n is string => !!n,
+    );
+    const maxAge = CHECK_EVERY_MS - MINUTE;
+    const asked: Array<[string, number, string | null]> = near
+      .filter((name) => anew || limitEnded(store.history(name), now()))
+      .map((name) => [name, roundAge(name, null, maxAge), null]);
+    const far = settings.autoSwitch ? mayGet(standing.order) : [];
+    for (const m of new Set([model, override?.model].filter((x): x is string => !!x))) {
+      for (const name of new Set([...near, ...far])) asked.push([name, roundAge(name, m, maxAge), m]);
+    }
+    /** What the decision goes by at `at`, with the settings `s`. */
+    const judged = (s: ClaudeSettings, at: number) => ({
+      standing: standingOf(s, agentId, projectId),
+      autoSwitch: s.autoSwitch,
+      accounts: s.accounts,
+      histories: store.histories(),
+      model,
+      modelChecks: store.modelChecks(),
+      now: at,
+    });
+    const view = () => (model ? { model, checks: store.modelChecks() } : null);
+    // At its account's limit it may get each of the others: one whose last check is old, as with the timed checks off,
+    // counts as not checked and would be passed over, or be taken though it is full by now.
+    const others = (): typeof asked => {
+      const { account: own, move } = accountAtOpen(judged(settings, now()));
+      const full = move?.from ?? own;
+      if (full === null || stateFor(store.histories(), full, now(), view()).kind !== "limited") return [];
+      return far
+        .filter((name) => name !== full && !asked.some(([before, , m]) => before === name && m === null))
+        .map((name) => [name, roundAge(name, null, maxAge), null]);
+    };
+    const make = (which: typeof asked) =>
+      Promise.all(
+        which.map(([name, age, m]) =>
+          check(name, age, m).catch((error: unknown) =>
+            log(
+              m
+                ? logLine`could not check Claude account ${outside(name)} with ${outside(m)} before ${goingTo}: ${failure(error)}`
+                : logLine`could not check Claude account ${outside(name)} before ${goingTo}: ${failure(error)}`,
+            ),
+          ),
+        ),
+      );
+    /** Makes the checks, all of them together for `OPEN_CHECK_WAIT_MS` at most. */
+    async function checks(bound: Deadline): Promise<void> {
+      // A limit known by now has them asked side by side with the rest, so none waits for a slow one.
+      asked.push(...others());
+      const by = lifetime.deadline(Math.min(OPEN_CHECK_WAIT_MS, bound.left()));
+      try {
+        if (asked.length > 0)
+          await step(
+            "open: checks",
+            lifetime.wait(() => make(asked), by, OPEN_LATE),
+          );
+        // A limit just found.
+        const more = others();
+        if (more.length > 0)
+          await step(
+            "open: check the others",
+            lifetime.wait(() => make(more), by, OPEN_LATE),
+          );
+      } finally {
+        by.release();
+      }
+    }
+    return { checks, judged, view, opensWith: (s: ClaudeSettings, at: number) => accountAtOpen(judged(s, at)) };
+  }
+
+  /**
+   * Whether a chat of `projectId` with `model` (as Paseo names it) has room if it starts now: judged is the account its open
+   * would give it, as the open does (`openingOf`). Room on another account doesn't count while that one is not at its limit,
+   * as nothing is switched before. `agentId` names the chat where it may be there already, as at a second try: it alone
+   * may have been moved.
+   *
+   * Only asks: moves and notes nothing, logs no switch and tells nobody. Its checks are kept as every check is, and do what
+   * one does: an agent that waited for the account goes on. Room needs a fresh answer to the general check and, for a
+   * model with limits of its own, to the one with it, so a check that failed or is late is unknown. Answers within
+   * `OPEN_ACCOUNT_MS`.
+   */
+  async function roomForStart(projectId: string, model: string, agentId: string | null = null): Promise<AccountRoom> {
+    const bound = lifetime.deadline(OPEN_ACCOUNT_MS);
+    try {
+      const read = await lifetime.wait(() => ready, bound, OPEN_LATE);
+      if (read === TIME_UP || !applied || lifetime.begun) return { answer: "unknown", why: "settings" };
+      const checked = modelOfAgent({ model });
+      const opening = openingOf(agentId, projectId, checked, logLine`a start is decided`, true);
+      await opening.checks(bound);
+      // Decided from here on without an await, on one read of the settings, as at an open.
+      const [s, at] = [settings, now()];
+      const { account } = opening.opensWith(s, at);
+      if (!s.providers.includes("claude") || !account) return { answer: "unknown", why: "noAccount" };
+      if (!probeUrl(s.gatewayUrl, account)) return { answer: "unknown", why: "noGateway" };
+      const state = stateFor(store.histories(), account, at, opening.view());
+      if (state.kind === "limited") {
+        const decision = decideSwitch({ ...opening.judged(s, at), from: account });
+        const first = decision.kind === "all-full" ? decision.firstFree : null;
+        return { answer: "none", account, why: "atLimit", until: first?.at ?? state.until };
+      }
+      for (const m of new Set([null, checked])) {
+        const latest = historyOf(account, m).at(-1);
+        const fresh = latest !== undefined && latest.at <= at && at - latest.at < CHECK_EVERY_MS;
+        if (!fresh) return { answer: "unknown", account, why: "notChecked" };
+        if (latest.kind === "error") return { answer: "unknown", account, why: "checkFailed", error: latest.error };
+      }
+      if (state.kind !== "ok") return { answer: "unknown", account, why: "notChecked" };
+      return hasRoom(state) ? { answer: "room", account } : { answer: "none", account, why: "runningLow" };
+    } finally {
+      bound.release();
+    }
+  }
+
+  /**
    * The account an agent gets as it opens, or null to leave its variables as they are (no
    * account set, another provider, a history view, an untrusted workspace, or a workspace that
    * cannot be told, or settings not read, within `OPEN_ACCOUNT_MS`). Opening while the chosen
@@ -1023,73 +1170,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       );
       // Not said in time: the one noted before, as when Paseo does not answer.
       const model = learned === TIME_UP ? modelFor(request.agentId) : learned;
-      // Checked first, side by side and not for long: an account whose limit ended since its last
-      // check, so a start right after the reset gets it rather than another account or a full one;
-      // and, for an agent whose model has limits of its own, the accounts it may get, with that model.
       const projectId = facts?.projectId ?? null;
-      const { override, ...standing } = standingOf(settings, request.agentId, projectId);
-      const near = [...new Set([homeAccount(standing, settings.accounts), override?.account, override?.from])].filter(
-        (n): n is string => !!n,
-      );
-      const fresh: Array<[string, number, string | null]> = near
-        .filter((name) => limitEnded(store.history(name), now()))
-        .map((name) => [name, 0, null]);
-      const far = settings.autoSwitch ? mayGet(standing.order) : [];
-      for (const m of new Set([model, override?.model].filter((x): x is string => !!x))) {
-        for (const name of new Set([...near, ...far]))
-          fresh.push([name, roundAge(name, m, CHECK_EVERY_MS - MINUTE), m]);
-      }
-      // The checks of both steps together take no longer than `OPEN_CHECK_WAIT_MS`.
-      const checksBy = lifetime.deadline(Math.min(OPEN_CHECK_WAIT_MS, bound.left()));
-      const checked = (which: typeof fresh) =>
-        lifetime.wait(
-          () =>
-            Promise.all(
-              which.map(([name, maxAge, m]) =>
-                check(name, maxAge, m).catch((error: unknown) =>
-                  log(
-                    m
-                      ? logLine`could not check Claude account ${outside(name)} with ${outside(m)} before agent ${outside(request.agentId)} opens: ${failure(error)}`
-                      : logLine`could not check Claude account ${outside(name)} before agent ${outside(request.agentId)} opens: ${failure(error)}`,
-                  ),
-                ),
-              ),
-            ),
-          checksBy,
-          OPEN_LATE,
-        );
-      /** What the open gets by the checks there are at `at`, with the settings `s`. */
-      const opensWith = (s: ClaudeSettings, at: number) =>
-        accountAtOpen({
-          standing: standingOf(s, request.agentId, projectId),
-          autoSwitch: s.autoSwitch,
-          accounts: s.accounts,
-          histories: store.histories(),
-          model,
-          modelChecks: store.modelChecks(),
-          now: at,
-        });
-      // At its account's limit it may get each of the others: one whose last check is old, as with the timed checks off,
-      // counts as not checked and would be passed over, or be taken though it is full by now.
-      const others = (): typeof fresh => {
-        const { account: own, move } = opensWith(settings, now());
-        const view = model ? { model, checks: store.modelChecks() } : null;
-        const full = move?.from ?? own;
-        if (full === null || stateFor(store.histories(), full, now(), view).kind !== "limited") return [];
-        return far
-          .filter((name) => name !== full && !fresh.some(([asked, , m]) => asked === name && m === null))
-          .map((name) => [name, roundAge(name, null, CHECK_EVERY_MS - MINUTE), null]);
-      };
-      // A limit known by now has them asked side by side with the rest, so none waits for a slow one.
-      fresh.push(...others());
-      try {
-        if (fresh.length > 0) await step("open: checks", checked(fresh));
-        // A limit just found.
-        const more = others();
-        if (more.length > 0) await step("open: check the others", checked(more));
-      } finally {
-        checksBy.release();
-      }
+      const opening = openingOf(request.agentId, projectId, model, logLine`agent ${outside(request.agentId)} opens`);
+      await step("open: checked", opening.checks(bound));
       // Decided from here on, without an await, on one read of the settings: they may have changed
       // during the lookups and checks.
       const decision = decidedNow(request.agentId);
@@ -1099,7 +1182,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         return null;
       }
       const at = now();
-      const { account, move: made, endOverride } = opensWith(decidedOn, at);
+      const { account, move: made, endOverride } = opening.opensWith(decidedOn, at);
       if (endOverride && !made) {
         const ended = store.override(request.agentId);
         void store.setOverride(request.agentId, null);
@@ -1523,7 +1606,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     await store.idle();
   }
 
-  return { accountForOpen, seen, untrack, forget, idle: () => store.idle(), runRound, status };
+  return { accountForOpen, roomForStart, seen, untrack, forget, idle: () => store.idle(), runRound, status };
 }
 
 export type ClaudeAccounts = ReturnType<typeof createClaudeAccounts>;
