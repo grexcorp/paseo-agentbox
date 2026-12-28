@@ -116,9 +116,13 @@ test("F23: connected, but with starts closed, the overview names the step of the
   const none = setupLine({ light: "red", reason: "wrapNoProvider" });
   assert.deepEqual(next(vault, checks([none])), { title: "Next: install Claude Code or Codex", tab: "boxes" });
   assert.equal(next(vault, checks([none, ...CLOSED.slice(1)]))?.title, "Next: install Podman");
-  // A name keeps its capital letter where the title begins with one.
-  const silent = setupLine({ check: "podman", light: "red", reason: "podmanUnreadable", closes: true });
-  assert.equal(next(vault, checks([silent]))?.title, "Next: Podman doesn't answer");
+  // Also where its row says why the last build failed rather than that starts are closed.
+  const unbuilt = setupLine({ check: "image", light: "red", reason: "imageNotAllowed", closes: true });
+  const failedBuild = { state: "failed", reason: "timed out", startedAt: "09:50", endedAt: "10:20" } as const;
+  const failed = answer([], { image: { present: false, askFirst: true, own: false, job: failedBuild } });
+  const step = { title: "Next: build the box image", tab: "boxes" };
+  assert.deepEqual(next(vault, checks([...READY, unbuilt])), step);
+  assert.deepEqual(next(vault, checks([...READY, unbuilt]), { list: failed }), step);
 });
 
 const NO_ANSWER = setupLine({ check: "infisical", light: "red", reason: "infisicalFailed", closes: true });
@@ -132,7 +136,7 @@ test("F23: the next step's button leads to the tab where the step is done: Agent
   );
   for (const vaultNewer of [false, true])
     assert.deepEqual(next(vault, checks([...READY, NO_ANSWER]), { vaultNewer }), {
-      title: "Next: Infisical doesn't answer",
+      title: "Next: fix the connection to Infisical",
       tab: "vault",
     });
 });

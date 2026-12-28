@@ -3334,6 +3334,7 @@ test("B28: while a build runs or its call is under way the step says so with a s
       title: "Build the box image",
       line: { state: { word: "Building…", dot: "busy" }, text: "Boxes and agents keep running" },
       button: { ...BUILD, disabled: true },
+      keeps: false,
       opens: null,
     },
   ];
@@ -3605,7 +3606,7 @@ test("while the box list has no overview (Podman did not answer), Podman and the
   const view = setupView(setupRead(ALL_GREEN), NO_PODMAN);
   assert.deepEqual(
     view.steps.map((s) => [s.tone, s.title, s.line.text, s.button]),
-    [["danger", "Podman doesn't answer", "The daemon log says why", AGAIN]],
+    [["danger", "Check Podman", "It doesn't answer, the daemon log says why", AGAIN]],
   );
   // What can be behind it, one press away, with the docs on Podman.
   assert.deepEqual(view.steps[0]?.opens, {
@@ -3697,7 +3698,7 @@ test("B149: a Podman or image line that says the program check refused Podman ke
       view.steps.filter((s) => s.key !== "boxes").map((s) => [s.title, s.line.text, s.button]),
       [
         [
-          "A program isn't safe to start",
+          "Make a program safe to start",
           "The daemon log says which and why. Agents can't start until then.",
           {
             label: "Show How",
@@ -3720,8 +3721,8 @@ test("B238: beside a Podman that is late the tab says that starts are closed and
     [
       [
         "danger",
-        "Podman is slow to answer",
-        "This computer may be busy, try again in a minute. Agents can't start until then.",
+        "Try Podman again in a minute",
+        "It is slow to answer, the computer may be busy. Agents can't start until then.",
         "again",
       ],
     ],
@@ -3730,7 +3731,7 @@ test("B238: beside a Podman that is late the tab says that starts are closed and
   const broken = setupView(setupRead([podman, setupLine("image", "red", "imageNotBuildable", true)]), LISTED);
   assert.deepEqual(
     broken.steps.filter((s) => s.key !== "boxes").map((s) => s.title),
-    ["Podman is slow to answer", "The box image can't be built"],
+    ["Try Podman again in a minute", "Fix the box image's build"],
   );
 });
 
@@ -3774,7 +3775,7 @@ test("one state of the boxes on the Boxes tab: wherever a project's row says tha
         says(own, setupView({ state: "reading" }, list, sent));
         return assert.deepEqual(view.rest?.facts, judged.rest?.facts);
       }
-      const podman = ["Podman doesn't answer", "Install Podman"];
+      const podman = ["Check Podman", "Install Podman"];
       for (const unread of ["reading", "failed"] as const) says(podman, setupView({ state: unread }, list, sent));
       if (both.length === 0) return assert.deepEqual(view, judged);
       const fine = view.rest!.facts.map((f) => f.label);
@@ -3792,7 +3793,9 @@ test("the setup while its checks are read: one row that says so, as a project's 
   assert.deepEqual(reading, { text: "Checking…" });
   assert.deepEqual(setupView({ state: "reading" }, LISTED), {
     ...unread,
-    steps: [{ key: "reading", tone: null, title: "Setup checks", line: reading, button: null, opens: null }],
+    steps: [
+      { key: "reading", tone: null, title: "Setup checks", line: reading, button: null, keeps: false, opens: null },
+    ],
     next: null,
     summary: T.reading,
     pill: null,
@@ -3813,6 +3816,7 @@ test("the setup while its checks are read: one row that says so, as a project's 
     title: "The setup couldn't be checked",
     line: {},
     button: AGAIN,
+    keeps: false,
     opens: null,
   };
   assert.deepEqual(setupView({ state: "failed" }, LISTED), {
@@ -3977,7 +3981,7 @@ test("the setup: Set Up Box Mode is offered while the daemon offers it, in the o
   for (const under of [view("boxModeOff", "yellow", true), view("boxModeSettingUp", "yellow")]) {
     assert.deepEqual(
       under.steps.map((s) => [s.title, s.line.state, s.button]),
-      [["Box mode is being set up", { word: "Setting up…", dot: "busy" }, null]],
+      [["Set up box mode", { word: "Setting up…", dot: "busy" }, null]],
     );
     assert.deepEqual([under.title, under.rest?.buttons], ["Setup", []]);
   }

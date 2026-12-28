@@ -241,7 +241,7 @@ export type SetupStepAct =
 
 /** What an open check asks for, as the tab says it: short, in plain words, what is exact in its sentence and the docs. */
 export interface SetupStep {
-  /** What to do, or what is wrong where only reading again helps. */
+  /** What to do, a verb and a thing, also where only reading again helps: what is wrong stands in `why`. */
   title: string;
   /** Why, one sentence. */
   why?: string;
@@ -264,8 +264,8 @@ const LOG_SAYS_WHY = "The daemon log says why";
 const VAULT_SAYS_WHY = "The Agent Vault tab says why";
 const CONNECT: SetupStep = { title: "Connect Agent Vault", means: "Agents get no services yet", act: "connect" };
 const noAnswer = (more: string): SetupStep => ({
-  title: "Podman doesn't answer",
-  why: LOG_SAYS_WHY,
+  title: "Check Podman",
+  why: "It doesn't answer, the daemon log says why",
   more,
   act: "again",
 });
@@ -284,7 +284,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
     why: "Paseo needs one here, also for agents in boxes",
     act: "docs",
   },
-  wrapUnknown: { title: "Paseo's providers couldn't be read", act: "again" },
+  wrapUnknown: { title: "Read Paseo's providers again", why: "They couldn't be read", act: "again" },
   wrapOtherProvider: {
     title: "Turn off Paseo's other providers",
     why: "Box mode runs only Claude and Codex",
@@ -294,8 +294,8 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   podmanMissing: { title: "Install Podman", why: "It isn't on the daemon's PATH", act: "docs" },
   podmanUnreadable: noAnswer(SETUP_SENTENCES.podmanUnreadable),
   podmanLate: {
-    title: "Podman is slow to answer",
-    why: "This computer may be busy, try again in a minute",
+    title: "Try Podman again in a minute",
+    why: "It is slow to answer, the computer may be busy",
     act: "again",
   },
   podmanNotRootless: { title: "Run Podman without root", why: "Boxes need rootless Podman", act: "docs" },
@@ -304,7 +304,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
     why: `The box image needs version ${LEAST_PODMAN.join(".")} or later`,
     act: "docs",
   },
-  programRefused: { title: "A program isn't safe to start", why: "The daemon log says which and why", act: "docs" },
+  programRefused: { title: "Make a program safe to start", why: "The daemon log says which and why", act: "docs" },
   imageReady: NO_STEP,
   imageBuilding: {
     title: "Build the box image",
@@ -323,33 +323,43 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
     why: "It downloads software, so you're asked first",
     act: "build",
   },
-  imageNotBuildable: { title: "The box image can't be built", why: LOG_SAYS_WHY, act: "docs" },
+  imageNotBuildable: { title: "Fix the box image's build", why: LOG_SAYS_WHY, act: "docs" },
   noBoxOverview: noAnswer(SETUP_SENTENCES.noBoxOverview),
   infisicalReady: NO_STEP,
   infisicalNotSetUp: CONNECT,
   infisicalFailed: {
-    title: "Infisical doesn't answer",
+    title: "Fix the connection to Infisical",
     why: VAULT_SAYS_WHY,
     means: "Agents may get no services",
     act: "look",
   },
-  infisicalUnchecked: { title: "Infisical hasn't answered yet", means: "Agents may get no services", act: "again" },
+  infisicalUnchecked: {
+    title: "Check Infisical again",
+    why: "It hasn't answered yet",
+    means: "Agents may get no services",
+    act: "again",
+  },
   proxyReady: NO_STEP,
   proxyNotSetUp: CONNECT,
   proxyFailed: {
-    title: "The Agent Vault proxy doesn't answer",
+    title: "Fix the connection to the proxy",
     why: VAULT_SAYS_WHY,
     means: "Services may not work",
     act: "look",
   },
-  proxyUnchecked: { title: "The proxy hasn't answered yet", means: "Services may not work", act: "again" },
+  proxyUnchecked: {
+    title: "Check the proxy again",
+    why: "It hasn't answered yet",
+    means: "Services may not work",
+    act: "again",
+  },
   agentToolsOff: NO_STEP,
   agentToolsOn: { title: "Turn off Paseo's agent tools", act: "docs" },
-  agentToolsUnknown: { title: "Paseo's settings couldn't be read", act: "again" },
+  agentToolsUnknown: { title: "Read Paseo's settings again", why: "They couldn't be read", act: "again" },
   // Passes by itself once Paseo has looked, unless it finds a provider that gets the tools.
   agentToolsLoading: {
-    title: "Paseo is still looking for its providers",
-    why: "Wait a moment, or turn off Paseo's agent tools",
+    title: "Wait for Paseo to find its providers",
+    why: "Or turn off Paseo's agent tools",
     act: "docs",
   },
   adminGroupNone: NO_STEP,
@@ -380,32 +390,32 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
     act: "docs",
   },
   boxModeNetGuardUnknown: {
-    title: "The network guard couldn't be read",
-    why: "Boxes may reach the daemon",
+    title: "Read the network guard again",
+    why: "It couldn't be read, boxes may reach the daemon",
     act: "again",
   },
   boxModeOff: NO_STEP,
   boxModeSettingUp: {
-    title: "Box mode is being set up",
+    title: "Set up box mode",
     why: "Paseo restarts, then the app connects again",
     busy: "Setting up…",
     act: null,
   },
   boxModeFailed: {
-    title: "Box mode wasn't set up",
+    title: "Set up box mode again",
     why: "The setup didn't finish",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     act: "boxMode",
   },
   boxModeSetupRefused: {
-    title: "Box mode wasn't set up",
+    title: "Set up box mode again",
     why: "A check failed, so nothing was changed",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     saidBy: "The setup said:",
     act: "boxMode",
   },
   boxModeSetupPutBack: {
-    title: "Box mode wasn't set up",
+    title: "Set up box mode again",
     why: "A step failed, so Paseo runs as before",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     saidBy: "The step that failed:",

@@ -814,7 +814,7 @@ settings too, has answered or failed once for this host, and not again when the 
 next stands above them from the first answer that says so. The welcome never comes in above rows that stand.
 The next step (`overviewRows` in `client/overview-view.ts`) is to connect Agent Vault, by the saved settings alone: until
 they are read there is no step, and while they can't be read none to connect it. Then comes the first step of the setup
-that keeps agents from starting: one that closes every start, or that Paseo has no provider, by the last answers that
+that keeps agents from starting (`keeps` of a step, `client/setup-view.ts`): one that closes every start, or that Paseo has no provider, by the last answers that
 could be read. Its line and its button lead to the tab where it is done. No next step is what passes by itself (Paseo
 still looks for its providers), what is done by a newer answer (the service list, read after the setup said that
 Infisical doesn't answer), and what is only worth doing or turned off.
