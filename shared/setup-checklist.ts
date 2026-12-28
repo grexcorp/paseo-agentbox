@@ -243,7 +243,7 @@ export type SetupStepAct =
 export interface SetupStep {
   /** What to do, a verb and a thing, also where only reading again helps: what is wrong stands in `why`. */
   title: string;
-  /** Why, one sentence: what is wrong first, then where to read more of it. */
+  /** Why, one sentence; where it names a place to read more, what is wrong first. */
   why?: string;
   /** What it means as long as it is open; not said where the line closes every start (`SETUP_CLOSED` is, there). */
   means?: string;
@@ -260,7 +260,7 @@ export interface SetupStep {
 /** Said in the step of a line that closes every start. */
 export const SETUP_CLOSED = "Agents can't start until then";
 
-/** A step's `why`: what is wrong, then where it says why. */
+/** The `why` of a step whose reason stands in the daemon log: what is wrong, then that place. */
 const logSaysWhy = (wrong: string) => `${wrong}, the daemon log says why`;
 const VAULT_SAYS_WHY = "It doesn't answer, the Agent Vault tab says why";
 const CONNECT: SetupStep = { title: "Connect Agent Vault", means: "Agents get no services yet", act: "connect" };

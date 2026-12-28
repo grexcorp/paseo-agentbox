@@ -4148,7 +4148,7 @@ const drawn = ({ state, look, text }: RowLine) => [state?.word, look, text].filt
 const VERBS =
   /^(Build|Change|Check|Connect|Fix|Get|Install|Make|Name|Read|Run|Set|Start|Try|Turn|Undo|Update|Wait)( |$)/;
 
-test("a step of the setup says what to do, not what was checked: its title begins with a verb, and what is wrong stands under it, never only where to read it or what else would do", () => {
+test("a step of the setup says what to do, not what was checked: its title begins with a verb, and its quiet line never says only where to read why or what else would do", () => {
   const views = [
     ...SETUP_CHECKS.flatMap((check) =>
       (Object.keys(SETUP_SENTENCES) as SetupReason[]).flatMap((reason) =>
