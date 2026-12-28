@@ -7,6 +7,8 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { refusedCaller } from "../server/queue/calls";
 import { MAX_ENTRIES, TEXT_MAX, TITLE_MAX } from "../server/queue/format";
+import { QueueSettingsStore } from "../server/queue/settings";
+import { QueueStore } from "../server/queue/store";
 import { SetupChecklist } from "../server/setup-checklist";
 import {
   queueChangeRpc,
@@ -125,12 +127,12 @@ test("Q24: without box mode, or with a Paseo that gives the plugin no client of 
   await allGet(await stage(t, { boxMode: false }), { is: "refused", why: "boxMode" }, "box mode is off");
   // Paseo 0.22.4: it also says of no call who made it.
   await allGet(await stage(t, { own: false }), { is: "refused", why: "paseo" }, "an older Paseo");
-});
-
   // Nothing there helps but a newer one, so it is told first.
   const both = await stage(t, { boxMode: false, own: false });
   await allGet(both, { is: "refused", why: "paseo" }, "an older Paseo without box mode");
   assert.deepEqual((await both.read()).first, ["paseo"]);
+});
+
 test("Q24: while the setup closes starts, or doesn't say whether it does, no change goes through", async (t) => {
   const closed = await stage(t, { first: ({ guard }) => rmSync(guard.rules) });
   await allGet(closed, { is: "refused", why: "setup" }, "the network guard is missing");
@@ -209,6 +211,50 @@ test("Q24: a title or a task that is empty or too long, and one entry too many, 
   const many = Array.from({ length: MAX_ENTRIES }, (_, i) => add(`e${i}`));
   const full = await stage(t, { made: many });
   assert.deepEqual(await full.change(STEPS.add), { is: "refused", why: "full" });
+});
+
+test("Q25: settings changed while they are read for the tab are read once more, never told as ones that can't be read", async (t) => {
+  const s = await stage(t);
+  const read = QueueSettingsStore.prototype.read;
+  /** Holds the next read that finds so many `chats` back, until `go`. */
+  let hold: { chats: number; go: Promise<void>; has: () => void } | null = null;
+  t.mock.method(QueueSettingsStore.prototype, "read", async function (this: QueueSettingsStore) {
+    const got = await read.call(this);
+    const held = hold;
+    if (held === null || got.status !== "ready" || got.values.chats !== held.chats) return got;
+    hold = null;
+    held.has();
+    await held.go;
+    return got;
+  });
+  const holdNext = (chats: number) => {
+    let go = (): void => {};
+    const gone = new Promise<void>((resolve) => (go = resolve));
+    const has = new Promise<void>((resolve) => (hold = { chats, go: gone, has: resolve }));
+    return { has, go: () => go() };
+  };
+  const told = ({ settings }: QueueRead) => (settings.is === "read" ? settings.values.chats : settings.is);
+
+  const first = holdNext(3);
+  const status = s.read();
+  await first.has;
+  assert.deepEqual(await s.set({ do: "chats", chats: 5 }), { is: "done" });
+  first.go();
+  assert.equal(told(await status), 5);
+
+  // The planner's own read, held over a change, ends right after the one for the tab: it is no newer.
+  const own = holdNext(4);
+  assert.deepEqual(await s.set({ do: "chats", chats: 4 }), { is: "done" });
+  await own.has;
+  assert.deepEqual(await s.set({ do: "chats", chats: 2 }), { is: "done" });
+  const queueRead = QueueStore.prototype.read;
+  const { mock } = t.mock.method(QueueStore.prototype, "read", async function (this: QueueStore) {
+    own.go();
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+    return queueRead.call(this);
+  });
+  assert.equal(told(await s.read()), 2);
+  mock.restore();
 });
 
 test("Q25: the queue takes only a project Paseo has, and is turned on only with a project, a model, a mode and a gateway", async (t) => {

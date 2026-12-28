@@ -121,6 +121,8 @@ export class QueuePlanner {
   #settings: SettingsNow = { is: "unread" };
   /** Goes up with each change of the settings, as it is told. */
   #changes = 0;
+  /** After how many of them the settings held were read. */
+  #settingsOf = 0;
   /** The look under way, and whether another one is to follow it. */
   #looking: Promise<void> | null = null;
   #again = false;
@@ -133,10 +135,10 @@ export class QueuePlanner {
   /** Whether the queue was on, with its file read, when the settings were last known. */
   #wasOn = false;
   #projects: Project[] | null = null;
-  #measured: Measured | null = null;
-  /** The setup's newest answer where it was asked alone. */
   /** What Paseo said of them last, for their names alone, once it is no longer asked (`#quiet`). */
   #projectsBefore: Project[] | null = null;
+  #measured: Measured | null = null;
+  /** The setup's newest answer where it was asked alone. */
   #setup: Facts["setup"] = null;
   readonly #chats = new Map<string, ChatFact>();
   /** The chats seen since this process began: one stopped before that was interrupted. */
@@ -197,7 +199,8 @@ export class QueuePlanner {
   /** All there is to show, as known now: reads the settings and the file, and asks Paseo nothing. */
   async status(): Promise<QueueStatus> {
     if (this.#here === "here" && !this.#life.begun) {
-      await this.#readSettings();
+      // Read once more where a change came meanwhile: that is no settings that can't be read.
+      while (!(await this.#readSettings()));
       await this.#store.read();
     }
     return this.#status();
@@ -646,20 +649,27 @@ export class QueuePlanner {
 
   // ---- What is read ----
 
-  async #readSettings(): Promise<void> {
+  /** Whether they were read as of the newest change; not, where one was told meanwhile. */
+  async #readSettings(): Promise<boolean> {
     const changes = this.#changes;
     const state = await this.#asked(() => this.#deps.settings.read(), "the settings");
-    // A change told while they were read brings a look of its own; what was read before it is not used.
-    if (this.#changes !== changes) this.#settings = { is: "unread" };
-    else if (state === null) this.#settings = { is: "unread" };
+    if (this.#changes !== changes) {
+      // The change brings a look of its own. What was read before it is not used, and what was read since then stays.
+      if (this.#settingsOf !== this.#changes) this.#settings = { is: "unread" };
+      return false;
+    }
+    this.#settingsOf = changes;
+    if (state === null) this.#settings = { is: "unread" };
     else if (state.status !== "ready") this.#settings = { is: "invalid", revision: state.revision };
     else this.#settings = { is: "read", values: state.values, revision: state.revision };
+    return true;
   }
 
   async #readProjects(): Promise<void> {
     const paseo = this.#paseo;
     if (paseo === null) return;
     const read = await this.#asked(() => paseo.projects.list(), "the projects");
+    this.#projectsBefore = null;
     this.#projects =
       read?.projects.map((p) => ({ id: p.projectId, name: p.projectDisplayName, folder: p.projectRootPath })) ?? null;
   }
@@ -669,7 +679,6 @@ export class QueuePlanner {
     try {
       const time = this.#deps.lifetime.deadline(ASK_MS, this.#life.signal);
       return await time.waitOnce(ask, { reject: () => new Error("no answer in time") });
-    this.#projectsBefore = null;
     } catch (error) {
       if (!this.#life.begun) this.#deps.log(logLine`queue: ${outside(what)} could not be read: ${failure(error)}`);
       return null;
@@ -682,6 +691,7 @@ export class QueuePlanner {
       settings: this.#settings,
       held: this.#store.held,
       projects: this.#projects,
+      projectsBefore: this.#projectsBefore,
       // Also told where box mode is still off, as both are to be done; it is held in memory, so nobody is asked.
       gateway: this.#here === "paseo" ? null : this.#deps.accounts.gatewaySet(),
       chats: this.#chats,
@@ -691,7 +701,6 @@ export class QueuePlanner {
       now: this.#now(),
     };
   }
-      projectsBefore: this.#projectsBefore,
 
   #status(): QueueStatus {
     return queueStatus(this.#facts(), (account) => this.#deps.accounts.label(account));

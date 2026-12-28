@@ -58,10 +58,12 @@ The queue is set only to a project Paseo says it has, and turned on only with a 
 gateway chosen.
 The list carries the start of a long task alone; the whole one is read by its number.
 A look the tab asks for goes on in the background and never holds the answer up.
+Settings changed while they are read are read once more, and never told as ones that can't be read.
 
 **Test:**
 
-- "Q25: the queue takes only a project Paseo has, and is turned on only with a project, a model, a mode and a gateway", "Q25:
+- "Q25: settings changed while they are read for the tab are read once more, never told as ones that can't be read", "Q25: the
+  queue takes only a project Paseo has, and is turned on only with a project, a model, a mode and a gateway", "Q25:
   the list carries the start of a long task alone, and the whole one is read by its number", "Q25: a look for the tab measures in
   the background, with the queue off and nothing chosen too, and what it lacks is told without one" in
   `test/queue-calls.test.ts`
