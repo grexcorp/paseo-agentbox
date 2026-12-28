@@ -50,7 +50,8 @@ Paseo plugin "Agentbox".
 - Other sessions share this project folder, each on its own ticket. Start with `scripts/worktree.sh <branch>`: it
   makes `tmp/wt-<branch>` on a new branch from `origin/main`, copies the installed dependencies there (installs them
   when the project folder's are older than the lock file), sets `origin/HEAD` (reviews diff `origin/HEAD...HEAD`) and
-  prints the path; when it is ended early it removes the folder, so write nothing there before. Work and run every command only in that path, never in `../` paths.
+  prints the path; when it is ended early it removes the folder, so write nothing there before. Work and run every
+  command only in that path, never in `../` paths.
 - The project folder itself stays on `main`: never switch its branch or commit in it. After your own merge it is
   brought up to date with `git pull --ff-only`, and when that changed `package-lock.json`,
   `scripts/locked.sh npm run setup` there, so new worktrees can copy its dependencies.

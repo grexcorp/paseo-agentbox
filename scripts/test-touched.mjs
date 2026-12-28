@@ -10,7 +10,7 @@
 import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { posix } from "node:path";
-import { freeMemory } from "./free-memory.mjs";
+import { freeMemory, PER_RUN } from "./free-memory.mjs";
 import { refuseOnLowMemory } from "./many-tests-guard.mjs";
 import { DIR, runSplit } from "./test-run.mjs";
 import { treeChecks } from "./tree-checks.mjs";
@@ -26,13 +26,10 @@ if (wrong.length > 0) {
 }
 if (!oneAtATime) refuseOnLowMemory();
 
-/** What one test file may take at most: one that builds a whole TypeScript program takes about 2 GB. */
-const PER_FILE = 2.2 * 2 ** 30;
-
 /** As many files at once as the free memory holds, at least one and no more than Node's own default. */
 const concurrency = oneAtATime
   ? 1
-  : Math.max(1, Math.min(Math.floor(freeMemory() / PER_FILE), availableParallelism() - 1));
+  : Math.max(1, Math.min(Math.floor(freeMemory() / PER_RUN), availableParallelism() - 1));
 if (oneAtATime && touched.length === 0) {
   console.log("No test file named, nothing to run: CI runs the tree checks and the full suite.");
   process.exit(0);

@@ -33,7 +33,7 @@ many as its slots and the free memory hold, and says so when a run waits; `--alo
 which takes the machine for itself. It ends a run that goes on past a time limit, with exit code 124
 (`AGENTBOX_LOCK_SECONDS` sets another; its comment names the defaults). A run may still wait first: start it in the
 background or with a long timeout, and put the commands of one step into one call
-(`scripts/locked.sh bash -c '...'`), so they wait once. The full suite, the build check and the stress run
+(`scripts/locked.sh bash -c '...'`), so they wait once; they share one time limit. The full suite, the build check and the stress run
 are left to CI: on every pull request it runs each part of `npm run check` in one of several parallel jobs (each half
 of `npm test` alone, the one without cost checks in parts; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
 agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode-tests` runs it on every pull request, on

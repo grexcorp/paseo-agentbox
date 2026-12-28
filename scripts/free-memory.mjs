@@ -1,11 +1,14 @@
 // The memory still free to this process, measured in one place for scripts/locked.sh (whether one more run may start)
 // and scripts/test-touched.mjs (how many test files run at once): the less of what the container's cgroup leaves (its
 // OOM killer ends a run long before the machine runs short) and what the machine has. Run as a command
-// (`node scripts/free-memory.mjs [<need in MB> pid:<pid> ...]`), it prints the free memory in whole MB, less what the
-// runs with those pids may still take when each may take the need.
+// (`node scripts/free-memory.mjs [pid:<pid> ...]`), it prints two numbers in whole MB: the free memory less what the runs
+// under way with those pids may still take, and what one run may take (PER_RUN).
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { freemem } from "node:os";
+
+/** What one run may take, in bytes: the lint and a test file that builds a whole TypeScript program took up to 2.1 GB. */
+export const PER_RUN = 2200 * 2 ** 20;
 
 /** Where cgroup v2 shows this process's own cgroup. */
 const CGROUP = "/sys/fs/cgroup";
@@ -62,7 +65,7 @@ export function stillToTake(need, pids, all = processes()) {
 }
 
 if (import.meta.main) {
-  const [need = "0", ...runs] = process.argv.slice(2);
-  const pids = runs.map((run) => Number(run.replace(/^pid:/, "")));
-  console.log(Math.floor((freeMemory() - stillToTake(Number(need) * 2 ** 20, pids)) / 2 ** 20));
+  const pids = process.argv.slice(2).map((run) => Number(run.replace(/^pid:/, "")));
+  const mb = (count) => Math.floor(count / 2 ** 20);
+  console.log(`${mb(freeMemory() - stillToTake(PER_RUN, pids))} ${mb(PER_RUN)}`);
 }

@@ -10,6 +10,8 @@ import { alive, PROCESS_START_MS, until } from "./harness";
 import { tempDir } from "./temp-dir";
 
 const SCRIPT = join(import.meta.dirname, "..", "scripts", "locked.sh");
+/** What the stand-in says one run may take, in MB. */
+const NEED_MB = 2200;
 /** The side-by-side runs scripts/locked.sh allows. */
 const SLOTS = Number(/^SLOTS=(\d+)$/m.exec(readFileSync(SCRIPT, "utf8"))?.[1]);
 
@@ -36,7 +38,7 @@ function repository(free = 100_000) {
     'import { readFileSync, writeFileSync } from "node:fs";\n' +
       "const at = (name) => new URL(`../${name}`, import.meta.url);\n" +
       'writeFileSync(at("asked"), process.argv.slice(2).join(" "));\n' +
-      'console.log(readFileSync(at("free"), "utf8"));\n',
+      `console.log(readFileSync(at("free"), "utf8") + " ${NEED_MB}");\n`,
   );
   writeFileSync(join(root, "free"), String(free));
   assert.equal(spawnSync("git", ["init", "-q", root], { env: environment() }).status, 0);
@@ -64,7 +66,7 @@ function repository(free = 100_000) {
     started: (name: string) => until(() => existsSync(path(name)), `the run ${name} is under way`),
     ended: (run: Run) => until(() => run.code() !== null, "the run ended"),
     run: (args: string[], env: Record<string, string> = {}, input = "") =>
-      spawnSync(script, args, { cwd: root, env: environment(env), encoding: "utf8", input }),
+      spawnSync(script, args, { cwd: root, env: environment(env), encoding: "utf8", input, timeout: 60_000 }),
   };
 }
 
@@ -93,8 +95,8 @@ test("a run starts only when the memory not spoken for by the runs under way hol
   const second = repo.hold("second");
   await until(() => second.stderr().includes("only 300 MB of memory not spoken for, waiting"), "the second run waits");
   assert.equal(existsSync(repo.path("second")), false);
-  // Asked with the need of one run and the pid of the run under way, whose child the command is.
-  const [, pid] = /^\d+ pid:(\d+)$/.exec(readFileSync(repo.path("asked"), "utf8")) ?? [];
+  // Asked with the pid of the run under way, whose child the command is.
+  const [, pid] = /^pid:(\d+)$/.exec(readFileSync(repo.path("asked"), "utf8")) ?? [];
   const parent = spawnSync("ps", ["-o", "ppid=", "-p", readFileSync(repo.path("first"), "utf8").trim()]);
   assert.equal(parent.stdout.toString().trim(), pid);
   writeFileSync(repo.path("free"), "100000");
@@ -131,7 +133,7 @@ test("the one lock of the version before the slots is the first slot: a run besi
   });
   await repo.started("old");
   assert.equal(repo.run(["true"]).status, 0);
-  assert.match(readFileSync(repo.path("asked"), "utf8"), /^\d+ pid:$/, "its need counts in full");
+  assert.match(readFileSync(repo.path("asked"), "utf8"), /^pid:$/, "its need counts in full");
   const alone = repo.start(["--alone", "true"]);
   await until(() => alone.stderr().includes("waiting for the runs under way to end"), "the run alone waits");
   old.stdin.end("\n");
@@ -139,17 +141,54 @@ test("the one lock of the version before the slots is the first slot: a run besi
   assert.equal(alone.code(), 0);
 });
 
+test("a run alone that is ended while it waits leaves nothing taken", async () => {
+  const repo = repository();
+  const before = repo.hold("before");
+  await repo.started("before");
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    const alone = repo.start(["--alone", "true"]);
+    await until(() => alone.stderr().includes("waiting for the runs under way to end"), "the run alone waits");
+    alone.child.kill(signal);
+    await until(() => alone.child.signalCode === signal, "the run alone is ended");
+    // Starts while the first run still goes on, so the door and the other slots are free again.
+    assert.equal(repo.run(["true"]).status, 0);
+  }
+  assert.equal(before.code(), null);
+  repo.end("before");
+  await repo.ended(before);
+});
+
 test("a run over its time limit is ended with everything it started, says so and frees its slot", async () => {
   const repo = repository();
   const seconds = PROCESS_START_MS / 1000;
-  const result = repo.run(["bash", "-c", 'sleep 600 & echo $! >"$0"; wait', repo.path("child")], {
-    AGENTBOX_LOCK_SECONDS: String(seconds),
-  });
+  // One program as any, one that ignores SIGTERM, and one in a group of its own that does too.
+  const command =
+    'sleep 600 & echo $! >"$0/plain"; (trap "" TERM; exec sleep 600) & echo $! >"$0/deaf"; ' +
+    `setsid bash -c 'trap "" TERM; echo $$ >"$0/apart"; while :; do sleep 1; done' "$0" & wait`;
+  const result = repo.run(["bash", "-c", command, repo.path(".")], { AGENTBOX_LOCK_SECONDS: String(seconds) });
   assert.equal(result.status, 124);
   assert.match(result.stderr, new RegExp(`ended after its time limit of ${seconds} s`));
-  const child = Number(readFileSync(repo.path("child"), "utf8"));
-  await until(() => !alive(child), "what the run started is gone");
+  for (const name of ["plain", "deaf", "apart"])
+    assert.equal(alive(Number(readFileSync(repo.path(name), "utf8"))), false, name);
   assert.equal(repo.run(["--alone", "true"]).status, 0);
+});
+
+test("a command that itself exits 124 or 137 is not said to have met the lock's limit", () => {
+  const repo = repository();
+  for (const code of [124, 137]) {
+    const result = repo.run(["bash", "-c", `exit ${code}`]);
+    assert.equal(result.status, code);
+    assert.equal(result.stderr, "");
+  }
+});
+
+test("the command gets none of the lock's descriptors, and a signal it does not catch still ends it", () => {
+  const repo = repository();
+  const listed = repo.run(["--alone", "bash", "-c", "ls -l /proc/$$/fd"]);
+  assert.equal(listed.status, 0);
+  assert.doesNotMatch(listed.stdout, /\.lock/);
+  // Bash ignores SIGINT for what it starts in the background; a test under the lock must see it as without the lock.
+  assert.equal(repo.run(["bash", "-c", "kill -INT $$; echo ignored"]).stdout, "");
 });
 
 test("a signal to the lock ends the run; when the lock itself is killed, the run keeps its slot until it ends", async () => {

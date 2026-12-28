@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "./temp-dir";
 
@@ -114,6 +114,15 @@ test("when the project folder's install is older than the lock file or lacks a p
     assert.ok(existsSync(join(path, "installed")), JSON.stringify(packages));
     assert.equal(existsSync(join(path, "node_modules")), false, "nothing copied");
   }
+});
+
+test("a copy that fails is taken back and the worktree installed instead", () => {
+  const folder = project("[ ! -e node_modules ] && touch installed");
+  install(folder, { "node_modules/a": LOCKED["node_modules/a"] });
+  chmodSync(join(folder, "node_modules", "a", "index.js"), 0);
+  const result = worktree(folder, "fallback");
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(existsSync(join(folder, "tmp", "wt-fallback", "installed")));
 });
 
 test("a second run with the same name says so and leaves the first worktree and its branch as they were", () => {

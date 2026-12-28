@@ -79,7 +79,7 @@ test("a run under way still takes the need less what it and everything it starte
   assert.equal(stillToTake(1.5 * GB, [10, 20, 0, 99], all), 0.5 * GB + 1.5 * GB + 1.5 * GB);
 });
 
-test("run as a command, it prints the free memory in whole MB", () => {
+test("run as a command, it prints the free memory and what one run may take, in whole MB", () => {
   const { status, stdout } = spawnSync(
     process.execPath,
     [join(import.meta.dirname, "..", "scripts", "free-memory.mjs")],
@@ -88,5 +88,5 @@ test("run as a command, it prints the free memory in whole MB", () => {
     },
   );
   assert.equal(status, 0);
-  assert.match(stdout, /^\d+\n$/);
+  assert.match(stdout, /^\d+ \d+\n$/);
 });
