@@ -653,7 +653,9 @@ trying the write itself, so nothing is offered that the write then refuses. The 
 (`changeProjectServices`, `setProjectAccount`, `setRoute`, `removeRoute`, `setSameProject`), applied to the document as
 saved by then; a bundle falls apart only where one of its services is taken away. Where another window saved first, what
 is taken away is taken only if no more goes with it than was said and asked by: a route whose rules are others by then, or
-a service that was not named, is refused in one sentence, nothing is written, and the next press asks.
+a service that was not named, is refused in one sentence, nothing is written, and the next press asks. Where the part
+stands as the change just made it when it is made again, it is made and nothing more is written: its save took and only
+the answer was lost, or another window did the same. Which of the two can't be told, so there is no *Undo* then.
 
 *Undo* (`tracked` in `client/connections-undo.ts`) puts the one part the change wrote back exactly as it was on the
 document that was saved: the list as stored or that there was none, the account with its order, every rule of the route
@@ -698,8 +700,8 @@ page is gone is said at the project's row in Boxes (B51).
   choice opens, a question is asked and kept, or a change fails", "a choice opened while a change is under way says so and
   takes no press until it is over", "a question whose change was not saved still closes by itself once another window took
   the connection away", "the question before an Undo closes by itself where the Undo can't be made any more, or takes
-  nothing any more", "an Undo that was saved while its answer was lost says it is undone", "the question and the choice
-  close while the change is still being saved, and the page then says what became of it", "closing the choice gives the
+  nothing any more", "an Undo that was saved while its answer was lost says it is undone", "a change that was
+  saved while its answer was lost says it is made, and is written once", "the question and the choice close while the change is still being saved, and the page then says what became of it", "closing the choice gives the
   focus back to the Change… that opened it"
 - in `test/connections-page.test.ts`: "after a change the focus goes to the row of its connection, else to the row that
   took the place of the cut one, else to the card", "the Change… that opens the choice of projects is what the focus goes

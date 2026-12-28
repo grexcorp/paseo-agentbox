@@ -357,6 +357,10 @@ test("N18: a change and its Undo give exactly the documents from before: bundles
       const back = undo();
       if (back === null) return assert.deepEqual(after.docs, docs);
       undone.add(`${c.kind} ${to}`);
+      // Saved, its answer lost: made again there is nothing to do, and it isn't said to have failed.
+      const still = made(after.docs, write);
+      assert.equal(still.problem, null);
+      for (const part of ["services", "account", "messages"] as const) assert.equal(still.docs[part], after.docs[part]);
       const again = made(after.docs, back);
       assert.equal(again.problem, null);
       assert.deepEqual(again.docs, docs);

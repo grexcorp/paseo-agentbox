@@ -607,6 +607,22 @@ test("an Undo that was saved while its answer was lost says it is undone", async
   assert.equal(keptOn("host-lost").tab.unsaved.size, 0);
 });
 
+test("a change that was saved while its answer was lost says it is made, and is written once", async () => {
+  const account: Connection = { kind: "account", project: "p-notes", account: "studio" };
+  for (const [name, c] of Object.entries({ service: STRIPE, account, route: ROUTE })) {
+    const one = page(`host-lost-${name}`);
+    const before = one.docs();
+    one.state.lost = true;
+    await one.cut(c);
+    await one.ask()?.onConfirm();
+    one.ask()?.close();
+    assert.notDeepEqual(one.docs(), before, name);
+    assert.equal(one.writes(), 1, name);
+    assert.equal(one.said()!.state, "saved", name);
+    assert.equal(keptOn(`host-lost-${name}`).tab.unsaved.size, 0, name);
+  }
+});
+
 test("the question and the choice close while the change is still being saved, and the page then says what became of it", async () => {
   const one = page("host-leave");
   const { save } = one.vault;

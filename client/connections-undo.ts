@@ -38,12 +38,16 @@ export interface Tracked {
 /**
  * `make`, keeping the document it was last made on: a write is made again where another window saved first, and only the
  * last one is saved. Where the part comes out as it was, the document is given back as it came, so nothing is written.
+ * Where it stands already as it was last made, it is made: saved and only the answer lost, or another window did the
+ * same. Which of the two can't be told, so there is no Undo.
  */
 function keeping<Doc, Problem>(make: (doc: Doc) => Changed<Doc, Problem | string>, part: Part<Doc, Problem | string>) {
   let last: { was: Doc; left: unknown } | null = null;
   return {
     make: (doc: Doc): Changed<Doc, Problem | string> => {
+      const before = last;
       last = null;
+      if (before !== null && sameData(part.of(doc), before.left)) return { values: doc, problem: null };
       const changed = make(doc);
       if (changed.problem !== null) return changed;
       const left = part.of(changed.values);
