@@ -1,0 +1,713 @@
+// The queue's planner: joins the store, the room, the start and the watch, and is all the plugin has of the queue. It
+// looks at what is there, writes what it saw, tells the owner what needs him, and starts the next entry when all that a
+// start needs is known and yes. It acts by itself only in box mode, with a client of Paseo of the plugin's own and with
+// the queue turned on: without one of them it reads nothing, asks nobody and has no timer.
+//
+// One look (`#round`) at a time, in this order: the settings, the file (one that couldn't be written is written again
+// first), a start that was cut off, the chats of the started entries, the pushes, the next start. So after a restart
+// nothing starts before every chat is known. A look comes once a minute while an entry is open, and a moment after
+// something happened: a turn ended, a question came, a chat was archived, a press, a change of the settings.
+//
+// The order against values that grow old: what takes time is asked first, all at once; then the settings once more; and
+// what is in memory (the stop, the settings as told since, the host's memory) last, by the store itself, right before
+// and right after it writes the reservation (`QueueStore.start`). A start under way holds up no look: it goes on beside
+// it, and the next one waits for its end and two minutes more, so that the new chat shows in the memory.
+//
+// The owner is told by a push what Paseo can't know. That he is told is written first (`told`), so a push may get lost
+// but never comes twice. A push and a log line name the project and the entry's number, never its title or text.
+import { createHash } from "node:crypto";
+import { CONTINUE_PROMPT } from "../../shared/claude-texts";
+import type { QueueSettings } from "../../shared/queue-settings";
+import { sameData } from "../../shared/same-data";
+import type { SetupLine } from "../../shared/setup-checklist";
+import type { Boxes } from "../boxes";
+import type { ClaudeAccounts } from "../claude-accounts";
+import type { DataFolder } from "../data-dir";
+import type { Lifetime, Registration } from "../lifetime";
+import { failure, logLine, outside, type LogText } from "../log-text";
+import { setupRoom } from "../setup-checklist";
+import type { PaseoCalls, PluginHost } from "../stop";
+import { wallMs } from "../time";
+import type { Entry, Order, Queue, StartedEntry, Told } from "./format";
+import { queuePush, type QueuePush } from "./pushes";
+import { QueueRoom, type RoomDeps } from "./room";
+import { nextUp, whatHolds, type Answer, type Hold, type OwnerStep, type StartStep, type Step } from "./rules";
+import { QueueStarter } from "./start";
+import {
+  answersOf,
+  causeOf,
+  missingChoices,
+  queueStatus,
+  unseen,
+  type Cause,
+  type ChatFact,
+  type Facts,
+  type Here,
+  type Measured,
+  type Project,
+  type QueueStatus,
+  type SettingsNow,
+} from "./status";
+import { QueueStore, type Outcome } from "./store";
+import { QueueWatch } from "./watch";
+
+/** Between two looks while an entry is open. */
+export const BEAT_MS = 60_000;
+/** From something that happened to the look at it: what comes together is looked at once. */
+export const SOON_MS = 1_000;
+/** From the end of a start to the next one, so that the new chat shows in the memory. */
+export const REST_MS = 120_000;
+/** How long an entry waits for its owner before he is told, once for each. */
+export const WAITS_MS = { "2h": 2 * 3_600_000, "24h": 24 * 3_600_000 } as const;
+/** From when an entry was interrupted, or is unclear, to the push of it: after a restart Paseo may go on by itself. */
+export const SETTLES_MS = 50_000;
+/** From when Paseo says nothing of one chat, though it answers else, to when that is unclear for its owner. */
+export const UNREAD_MS = 10 * 60_000;
+/** For each question the planner asks by itself: the settings, the projects, the setup. */
+const ASK_MS = 15_000;
+/** For *Continue*: Paseo opens a chat whose process has ended before it answers. */
+const CONTINUE_MS = 30_000;
+
+/** The settings document as Paseo reads it (`PluginHost.registerSettings`). */
+export interface QueueSettingsHandle {
+  read(): Promise<{ status: string; values?: unknown }>;
+  subscribe(told: () => void): unknown;
+}
+
+export interface PlannerDeps {
+  /** Whether the daemon runs in box mode. */
+  boxMode: boolean;
+  host: Pick<PluginHost, "whenOwnPaseo" | "ownPaseoComes" | "notify">;
+  lifetime: Lifetime;
+  data: DataFolder;
+  settings: QueueSettingsHandle;
+  setup: (paseo: PaseoCalls) => Promise<readonly SetupLine[]>;
+  boxes: Pick<Boxes, "memoryNow">;
+  accounts: Pick<ClaudeAccounts, "roomForStart" | "seesTo" | "gatewaySet" | "label">;
+  log: (line: LogText) => void;
+  /** The wall clock in ms. */
+  now?: () => number;
+  /** For tests: the queue's file, and the host's memory. */
+  store?: QueueStore;
+  memory?: RoomDeps["host"];
+}
+
+/** What a press gets when nothing was tried: there is no queue on this host, or the plugin has stopped. */
+export type NotTried = { is: "notHere" } | { is: "stopped" };
+
+export class QueuePlanner {
+  readonly #deps: PlannerDeps;
+  readonly #life: Registration;
+  readonly #now: () => number;
+  readonly #store: QueueStore;
+  readonly #starter: QueueStarter;
+  readonly #room: QueueRoom;
+  readonly #watch: QueueWatch;
+  /** The plugin's own client, once it counts. */
+  #paseo: PaseoCalls | null = null;
+  #settings: SettingsNow = { is: "unread" };
+  /** Goes up with each change of the settings Paseo tells of. */
+  #changes = 0;
+  /** The look under way, and whether another one is to follow it. */
+  #looking: Promise<void> | null = null;
+  #again = false;
+  #timer: { at: number; cancel: () => void } | null = null;
+  /** The start under way, to its end. */
+  #starting: Promise<void> | null = null;
+  #restsUntil: number | null = null;
+  /** Whether the file was read once by this process: the first time tells of a start made just before a restart. */
+  #restored = false;
+  #projects: Project[] | null = null;
+  #measured: Measured | null = null;
+  readonly #chats = new Map<string, ChatFact>();
+  /** The chats seen since this process began: one stopped before that was interrupted. */
+  readonly #seen = new Set<string>();
+  /** Since when Paseo says nothing of a chat, though it answers else. */
+  readonly #unread = new Map<string, number>();
+  /** Why the queue stands still without an entry of its own to blame, since when, and whether the owner was told. */
+  #stood: { why: string; since: number; told: boolean } | null = null;
+
+  constructor(deps: PlannerDeps) {
+    const { lifetime, accounts, boxes } = deps;
+    this.#deps = deps;
+    this.#now = deps.now ?? wallMs;
+    this.#life = lifetime.own("begin", () => undefined);
+    // What waits for Paseo ends as the stop begins; the file's reads and writes have limits of their own.
+    const time = { deadline: (ms: number) => lifetime.deadline(ms, this.#life.signal) };
+    const paseo = (): PaseoCalls => {
+      if (this.#paseo === null) throw new Error("the plugin has no client of Paseo yet");
+      return this.#paseo;
+    };
+    this.#store = deps.store ?? new QueueStore(deps.data, lifetime, { now: this.#now });
+    this.#starter = new QueueStarter({ store: this.#store, paseo, time });
+    this.#room = new QueueRoom({ time, paseo, boxes, accounts, ...(deps.memory ? { host: deps.memory } : {}) });
+    this.#watch = new QueueWatch({ paseo, time, accounts });
+    if (this.#here !== "here") return;
+    // The last step: what a start or a press still writes has ended by then, or never will.
+    lifetime.own("report", () => this.#store.close());
+    const looks = () => {
+      if (this.#paseo !== null) this.#life.background(() => this.#lookNow());
+    };
+    deps.settings.subscribe(() => {
+      this.#changes++;
+      looks();
+    });
+    deps.host.whenOwnPaseo((own) => {
+      this.#paseo = own;
+      looks();
+    });
+  }
+
+  // ---- What the plugin tells it ----
+
+  /** Something happened that may matter to the queue: a turn ended, a question came, a chat was archived. */
+  soon(): void {
+    // Turned off, or with settings that are not valid, it looks only at their next change, which Paseo tells of.
+    const { is } = this.#settings;
+    const idle = is === "invalid" || (this.#settings.is === "read" && !this.#settings.values.on);
+    if (this.#paseo !== null && !idle) this.#lookIn(SOON_MS);
+  }
+
+  /** Whether a queue can run on this host. The plugin adds its hooks for it only then. */
+  get here(): boolean {
+    return this.#here === "here";
+  }
+
+  // ---- What the owner asks for (the Queue tab) ----
+
+  /** All there is to show, as known now: reads the settings and the file, and asks Paseo nothing. */
+  async status(): Promise<QueueStatus> {
+    if (this.#here === "here" && !this.#life.begun) {
+      await this.#readSettings();
+      await this.#store.read();
+    }
+    return this.#status();
+  }
+
+  /** As `status`, once everything was looked at and measured anew, also while the queue is off. */
+  async look(): Promise<QueueStatus> {
+    if (this.#here !== "here" || this.#life.begun || this.#paseo === null) return this.status();
+    const began = this.#now();
+    await this.#lookNow();
+    if (this.#settings.is === "read") {
+      if (!this.#settings.values.on) {
+        const held = await this.#store.read();
+        await this.#readProjects();
+        if (held.is === "read") await this.#watchAll(held.queue);
+      }
+      if (this.#measured === null || this.#measured.at < began) await this.#measure(this.#settings.values, null);
+    }
+    return this.#status();
+  }
+
+  /** Changes the queue by `step`, decided on the queue of `revision`. A *Skip* of an entry not started tidies its chat. */
+  press(revision: number, step: OwnerStep): Promise<Outcome | NotTried> {
+    return this.#pressed(async () => {
+      if (step.do !== "skip") return this.#store.change(revision, step);
+      const { made, tidied } = await this.#starter.skip(revision, step.number, step.others);
+      this.#life.background(async () => void (await tidied));
+      return made;
+    });
+  }
+
+  /**
+   * *Try Again* of the entry `number`, not started or not known to be. The owner's own press: a pause and missing room
+   * hold it, all asked for now, and neither another entry nor the rest after a start.
+   */
+  tryAgain(revision: number, number: number): Promise<Outcome | { is: "begun" } | NotTried> {
+    return this.#pressed(async () => {
+      await this.#readSettings();
+      const held = await this.#store.read();
+      if (held.is !== "read") return held;
+      const { queue } = held;
+      const refused = (holds: Hold[]): Outcome => ({ is: "refused", refusal: { why: "held", holds }, queue });
+      const settings = this.#settings;
+      if (settings.is !== "read") return refused([{ by: "on", answer: "unknown" }]);
+      if (this.#paseo === null) return refused([{ by: "chats", answer: "unknown" }]);
+      const order = await this.#order(settings.values);
+      const entry = queue.entries.find((e) => e.number === number);
+      // Only a start with new IDs takes the settings of now: another one keeps its own.
+      const own = entry !== undefined && "start" in entry ? entry.start : null;
+      const used = order ?? (entry?.state === "notStarted" && entry.outcome !== "spent" ? own : null);
+      if (used === null) return refused([{ by: "on", answer: "none" }]);
+      const { projectId, folder, model, mode } = used;
+      return this.#start(revision, { do: "again", number, order: { projectId, folder, model, mode } }, settings.values);
+    });
+  }
+
+  /**
+   * *Continue* of the entry `number`, interrupted by a restart: tells its chat to go on, once however often it is
+   * pressed, as Paseo knows the message by its ID. Looks at the chat first; one that isn't interrupted any more is only
+   * noted as it is. `unknown`: Paseo didn't say whether it took the message, and the next look tells.
+   */
+  goOn(revision: number, number: number): Promise<Outcome | NotTried> {
+    return this.#pressed(async () => {
+      const held = await this.#store.read();
+      if (held.is !== "read") return held;
+      const { queue } = held;
+      const entry = queue.entries.find((e) => e.number === number);
+      if (queue.revision !== revision) return { is: "refused", refusal: { why: "stale" }, queue };
+      if (entry === undefined) return { is: "refused", refusal: { why: "unknownEntry" }, queue };
+      if (entry.state !== "needsYou" || entry.why !== "interrupted")
+        return { is: "refused", refusal: { why: "wrongState", state: entry.state }, queue };
+      const paseo = this.#paseo;
+      const sight = await this.#watchOne(entry);
+      if (paseo === null || !sight.known)
+        return { is: "unknown", error: new Error("Paseo did not say how the chat is") };
+      const now = this.#queue ?? queue;
+      if (
+        !sameData(
+          now.entries.find((e) => e.number === number),
+          entry,
+        )
+      )
+        return { is: "refused", refusal: { why: "stale" }, queue: now };
+      const { agentId } = entry.start;
+      try {
+        await this.#life
+          .deadline(CONTINUE_MS, this.#life.signal)
+          .waitOnce(
+            () =>
+              paseo.agents
+                .ref(agentId)
+                .send(CONTINUE_PROMPT, { messageId: continueId(entry), activeTurnBehavior: "queue" }),
+            { reject: () => new Error("Paseo didn't answer in time") },
+          );
+      } catch (error) {
+        return { is: "unknown", error };
+      }
+      return this.#write({ do: "works", agentId });
+    });
+  }
+
+  /** *Try Again* after the queue couldn't be saved: writes it once more as it is. */
+  saveAgain(): Promise<Outcome | NotTried> {
+    return this.#pressed(() => this.#store.saveAgain());
+  }
+
+  /** *Read Again* after the queue couldn't be read. */
+  readAgain(): Promise<Outcome | NotTried> {
+    return this.#pressed(async () => {
+      const held = await this.#store.readAgain();
+      return held.is === "read" ? { is: "same", queue: held.queue } : held;
+    });
+  }
+
+  /** Nothing of the queue, whatever turns the planner into text. */
+  toJSON(): Record<string, never> {
+    return {};
+  }
+
+  // ---- The look ----
+
+  get #here(): Here {
+    if (!this.#deps.boxMode) return "boxMode";
+    return this.#deps.host.ownPaseoComes ? "here" : "paseo";
+  }
+
+  get #queue(): Queue | null {
+    const { held } = this.#store;
+    return held?.is === "read" ? held.queue : null;
+  }
+
+  /** A press: tried unless there is no queue here or the stop has begun, and looked at right after. */
+  async #pressed<T>(work: () => Promise<T>): Promise<T | NotTried> {
+    if (this.#here !== "here") return { is: "notHere" };
+    if (this.#life.begun) return { is: "stopped" };
+    const made = work();
+    this.#life.background(() => made.then(nothing, nothing));
+    try {
+      return await made;
+    } finally {
+      this.soon();
+    }
+  }
+
+  /** The next look in `ms` at the latest. */
+  #lookIn(ms: number): void {
+    const at = this.#life.time.now() + ms;
+    if (this.#timer !== null && this.#timer.at <= at) return;
+    this.#timer?.cancel();
+    const cancel = this.#life.later(ms, () => {
+      this.#timer = null;
+      this.#life.background(() => this.#lookNow());
+    });
+    this.#timer = this.#life.begun ? null : { at, cancel };
+  }
+
+  /** One look, or one more once the one under way has ended. Never rejects. */
+  #lookNow(): Promise<void> {
+    if (this.#looking !== null) {
+      this.#again = true;
+      return this.#looking;
+    }
+    this.#looking = (async () => {
+      do {
+        this.#again = false;
+        try {
+          await this.#round();
+        } catch (error) {
+          this.#deps.log(logLine`queue: a look failed: ${failure(error)}`);
+          this.#lookIn(BEAT_MS);
+        }
+      } while (this.#again && !this.#life.begun);
+    })().finally(() => (this.#looking = null));
+    return this.#looking;
+  }
+
+  async #round(): Promise<void> {
+    await this.#readSettings();
+    const settings = this.#settings;
+    // A document that is not valid changes only by a change, which is told; one that can't be read is read again.
+    if (settings.is === "unread") {
+      this.#standsStill({ why: "settingsUnread" });
+      return this.#lookIn(BEAT_MS);
+    }
+    if (settings.is === "invalid" || !settings.values.on) return this.#quiet();
+
+    let held = await this.#store.readAgain();
+    if (held.is === "read" && held.unsaved) {
+      await this.#store.saveAgain();
+      held = await this.#store.read();
+    }
+    if (held.is !== "read") {
+      this.#standsStill({ why: held.is });
+      return this.#lookIn(BEAT_MS);
+    }
+    this.#restore(held.queue);
+    if (held.queue.entries.length === 0 && !held.unsaved) {
+      this.#forget(held.queue);
+      return this.#quiet();
+    }
+    this.#lookIn(BEAT_MS);
+    if (this.#life.begun) return;
+
+    await this.#readProjects();
+    if (this.#starting === null && held.queue.entries.some(isBetween)) await this.#starter.look();
+    if (this.#queue !== null) await this.#watchAll(this.#queue);
+    if (this.#queue !== null) await this.#push(this.#queue);
+    await this.#next(settings.values);
+    this.#standsStill(causeOf(this.#facts()));
+  }
+
+  /** Nothing is to be looked at until something happens. */
+  #quiet(): void {
+    this.#stood = null;
+    this.#timer?.cancel();
+    this.#timer = null;
+  }
+
+  /**
+   * After a restart the queue rests as after a start if one may have ended less than two minutes ago: nothing says when
+   * one did, but none ended after the newest change of an entry that was started.
+   */
+  #restore(queue: Queue): void {
+    if (this.#restored) return;
+    this.#restored = true;
+    const now = this.#now();
+    const changes = [
+      ...queue.entries.flatMap((e) => ("start" in e ? [e.since] : [])),
+      ...queue.closed.map((c) => c.at),
+    ];
+    const last = Math.max(0, ...changes.filter((at) => at <= now));
+    if (last + REST_MS > now) this.#restsUntil = last + REST_MS;
+  }
+
+  /** Lets go of what is known of chats that are no entry's any more. */
+  #forget(queue: Queue): void {
+    const ids = new Set(queue.entries.flatMap((e) => ("start" in e ? [e.start.agentId] : [])));
+    for (const of of [this.#chats, this.#seen, this.#unread])
+      for (const id of of.keys()) if (!ids.has(id)) of.delete(id);
+    this.#watch.keep(ids);
+  }
+
+  /** Looks at the chats of all started entries of `queue`, and writes what was seen of each. */
+  async #watchAll(queue: Queue): Promise<void> {
+    this.#forget(queue);
+    await Promise.all(queue.entries.map((e) => (isWatched(e) ? this.#watchOne(e) : null)));
+  }
+
+  /** Looks at the chat of `entry` and writes what was seen, unless the entry changed meanwhile. */
+  async #watchOne(entry: StartedEntry): Promise<ChatFact> {
+    const { agentId } = entry.start;
+    const now = this.#now();
+    const sight = await this.#watch.look(entry, !this.#seen.has(agentId), now);
+    const before = this.#chats.get(agentId);
+    let fact: ChatFact;
+    if (sight.is === "seen") {
+      this.#unread.delete(agentId);
+      fact = { at: now, known: true, doing: sight.doing };
+      const noted = await this.#write(sight.step, entry);
+      // Seen for the first time counts once the queue has it: until then the next look is the first one still.
+      if (sight.sure && (noted === null || noted.is === "saved" || noted.is === "same")) this.#seen.add(agentId);
+    } else {
+      fact = { at: before?.at ?? null, known: false, doing: before?.doing ?? null };
+      // Paseo as a whole may be away: that passes, and says nothing of this chat.
+      if (!sight.chat && this.#projects === null) this.#unread.delete(agentId);
+      else if (now - (this.#unread.get(agentId) ?? now) >= UNREAD_MS) {
+        // Paseo answers, but never about this chat: its owner looks himself, or the queue stood for good.
+        fact = { at: now, known: true, doing: null };
+        await this.#write({ do: "needsYou", agentId, why: "unclear", detail: null }, entry);
+      } else if (!this.#unread.has(agentId)) this.#unread.set(agentId, now);
+    }
+    this.#chats.set(agentId, fact);
+    return fact;
+  }
+
+  /**
+   * Writes `step` on the queue of now; it is about one chat alone. With `was` only while that entry is still as it was
+   * looked at, else null: a newer state is never put back by an older sight.
+   */
+  async #write(step: Step, was: StartedEntry): Promise<Outcome | null>;
+  async #write(step: Step): Promise<Outcome>;
+  async #write(step: Step, was?: StartedEntry): Promise<Outcome | null> {
+    for (;;) {
+      const held = await this.#store.read();
+      if (held.is !== "read") return held;
+      const { queue } = held;
+      if (was !== undefined && !queue.entries.some((e) => e.number === was.number && sameData(e, was))) return null;
+      const made = await this.#store.change(queue.revision, step);
+      if (made.is !== "refused" || made.refusal.why !== "stale") return made;
+    }
+  }
+
+  // ---- The next start ----
+
+  /** Starts the next entry of the queue, if all of it is known and says yes. */
+  async #next(settings: QueueSettings): Promise<void> {
+    const queue = this.#queue;
+    if (queue === null || this.#life.begun || this.#starting !== null) return;
+    const entry = nextUp(queue);
+    if (entry === null || queue.paused || this.#store.held?.is !== "read" || this.#store.held.unsaved) return;
+    if (missingChoices(settings).length > 0 || unseen(queue, this.#chats) !== null) return;
+    // Whatever of the queue itself holds: nothing is asked for a start that can't be.
+    if (whatHolds(queue, false, ALL_ROOM).length > 0) return;
+    const rests = this.#rests();
+    if (rests > 0) {
+      this.#lookIn(rests);
+      return;
+    }
+    const order = await this.#order(settings);
+    if (order === null) return;
+    const made = await this.#start(queue.revision, { do: "next", number: entry.number, order }, settings);
+    // Changed while it was decided, by a press or a sight: decided anew.
+    if (made.is === "refused" && (made.refusal.why === "stale" || changedMeanwhile(made.refusal))) this.soon();
+  }
+
+  /** How long the queue still rests after the start before, in ms. */
+  #rests(): number {
+    if (this.#restsUntil === null) return 0;
+    const left = this.#restsUntil - this.#now();
+    // A clock set back does not make it longer.
+    if (left <= 0 || left > REST_MS) this.#restsUntil = null;
+    return this.#restsUntil === null ? 0 : left;
+  }
+
+  /** What a chat is started with by the settings: null while something is not chosen, or Paseo doesn't have the project. */
+  async #order({ projectId, model, mode }: QueueSettings): Promise<Order | null> {
+    if (projectId === null || model === null || mode === null) return null;
+    if (this.#projects === null) await this.#readProjects();
+    const folder = this.#projects?.find((p) => p.id === projectId)?.folder;
+    return folder === undefined ? null : { projectId, folder, model, mode };
+  }
+
+  /** Asks for all the room there is, then for the settings once more, and has the start begin. */
+  async #start(revision: number, step: StartStep, used: QueueSettings): Promise<Outcome | { is: "begun" }> {
+    const measured = await this.#measure(used, step);
+    const changes = this.#changes;
+    await this.#readSettings();
+    const unchanged = () =>
+      this.#changes === changes && this.#settings.is === "read" && sameData(this.#settings.values, used);
+    const on = (): Answer => {
+      if (this.#life.begun || (unchanged() && !used.on)) return "none";
+      return unchanged() ? "room" : "unknown";
+    };
+    if (this.#starting !== null || measured === null) {
+      const queue = this.#queue;
+      if (queue === null) return { is: "elsewhere" };
+      return { is: "refused", refusal: { why: "held", holds: [{ by: "changed" }] }, queue };
+    }
+    const made = await this.#starter.start(revision, step, () =>
+      answersOf({ ...measured, hostMemory: this.#room.hostMemory(used) }, on()),
+    );
+    if (made.is !== "begun") return made;
+    const starting = made.settled
+      .then(({ step: seen }) => {
+        this.#seen.add(seen.agentId);
+        if (seen.do === "works") this.#chats.set(seen.agentId, { at: this.#now(), known: true, doing: "turn" });
+      })
+      .catch((error: unknown) => this.#deps.log(logLine`queue: a start failed: ${failure(error)}`))
+      .finally(() => {
+        this.#starting = null;
+        this.#restsUntil = this.#now() + REST_MS;
+        this.soon();
+      });
+    this.#starting = starting;
+    this.#life.background(() => starting);
+    return { is: "begun" };
+  }
+
+  /** Asks for the room there is for the start of `step`, or with null for any, and keeps the answers. */
+  async #measure(settings: QueueSettings, step: StartStep | null): Promise<Measured | null> {
+    const paseo = this.#paseo;
+    const queue = this.#queue;
+    const order = step?.order ?? (await this.#order(settings));
+    if (paseo === null || queue === null || order === null) return null;
+    const asked = step ?? { do: "next" as const, number: nextUp(queue)?.number ?? 0, order };
+    const lines = this.#asked(() => this.#deps.setup(paseo), "the setup");
+    const [setup, room] = await Promise.all([lines, this.#room.ask(asked, () => this.#queue ?? queue, settings)]);
+    this.#measured = {
+      at: this.#now(),
+      setup: setup === null ? "unknown" : setupRoom(setup),
+      room,
+      hostMemory: this.#room.hostMemory(settings),
+    };
+    return this.#measured;
+  }
+
+  // ---- What is read ----
+
+  async #readSettings(): Promise<void> {
+    const changes = this.#changes;
+    const state = await this.#asked(() => this.#deps.settings.read(), "the settings");
+    // A change told while they were read brings a look of its own; what was read before it is not used.
+    if (this.#changes !== changes) this.#settings = { is: "unread" };
+    else if (state === null) this.#settings = { is: "unread" };
+    else if (state.status !== "ready") this.#settings = { is: "invalid" };
+    else this.#settings = { is: "read", values: state.values as QueueSettings };
+  }
+
+  async #readProjects(): Promise<void> {
+    const paseo = this.#paseo;
+    if (paseo === null) return;
+    const read = await this.#asked(() => paseo.projects.list(), "the projects");
+    this.#projects =
+      read?.projects.map((p) => ({ id: p.projectId, name: p.projectDisplayName, folder: p.projectRootPath })) ?? null;
+  }
+
+  /** What `ask` answers in time, else null with a line in the log. */
+  async #asked<T>(ask: () => Promise<T>, what: string): Promise<T | null> {
+    try {
+      const time = this.#deps.lifetime.deadline(ASK_MS, this.#life.signal);
+      return await time.waitOnce(ask, { reject: () => new Error("no answer in time") });
+    } catch (error) {
+      if (!this.#life.begun) this.#deps.log(logLine`queue: ${outside(what)} could not be read: ${failure(error)}`);
+      return null;
+    }
+  }
+
+  #facts(): Facts {
+    return {
+      here: this.#here,
+      settings: this.#settings,
+      held: this.#store.held,
+      projects: this.#projects,
+      gateway: this.#here === "here" ? this.#deps.accounts.gatewaySet() : null,
+      chats: this.#chats,
+      measured: this.#measured,
+      restsUntil: this.#restsUntil,
+      now: this.#now(),
+    };
+  }
+
+  #status(): QueueStatus {
+    return queueStatus(this.#facts(), (account) => this.#deps.accounts.label(account));
+  }
+
+  // ---- What the owner is told ----
+
+  /** Tells the owner of the entries of `queue` that need him, each thing once. */
+  async #push(queue: Queue): Promise<void> {
+    const now = this.#now();
+    const interrupted: StartedEntry[] = [];
+    for (const entry of queue.entries) {
+      if (!("told" in entry)) continue;
+      const waits = now - entry.since;
+      const settled = waits >= SETTLES_MS;
+      const stops = entry.state === "notStarted" || (entry.state === "needsYou" && entry.why === "unclear" && settled);
+      if (entry.state === "needsYou" && entry.why === "interrupted" && settled && !entry.told.includes("now"))
+        interrupted.push(entry);
+      if (stops) await this.#tell([entry], "now", { what: "stopped", number: entry.number });
+      const long = waits >= WAITS_MS["24h"] ? "24h" : waits >= WAITS_MS["2h"] ? "2h" : null;
+      // One seen late is told how long it waited, not both times at once.
+      if (long !== null && !entry.told.includes("24h"))
+        await this.#tell([entry], long, { what: "waits", number: entry.number, long });
+    }
+    const count = interrupted.length;
+    if (count > 0) await this.#tell(interrupted, "now", { what: "interrupted", count });
+  }
+
+  /** Notes for each of `entries` that its owner is told `what`, then sends `push` once, if that was not noted yet. */
+  async #tell(entries: readonly StartedEntry[], what: Told, push: QueuePush): Promise<void> {
+    let news = false;
+    for (const { number, start } of entries) {
+      const entry = this.#queue?.entries.find((e) => e.number === number && "start" in e);
+      if (entry === undefined || !("told" in entry) || entry.start.agentId !== start.agentId) continue;
+      if (entry.told.includes(what)) continue;
+      const made = await this.#write({ do: "told", number, what });
+      if (made.is === "saved") news = true;
+    }
+    if (news) this.#send(push, entries[0]!.start.projectId, entries.length === 1 ? entries[0]! : null);
+  }
+
+  /**
+   * Tells the owner of what stops the queue without an entry of its own, once for as long as it lasts, and only once it
+   * has lasted (`SETTLES_MS`): what passes by itself is no news.
+   */
+  #standsStill(cause: Cause | null): void {
+    if (cause === null || "number" in cause || this.#life.begun) return void (this.#stood = null);
+    const { why } = cause;
+    const now = this.#now();
+    if (this.#stood?.why !== why) this.#stood = { why, since: now, told: false };
+    const { since, told } = this.#stood;
+    const waits = this.#queue === null || nextUp(this.#queue) !== null;
+    // Nobody knows whether the queue is on while the settings can't be read, unless it was.
+    if (told || now - since < SETTLES_MS || !waits || (why === "settingsUnread" && !this.#restored)) return;
+    this.#stood.told = true;
+    this.#deps.log(logLine`queue: it stands still: ${outside(why)}`);
+    const projectId = this.#settings.is === "read" ? this.#settings.values.projectId : null;
+    this.#send({ what: "stopped", number: null }, projectId, null);
+  }
+
+  #send(push: QueuePush, projectId: string | null, entry: StartedEntry | null): void {
+    const known = entry !== null && entry.state !== "notStarted" ? entry.start.agentId : null;
+    this.#life.background(async () => {
+      if (this.#projects === null) await this.#readProjects();
+      const name = this.#projects?.find((p) => p.id === projectId)?.name ?? null;
+      try {
+        await this.#life.within(ASK_MS, this.#deps.host.notify(queuePush(push, name, known)), {
+          reject: () => new Error("no answer in time"),
+        });
+      } catch (error) {
+        this.#deps.log(logLine`queue: a push could not be sent: ${failure(error)}`);
+      }
+    });
+  }
+}
+
+const nothing = () => undefined;
+
+const ALL_ROOM = {
+  on: "room",
+  setup: "room",
+  chats: "room",
+  hostMemory: "room",
+  boxMemory: "room",
+  account: "room",
+} as const;
+
+/** An entry whose start is not known to have come to a chat with its task. */
+const isBetween = ({ state }: Entry): boolean => state === "starting" || state === "notStarted";
+
+/** An entry whose chat is looked at. */
+const isWatched = (entry: Entry): entry is StartedEntry => entry.state !== "waiting" && !isBetween(entry);
+
+const changedMeanwhile = (refusal: { why: string; holds?: readonly Hold[] }): boolean =>
+  refusal.holds?.some((hold) => hold.by === "changed" || (hold.by === "on" && hold.answer === "unknown")) === true;
+
+/** The ID of the message *Continue* sends: the same for every press on one interruption, another one for the next. */
+function continueId({ start, since }: StartedEntry): string {
+  const hex = createHash("sha256").update(`continue ${start.agentId} ${since}`).digest("hex");
+  const variant = ((parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
+}

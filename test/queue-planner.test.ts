@@ -1,0 +1,475 @@
+// The queue's planner as a whole (server/queue/planner.ts): when it looks, what it starts and when, what it finds after a
+// restart, what it tells the owner, and what holds when a write, a call or a process doesn't go on. The single parts:
+// test/queue-store.test.ts, queue-start, queue-room and queue-watch; the same over random sequences:
+// test/queue-planner.properties.test.ts.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { BEAT_MS, REST_MS, SETTLES_MS, UNREAD_MS } from "../server/queue/planner";
+import { WRITE_LIMIT_MS } from "../server/queue/store";
+import { CONTINUE_PROMPT } from "../shared/claude-texts";
+import { GB } from "../shared/box-memory";
+import { answer, prompt } from "./fake-host";
+import { until } from "./harness";
+import { closes, ON, stage, tasksOf, type Stage } from "./queue-planner-stage";
+import { ORDER } from "./queue-fixtures";
+
+const HOUR = 3_600_000;
+
+/** A queue that is on, with these entries, and all that comes of it at once. */
+async function withEntries(...titles: string[]): Promise<Stage> {
+  const on = stage();
+  await on.quiet();
+  await on.add(...titles);
+  await on.passes(1_000);
+  return on;
+}
+
+const heldBy = (made: unknown): unknown[] => {
+  const { refusal } = made as { refusal?: { holds?: { by: string; answer?: string }[] } };
+  return refusal?.holds?.map((h) => (h.answer === undefined ? h.by : `${h.by} ${h.answer}`)) ?? [];
+};
+
+test("Q19: an entry starts a moment after it was added, the next one once the one before is closed and two minutes have passed", async () => {
+  const on = await withEntries("a", "b");
+  assert.deepEqual(on.line(), ["1 working", "2 waiting"]);
+  assert.equal(tasksOf(on, "a"), 1);
+  await on.passes(REST_MS);
+  await on.turnEnds(on.chat(1));
+  assert.deepEqual(on.line(), ["1 yourTurn rests", "2 waiting"], "a finished chat starts nothing");
+  await on.passes(10 * BEAT_MS);
+  assert.equal(on.creates.length, 1);
+
+  await on.press({ do: "close", number: 1, how: "merged" });
+  await on.passes(1_000);
+  assert.deepEqual(on.line(), ["2 working"]);
+  await on.add("c");
+  await on.press({ do: "edit", number: 3, waits: "none" });
+  const rested = on.now();
+  await on.passes(REST_MS - 3_000);
+  assert.equal(on.creates.length, 2, "it rests after a start");
+  const { entries } = await on.status();
+  assert.equal(entries?.[1]?.state === "waiting" && entries[1].reason.why, "rests");
+  await on.passes(BEAT_MS);
+  assert.equal(on.creates.length, 3);
+  assert.ok(on.creates[2]!.at - rested < REST_MS + 2_000, "not later than it has to");
+});
+
+test("Q19: off, outside box mode or without a client of its own it reads nothing, asks nobody and has no timer", async () => {
+  for (const [settings, options, asked] of [
+    [{ ...ON, on: false }, {}, ["settings"]],
+    [ON, { boxMode: false }, []],
+    [ON, { own: false }, []],
+  ] as const) {
+    const on = stage(settings, options);
+    await on.quiet();
+    for (let i = 0; i < 3; i++) await on.hears();
+    await on.passes(10 * BEAT_MS);
+    assert.deepEqual(on.calls, asked, "whether it is on, once");
+    assert.deepEqual([on.process.pending(), on.on.text(), on.logs], [0, null, []]);
+    if (asked.length > 0) continue;
+    assert.deepEqual(await on.run((planner) => planner.press(0, { do: "pause", paused: true })), { is: "notHere" });
+    const { state, first } = await on.status();
+    assert.deepEqual([state, first], ["notHere", ["boxMode" in options ? "boxMode" : "paseo"]]);
+    assert.deepEqual([on.calls, on.on.text()], [[], null]);
+  }
+});
+
+test("Q19: turned off or emptied it goes quiet, and on again it goes on", async () => {
+  const on = await withEntries("a");
+  await on.set({ on: false });
+  assert.equal(on.process.pending(), 0);
+  on.calls.length = 0;
+  await on.turnEnds(on.chat(1));
+  assert.deepEqual([on.calls, on.line()], [[], ["1 working"]], "nothing is asked, nothing is written");
+  await on.set({ on: true });
+  assert.deepEqual(on.line(), ["1 yourTurn rests"]);
+  assert.ok(on.process.pending() > 0);
+  await on.press({ do: "close", number: 1, how: "done" });
+  await on.passes(BEAT_MS);
+  assert.equal(on.process.pending(), 0, "no entry, no beat");
+});
+
+test("Q19: each question without room, or without an answer, holds the start up and says so, and the next look goes on", async () => {
+  const cases: [string, (on: Stage) => void, string][] = [
+    ["setup", ({ world }) => (world.setup = [closes()]), "stopped setup"],
+    ["setup late", ({ world }) => (world.setup = [closes(true)]), "setupUnknown"],
+    ["memory", ({ world }) => (world.memory = { free: GB, all: 20 * GB }), "hostMemory"],
+    ["memory unread", ({ world }) => (world.memory = { free: 0, all: 0 }), "hostMemoryUnknown"],
+    ["box", ({ world }) => (world.box = { is: "running", has: 6 * GB, uses: 5 * GB }), "boxMemory"],
+    ["box unread", ({ world }) => (world.box = { is: "unknown", why: "no" as never }), "boxMemoryUnknown"],
+    ["account", ({ world }) => (world.account = { answer: "none", account: "a", why: "runningLow" }), "account"],
+    [
+      "account without numbers",
+      ({ world }) => (world.account = { answer: "unknown", account: "a", why: "noNumbers" }),
+      "accountUnknown lasting",
+    ],
+    ["chats", (on) => ["x", "y", "z"].forEach((id) => on.byHand(id)), "chats"],
+    ["chats unread", ({ host }) => (host.fail["agents.list"] = true), "chatsUnknown"],
+    ["project", ({ host }) => host.projects.clear(), "stopped project"],
+    ["gateway", ({ world }) => (world.gateway = false), "stopped gateway"],
+  ];
+  for (const [what, breaks, says] of cases) {
+    const on = stage();
+    await on.quiet();
+    breaks(on);
+    // Without a gateway the account is never known.
+    if (what === "gateway") on.world.account = { answer: "unknown", why: "noGateway" };
+    await on.add("a");
+    await on.passes(3 * BEAT_MS);
+    assert.equal(on.creates.length, 0, what);
+    const { entries, state } = await on.status();
+    const entry = entries![0]!;
+    assert.ok(entry.state === "waiting");
+    const { reason } = entry;
+    const said = [
+      reason.why,
+      ...(reason.why === "stopped" ? [reason.cause.why] : []),
+      ...("lasting" in reason && reason.lasting ? ["lasting"] : []),
+    ].join(" ");
+    assert.equal(said, says, what);
+    assert.equal(state, says.startsWith("stopped") ? "stopped" : "running", what);
+
+    Object.assign(on.world, stage().world);
+    on.host.agents.clear();
+    on.host.fail["agents.list"] = false;
+    on.host.projects.set(ORDER.projectId, { projectId: ORDER.projectId, name: "Alpha", rootPath: ORDER.folder });
+    await on.passes(BEAT_MS);
+    assert.deepEqual(on.line(), ["1 working"], `${what}: by itself, with the next look`);
+  }
+});
+
+test("Q19: what changes while the slow questions are asked holds the start: the settings, a pause, the host's memory", async () => {
+  for (const what of ["off", "model", "pause", "memory"] as const) {
+    const on = stage();
+    await on.quiet();
+    await on.add("a");
+    const account = on.world.account;
+    let asked = 0;
+    Object.defineProperty(on.world, "account", {
+      get() {
+        if (asked++ === 0) {
+          if (what === "off") void on.set({ on: false });
+          if (what === "model") void on.set({ model: "claude-opus-6" });
+          if (what === "pause") void on.planner.press(on.queue().revision, { do: "pause", paused: true });
+          if (what === "memory") on.world.memory = { free: GB, all: 20 * GB };
+        }
+        return account;
+      },
+    });
+    await on.passes(1_000);
+    if (what === "model") {
+      await on.passes(BEAT_MS);
+      const entry = on.entry(1)!;
+      assert.equal("start" in entry && entry.start.model, "claude-opus-6", "it starts with the settings of now");
+    } else {
+      await on.passes(3 * BEAT_MS);
+      assert.equal(on.creates.length, 0, what);
+      assert.deepEqual(on.line(), ["1 waiting"]);
+    }
+  }
+});
+
+test("Q18: the first turn that fails needs its owner, though the entry had begun to work, and holds none of the others", async () => {
+  const on = await withEntries("a", "b");
+  await on.press({ do: "edit", number: 2, waits: "none" });
+  await on.turnEnds(on.chat(1), "failed");
+  assert.deepEqual(on.line(), ["1 needsYou failed", "2 waiting"]);
+  await on.passes(REST_MS);
+  assert.deepEqual(on.line(), ["1 needsYou failed", "2 working"]);
+});
+
+test("Q20: after a restart nothing starts before Paseo has said how every chat is, and a turn cut off is interrupted", async () => {
+  const on = await withEntries("a", "b", "c");
+  await on.press({ do: "edit", number: 2, waits: "none" });
+  await on.passes(REST_MS);
+  assert.deepEqual(on.line(), ["1 working", "2 working", "3 waiting"]);
+  await on.turnEnds(on.chat(2));
+  await on.press({ do: "close", number: 2, how: "done" });
+  on.host.fail["agent.refresh"] = true;
+  await on.daemonDies();
+  await on.passes(REST_MS + BEAT_MS);
+  assert.deepEqual([on.line(), on.creates.length], [["1 working", "3 waiting"], 2]);
+  const { entries, allKnown } = await on.status();
+  assert.equal(allKnown, false);
+  const [first, third] = entries!;
+  assert.ok(first!.state === "working" && first!.asOf !== null);
+  assert.deepEqual(third!.state === "waiting" && third!.reason, { why: "chatUnknown", number: 1 });
+
+  on.host.fail["agent.refresh"] = false;
+  await on.passes(BEAT_MS);
+  assert.deepEqual(on.line(), ["1 needsYou interrupted", "3 working"], "an interrupted one holds only its place");
+});
+
+test("Q20: a chat that goes on over a reload of the plugin alone is left alone, and one whose turn ended meanwhile rests", async () => {
+  const on = await withEntries("a", "b");
+  await on.press({ do: "edit", number: 2, waits: "none" });
+  await on.passes(REST_MS);
+  on.restart();
+  await on.quiet();
+  assert.deepEqual(on.line(), ["1 working", "2 working"]);
+  const chat = on.chat(1);
+  on.restart();
+  await on.turnEnds(chat);
+  assert.deepEqual(on.line(), ["1 yourTurn rests", "2 working"]);
+});
+
+test("Q20: Continue tells an interrupted chat to go on, once however often it is pressed, and nothing does it by itself", async () => {
+  const on = await withEntries("a");
+  await on.passes(REST_MS);
+  await on.daemonDies();
+  assert.deepEqual(on.line(), ["1 needsYou interrupted"]);
+  await on.passes(5 * BEAT_MS);
+  const sent = () => on.chat(1).timeline as { item: { type: string; text?: string } }[];
+  const told = () => sent().filter(({ item }) => item.text === CONTINUE_PROMPT).length;
+  assert.equal(told(), 0);
+  const { revision } = on.queue();
+  assert.equal((await on.run((planner) => planner.goOn(revision + 1, 1)))?.is, "refused");
+  on.fates.push("comes", "comes", "lost");
+  assert.equal((await on.run((planner) => planner.goOn(revision, 1)))?.is, "unknown", "Paseo didn't answer");
+  on.chat(1).running = false;
+  on.chat(1).lifecycle = "closed";
+  const again = await on.run((planner) => planner.goOn(on.queue().revision, 1));
+  assert.ok(again?.is === "saved" || again?.is === "refused", JSON.stringify(again));
+  assert.equal(told(), 1);
+});
+
+test("Q20: a start the end of the process cut off is looked into first, holds the queue, and Try Again brings it home", async () => {
+  for (const [fates, left] of [
+    [["cutBefore"], "notStarted unclear"],
+    [["cutAfter"], "notStarted unclear"],
+  ] as const) {
+    const on = stage();
+    await on.quiet();
+    await on.add("a", "b");
+    on.host.creating.before = async () => undefined;
+    // The calls before the create: settings, projects, setup, list, account, box, settings.
+    on.fates.push(...Array.from({ length: 7 }, () => "comes" as const), ...fates);
+    await on.passes(1_000);
+    assert.equal(on.creates.length, 1);
+    await on.passes(REST_MS + BEAT_MS);
+    assert.deepEqual(on.line(), [`1 ${left}`, "2 waiting"]);
+    assert.equal(on.creates.length, 1, "nothing is asked for again by itself");
+    assert.deepEqual(on.pushes, ["Alpha: the queue has stopped at entry 1"]);
+    const { state, cause } = await on.status();
+    assert.deepEqual([state, cause], ["stopped", { why: "startUnclear", number: 1 }]);
+    for (let i = 0; i < 2 && on.entry(1)?.state === "notStarted"; i++)
+      await on.run((planner) => planner.tryAgain(on.queue().revision, 1));
+    await on.quiet();
+    assert.deepEqual(on.line(), ["1 working", "2 waiting"]);
+    assert.equal(tasksOf(on, "a"), 1);
+  }
+});
+
+test("Q19: Try Again is held by a pause and by missing room, asked anew, and not by the rest after a start", async () => {
+  const on = stage();
+  await on.quiet();
+  on.host.creating.before = async () => {
+    throw new Error("no such mode");
+  };
+  await on.add("a");
+  await on.passes(1_000);
+  assert.equal(on.entry(1)?.state, "notStarted");
+  const press = () => on.run((planner) => planner.tryAgain(on.queue().revision, 1));
+  on.host.creating.before = async () => undefined;
+  on.world.memory = { free: GB, all: 20 * GB };
+  assert.deepEqual(heldBy(await press()), ["hostMemory none"]);
+  on.world.memory = { free: 9 * GB, all: 20 * GB };
+  await on.press({ do: "pause", paused: true });
+  assert.deepEqual(heldBy(await press()), ["paused"]);
+  await on.press({ do: "pause", paused: false });
+  await on.set({ on: false });
+  assert.deepEqual(heldBy(await press()), ["on none"]);
+  await on.set({ on: true });
+  for (let i = 0; i < 2 && on.entry(1)?.state === "notStarted"; i++) await press();
+  assert.deepEqual(on.line(), ["1 working"]);
+});
+
+test("Q21: a write that fails holds the starts, the planner writes the queue once more, and it goes on", async () => {
+  const on = stage();
+  await on.quiet();
+  await on.add("a");
+  on.on.fates.push("fails", "fails");
+  await on.passes(1_000);
+  assert.equal(on.creates.length, 0);
+  const { state, cause } = await on.status();
+  assert.deepEqual([state, cause], ["stopped", { why: "unsaved" }]);
+  await on.passes(2 * BEAT_MS);
+  assert.deepEqual(on.line(), ["1 working"]);
+  assert.deepEqual(on.pushes, [], "what passes by itself is no news");
+});
+
+test("Q21: a write that never answers holds neither the planner nor the stop, and once it ends the queue goes on", async () => {
+  const on = stage();
+  await on.quiet();
+  await on.add("a");
+  on.on.fates.push("hangs");
+  await on.passes(1_000);
+  assert.equal(on.creates.length, 0, "a start that could not be noted is not made");
+  assert.equal((await on.status()).cause?.why, "unsaved");
+  assert.equal((await on.press({ do: "pause", paused: true }))?.is, "unsaved");
+  await on.passes(3 * BEAT_MS);
+  assert.deepEqual([on.creates.length, on.pushes], [0, ["Alpha: the queue has stopped"]]);
+  await on.letsGo();
+  await on.passes(2 * BEAT_MS);
+  assert.deepEqual(on.line(), ["1 working"]);
+  assert.equal(on.creates.length, 1);
+  assert.ok(WRITE_LIMIT_MS < BEAT_MS);
+});
+
+test("Q21: a write that never answers in the middle of a start leaves no task sent twice and no chat made twice", async () => {
+  for (const nth of [2, 3]) {
+    const on = stage();
+    await on.quiet();
+    await on.add("a");
+    on.on.fates.push(...Array.from({ length: nth - 1 }, () => "lands" as const), "hangs");
+    await on.passes(1_000);
+    await on.passes(2 * BEAT_MS);
+    await on.letsGo();
+    await on.passes(3 * BEAT_MS);
+    for (let i = 0; i < 3 && on.entry(1)?.state === "notStarted"; i++)
+      await on.run((planner) => planner.tryAgain(on.queue().revision, 1));
+    assert.deepEqual(on.line(), ["1 working"], `write ${nth}`);
+    assert.equal(tasksOf(on, "a"), 1);
+    assert.equal(on.host.agents.size, 1);
+  }
+});
+
+test("Q21: a file that can't be read is left as it is, told, read again with each look, and the queue goes on with it", async () => {
+  const { chmodSync } = await import("node:fs");
+  const on = await withEntries("a", "b");
+  await on.press({ do: "edit", number: 2, waits: "none" });
+  const text = on.on.text();
+  chmodSync(on.on.path, 0o644);
+  on.restart();
+  await on.quiet();
+  assert.equal((await on.status()).cause?.why, "unreadable");
+  await on.passes(REST_MS);
+  assert.deepEqual([on.on.text(), on.pushes, on.creates.length], [text, ["Alpha: the queue has stopped"], 1]);
+  chmodSync(on.on.path, 0o600);
+  await on.passes(BEAT_MS + REST_MS);
+  assert.deepEqual(on.line(), ["1 working", "2 working"]);
+});
+
+test("Q17: while the old process of a reload still runs the new one starts nothing, and takes over once it has stopped", async () => {
+  const on = stage();
+  await on.quiet();
+  await on.add("a", "b");
+  const old = on.beside();
+  await on.quiet();
+  assert.equal((await on.status()).cause?.why, "elsewhere");
+  // Both hear of the same thing and look at the same moment.
+  old.planner.soon();
+  on.planner.soon();
+  old.advance(1_000);
+  on.process.advance(1_000);
+  await Promise.all([on.quiet(old), on.quiet()]);
+  assert.equal(on.creates.length, 1);
+  await on.stop(old);
+  await on.passes(BEAT_MS);
+  assert.deepEqual(on.line(), ["1 working", "2 waiting"]);
+  assert.equal((await on.status()).cause, null);
+  assert.deepEqual(await old.planner.press(1, { do: "pause", paused: true }), { is: "stopped" });
+});
+
+test("Q21: the stop ends a start under way and writes what is known of it; the next process finds out the rest", async () => {
+  const on = stage();
+  await on.quiet();
+  await on.add("a");
+  on.fates.push(...Array.from({ length: 7 }, () => "comes" as const), "deaf");
+  on.process.advance(1_000);
+  await until(() => on.creates.length > 0, "the chat is asked for");
+  assert.equal(on.creates.length, 1);
+  await on.stop();
+  assert.deepEqual(on.line(), ["1 notStarted unclear"]);
+  on.restart();
+  await on.passes(BEAT_MS);
+  assert.deepEqual([on.line(), on.creates.length], [["1 notStarted unclear"], 1]);
+});
+
+test("Q22: an entry that waits for its owner is told after 2 and after 24 hours, once each, also over restarts", async () => {
+  const on = await withEntries("a");
+  await on.turnEnds(on.chat(1));
+  await on.passes(BEAT_MS);
+  assert.deepEqual(on.pushes, []);
+  on.jump(2 * HOUR);
+  await on.passes(3 * BEAT_MS);
+  on.restart();
+  await on.passes(2 * BEAT_MS);
+  assert.deepEqual(on.pushes, ["Alpha: entry 1 has waited for you for 2 hours"]);
+  on.jump(22 * HOUR);
+  await on.passes(BEAT_MS);
+  on.jump(100 * HOUR);
+  await on.passes(2 * BEAT_MS);
+  assert.deepEqual(on.pushes.slice(1), ["Alpha: entry 1 has waited for you for 24 hours"]);
+});
+
+test("Q22: chats a restart interrupted are told once, together, and only while they are", async () => {
+  const on = await withEntries("a", "b");
+  await on.press({ do: "edit", number: 2, waits: "none" });
+  await on.passes(2 * REST_MS);
+  await on.daemonDies();
+  assert.deepEqual(on.line(), ["1 needsYou interrupted", "2 needsYou interrupted"]);
+  assert.deepEqual(on.pushes, [], "Paseo may let them go on by itself");
+  await on.passes(3 * BEAT_MS);
+  assert.deepEqual(on.pushes, ["Alpha: a restart interrupted 2 entries"]);
+  assert.ok(SETTLES_MS < BEAT_MS);
+});
+
+test("Q22: a push that can't be sent is logged and not tried again, and neither a push nor a log line holds a title or a text", async () => {
+  const on = stage();
+  await on.quiet();
+  on.host.creating.before = async () => {
+    throw new Error("no");
+  };
+  await on.press({ do: "add", title: "Secret title", text: "Secret text.", waits: "above" });
+  on.fates.push(...Array.from({ length: 7 }, () => "comes" as const));
+  await on.passes(3 * BEAT_MS);
+  assert.deepEqual(on.pushes, ["Alpha: the queue has stopped at entry 1"]);
+  assert.ok(
+    on.logs.every((line) => !/Secret/.test(line)),
+    on.logs.join("\n"),
+  );
+  assert.equal(JSON.stringify(on.planner), "{}");
+});
+
+test("Q20: a chat Paseo never says anything about, though it answers else, becomes unclear for its owner and is no dead end", async () => {
+  for (const op of ["agentTimeline.refetch", "agent.refresh"] as const) {
+    const on = await withEntries("a", "b");
+    await on.passes(REST_MS);
+    on.host.fail[op] = true;
+    await on.turnEnds(on.chat(1));
+    await on.passes(UNREAD_MS - 2 * BEAT_MS);
+    assert.equal(on.line()[0], "1 working", op);
+    await on.passes(3 * BEAT_MS);
+    assert.equal(on.line()[0], "1 needsYou unclear", op);
+    await on.press({ do: "close", number: 1, how: "done" });
+    on.host.fail[op] = false;
+    await on.passes(REST_MS);
+    assert.deepEqual(on.line(), ["2 working"]);
+  }
+});
+
+test("Q20: a chat that works again takes its entry back, and one its owner stopped or archived is his turn", async () => {
+  const on = await withEntries("a");
+  await on.passes(REST_MS);
+  const chat = on.chat(1);
+  await on.turnEnds(chat);
+  (chat.timeline as unknown[]).push(prompt("And this?"));
+  chat.running = true;
+  await on.hears();
+  assert.deepEqual(on.line(), ["1 working"]);
+  (chat.timeline as unknown[]).push(answer("I look"));
+  await on.passes(REST_MS);
+  await on.turnEnds(chat, "stopped");
+  assert.deepEqual(on.line(), ["1 yourTurn rests"]);
+  chat.pendingPermissions = [{}];
+  await on.hears();
+  assert.deepEqual(on.line(), ["1 needsYou question"]);
+  chat.pendingPermissions = [];
+  chat.archivedAt = "2026-01-01T00:00:00.000Z";
+  await on.hears();
+  assert.deepEqual(on.line(), ["1 yourTurn archived"]);
+  on.host.agents.clear();
+  await on.hears();
+  assert.deepEqual(on.line(), ["1 yourTurn gone"]);
+});

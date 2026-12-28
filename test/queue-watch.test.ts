@@ -7,7 +7,7 @@ import type { Queue, StartedEntry } from "../server/queue/format";
 import { applyStep, type SeenStep } from "../server/queue/rules";
 import { QueueWatch, WATCH_LIMITS, type Sight } from "../server/queue/watch";
 import type { PaseoCalls } from "../server/stop";
-import { answer, createHost, ended, prompt, workspace, type FakeAgent } from "./fake-host";
+import { answer, createHost, ended, prompt, toolCall, workspace, type FakeAgent } from "./fake-host";
 import { until } from "./harness";
 import { manualClock } from "./manual-clock";
 import { ORDER } from "./queue-fixtures";
@@ -16,7 +16,7 @@ const AGENT = "00000000-0000-4000-8000-000000000001";
 /** Long after the entry began to work. */
 const LATER = 10 * WATCH_LIMITS.beginsMs;
 
-type As = Partial<Pick<StartedEntry, "state">> & Record<string, unknown>;
+type As = Record<string, unknown>;
 const entryAs = (as: As = { state: "working" }) =>
   ({
     number: 1,
@@ -25,7 +25,7 @@ const entryAs = (as: As = { state: "working" }) =>
     since: 0,
     start: { ...ORDER, agentId: AGENT, key: "00000000-0000-4000-8000-000000001001", sent: true },
     ...as,
-  }) as StartedEntry;
+  }) as unknown as StartedEntry;
 
 function stage(over: Partial<FakeAgent> | null = {}) {
   const host = createHost();
@@ -98,6 +98,12 @@ test("Q18: a turn without an end is interrupted when this process sees the chat 
   for (const why of ["interrupted", "unclear", "failed"])
     for (const first of [true, false])
       assert.equal(said(await stage(cut).look({ state: "needsYou", why, detail: "x" }, { first })), `needsYou: ${why}`);
+  const marked = { timeline: [prompt("Build a.", "t"), ended("Done.", "t"), toolCall("wait", "t")] };
+  assert.equal(
+    said(await stage(marked).look(undefined, { first: true })),
+    "yourTurn: rests",
+    "its end is any row of it",
+  );
   const rests = { state: "yourTurn", why: "rests" };
   assert.equal(said(await stage(cut).look(rests, { first: true })), "yourTurn: rests", "it rested before");
 });
@@ -172,9 +178,14 @@ test("Q18: a history is read once for a turn that ended, and again once the chat
 test("Q18: every sight of a chat is a step the queue takes in the state it was made in", async () => {
   const states: As[] = [
     { state: "working" },
-    ...["question", "failed", "interrupted", "unclear"].map((why) => ({ state: "needsYou", why, detail: null, told: [] })),
+    ...["question", "failed", "interrupted", "unclear"].map((why) => ({
+      state: "needsYou",
+      why,
+      detail: null,
+      told: [],
+    })),
     ...["rests", "archived", "gone"].map((why) => ({ state: "yourTurn", why, told: [] })),
-  ] as As[];
+  ];
   const chats: (Partial<FakeAgent> | null)[] = [
     null,
     {},
