@@ -180,6 +180,7 @@ function createHost(documents: Record<string, Record<string, unknown>>) {
     },
   };
   const server = {
+    paseo,
     registerSettings: (definition: { id: string; schema: unknown }) => {
       settings.set(definition.id, { schema: definition.schema, listeners: new Set(), revision: 1 });
       return {
