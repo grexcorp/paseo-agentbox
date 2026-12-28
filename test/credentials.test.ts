@@ -6,6 +6,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -312,26 +313,28 @@ async function storedAndNamed(name: (h: ReturnType<typeof start>["h"], file: str
   return { ...run, save, remove: () => run.h.rpc("agentbox.credentials.delete", {}) };
 }
 
+/** The ways the settings lead to the place of a stored file. */
+const WAYS: Record<string, Parameters<typeof storedAndNamed>[0]> = {
+  directly: (_h, file) => file,
+  "through a linked folder": (h, file) => {
+    const linked = join(h.dir, "linked");
+    if (!existsSync(linked)) symlinkSync(dirname(file), linked);
+    return join(linked, basename(file));
+  },
+  "through a link to each file": (h, file) => {
+    const linked = join(h.dir, `my-${basename(file)}`);
+    symlinkSync(file, linked);
+    return linked;
+  },
+  "one file directly, the other through a link": (h, file) => {
+    if (basename(file) === "client-id") return file;
+    symlinkSync(file, join(h.dir, "my-secret"));
+    return join(h.dir, "my-secret");
+  },
+};
+
 test("B278: a Store or a deletion over a pair the settings name through a link revokes its sessions, or says which it could not, as over one named directly", async (t) => {
-  const ways: Record<string, Parameters<typeof storedAndNamed>[0]> = {
-    directly: (_h, file) => file,
-    "through a linked folder": (h, file) => {
-      const linked = join(h.dir, "linked");
-      if (!existsSync(linked)) symlinkSync(dirname(file), linked);
-      return join(linked, basename(file));
-    },
-    "through a link to each file": (h, file) => {
-      const linked = join(h.dir, `my-${basename(file)}`);
-      symlinkSync(file, linked);
-      return linked;
-    },
-    "one file directly, the other through a link": (h, file) => {
-      if (basename(file) === "client-id") return file;
-      symlinkSync(file, join(h.dir, "my-secret"));
-      return join(h.dir, "my-secret");
-    },
-  };
-  for (const [way, name] of Object.entries(ways))
+  for (const [way, name] of Object.entries(WAYS))
     for (const act of ["save", "remove"] as const)
       await t.test(`${act}, named ${way}`, async () => {
         const up = await storedAndNamed(name);
@@ -348,6 +351,33 @@ test("B278: a Store or a deletion over a pair the settings name through a link r
         assert.equal(unrevoked, 1, "the answer names the session that stays");
         await down.stop();
         assert.ok(![...up.logs, ...down.logs].join("\n").includes(CLIENT_SECRET));
+      });
+});
+
+test("B278: a Store over a pair the settings name through a link revokes its sessions also while the stored files are missing or links themselves, as over one named directly", async (t) => {
+  const byHand: Record<string, (dir: string, h: ReturnType<typeof start>["h"]) => void> = {
+    "the files deleted": (dir) => {
+      for (const name of ["client-id", "client-secret"]) rmSync(join(dir, name));
+    },
+    "the folder deleted": (dir) => rmSync(dir, { recursive: true }),
+    "the files moved away, links to them in their place": (dir, h) => {
+      mkdirSync(join(h.dir, "mine"));
+      for (const name of ["client-id", "client-secret"]) {
+        const mine = join(h.dir, "mine", `the-${name}`);
+        renameSync(join(dir, name), mine);
+        symlinkSync(mine, join(dir, name));
+      }
+    },
+  };
+  for (const [way, name] of Object.entries(WAYS))
+    for (const [what, change] of Object.entries(byHand))
+      await t.test(`named ${way}, ${what} by hand`, async () => {
+        const { h, stop, dataDir, open, save } = await storedAndNamed(name);
+        change(join(dataDir, "credentials"), h);
+        assert.equal((await save()).unrevoked, 0);
+        assert.deepEqual(mock.activeSessions(), [], "the old sessions are revoked");
+        assert.ok((await open())?.AGENT_VAULT_PROXY, "what is stored now is what a start uses");
+        await stop();
       });
 });
 

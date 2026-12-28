@@ -336,7 +336,8 @@ refused where the settings say so, until the new connection is in use. Settings 
 be read give none either, until they are valid: the ones applied last may name the Infisical just replaced.
 Credentials stored anew or deleted set it aside, its sessions revoked first and the ones that could not be revoked
 counted in the answer, whenever that changes a file the settings applied lead to: named directly, or through a link or a
-mount of its folder. A pair named by hard links keeps its files, so a *Store* beside it revokes nothing.
+mount of its folder, also while the stored file is missing or a link itself. A pair named by hard links keeps its files,
+so a *Store* beside it revokes nothing.
 A retry never undoes a saved change: a read of it that a change came after counts as one that failed, whichever of its
 reads it is, and applies nothing. The stop ends the retries.
 *Rest window:* a read that never answers is not ended by a time limit, so nothing is read again after it.
@@ -353,8 +354,10 @@ reads it is, and applies nothing. The stop ends the retries.
   undo that change, whichever of its reads it is", "S8, C16: while the settings reads go on failing, each document says it
   once in the log, and the stop ends the retries"
 - In `test/credentials.test.ts`: "B278: a Store or a deletion over a pair the settings name through a link revokes its
-  sessions, or says which it could not, as over one named directly", "B278: a Store beside a pair the settings name by
-  hard links, which keep it, revokes nothing"
+  sessions, or says which it could not, as over one named directly", "B278: a Store over a pair the settings name
+  through a link revokes its sessions also while the stored files are missing or links themselves, as over one named
+  directly", "B278: a Store beside a pair the settings name by hard links, which
+  keep it, revokes nothing"
 
 ### S9
 

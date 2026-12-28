@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFile, realpath, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { readFile, readlink, realpath, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { infisicalUrlProblem, type Settings } from "../shared/settings";
 import {
   expandPath,
@@ -76,25 +76,37 @@ export class CredentialStore {
   }
 
   /**
-   * A save or a deletion here changes the pair `settings` name: one of their paths ends at the place of a stored file,
-   * by whatever link or mount of its folder. A hard link keeps its file when the one here is replaced, so it is none; a
-   * path the daemon can't follow gives a login no file.
+   * A save or a deletion here changes the pair `settings` name: one of their paths leads through the place of a stored
+   * file, by whatever link or mount of its folder, also while that file is missing or a link itself. A hard link keeps
+   * its file when the one here is replaced, so it is none. A path that cannot be followed for another reason than that
+   * nothing is there may lead here, so it counts as one that does.
    */
   async changes(settings: Settings): Promise<boolean> {
     if (this.inUse(settings)) return true;
     for (const path of [settings.clientIdFile, settings.clientSecretFile])
-      if (path !== "" && (await this.endsHere(path))) return true;
+      if (path !== "" && (await this.mayPassHere(path))) return true;
     return false;
   }
 
-  private async endsHere(path: string): Promise<boolean> {
+  private async mayPassHere(path: string): Promise<boolean> {
+    let at: string;
     try {
-      const real = await realpath(expandPath(path));
-      if (![this.clientIdFile, this.clientSecretFile].some((own) => basename(own) === basename(real))) return false;
-      const [folder, own] = await Promise.all([dirname(real), this.dir].map((dir) => stat(dir, { bigint: true })));
-      return folder!.dev === own!.dev && folder!.ino === own!.ino;
+      at = expandPath(path);
     } catch {
+      return false; // As in `mayLeadHere`.
+    }
+    try {
+      const names = [this.clientIdFile, this.clientSecretFile].map((own) => basename(own));
+      const here = await folderAt(this.dir);
+      for (let links = 0; links <= MAX_LINKS; links++) {
+        if (names.includes(basename(at)) && (await folderAt(dirname(at))) === here) return true;
+        const target = await linkTarget(at);
+        if (target === null) return false;
+        at = target;
+      }
       return false;
+    } catch (error) {
+      return !nothingThere(error);
     }
   }
 
@@ -191,8 +203,7 @@ export class CredentialStore {
       }
       return false;
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      return code !== "ENOENT" && code !== "ENOTDIR";
+      return !nothingThere(error);
     }
   }
 
@@ -273,4 +284,38 @@ export class CredentialStore {
 
 function fingerprint(id: string, secret: string): string {
   return createHash("sha256").update(`${id}\n${secret}`).digest("hex");
+}
+
+/** The most links the system follows in one path; a login gets no file by a longer chain. */
+const MAX_LINKS = 40;
+
+const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;
+
+/** A path was not followed because nothing is there. */
+const nothingThere = (error: unknown): boolean => codeOf(error) === "ENOENT" || codeOf(error) === "ENOTDIR";
+
+/**
+ * The folder `path` leads to by what it is, so the same for every link and mount that leads to it; one that is missing
+ * by its name in the folder it would be made in.
+ */
+async function folderAt(path: string): Promise<string> {
+  try {
+    const { dev, ino } = await stat(path, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch (error) {
+    if (codeOf(error) !== "ENOENT" || dirname(path) === path) throw error;
+  }
+  const target = await linkTarget(path);
+  return target !== null ? folderAt(target) : `${await folderAt(dirname(path))}/${basename(path)}`;
+}
+
+/** Where the link at `path` leads, joined as text, since `..` after a link is not what `join` makes of it; null for none. */
+async function linkTarget(path: string): Promise<string | null> {
+  try {
+    const target = await readlink(path);
+    return isAbsolute(target) ? target : `${dirname(path)}/${target}`;
+  } catch (error) {
+    if (codeOf(error) === "EINVAL" || nothingThere(error)) return null;
+    throw error;
+  }
 }
