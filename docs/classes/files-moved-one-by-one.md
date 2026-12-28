@@ -11,8 +11,8 @@ land, the one before stays in use and the change is told), the Switchboard part'
 A refused set stays refused at every start, so what it says names what to do and promises no start: the credential
 pair "store them again" (P4), the Switchboard keys "until they are stored again", with what to do in
 `docs/reference.md` (SC3).
-What can lie in one file does, and then needs no fingerprint: each paired host's private key, public key and address in
-`switchboard/hosts.json`, written whole in one move (`KeyFolder.writeHosts`, SH2).
+What can lie in one file does, and then needs no fingerprint: for each pairing, this host's own private key and the
+other host's public key and address in `switchboard/hosts.json`, written whole in one move (`KeyFolder.writeHosts`, SH2).
 
 **Covered by:**
 
