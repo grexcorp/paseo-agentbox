@@ -292,7 +292,7 @@ function usePress(kind: ButtonKind, onPress: () => void): () => void {
  * `outside` it opens something outside Paseo: it carries Paseo's ↗ and is read as a link. Disabled, it takes the
  * disabled colours (`buttonColors`) and does nothing. With `work` it says itself that it works, where no row does: it
  * can't be pressed then, and is as wide as the longer of its two words at all times, so nothing moves.
- * Paseo's `SettingsAction` draws its button with an edge, so it stands only in a card without one of these (L13).
+ * Paseo's `SettingsAction` draws its button with an edge, so it stands nowhere (L13).
  */
 export function Button({
   label,
@@ -1074,7 +1074,8 @@ export function DialogButtons({
 
 /**
  * The title of a screen of its own in Paseo's main window (the threads screen), with the sentence that says what it
- * shows under it: the only text at the title size (L18). A settings tab has none, since Paseo names the tab.
+ * shows under it: the only text at the title size (L18). A settings tab has none, since the bar of tabs names it
+ * (L30).
  */
 export function ScreenTitle({ title, lead, theme }: { title: string; lead: string; theme: PluginTheme }) {
   const scale = typeScale(theme.fontSize);

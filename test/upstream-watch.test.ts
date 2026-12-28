@@ -257,7 +257,7 @@ function namesOf(alternative: string): string[] {
 
 test("KE: every name the watch's Paseo pattern takes is named in SKILL.md, so a hit has a premise to be checked against", () => {
   const names = alternatives(PASEO_ANY).flatMap(namesOf);
-  assert.ok(names.includes("SettingsSection") && names.includes("createAgentSession"), names.join(" "));
+  assert.ok(names.includes("SettingsCard") && names.includes("createAgentSession"), names.join(" "));
   // Read as JavaScript reads it: the pattern uses no class or construct the two read differently.
   assert.deepEqual(
     names.filter((name) => !new RegExp(name, "m").test(SKILL)),

@@ -568,9 +568,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   loaded again also `backgroundWork`. For the data folder and the stop:
   `plugin-data`, `dataDir`, `SIGTERM` and `shutdown`. For the usage source: `UsageReport`, `UsageWindow`,
   `UsageDetail`, `UsageAccount` and `UsageScope`. For the client hooks and UI components the tabs use: `useRpc`,
-  `useWorkspace`, `useToast`, `SettingsAction`, `SettingsCard`, `SettingsSection`, `WorkspaceRowBadge`,
+  `useWorkspace`, `useToast`, `WorkspaceRowBadge`,
   `ExternalLink`, `Icon`, `PluginSurfaceProps`, `PluginHostProps`, `PluginWorkspace`, `PluginClientContext`, `role=`
-  and `"react-native"` among the compiler's externals. For the theme colours: `deriveBorder`, `translucentStep`,
+  and `"react-native"` among the compiler's externals. Two components the plugin does not draw: `SettingsCard`, which
+  pulls Paseo's rows out to its edge (L29), and `SettingsAction`, whose height the plugin's buttons have (`BUTTON_HEIGHT`). For the theme colours: `deriveBorder`, `translucentStep`,
   `paintHexOver`, `foregroundMuted`, `statusSuccess`, `statusWarning`, `statusDanger`, `border:`, `appearance` and a
   hex colour such as `#fff`; for the type scale: `FONT_SIZE` and `UI_BASE_FONT_SIZE`. For a plugin marked
   required: `RequiredPlugin`, `requiredRestart` and `requiredFailure`. For the Paseo CLI's daemon: `PASEO_PASSWORD`,
