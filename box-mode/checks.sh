@@ -126,7 +126,7 @@ EOF
   paseo_held_why=
 }
 
-# The git wrapper's seccomp filter for this computer, in the box-mode/ folder $here (scripts/git-seccomp.mjs makes it).
+# The git wrapper's seccomp filter for this computer, in the box-mode/ folder $here (box-mode/git-seccomp.mjs makes it).
 git_filter() {
   printf '%s' "$here/git-seccomp.$(uname -m).bpf"
 }

@@ -136,7 +136,9 @@ file outside its repository or make one writable for everyone; without the filte
 - "git wrapper: git runs only under setpriv, with execute, read and write fixed, hooks and signing off and no transport", "git
   wrapper: without Landlock at run time setpriv fails and git does not run", "git wrapper: without what the starter
   sets it runs nothing" in `test/box-mode-git-wrapper.test.ts`
-- "git seccomp: the filter files are what scripts/git-seccomp.mjs writes, one for each kind of computer", "git seccomp: no
+- "git seccomp: the filter files are what box-mode/git-seccomp.mjs writes, one for each kind of computer", "git
+  seccomp: whoever has only the npm package can make the filters again: --check compares, writes nothing and fails on
+  another byte", "git seccomp: no
   socket, no signal, no other process, no namespace; what git needs goes on", "git seccomp: a call by another table of
   numbers, or one newer than the table, gets no further", "git seccomp: a call refused for what it is asked: a namespace, a
   signal by a file, another process's limits, a file emptied or opened to others" in `test/box-mode-git-seccomp.test.ts`

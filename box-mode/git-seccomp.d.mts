@@ -1,4 +1,4 @@
-// Types for scripts/git-seccomp.mjs, so the TypeScript tests can import it.
+// Types for box-mode/git-seccomp.mjs, so the TypeScript tests can import it.
 /** A call's number on x86_64 and on aarch64, null where there is none. */
 type Numbers = readonly (number | null)[];
 export type Machine = "x86_64" | "aarch64";

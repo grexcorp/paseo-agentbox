@@ -1,11 +1,14 @@
-// The seccomp filter box mode's git wrapper runs git under (scripts/git-seccomp.mjs, box-mode/git-seccomp.*.bpf): what
+// The seccomp filter box mode's git wrapper runs git under (box-mode/git-seccomp.mjs, box-mode/git-seccomp.*.bpf): what
 // it answers for a call, worked out from the file's own instructions, for both kinds of computer. That the kernel loads
 // it and the daemon's git runs under it: test/box-mode/git.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { gitFilter, LAST_KNOWN, LOOKED_AT, MACHINES, REFUSED } from "../scripts/git-seccomp.mjs";
+import { gitFilter, LAST_KNOWN, LOOKED_AT, MACHINES, REFUSED } from "../box-mode/git-seccomp.mjs";
+import { withPackageCopy } from "../scripts/package-copy.mjs";
+import { ROOT } from "./sources";
 
 const NAMES = ["x86_64", "aarch64"] as const;
 const [ALLOW, EPERM, ENOSYS, NOTHING_DONE] = [0x7fff0000, 0x00050001, 0x00050026, 0x00050000];
@@ -34,10 +37,38 @@ function answerOf(code: Buffer, arch: number, number: number, args: readonly num
   return assert.fail("the filter ends without an answer");
 }
 
-test("git seccomp: the filter files are what scripts/git-seccomp.mjs writes, one for each kind of computer", () => {
+test("git seccomp: the filter files are what box-mode/git-seccomp.mjs writes, one for each kind of computer", () => {
   assert.deepEqual(Object.keys(MACHINES), [...NAMES]);
   for (const machine of NAMES)
-    assert.ok(file(machine).equals(gitFilter(machine)), `${machine}: made again with node scripts/git-seccomp.mjs`);
+    assert.ok(file(machine).equals(gitFilter(machine)), `${machine}: made again with node box-mode/git-seccomp.mjs`);
+});
+
+test("git seccomp: whoever has only the npm package can make the filters again: --check compares, writes nothing and fails on another byte", async () => {
+  await withPackageCopy(ROOT, async (copy) => {
+    /** Runs the package's own script, and gives its exit code. */
+    const run = (...args: string[]): Promise<number> =>
+      new Promise((resolve) => {
+        execFile(process.execPath, [join(copy, "box-mode", "git-seccomp.mjs"), ...args], (error) =>
+          resolve(error === null ? 0 : Number(error.code)),
+        );
+      });
+    const path = (machine: string) => join(copy, "box-mode", `git-seccomp.${machine}.bpf`);
+    assert.equal(await run("--check"), 0);
+    for (const machine of NAMES) {
+      const other = Buffer.from(file(machine));
+      other[other.length - 1]! ^= 1;
+      writeFileSync(path(machine), other);
+      assert.equal(await run("--check"), 1, machine);
+      assert.ok(readFileSync(path(machine)).equals(other), `${machine}: --check wrote the file`);
+      rmSync(path(machine));
+      assert.equal(await run("--check"), 1, `${machine}: no file`);
+      // A slip in the word writes nothing either.
+      assert.equal(await run("--chek"), 2);
+      assert.throws(() => readFileSync(path(machine)), machine);
+      assert.equal(await run(), 0);
+      assert.ok(readFileSync(path(machine)).equals(file(machine)), machine);
+    }
+  });
 });
 
 test("git seccomp: no socket, no signal, no other process, no namespace; what git needs goes on", () => {
