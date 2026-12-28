@@ -93,6 +93,8 @@ export type TimelineItem =
 export interface TimelineEntry {
   item: TimelineItem;
   turnId?: string;
+  /** Paseo's mark of a turn that came to its end, on one of its rows; a failed or stopped turn has none. */
+  turnMetrics?: { id: string; value: string }[];
 }
 
 export interface FakeAgent {
@@ -111,6 +113,8 @@ export interface FakeAgent {
   running?: boolean;
   /** A status other than `running` or `idle` (Paseo's lifecycle), over `running`. */
   lifecycle?: "initializing" | "error" | "closed";
+  /** What its last turn failed with; Paseo clears it as the next one begins. */
+  lastError?: string;
   /** When its last message from a user was recorded; never unless set. */
   lastUserMessageAt?: string;
   /** When Paseo created the agent; a fixed time a day before the tests' `NOW` unless set. */
@@ -190,6 +194,11 @@ export const prompt = (text: string, turnId?: string): TimelineEntry => ({
 export const answer = (text: string, turnId?: string): TimelineEntry => ({
   item: { type: "assistant_message", text },
   turnId,
+});
+/** The end of a turn that came to its end: its last answer, with Paseo's mark. */
+export const ended = (text: string, turnId?: string): TimelineEntry => ({
+  ...answer(text, turnId),
+  turnMetrics: [{ id: "model", value: "claude-opus-5" }],
 });
 export const reasoning = (text: string, turnId?: string): TimelineEntry => ({
   item: { type: "reasoning", text },
@@ -441,6 +450,16 @@ export function createHost() {
     if (late[call.op]) await new Promise<void>((resolve) => held.set(call.op, [...(held.get(call.op) ?? []), resolve]));
   }
 
+  /** Each agent as its snapshot said it last, and how often it was another one: Paseo's `updatedAt` moves on with it. */
+  const changes = new WeakMap<FakeAgent, { as: string; count: number }>();
+  function updatedAt(a: FakeAgent): string {
+    const as = JSON.stringify([a.running, a.lifecycle, a.lastError, a.pendingPermissions, a.archivedAt, a.timeline]);
+    const last = changes.get(a);
+    const count = last === undefined ? 0 : last.count + (last.as === as ? 0 : 1);
+    changes.set(a, { as, count });
+    return new Date(Date.parse("2026-12-04T08:00:00.000Z") + count).toISOString();
+  }
+
   function snapshot(a: FakeAgent) {
     return {
       id: a.id,
@@ -449,7 +468,8 @@ export function createHost() {
       ...(a.workspaceId ? { workspaceId: a.workspaceId } : {}),
       model: a.model ?? null,
       createdAt: a.createdAt ?? "2026-12-04T08:00:00.000Z",
-      updatedAt: "2026-12-04T08:00:00.000Z",
+      updatedAt: updatedAt(a),
+      ...(a.lastError === undefined ? {} : { lastError: a.lastError }),
       lastUserMessageAt: a.lastUserMessageAt ?? null,
       status: a.lifecycle ?? (a.running ? "running" : "idle"),
       capabilities: {},
@@ -694,6 +714,7 @@ export function createHost() {
               provider: a.provider,
               item: row.item,
               ...(row.turnId !== undefined ? { turnId: row.turnId } : {}),
+              ...(row.turnMetrics !== undefined ? { turnMetrics: row.turnMetrics } : {}),
               timestamp: "2026-12-04T08:00:00.000Z",
               seqStart: start + i + 1,
               seqEnd: start + i + 1,
