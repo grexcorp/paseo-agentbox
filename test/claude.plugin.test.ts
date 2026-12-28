@@ -3547,10 +3547,20 @@ test("C5: Recent switches names the switch of a waiting agent that goes on where
 });
 
 test("C5: Recent switches names a waiting agent's switch once, also where a change of the settings stops its first try to go on", async () => {
-  for (const how of ["it follows its project", "it moves its project"]) {
+  const elsewhere = { projectAccounts: { "prj-b": "b" } };
+  for (const { how, follows, patch, refused } of [
+    { how: "it follows its project", follows: true, patch: elsewhere, refused: false },
+    {
+      how: "it follows its project, whose move the change ends, and Paseo refuses to open it",
+      follows: true,
+      patch: { projectAccounts: { "prj-a": "a" } },
+      refused: true,
+    },
+    { how: "it moves its project", follows: false, patch: elsewhere, refused: false },
+  ]) {
     const run = start({ autoSwitch: true });
     const { h } = run;
-    if (how === "it follows its project") await waitsBehindItsProject(run);
+    if (follows) await waitsBehindItsProject(run);
     else {
       gateway.answers = { a: usage(0.1, 0.1), b: usage(1, 0.9, 429, wallOf(run)) };
       await h.rpc("agentbox.claude.check", {});
@@ -3565,7 +3575,10 @@ test("C5: Recent switches names a waiting agent's switch once, also where a chan
     agents.ref = (id: string) => ({
       ...ref(id),
       reload: async () => {
-        if (tries++ === 0) await changeSettings(run, { projectAccounts: { "prj-b": "b" } });
+        if (tries++ === 0) {
+          await changeSettings(run, patch);
+          if (refused) throw new Error("the agent can't be opened again");
+        }
         return ref(id).reload();
       },
     });
@@ -3578,7 +3591,38 @@ test("C5: Recent switches names a waiting agent's switch once, also where a chan
       [["a", "b", "limit"]],
       how,
     );
+    // Where it moves its project, the line is the move's, written with the first try.
+    if (follows) assert.equal(lines[0]!.continued, true, how);
   }
+});
+
+test("C5: Recent switches says that a waiting agent went on where its project is already, also where the plugin's stop came into its first try", async () => {
+  const first = start({ autoSwitch: true });
+  await waitsBehindItsProject(first);
+  const agents = first.h.paseo.agents;
+  const ref = agents.ref;
+  let stopped: Promise<void> | undefined;
+  agents.ref = (id: string) => ({
+    ...ref(id),
+    reload: async () => {
+      stopped ??= first.stop();
+      return ref(id).reload();
+    },
+  });
+  const sent = first.h.sent.length;
+  gateway.answers.b = usage(0.1, 0.1, 200, wallOf(first));
+  await first.h.rpc("agentbox.claude.check", {}).catch(() => {});
+  await until(() => stopped !== undefined, "the stop begins as the agent is opened again");
+  await stopped;
+  assert.equal(first.h.sent.length, sent, "not told to go on before the restart");
+
+  const second = start({ autoSwitch: true }, { dataDir: first.dataDir, wall: first.clock.clock.wall().getTime() });
+  second.h.agent("agent-1");
+  await second.h.rpc("agentbox.claude.check", {});
+  assert.deepEqual(
+    (await linesOnceItWentOn(second, 1)).map((s) => [s.from, s.to, s.reason, s.continued]),
+    [["a", "b", "limit", true]],
+  );
 });
 
 test("C5: Recent switches has no second line for a waiting agent that goes on with the account an open moved it to", async () => {

@@ -902,11 +902,15 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           const without = made && (made.failed || made.until > made.at) ? made : null;
           // The move holds whatever came of it, so it is in the switch log, with whether the agent was told. Where the
           // account it doesn't go on with was only left lately, or nothing had to be moved, as its project is on this one
-          // already, the agent leaves the one it stopped on, or none. With nothing moved, the log may name that switch
-          // since the agent waits: an open made it, or an earlier try to go on, stopped by a change.
+          // already, the agent leaves the one it stopped on, or none. With nothing moved, a try after which it waits on
+          // has no line, as the one that ends the wait writes it; and none is needed where the agent's last line since it
+          // waits names this account: an open made that switch, or the move of an earlier try to go on.
           const left = without?.from ?? waiting.from;
+          const stopped = () =>
+            outcome.kind === "stale" ? outcome.why : outcome.kind === "failed" ? staleBecause(decision, true) : null;
+          const waitsOn = stopped() !== null && store.waitingOf(agentId) === waiting;
           const last = store.switches().findLast((event) => event.agentId === agentId && event.at >= waiting.since);
-          if (left !== account && (made || last?.to !== account)) {
+          if (left !== account && (made || (!waitsOn && last?.to !== account))) {
             const continued = outcome.kind === "done";
             await step(
               "resume: record the move",
@@ -924,8 +928,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           }
           // A failure ends the wait, and is told, only while the decision holds; otherwise the agent,
           // not told, keeps the wait it has, for the next resume or the next start: the log says which.
-          const stale =
-            outcome.kind === "stale" ? outcome.why : outcome.kind === "failed" ? staleBecause(decision, true) : null;
+          const stale = stopped();
           if (stale) {
             const still = store.waitingOf(agentId) === waiting;
             log(
