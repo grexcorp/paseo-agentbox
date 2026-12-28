@@ -153,9 +153,8 @@ one whose token ends within 7 days. The account you put first, for all or for a 
   not working, not checked or not to be chosen automatically are passed over, and one that is not in the order is never
   chosen.
 - **A project** follows the order for all. With an account of its own it starts there and then goes on in the order for
-  all. *Set Own Order…* in its sheet, under *Claude account*, gives it an order of its own (one that follows the account for all gets an account of
-  its own under *Other projects* first, and then has a row that opens its sheet), which a change of the one for all leaves alone; with one
-  account in it, its agents wait for that one. *Use the Order for All* takes the project's order and account away.
+  all. *Set Own Order…* in its sheet, under *Claude account*, gives it an order of its own, which a change of the one
+  for all leaves alone; with one account in it, its agents wait for that one. *Use the Order for All* takes the project's order and account away.
 - **An agent that opens** while its account is at its limit (for its model, see [the check](#the-check)) gets the
   next account instead; the other accounts it may get are checked first unless they were in the last nine
   minutes, also with its model, 5 seconds at most. The open decides
