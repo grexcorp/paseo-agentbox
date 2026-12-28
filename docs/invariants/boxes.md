@@ -1734,7 +1734,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   (`late` only at the first). A folder that can't go whole is `partly`, as some of it may be gone; one that may not leave its own folder stays with all
   in it (`denied`). Uploads go one after the
   other, and a refused one holds up none after it. A call whose answer does not come ends them all and says that more may be done
-  (`unread`). An archive is made within one call or not at all (`tooMuch`).
+  (`unread`). Downloads of several files go the same way, except that one whose answer does not come is only not downloaded; each is handed
+  to the browser once all of it is there, at least `SAVES_APART_MS` after the one before. An archive is made within one call or not at all (`tooMuch`).
 - **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
   not `.` or `..`, at most 255 bytes; at most `PATH_MAX` of them). The place's folder comes from the box's record. Anything
   else runs nothing, whether Paseo checked the input or not.
@@ -1798,9 +1799,12 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: the way up ends at the places, and a folder is called as its place or by its name"
   - "B43: an upload asks before it takes the place of a listed file, and Delete says what goes, each with every name"
   - "B43: what is marked goes only to another folder of its place, and never into itself"
+  - "B43: what is marked can be downloaded once it is only files; else the screen names Compress… for the rest, and an app that can't save offers nothing"
   - "B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used"
   - "B43: many entries are asked for again and again until all are dealt with, and Cancel ends between two calls"
   - "B43: of several uploads a file that is refused holds up none after it, and Cancel and a lost answer end them all"
+  - "B43: of several downloads a file that is refused holds up none after it, and Cancel and a lost answer end them all but keep what was saved"
+  - "B43: several downloads reach the browser so far apart that Chromium, which takes ten within a second, drops none"
   - "B43: what became of several things says how many were done, also after Cancel, and each reason why others were not"
   - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"
   - "B43: a file goes up and comes down part by part, unchanged, an empty one too"

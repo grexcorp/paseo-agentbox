@@ -102,7 +102,9 @@ export const FILES_TEXTS = {
   progress: (percent: number) => `${percent}%`,
   /** One of several files, after its name. */
   nth: (nth: number, of: number) => `${nth} of ${of}`,
-  notDownloaded: (name: string, why: string) => `${quoted(name)} wasn't downloaded. ${why}`,
+  onlyFiles: "Only files download as they are; Compress… packs the rest",
+  /** After several downloads: the browser may hold back all but the first, and tells the page nothing of it. */
+  browserAsks: "If any are missing, let this page download several files in your browser.",
   newFolderDialog: {
     title: "Create a Folder",
     label: "Name",
@@ -322,6 +324,16 @@ export const namesText = (names: readonly string[]): string => names.map((name) 
 /** The entry `target` names, as a request and a dialog take it. */
 export const markedAt = ({ at, kind }: Target): Marked => ({ name: at.path.at(-1)!, kind });
 
+/** *Download* for what is marked: null where the app saves nothing, else whether it can be pressed, and why not. */
+export function markedDownload(
+  marked: readonly Marked[],
+  transfers: boolean,
+): { ready: boolean; why: string | null } | null {
+  if (!transfers) return null;
+  const files = marked.every(({ kind }) => kind === "file");
+  return { ready: files && marked.length > 0, why: files ? null : FILES_TEXTS.onlyFiles };
+}
+
 const ARCHIVE = ".tar.gz";
 /** The name an archive of `entries` is offered: the one entry's, else the folder's. */
 export function archiveName(entries: readonly Marked[], at: At): string {
@@ -355,6 +367,7 @@ const DOING = {
   remove: { now: FILES_TEXTS.deleting, done: "Deleted", not: "deleted", things: ["entry", "entries"] },
   move: { now: "Moving", done: "Moved", not: "moved", things: ["entry", "entries"] },
   upload: { now: "Uploading", done: "Uploaded", not: "uploaded", things: ["file", "files"] },
+  download: { now: FILES_TEXTS.downloading, done: "Downloaded", not: "downloaded", things: ["file", "files"] },
 } as const;
 
 /** What stands in the list while entries are deleted or moved. */
@@ -375,7 +388,7 @@ function stayedTexts(stayed: EachEnded["stayed"]): string[] {
   });
 }
 
-/** What became of deleting, moving or uploading things: how many were done, and why each of the others was not. */
+/** What became of doing something to things: how many were done, and why each of the others was not. */
 export function eachText(
   does: keyof typeof DOING,
   things: readonly { name: string }[],
@@ -383,19 +396,27 @@ export function eachText(
 ): { tone: "success" | "warning" | "danger"; text: string } {
   const { done, not } = DOING[does];
   const all = these(things, ...DOING[does].things);
-  if (early === null && stayed.length === 0) return { tone: "success", text: `${done} ${all}.` };
-  const tone = early === "cancelled" && stayed.length === 0 ? "warning" : "danger";
+  // Of several downloads only so much is known: the browser took them, or asks the reader first.
+  const handed = does === "download" && things.length > 1;
+  const whole = early === null && stayed.length === 0;
+  if (whole && !handed) return { tone: "success", text: `${done} ${all}.` };
+  const tone = whole ? "success" : early === "cancelled" && stayed.length === 0 ? "warning" : "danger";
   const why = early === null || early === "cancelled" || early === "unread" ? null : REFUSAL_TEXTS[early];
   if (things.length === 1) {
+    if (early === "unread" && does === "download") return { tone, text: `${all} wasn't ${not}. ${FILES_TEXTS.unread}` };
     if (early === "unread") return { tone, text: `The box didn't answer. Look in the list whether ${all} was ${not}.` };
     const because = why ?? (stayed.length === 0 ? null : REFUSAL_TEXTS[stayed[0]!.why]);
     return { tone, text: `${all} wasn't ${not}.${because === null ? "" : ` ${because}`}` };
   }
+  const got = did - stayed.length;
   const sentences = [
-    `${early === "cancelled" ? "Stopped: " : ""}${did - stayed.length} of ${all} ${not}.`,
+    `${early === "cancelled" ? "Stopped: " : ""}${got} of ${all} ${handed ? "handed to your browser" : not}.`,
     ...stayedTexts(stayed),
     ...(why === null ? [] : [why]),
-    ...(early === "unread" ? [`Then the box didn't answer, so more may be ${not}. Look in the list.`] : []),
+    ...(early !== "unread"
+      ? []
+      : [`Then the box didn't answer${handed ? "." : `, so more may be ${not}. Look in the list.`}`]),
+    ...(handed && got > 1 ? [FILES_TEXTS.browserAsks] : []),
   ];
   return { tone, text: sentences.join(" ") };
 }
