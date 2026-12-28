@@ -54,6 +54,13 @@ export interface BoxMemoryLimitsOptions {
   cgroups?: string | undefined;
 }
 
+/** What a box holds of its memory now: nothing at rest, else its numbers in bytes, or why they are not known. */
+export type BoxMemoryNow =
+  { is: "atRest" } | { is: "running"; has: number; uses: number } | { is: "unknown"; why: LogText };
+
+/** The states of a box whose programs don't run. In any other it may hold memory, so its numbers are needed. */
+const AT_REST: ReadonlySet<string> = new Set(["created", "configured", "initialized", "exited", "stopped"]);
+
 /** A running box as a look found it: its numbers, and whether memory ran out in it. */
 type Found = Pick<RunningMemory, "ranOut"> & { now: NonNullable<RunningMemory["now"]> };
 
@@ -127,6 +134,22 @@ export class BoxMemoryLimits {
     // Whatever made it differ, such as a start or a change outside the plugin: "soon" is only said when a look comes.
     if (moving && !this.planned) this.soon();
     return { host, running, moving };
+  }
+
+  /**
+   * What the box `name` may use and uses now, as the looks and the boxes answer read it; one there isn't is at rest. Only
+   * reads: unlike `answer`, it plans no look. Never throws.
+   */
+  async now(name: string): Promise<BoxMemoryNow> {
+    const list = await this.options.source.read();
+    if (!list.available) return { is: "unknown", why: logLine`Podman did not list the boxes` };
+    const box = list.boxes.find((at) => at.name === name);
+    if (box === undefined && list.skipped > 0)
+      return { is: "unknown", why: logLine`Podman's list of boxes can't be read whole` };
+    if (box === undefined || AT_REST.has(box.state)) return { is: "atRest" };
+    const now = (await this.read([name]))?.get(name)?.now;
+    if (now === undefined) return { is: "unknown", why: logLine`the box's memory can't be read` };
+    return { is: "running", has: now.has, uses: now.uses };
   }
 
   /** Resolves once no look is under way. */

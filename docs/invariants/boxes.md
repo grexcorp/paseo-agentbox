@@ -1901,6 +1901,9 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
   for; opened it says how many and the way out" (`test/boxes.view.test.ts`)
 - "B246 with a real Podman, the host user's and its socket: a running box's memory is read and its limit changed up and
   down, its programs and other limits stay" (`test/box-mode/memory.test.ts`)
+- "B44: asked for one box alone, its numbers are those the looks go by, the swapped memory with them, and nothing is
+  changed or planned", "B44: a box asked for alone is at rest only by a list read whole that says so; what can't be read
+  is unknown" (`test/box-memory.test.ts`)
 
 ### B45
 

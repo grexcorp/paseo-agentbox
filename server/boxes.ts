@@ -21,7 +21,7 @@ import {
   sessionHolds,
 } from "./box-lock";
 import { BoxIdle } from "./box-idle";
-import { BoxMemoryLimits } from "./box-memory";
+import { BoxMemoryLimits, type BoxMemoryNow } from "./box-memory";
 import { ListeningPorts } from "./box-ports";
 import { BoxResources } from "./box-resources";
 import { BoxSnapshots, type SnapshotSettings } from "./snapshots";
@@ -361,6 +361,11 @@ export class Boxes {
   /** What the host and each running box use now, for the *Resources* screen. Never throws. */
   resourcesNow(): Promise<Resources> {
     return this.resources.answer();
+  }
+
+  /** What the box `name` may use and uses of its memory now, or why that is not known. Changes nothing. Never throws. */
+  memoryNow(name: string): Promise<BoxMemoryNow> {
+    return this.memory.now(name);
   }
 
   /** What listens in the box `name` now, for its opened row. Never throws. */
