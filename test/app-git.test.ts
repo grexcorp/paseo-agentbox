@@ -562,16 +562,26 @@ test("the app's git: a workspace where something happens between two pages of Pa
   });
 });
 
-test("the app's git: a list of workspaces that says there is more without saying where gives no session", async (t) => {
-  const m = await boxMode(t, { auto: { end: { code: 1, stderr: `${NO_ACCESS[0]}\n` } } });
-  const { workspaces } = m.h.paseo;
-  const list = workspaces.list.bind(workspaces);
-  workspaces.list = async (options) => {
-    const answer = await list(options);
-    return { ...answer, pageInfo: { ...answer.pageInfo, hasMore: true, nextCursor: null } };
-  };
-  assert.match((await m.click()).stderr, new RegExp(`^Agentbox: ${APP_GIT_REFUSED.noWorkspace}\n`));
-  assert.equal(mock.sessions.length, 0, "an untrusted workspace may be on the rest");
+test("the app's git: a list of workspaces that doesn't end or can't be read gives no session, and the answer says so", async (t) => {
+  type List = Awaited<ReturnType<typeof boxMode>>["h"]["paseo"]["workspaces"]["list"];
+  for (const [name, broken] of [
+    [
+      "it says there is more without saying where",
+      (list) => async (options) => {
+        const answer = await list(options);
+        return { ...answer, pageInfo: { ...answer.pageInfo, hasMore: true, nextCursor: null } };
+      },
+    ],
+    ["Paseo's call fails", () => () => Promise.reject(new Error("no list"))],
+  ] as const satisfies readonly (readonly [string, (list: List) => List])[]) {
+    await t.test(name, async (t) => {
+      const m = await boxMode(t, { auto: { end: { code: 1, stderr: `${NO_ACCESS[0]}\n` } } });
+      const { workspaces } = m.h.paseo;
+      workspaces.list = broken(workspaces.list.bind(workspaces));
+      assert.match((await m.click()).stderr, new RegExp(`^Agentbox: ${APP_GIT_REFUSED.unknownWorkspace}\n`));
+      assert.equal(mock.sessions.length, 0, "an untrusted workspace may be on the rest");
+    });
+  }
 });
 
 test("the app's git: a folder outside, a link out and a gitdir: into another project never reach that project's box", async (t) => {
