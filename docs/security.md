@@ -544,14 +544,20 @@ The curves between its cards are drawn in a frame of Paseo's (`HtmlFrame`), whos
 and may reach no address: it gets numbers and colours, never a name (invariant N12). The lines of the *Resources* screen are
 drawn in the same frame.
 
-The page writes only from the sheet *Change…* opens, the one sheet every tab opens for a project: its services in the
+The page writes from the sheet *Change…* opens and where it changes a connection itself: a cross takes one away, and a
+choice of projects gives and takes a service, an account or a route. That choice and those crosses change nothing the
+sheet could not, through the same functions and the same writer, each for the one project whose connection it is; before a
+service is taken away the page asks once how many of the project's agents work (`agentbox.status`). *Undo* puts back what
+that change replaced, and nothing where it was changed again since (invariants N7 and N18).
+
+The sheet is the one every tab opens for a project: its services in the
 *Agent Vault* tab's own editor, its Claude account, whom its agents may message and the schedules they may set up. Its
 rows *Box* and *More* have the *Boxes* tab's own actions for the project's box (start, stop, restart, update, set up
 again, delete), held by that tab's rules (invariant B51). A
 project Paseo no longer lists has a dialog of its own, to remove what is left of it.
 A switch in the sheet is on exactly where the settings allow the route; a route the daemon refuses whatever else changes
 has no switch but the reason and *Remove* (invariant N14).
-What the sheet writes and deletes there is invariant N7; its route
+What the sheet and the page write and delete is invariant N7; its route
 writes refuse while the job is turned off (invariant RW1), and its delete takes only an agent schedule with a valid
 mark (invariant SS2). For its choices the sheet reads, only while the row that shows them is open, the agent schedules
 (`agentbox.sb.agent-schedules`) and what the project's agents are told (`agentbox.sb.instructions`). Paseo's lists

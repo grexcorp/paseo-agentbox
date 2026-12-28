@@ -112,6 +112,79 @@ export const CONNECTION_TEXTS = {
     accountActive: "The active account",
   },
 
+  /**
+   * A change of one connection on the page (`client/connections-change.ts`): what it does, what it did, why it can't be
+   * made, and the question before it. `p` is the project whose settings change.
+   */
+  change: {
+    /** Before it is made, or while it is. */
+    does: {
+      use: (p: string, service: string, on: boolean) => (on ? `Let ${p} use ${service}` : `Take ${service} from ${p}`),
+      account: (p: string, account: string, on: boolean) =>
+        on ? `Run ${p} with ${account}` : `Let ${p} follow the active account`,
+      message: (p: string, to: string, on: boolean) =>
+        on ? `Let ${p} message ${to}` : `Stop ${p} from messaging ${to}`,
+      within: (p: string, on: boolean) => (on ? `Allow messages within ${p}` : `Stop messages within ${p}`),
+    },
+    /** Once it is saved. */
+    says: {
+      use: (p: string, service: string, on: boolean) =>
+        on ? `${p} can use ${service}` : `${p} can't use ${service} any more`,
+      account: (p: string, account: string, on: boolean) =>
+        on ? `${p} runs with ${account}` : `${p} follows the active account`,
+      message: (p: string, to: string, on: boolean) =>
+        on ? `${p} may message ${to}` : `${p} can't message ${to} any more`,
+      within: (p: string, on: boolean) =>
+        on ? `Agents of ${p} may message each other` : `Agents of ${p} can't message each other`,
+    },
+    /** Nothing to do: it is so. */
+    already: (says: string) => `${says} already`,
+    not: {
+      use: (p: string, service: string) => `${p} doesn't use ${service}`,
+      account: (p: string, account: string) => `${p} isn't set to run with ${account}`,
+      follows: (account: string) => `Follows the active account, ${account}`,
+      sameActive: (account: string) => `${account} is the active account too, so nothing would change`,
+      message: (p: string, to: string) => `${p} may not message ${to}`,
+    },
+    clash: (p: string, service: string, others: string) => `${service} shares a host with ${others}, which ${p} uses`,
+    projectGone: "Paseo no longer lists this project",
+    accountGone: "This account isn't in the list any more",
+    servicesUnread: "Agent Vault's services can't be read right now",
+    /** What more a change did. */
+    split: (bundles: string) => `The rest of ${bundles} is picked one by one now`,
+    ownList: "It has a list of its own now, not the defaults",
+    orderGone: "Its own order at a limit is gone",
+    /** Undo, where something changed what the change had left. */
+    since: "Nothing undone: it was changed again since",
+    undo: titleCase("Undo"),
+    undoes: (p: string) => `Undo the change of ${p}`,
+    undone: (p: string) => `Undone: ${p} is as it was`,
+    saving: "Saving…",
+    counting: "Checking whether agents are at work there…",
+    /** The question before running agents lose a service. */
+    ask: (p: string) => `Take Services From ${quoted(p)}?`,
+    confirm: titleCase("Take Away"),
+    working: (n: number | null) =>
+      n === null
+        ? "Whether agents are at work there can't be read. Any that are lose access to all their services within about a minute, until their turn ends."
+        : `${count(n, "agent")} ${n === 1 ? "is" : "are"} at work there. ${n === 1 ? "It loses" : "They lose"} access to all ${n === 1 ? "its" : "their"} services within about a minute, until ${n === 1 ? "its" : "their"} turn ends.`,
+    goes: "Taken away",
+    taking: titleCase("Taking Away…"),
+    /** The question before a route goes with settings of its own. */
+    askRoute: (p: string, to: string) => `Remove the Route From ${quoted(p)} to ${quoted(to)}?`,
+    askWithin: (p: string) => `Remove the Route Within ${quoted(p)}?`,
+    askRouteText: "Set again later, the route starts the usual agent. Undo brings these settings back.",
+    /** The projects a service or an account may be given to, or that may message a project. */
+    chooseUse: (service: string) => `Choose Who Uses ${quoted(service)}`,
+    chooseAccount: (account: string) => `Choose Who Runs With ${quoted(account)}`,
+    chooseFrom: (p: string) => `Choose Who May Message ${quoted(p)}`,
+    saves: "Changes save right away",
+    /** At a project whose settings name it although it gives nothing. */
+    remove: "Remove",
+    runsWith: (account: string) => `Runs with ${account}`,
+    fromBundle: (bundles: string) => `From ${bundles}; off picks the rest of it one by one`,
+  },
+
   /** A project's messages and schedules in its sheet, and in the dialog of one removed (client/project-messages.tsx). */
   sheet: {
     /** The titles of the two rows. */

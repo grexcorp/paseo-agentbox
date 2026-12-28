@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View, type ViewStyle } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { accountLineColor, quietTextColor, routeLineColor } from "./colors";
+import { connectionKey } from "./connections-change";
+import type { Changing } from "./connections-changing";
 import type { Group, Link, Middle, Thing } from "./connections-focus";
 import { CurvesFrame } from "./connections-frame";
 import { curves, up, type Curve, type Division, type End } from "./connections-place";
@@ -33,15 +35,28 @@ interface PictureProps {
   refs: ProjectRefs;
   theme: PluginTheme;
   /** The card in the middle, which takes the focus where its thing was pressed beside the list. */
-  card: Ref<View>;
+  card(view: View | null): void;
   /** What stands at the end of the card's head: how old the picture is, where nothing above it says so (a phone). */
   action: HeadAction | null;
+  /** What changes a connection here: the cross of a row, and the choice of projects. */
+  changing: Pick<Changing, "crossOf" | "choose" | "landed">;
   onPick(thing: Thing): void;
   onChange(what: Change): void;
   onJump(tab: TabId): void;
 }
 
-export function Picture({ middle, place, refs, theme, card, action, onPick, onChange, onJump }: PictureProps) {
+export function Picture({
+  middle,
+  place,
+  refs,
+  theme,
+  card,
+  action,
+  changing,
+  onPick,
+  onChange,
+  onJump,
+}: PictureProps) {
   const { frame, spots, mark } = useSpots();
   // The one list shown whole, by its thing too: another thing's lists begin short again.
   const [whole, setWhole] = useState<string | null>(null);
@@ -50,23 +65,53 @@ export function Picture({ middle, place, refs, theme, card, action, onPick, onCh
   useEffect(() => {
     if (whole !== null) added.current?.focus();
   }, [whole]);
+  // After a change the focus goes to the row of its connection, else to the one that took the place of the row that was
+  // pressed, else to the card: what was pressed is gone.
+  const { landed } = changing;
+  const cut = useRef<{ list: string; at: number } | null>(null);
+  const next = useRef<View>(null);
+  const middleCard = useRef<View>(null);
+  useEffect(() => {
+    if (landed !== null) (next.current ?? middleCard.current)?.focus();
+  }, [landed]);
   const listOf = (group: Group) => `${middle.thing.kind} ${middle.thing.key} ${group.key}`;
   const shownOf = (group: Group) =>
     group.links.length > SHOWN + 1 && whole !== listOf(group) ? group.links.slice(0, SHOWN) : group.links;
 
+  const target = ((): { list: string; at: number } | null => {
+    if (landed === null) return null;
+    for (const group of [...middle.incoming, ...middle.outgoing]) {
+      const at = shownOf(group).findIndex(
+        (link) => connectionKey(link.connection) === connectionKey(landed.connection),
+      );
+      if (at >= 0) return { list: listOf(group), at };
+    }
+    const left = [...middle.incoming, ...middle.outgoing].find((group) => listOf(group) === cut.current?.list);
+    return left === undefined ? null : { list: listOf(left), at: Math.min(cut.current!.at, shownOf(left).length - 1) };
+  })();
+
   const list = (group: Group) => {
     const shown = shownOf(group);
-    const next = whole === listOf(group) ? shown.findIndex((link, at) => at >= SHOWN && link.thing !== null) : -1;
+    const first = whole === listOf(group) ? shown.findIndex((link, at) => at >= SHOWN && link.thing !== null) : -1;
     const rows: ListRow[] = shown.map((link, at) => {
       const { thing } = link;
+      const cross = changing.crossOf(link.connection);
+      const press = listOf(group) === target?.list && at === target.at ? next : at === first ? added : undefined;
       return {
         key: link.key,
         lead: leadOf(link, refs),
         title: link.title,
         line: { look: link.reason, text: link.about },
         spot: place.curves ? <Spot mark={mark(rowKey(group, link))} /> : undefined,
-        ...(at === next ? { press: added } : {}),
-        ...(thing === null ? {} : { go: () => onPick(thing) }),
+        cross: cross && {
+          ...cross,
+          onPress: () => {
+            cut.current = { list: listOf(group), at };
+            cross.onPress();
+          },
+          ...(thing === null ? { held: press } : {}),
+        },
+        ...(thing === null ? {} : { press, go: () => onPick(thing) }),
       };
     });
     if (group.empty !== null) rows.push({ key: "empty", title: group.empty });
@@ -89,7 +134,7 @@ export function Picture({ middle, place, refs, theme, card, action, onPick, onCh
                 label: T.changeSaid(group.title, middle.title),
                 said: T.change,
                 icon: "Pencil",
-                onPress: () => onChange(change),
+                onPress: () => (change === "projects" ? changing.choose(middle.thing) : onChange(change)),
               }
         }
         theme={theme}
@@ -108,7 +153,15 @@ export function Picture({ middle, place, refs, theme, card, action, onPick, onCh
   };
   const centre = (
     <Section title={T.middle[middle.thing.kind]} action={action} theme={theme}>
-      <View ref={card} tabIndex={-1} role="group" accessibilityLabel={middle.title}>
+      <View
+        ref={(view) => {
+          middleCard.current = view;
+          card(view);
+        }}
+        tabIndex={-1}
+        role="group"
+        accessibilityLabel={middle.title}
+      >
         <List rows={cardRows({ middle, refs, onPick, onChange, onJump })} lines="strong" theme={theme} />
         <Spot mark={mark(CARD)} edge={edge} />
       </View>

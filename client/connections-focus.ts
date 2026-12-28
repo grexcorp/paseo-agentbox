@@ -8,9 +8,10 @@ import {
   type ProjectsKey,
   type ProjectsOf,
 } from "./connections-model";
+import type { Connection } from "./connections-change";
 import { CONNECTION_TEXTS, thought } from "./connections-texts";
 import type { Tone } from "./colors";
-import { bundleOf, isBundleEntry } from "../shared/assignment";
+import { bundleOf, entryLabel, isBundleEntry } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
 import { count } from "./count";
 import type { BoxSign } from "./box-state";
@@ -129,6 +130,8 @@ export interface Link {
   key: string;
   /** What a press puts in the middle; null for what is on no list (a removed project, the project's own agents). */
   thing: Thing | null;
+  /** What stands behind the row, for the cross that takes it away. */
+  connection: Connection;
   /** It is the project's own agents: a route within it. */
   within: boolean;
   title: string;
@@ -149,8 +152,11 @@ export interface Group {
   links: Link[];
   /** In place of the rows while there is none, or while that is not known. */
   empty: string | null;
-  /** What Change opens; null where it can't be changed from here. */
-  change: "services" | "messages" | null;
+  /**
+   * What Change opens: the sheet of the project in the middle at its services or its messages, or the choice of the
+   * projects connected to what stands there (`projects`); null where it can't be changed from here.
+   */
+  change: "services" | "messages" | "projects" | null;
 }
 
 interface MiddleParts {
@@ -204,10 +210,10 @@ function isGone(entry: string, offered: Offered): boolean {
 }
 
 /** Whether a route does not work for a reason of its own; one that waits (a muted one) is said by the notice above. */
-const failing = (route: ModelRoute) => route.state.tone === "warning";
+export const failing = (route: ModelRoute) => route.state.tone === "warning";
 
 /** Why it does not work, in a row's few words; `named` is the project the row names already, where it names one. */
-function reasonOf({ from, to, state }: ModelRoute, named: string | null): string {
+export function reasonOf({ from, to, state }: ModelRoute, named: string | null): string {
   if (state.lacks === undefined) return thought(state.reason ?? ROUTE_LOOKS["not-working"].word);
   const { id, service } = state.lacks;
   return T.lacks(id === named ? null : (id === from.id ? from : to).title, service);
@@ -258,6 +264,7 @@ function routeLink(route: ModelRoute, end: ModelRoute["to"], projectsOf: Project
   return {
     key: route.key,
     thing: end.listed && !route.within ? { kind: "project", key: end.id } : null,
+    connection: { kind: "message", project: route.from.id, to: route.to.id },
     within: route.within,
     title: route.within ? CONNECTION_TEXTS.within : end.title === "" ? CONNECTION_TEXTS.sheet.emptyId : end.title,
     box: project === undefined ? null : signOf(project),
@@ -293,6 +300,7 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, projectsOf: Pro
     return {
       key: e.entry,
       thing: { kind: "service", key: e.entry },
+      connection: { kind: "use", project: p.id, entry: e.entry },
       within: false,
       title: e.label,
       box: null,
@@ -303,6 +311,7 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, projectsOf: Pro
     };
   };
   const routes = p.routes;
+  const writable = model.job?.settingsWritable === true;
   const out = routes === null ? null : [...routes.out, ...(routes.within === null ? [] : [routes.within])];
   return {
     thing: { kind: "project", key: p.id },
@@ -320,7 +329,7 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, projectsOf: Pro
         routes?.in.map((r) => routeLink(r, r.from, projectsOf)) ?? null,
         model.messages,
         T.noProject,
-        null,
+        writable ? "projects" : null,
       ),
     ],
     outgoing: [
@@ -331,7 +340,7 @@ function projectMiddle(p: ModelProject, model: ConnectionsModel, projectsOf: Pro
         out?.map((r) => routeLink(r, r.to, projectsOf)) ?? null,
         model.messages,
         T.noProject,
-        model.job?.settingsWritable === true ? "messages" : null,
+        writable ? "messages" : null,
       ),
     ],
   };
@@ -342,9 +351,10 @@ const accountOf = (p: ModelProject, model: ConnectionsModel): string | null =>
   p.account?.label ?? (model.claude === "read" ? CONNECTION_TEXTS.noAccount : null);
 
 /** A project that uses the thing in the middle. */
-const user = (p: ModelProject, about: string | null): Link => ({
+const user = (p: ModelProject, about: string | null, connection: Connection): Link => ({
   key: p.id,
   thing: { kind: "project", key: p.id },
+  connection,
   within: false,
   title: p.title,
   box: signOf(p),
@@ -355,7 +365,9 @@ const user = (p: ModelProject, about: string | null): Link => ({
 });
 
 function serviceMiddle(e: ModelEntry, model: ConnectionsModel, projectsOf: ProjectsOf, gone: boolean): Middle {
-  const users = projectsOf({ kind: "service", key: e.entry }).map((p) => user(p, accountOf(p, model)));
+  const users = projectsOf({ kind: "service", key: e.entry }).map((p) =>
+    user(p, accountOf(p, model), { kind: "use", project: p.id, entry: e.entry }),
+  );
   return {
     thing: { kind: "service", key: e.entry },
     title: e.label,
@@ -363,12 +375,14 @@ function serviceMiddle(e: ModelEntry, model: ConnectionsModel, projectsOf: Proje
     about: gone ? T.gone : isBundleEntry(e.entry) ? T.bundle : T.service,
     gone,
     incoming: [],
-    outgoing: [group("users", T.users, users, model.vault, T.noProject, null)],
+    outgoing: [group("users", T.users, users, model.vault, T.noProject, "projects")],
   };
 }
 
 function accountMiddle(a: ModelAccount, model: ConnectionsModel, projectsOf: ProjectsOf): Middle {
-  const users = projectsOf({ kind: "account", key: a.name }).map((p) => user(p, null));
+  const users = projectsOf({ kind: "account", key: a.name }).map((p) =>
+    user(p, null, { kind: "account", project: p.id, account: a.name }),
+  );
   return {
     thing: { kind: "account", key: a.name },
     title: a.label,
@@ -376,7 +390,7 @@ function accountMiddle(a: ModelAccount, model: ConnectionsModel, projectsOf: Pro
     about: a.active ? T.accountActive : null,
     gone: false,
     incoming: [],
-    outgoing: [group("users", T.users, users, model.claude, T.noProject, null)],
+    outgoing: [group("users", T.users, users, model.claude, T.noProject, "projects")],
   };
 }
 
@@ -406,6 +420,19 @@ function byAccount(
   return (model.accounts.length === 0 ? [all] : sections).filter((section) => section.projects.length > 0);
 }
 
+/**
+ * The entries any project uses, and the chosen one also once the last project gave it up: it stays in the middle, where
+ * it can be given to a project again. What Agent Vault no longer has goes with its last project, as does everything while
+ * its list is not known.
+ */
+function withChosen(entries: ModelEntry[] | null, chosen: Thing | null, offered: Offered): ModelEntry[] | null {
+  if (entries === null || offered === null || chosen?.kind !== "service") return entries;
+  if (entries.some((e) => e.entry === chosen.key) || isGone(chosen.key, offered)) return entries;
+  const label = entryLabel(chosen.key);
+  const before = entries.filter((e) => e.label.localeCompare(label) < 0);
+  return [...before, { entry: chosen.key, label }, ...entries.slice(before.length)];
+}
+
 /** The view of `model` for what is chosen; `granted` are the services Infisical gave (`listedServices`). */
 export function focusView(
   model: ConnectionsModel,
@@ -418,6 +445,7 @@ export function focusView(
   const badProjects = new Set(bad.map((t) => t.project));
   const badEntries = new Set(bad.flatMap((t) => (t.entry === null ? [] : [t.entry])));
   const groups = byAccount(model, projectsOf);
+  const entries = withChosen(model.entries, state.chosen, offered);
 
   const find = (thing: Thing | null): Middle | null => {
     if (thing === null) return null;
@@ -426,7 +454,7 @@ export function focusView(
       return p === undefined ? null : projectMiddle(p, model, projectsOf, offered);
     }
     if (thing.kind === "service") {
-      const e = model.entries?.find((one) => one.entry === thing.key);
+      const e = entries?.find((one) => one.entry === thing.key);
       return e === undefined ? null : serviceMiddle(e, model, projectsOf, badEntries.has(e.entry));
     }
     const a = model.accounts.find((one) => one.name === thing.key);
@@ -461,7 +489,7 @@ export function focusView(
   });
   const projectPick = (p: ModelProject) =>
     pick({ kind: "project", key: p.id }, p.title, badProjects.has(p.id), { box: signOf(p) });
-  const services = (model.entries ?? []).map((e) =>
+  const services = (entries ?? []).map((e) =>
     pick({ kind: "service", key: e.entry }, e.label, badEntries.has(e.entry)),
   );
   const accounts = model.accounts.map((a) =>

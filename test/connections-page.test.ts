@@ -6,6 +6,7 @@ import { runInNewContext } from "node:vm";
 import fc from "fast-check";
 import ts from "typescript";
 import { noticesOf } from "../client/connections-list";
+import { connectionKey, type Connection } from "../client/connections-change";
 import { FIRST, focusView, type Thing } from "../client/connections-focus";
 import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/connections-model";
 import { kept, type Curve } from "../client/connections-place";
@@ -66,12 +67,16 @@ const PICTURE = "client/connections-picture.tsx";
 const RESOURCES = "client/resources-picture.tsx";
 const FRAME = "client/connections-frame.tsx";
 const SPOTS = "client/connections-spots.ts";
-/** The project's sheet, which *Change…* opens: all the page writes it writes. */
+/** The project's sheet, which *Change…* opens: it writes what is changed in it. */
 const SHEET = "client/project-sheet.tsx";
 /** The sheet's parts that change what the page shows: messages (what they may write: test/connections.sheet.test.ts), services, account. */
 const MESSAGES = "client/project-messages.tsx";
 const SERVICES = "client/project-services.tsx";
 const ACCOUNT = "client/project-account.tsx";
+/** Where the page changes a connection itself: the one place of it that writes, what a change is, and what takes it back. */
+const CHANGING = "client/connections-changing.tsx";
+const CHANGE = "client/connections-change.ts";
+const UNDO = "client/connections-undo.ts";
 const SHEET_READS = "client/connections-sheet-reads.ts";
 const ROUTE_READS = "client/sb-route-reads.ts";
 const STORE = "client/settings-store.ts";
@@ -107,8 +112,10 @@ const REQUESTS: Allowed = {
   [ACCOUNT]: ["claudeBackRpc"],
   // The project's status with how many of its agents work, for its box, and nothing else the sheet asks for itself.
   [SHEET]: ["statusRpc"],
+  // Once before a change that takes a service away: how many agents are at work there.
+  [CHANGING]: ["statusRpc"],
 };
-const QUERIES = Object.keys(REQUESTS).filter((file) => file !== "client/read-again.ts" && file !== ACCOUNT);
+const QUERIES = Object.keys(REQUESTS).filter((file) => !["client/read-again.ts", ACCOUNT, CHANGING].includes(file));
 
 /** The settings documents read, each where it is read. */
 const DOCUMENTS: Allowed = {
@@ -146,28 +153,42 @@ const SETTINGS_WRITERS = {
   methods: ["save", "reset", "reload"],
 };
 /**
- * The functions a settings write may stand in: the plugin's one updater and reset, and the sheet, whose every use of it
- * `UPDATERS` names; the page and the sheet's parts have none.
+ * The functions a settings write may stand in: the plugin's one updater and reset, the sheet and the page's change of a
+ * connection, whose every use of it `UPDATERS` names; the page itself and the sheet's parts have none.
  */
 const WRITING: Allowed = {
   [STORE]: ["useSettingsUpdater", "useDeviceSetting"],
   [UPDATE]: ["updateDocument", "resetDocument", "resetAndSay"],
   [SHEET]: ["ProjectSheet"],
+  [CHANGING]: ["useChanging"],
 };
-/** Every place the sheet names an updater: one made for each document it writes, handed to the parts that save with it. */
-const UPDATERS = [
-  "updateVault = useSettingsUpdater<Settings>(vault)",
-  "updateClaude = useSettingsUpdater<ClaudeSettings>(claude)",
-  "updateMessages = useSettingsUpdater<MessagesSettings>(messages)",
-  'documents: MessagesDocuments = { messages: loaded(messages), revision: messages.status === "ready" ? (messages.revision ?? null) : null, vault: loaded(vault), updates: { messages: updateMessages, vault: updateVault }}',
-  'said = await projectWrite(hostId, "account", projectId, () => updateChanged(updateClaude, change, SETTINGS_TEXTS.notSaved))',
-  "Sheet updateVault={updateVault}",
-];
+/**
+ * Every place the two name an updater. The sheet: one made for each document it writes, handed to the parts that save with
+ * it. The page's change: one for each document, each used once, in the one writer, with the change it was given.
+ */
+const UPDATERS: Allowed = {
+  [SHEET]: [
+    "updateVault = useSettingsUpdater<Settings>(vault)",
+    "updateClaude = useSettingsUpdater<ClaudeSettings>(claude)",
+    "updateMessages = useSettingsUpdater<MessagesSettings>(messages)",
+    'documents: MessagesDocuments = { messages: loaded(messages), revision: messages.status === "ready" ? (messages.revision ?? null) : null, vault: loaded(vault), updates: { messages: updateMessages, vault: updateVault }}',
+    'said = await projectWrite(hostId, "account", projectId, () => updateChanged(updateClaude, change, SETTINGS_TEXTS.notSaved))',
+    "Sheet updateVault={updateVault}",
+  ],
+  [CHANGING]: [
+    "updateVault = useSettingsUpdater<VaultSettings>(documents.vault)",
+    "updateClaude = useSettingsUpdater<ClaudeSettings>(documents.claude)",
+    "updateMessages = useSettingsUpdater<MessagesSettings>(documents.messages)",
+    "return updateChanged(updateVault, write.make, SETTINGS_TEXTS.notSaved);",
+    "return updateChanged(updateClaude, write.make, SETTINGS_TEXTS.notSaved);",
+    "return updateChanged(updateMessages, phaseWorded(write.make, now.current.jobStatus), SETTINGS_TEXTS.notSaved);",
+  ],
+};
 
-/** The places the sheet's code names an updater: its declaration, what is made with it, or the property of the element it is handed to. */
-function updaterPlaces(source: string): string[] {
+/** The places the code of one of `UPDATERS` names an updater: its declaration, what is made with it, or the property of the element it is handed to. */
+function updaterPlaces(file: string, source: string): string[] {
   const names = ["updateVault", "updateClaude", "updateMessages", "useSettingsUpdater"];
-  const places = nodesIn(functionIn(SHEET, "ProjectSheet", source))
+  const places = nodesIn(functionIn(file, WRITING[file]![0]!, source))
     .filter((n) => ts.isIdentifier(n) && names.includes(n.text))
     .map((node) => {
       let at = node.parent;
@@ -203,6 +224,10 @@ const OWN = [
   PICKS,
   PICTURE,
   FRAME,
+  CHANGING,
+  CHANGE,
+  UNDO,
+  "client/connections-choice.ts",
   SHEET,
   MESSAGES,
   SERVICES,
@@ -243,7 +268,8 @@ function graphOf(override: ReadonlyMap<string, string>): Map<string, string> {
 /**
  * What would let the page do more than it says: a module of its graph (`graphOf`), however deep, that is part of the
  * daemon, sends another request, reads another settings document, asks for an answer again on its own, opens a way to the
- * outside, or writes settings but by the sheet's updaters in its parts. Empty when it holds.
+ * outside, or writes settings but by the sheet's updaters in its parts and by those of the page's change of a connection.
+ * Empty when it holds.
  */
 function pageProblems(override: ReadonlyMap<string, string> = new Map()): string[] {
   const problems: string[] = [];
@@ -265,10 +291,11 @@ function pageProblems(override: ReadonlyMap<string, string> = new Map()): string
     if (file === SHEET_READS && !onlySchedulesReload(source)) problems.push(`${file} reloads: more than its key`);
   }
   for (const { file, write, inside } of writesIn(graph, SETTINGS_WRITERS))
-    if (inside === null || !WRITING[file]?.includes(inside) || (file === SHEET && write !== "useSettingsUpdater("))
+    if (inside === null || !WRITING[file]?.includes(inside) || (file in UPDATERS && write !== "useSettingsUpdater("))
       problems.push(`${file} writes settings in ${inside ?? "its top level"}: ${write}`);
-  for (const place of graph.has(SHEET) ? updaterPlaces(graph.get(SHEET)!) : [])
-    if (!UPDATERS.includes(place)) problems.push(`${SHEET} uses an updater: ${place}`);
+  for (const [file, places] of Object.entries(UPDATERS))
+    for (const place of graph.has(file) ? updaterPlaces(file, graph.get(file)!) : [])
+      if (!places.includes(place)) problems.push(`${file} uses an updater: ${place}`);
   for (const file of OWN) if (!graph.has(file)) problems.push(`${file} is not in the page's graph`);
   return problems;
 }
@@ -294,7 +321,7 @@ function finds(...plants: Plant[]): void {
     );
 }
 
-test("N7: the Connections page reads, and writes only from the project's sheet: no module it or that sheet's parts import, however deep, sends another request, reads another settings document, asks for an answer again on its own, opens a link, writes elsewhere or is daemon code", () => {
+test("N7: the Connections page reads, and writes only from the project's sheet and where it changes a connection: no module it or that sheet's parts import, however deep, sends another request, reads another settings document, asks for an answer again on its own, opens a link, writes elsewhere or is daemon code", () => {
   assert.deepEqual(pageProblems(), []);
 });
 
@@ -359,6 +386,24 @@ test("N7: the check of what the page may do fails on a request, a reload or a wr
     ],
   );
   finds([PAGE, after("export const useIt = () => useRpc(statusRpc);"), `${PAGE} requests statusRpc`]);
+  // The page's change of a connection asks for nothing but the agents at work, and writes nowhere but in its one hook.
+  finds(
+    [CHANGING, after("export const useSet = () => useRpc(setTokenRpc);"), `${CHANGING} requests setTokenRpc`],
+    [CHANGING, again("invalidateQueries"), `${CHANGING} reloads: invalidateQueries`],
+    [CHANGING, after("export const useIt = () => useQuery({});"), `${CHANGING} runs a query`],
+    [CHANGING, other, `${CHANGING} writes settings in useOther`],
+    [CHANGE, other, `${CHANGE} writes settings in useOther`],
+    [UNDO, other, `${UNDO} writes settings in useOther`],
+    [PICTURE, other, `${PICTURE} writes settings in useOther`],
+    [
+      CHANGING,
+      instead(
+        "const getStatus = useRpc(statusRpc);",
+        'const getStatus = useRpc(statusRpc);\n  void documents.vault.save({} as never, "");',
+      ),
+      `${CHANGING} writes settings in useChanging: `,
+    ],
+  );
   // The sheet reads' one reload: a second one beside it, and one of another key.
   const moreThanItsKey = `${SHEET_READS} reloads: more than its key`;
   finds([SHEET_READS, again("invalidateQueries"), moreThanItsKey]);
@@ -470,7 +515,7 @@ test("N7: the check of what the page may do fails on a settings write anywhere i
 });
 
 test("N7: the project's sheet holds the one updater of each document its parts save with, also while it is closed, so a save goes on after it is, and does nothing with it but hand it to them; the page holds none", () => {
-  assert.deepEqual(updaterPlaces(code(SHEET)), UPDATERS);
+  assert.deepEqual(updaterPlaces(SHEET, code(SHEET)), UPDATERS[SHEET]);
   const page = nodesIn(parseSource(PAGE, code(PAGE))).filter((n) => ts.isIdentifier(n) && /^update/i.test(n.text));
   assert.deepEqual(
     page.map(printed).filter((name) => name !== "updated"),
@@ -497,6 +542,82 @@ test("N7: the project's sheet holds the one updater of each document its parts s
     SHEET,
     instead("useSettingsUpdater<ClaudeSettings>(claude)", "useSettingsUpdater(useSettings(messagesDefinition))"),
     uses("updateClaude = useSettingsUpdater(useSettings(messagesDefinition))"),
+  ]);
+});
+
+/**
+ * What the page's change of a connection may write, read from its parsed code: its one writer (`save`, run through
+ * `projectWrite` for the project the write names) with the write a decision or Undo gave, and each write one of the
+ * sheet's own change functions on the document as saved by then, for the project whose connection it is.
+ */
+function connectionProblems(changing: string, change: string): string[] {
+  const problems: string[] = [];
+  const same = (what: string, found: string[], allowed: readonly string[]) => {
+    for (const one of found) if (!allowed.includes(one)) problems.push(`${what}: ${one}`);
+    for (const one of allowed) if (!found.includes(one)) problems.push(`${what} lacks: ${one}`);
+  };
+  const hook = functionIn(CHANGING, "useChanging", changing);
+  const naming = (name: string) =>
+    nodesIn(parseSource(CHANGING, changing)).flatMap((n) =>
+      ts.isIdentifier(n) && n.text === name && !ts.isImportSpecifier(n.parent) ? [printed(n.parent)] : [],
+    );
+  same(
+    "the writer",
+    naming("save").map((text) => text.split(" = ")[0]!),
+    ["save", "save(kept.write)"],
+  );
+  same(
+    "projectWrite takes",
+    nodesIn(hook)
+      .filter(ts.isCallExpression)
+      .filter((call) => printed(call.expression) === "projectWrite")
+      .map((call) => call.arguments.slice(0, 3).map(printed).join()),
+    ["hostId,write.part,write.project"],
+  );
+  same("a write is kept as", initializers(hook, "kept").map(printed), [
+    'tracked(step.write, connection.kind === "message" ? connection.to : null)',
+  ]);
+  const makes = nodesIn(parseSource(CHANGE, change)).flatMap((n) =>
+    ts.isPropertyAssignment(n) && propertyName(n.name) === "make" ? [printed(n.initializer)] : [],
+  );
+  same("a change is", makes, [
+    "(doc) => changeProjectServices(doc, project, change, index!, clashed)",
+    "(doc) => on || (Object.hasOwn(doc.projectAccounts, project) && doc.projectAccounts[project] === account) ? setProjectAccount(doc, project, on ? account : null) : { values: doc, problem: T.not.account(nameOf(project), accountLabel(doc, account)) }",
+    "(doc) => setSameProject(doc, project, on, terms!.newAgent)",
+    "on ? (doc) => setRoute(doc, project, to, terms!.newAgent!) : (doc) => removeRoute(doc, project, to)",
+  ]);
+  return problems;
+}
+
+test("N7: the page changes a connection by its one writer, with the sheet's own change functions, for the project whose connection it is", () => {
+  const [changing, change] = [code(CHANGING), code(CHANGE)];
+  assert.deepEqual(connectionProblems(changing, change), []);
+  assert.deepEqual(updaterPlaces(CHANGING, changing), UPDATERS[CHANGING]);
+  const planted: Array<[string, string]> = [
+    ["await save(kept.write)", "await save({ ...kept.write, project: other })"],
+    ["const land = (", "const put = save;\n  const land = ("],
+    ["projectWrite(hostId, write.part, write.project,", "projectWrite(hostId, write.part, other,"],
+    ["tracked(step.write,", "tracked(other,"],
+    ["changeProjectServices(doc, project,", "changeProjectServices(doc, other,"],
+    ["setProjectAccount(doc, project,", "setProjectAccount(doc, other,"],
+    ["removeRoute(doc, project, to)", "withoutProject(doc, project)"],
+    ["setRoute(doc, project, to,", "setRoute(doc, to, project,"],
+  ];
+  for (const [from, to] of planted) {
+    assert.ok(changing.includes(from) || change.includes(from), from);
+    const [one, two] = [changing, change].map((source) => source.replace(from, () => to));
+    assert.notDeepEqual(connectionProblems(one!, two!), [], to);
+  }
+  const uses = (problem: string) => `${CHANGING} uses an updater: ${problem}`;
+  const made = "const getStatus = useRpc(statusRpc);";
+  finds([CHANGING, instead(made, `${made}\n  void updateClaude((doc) => doc);`), uses("void updateClaude")]);
+  finds([
+    CHANGING,
+    instead(
+      "updateChanged(updateVault, write.make",
+      "updateChanged(updateVault, (doc) => ({ values: doc, problem: null })",
+    ),
+    uses("return updateChanged(updateVault, (doc)"),
   ]);
 });
 
@@ -934,12 +1055,15 @@ test("the card in the middle says a project's box state and how it gets its acco
   );
 });
 
+/** What the picture is given where nothing changes a connection. */
+const UNCHANGED = { crossOf: () => null, choose: assert.fail, landed: null };
+
 test("each row beside the middle is one of the view's, says why it doesn't work and leads to its thing; a list too long to show opens whole", () => {
   const T = CONNECTION_TEXTS.page;
   const SHOWN = ran(initializers(parseSource(PICTURE, code(PICTURE)), "SHOWN")[0]!) as number;
   const picked: Thing[] = [];
   const draw = mounted<[object], Drawn>(PICTURE, "Picture", {
-    ...{ T, SHOWN, CARD: "card", openEdge: () => ({}), accountLineColor: () => "" },
+    ...{ T, SHOWN, CARD: "card", openEdge: () => ({}), accountLineColor: () => "", connectionKey },
     useSpots: () => ({ frame: null, spots: {}, mark: () => null }),
     leadOf: () => undefined,
     cardRows: () => [],
@@ -948,7 +1072,10 @@ test("each row beside the middle is one of the view's, says why it doesn't work 
   const listsOf = (model: ConnectionsModel, chosen: Thing) => {
     const { middle } = focusView(model, read([service("github")]), { ...FIRST, chosen });
     const onPick = (thing: Thing) => picked.push(thing);
-    const [, ...sections] = drawnIn(draw({ middle, place: { curves: false }, theme: {}, onPick }), "Section");
+    const [, ...sections] = drawnIn(
+      draw({ middle, place: { curves: false }, theme: {}, changing: UNCHANGED, onPick }),
+      "Section",
+    );
     const drawn = sections.map(
       (section) => [section.props.title, drawnIn(section, "List")[0]!.props.rows] as [string, ListRow[]],
     );
@@ -1002,16 +1129,20 @@ test("each row beside the middle is one of the view's, says why it doesn't work 
 test("Show … more puts the keyboard's focus on the first row it brought, since the line that was pressed is gone; drawn anew, or with another thing in the middle, nothing moves it", () => {
   const SHOWN = ran(initializers(parseSource(PICTURE, code(PICTURE)), "SHOWN")[0]!) as number;
   const focused: string[] = [];
-  let [effects, reads]: [Array<() => void>, unknown[] | null] = [[], null];
+  let effects: Array<() => void> = [];
+  const reads: unknown[][] = [];
+  let asked = 0;
   const draw = mounted<[object], Drawn>(PICTURE, "Picture", {
     ...{ T: CONNECTION_TEXTS.page, SHOWN, CARD: "card", openEdge: () => ({}), accountLineColor: () => "" },
+    connectionKey,
     useSpots: () => ({ frame: null, spots: {}, mark: () => null }),
     leadOf: () => undefined,
     cardRows: () => [],
-    // Its one effect, run once every row has its place, as React does.
+    // Its effects, run once every row has its place, as React does.
     useEffect: (effect: () => void, now: unknown[]) => {
-      if (reads === null || now.some((read, at) => !Object.is(read, reads![at]))) effects.push(effect);
-      reads = now;
+      const before = reads[asked];
+      if (before === undefined || now.some((read, at) => !Object.is(read, before[at]))) effects.push(effect);
+      reads[asked++] = now;
     },
   });
   const vault = vaultSchema.parse({
@@ -1022,7 +1153,9 @@ test("Show … more puts the keyboard's focus on the first row it brought, since
   /** The rows of what a project can use, drawn with it in the middle. */
   const drawn = (key: string): ListRow[] => {
     const { middle } = focusView(model, UNLISTED, { ...FIRST, chosen: { kind: "project", key } });
-    const lists = drawnIn(draw({ middle, place: { curves: false }, theme: {}, onPick: assert.fail }), "List");
+    asked = 0;
+    const given = { middle, place: { curves: false }, theme: {}, changing: UNCHANGED, onPick: assert.fail };
+    const lists = drawnIn(draw(given), "List");
     const all = lists.map((list) => list.props.rows as ListRow[]);
     for (const row of all.flat())
       if (row.press) (row.press as { current: unknown }).current = { focus: () => focused.push(row.title) };
@@ -1041,9 +1174,71 @@ test("Show … more puts the keyboard's focus on the first row it brought, since
   assert.equal(focused.length, 1);
 });
 
+test("after a change the focus goes to the row of its connection, else to the row that took the place of the cut one, else to the card", () => {
+  const focused: string[] = [];
+  let effects: Array<() => void> = [];
+  const [cut, reads]: [Connection[], unknown[][]] = [[], []];
+  let asked = 0;
+  const draw = mounted<[object], Drawn>(PICTURE, "Picture", {
+    ...{ T: CONNECTION_TEXTS.page, SHOWN: 5, CARD: "card", openEdge: () => ({}), accountLineColor: () => "" },
+    connectionKey,
+    useSpots: () => ({ frame: null, spots: {}, mark: () => null }),
+    leadOf: () => undefined,
+    cardRows: () => [],
+    useEffect: (effect: () => void, now: unknown[]) => {
+      const before = reads[asked];
+      if (before === undefined || now.some((read, at) => !Object.is(read, before[at]))) effects.push(effect);
+      reads[asked++] = now;
+    },
+  });
+  const uses = (services: string[]) =>
+    connectionsModel(
+      inputs({ vault: read(vaultSchema.parse({ ...valueOf(inputs().vault), assignments: { "p-shop": services } })) }),
+    );
+  /** The rows of what the project can use, each focus going to its own title; a cross only keeps what it was pressed for. */
+  const drawn = (services: string[], landed: object | null): ListRow[] => {
+    const { middle } = focusView(uses(services), UNLISTED, {
+      ...FIRST,
+      chosen: { kind: "project", key: "p-shop" },
+    });
+    asked = 0;
+    const crossOf = (c: Connection) => ({ label: "Cut", busy: false, onPress: () => void cut.push(c) });
+    const changing = { crossOf, choose: assert.fail, landed };
+    const all = draw({
+      ...{ middle, place: { curves: false }, theme: {}, changing, onPick: () => undefined },
+      card: () => undefined,
+    });
+    const card = drawnIn(all, "View").find((view) => view.props.role === "group");
+    (card!.props.ref as (view: object) => void)({ focus: () => focused.push("card") });
+    const lists = drawnIn(all, "List").map((list) => list.props.rows as ListRow[]);
+    const held = lists.flat().flatMap((row) => {
+      const ref = row.press ?? row.cross?.held;
+      return ref ? [{ ref: ref as unknown as { current: unknown }, title: row.title }] : [];
+    });
+    for (const { ref, title } of held) ref.current = { focus: () => focused.push(title) };
+    const now = effects;
+    effects = [];
+    for (const effect of now) effect();
+    return lists[1]!;
+  };
+  const landedOn = (n: number) => ({ connection: cut.at(-1)!, n });
+  const rows = drawn(["alpha", "beta", "gamma"], null);
+  assert.deepEqual([rows.map((row) => row.title), focused], [["alpha", "beta", "gamma"], []]);
+  rows[1]!.cross!.onPress();
+  // The one that took its place; back by Undo, its own row; the last one cut, the one before it.
+  drawn(["alpha", "gamma"], landedOn(1));
+  assert.deepEqual(focused.splice(0), ["gamma"]);
+  const back = drawn(["alpha", "beta", "gamma"], landedOn(2));
+  assert.deepEqual(focused.splice(0), ["beta"]);
+  back[2]!.cross!.onPress();
+  drawn(["alpha", "beta"], landedOn(3));
+  assert.deepEqual(focused.splice(0), ["beta"]);
+});
+
 test("N11: what a row beside the middle is measured by fills the row itself, so its curve ends at the row's middle", () => {
   const draw = mounted<[object], Drawn>(PICTURE, "Picture", {
     ...{ T: CONNECTION_TEXTS.page, SHOWN: 5, CARD: "card", openEdge: () => ({}), accountLineColor: () => "" },
+    connectionKey,
     rowKey: (group: { key: string }, link: { key: string }) => `${group.key} ${link.key}`,
     useSpots: () => ({ frame: null, spots: {}, mark: (key: string) => key }),
     leadOf: () => undefined,
@@ -1062,7 +1257,8 @@ test("N11: what a row beside the middle is measured by fills the row itself, so 
     ...FIRST,
     chosen: { kind: "project", key: "p-shop" },
   });
-  const drawn = draw({ middle, place: { curves: true, columns: 3, right: 316 }, theme, onPick: () => undefined });
+  const place = { curves: true, columns: 3, right: 316 };
+  const drawn = draw({ middle, place, theme, changing: UNCHANGED, onPick: () => undefined });
   const [, ...lists] = drawnIn(drawn, "List");
   const rows = lists.flatMap((list) => list.props.rows as ListRow[]).filter((r) => r.go !== undefined);
   assert.ok(rows.length > 0);

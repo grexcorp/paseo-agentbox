@@ -88,7 +88,10 @@ messages job, client/order-view.ts, what every tab says of the account a project
 status), client/box-list.ts, the one place the box list is requested, shared with the Boxes
 tab, and client/service-list.ts, the one read of the service list, shared with the settings tabs)
 reads what the client already has and shows names; the curves are drawn in Paseo's HtmlFrame, which
-gets numbers and colours only. It writes nothing itself: *Change…* opens the project's sheet
+gets numbers and colours only. It writes in one place, client/connections-changing.tsx: a cross, or a switch in a choice
+of projects, gives or takes one connection of one project, decided in client/connections-change.ts (choice:
+client/connections-choice.ts) with the sheet's own functions, and taken back by client/connections-undo.ts only where
+nothing changed it since (N18). *Change…* at a project opens its sheet
 (client/project-sheet.tsx), which every tab opens and which changes its services (in the Agent Vault tab's
 editor) and its Claude account. While the job of messages is here, two rows of that sheet
 (client/project-messages.tsx, their view client/connections-sheet-view.ts, their reads

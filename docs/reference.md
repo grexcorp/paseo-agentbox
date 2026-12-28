@@ -641,10 +641,18 @@ kept on the device or the host.
 - **The middle.** A project's card shows its name after its [icon](#project-icons), its box's state in the Boxes tab's
   words (a press opens that tab), and its Claude account with how it gets it (such as *The active account*) and
   *Change…*. At its left stands *Can be messaged by*, at its right *Can use* and *Can message*, each with its number. A
-  service, a bundle or an account has *Used by* with its projects at its right, and a press on its card opens the tab
-  where it is set. What does not work stands first in its list, with why. A list of more than 13 shows 12 and *Show …
+  service, a bundle or an account has *Used by* with its projects at its right and *Change…* beside that title, and a
+  press on its card opens the tab where it is set. What does not work stands first in its list, with why. A list of more than 13 shows 12 and *Show …
   more*. A press on a row puts its thing in the middle; a project Paseo no longer lists and *Within this project* lead
   nowhere.
+- **Taking away and giving.** The cross at the end of a row takes that connection away, at once: the project no longer uses
+  the service or bundle, follows the active account again, or may no longer message the other. A row without a cross can't
+  be taken away here: *Change…* says why (such as a project that follows the active account). Taking one service of a bundle takes the
+  bundle apart, as in the sheet. *Change…* at *Used by* and at *Can be messaged by* opens a choice of all projects, each
+  with a switch. The page asks first where agents that work now would lose a service, or where a route has an agent of its
+  own or archives. What happened stands in one row at the foot of the page, or of the choice, with *Undo*: it puts back
+  exactly what was there, or says why it can't, such as after a change from another window. That row stays until the next
+  change or until it is closed, and is gone once the page is.
 - **What needs a look.** The head says how many things do not work (*8 need a look*), and a press opens them, each with
   its reason and leading to its project: a box that does not work, a service or bundle Agent Vault no longer has (said only
   once its list was read), and a route that does not work. Without any, the head says how many projects there are. At its
@@ -676,7 +684,7 @@ Agent Vault settings can't be read, their own row says it and leads to the Agent
 under its switch that the routes can't be checked while those settings can't be read. Where the job is comes from the
 messages document, as on every tab: the job is here from the start and until *Turn Off*.
 
-*Change…* at *Can use*, at the account and at *Can message* opens [the project's sheet](#a-projects-sheet) at its
+With a project in the middle, *Change…* at *Can use*, at the account and at *Can message* opens [the project's sheet](#a-projects-sheet) at its
 services, its account or its messages, the last only while the job of messages is here (not turned off).
 
 ### A project's messages

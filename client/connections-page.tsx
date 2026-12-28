@@ -9,6 +9,7 @@ import { useBoxList } from "./box-list";
 import { mapLineColors, quietTextColor } from "./colors";
 import { listedServices } from "./connection-state";
 import { useClaudeStatus } from "./claude-status";
+import { useChanging } from "./connections-changing";
 import { asLeft, chose, focusView, KINDS, leave, type FocusState, type Thing } from "./connections-focus";
 import { noticesOf } from "./connections-list";
 import { connectionsModel } from "./connections-model";
@@ -39,8 +40,10 @@ import { grow, SearchField, Words } from "./words";
  * The Connections page: one project, service or account in the middle, at its left who may message it, at its right what
  * it uses and whom it may message, and beside it the list to choose from. A screen of Paseo's main window, opened from
  * the sidebar's footer, the command center and every line that leads to Connections. What it shows comes from the view
- * (`client/connections-focus.ts`), where things stand from `client/connections-place.ts`. It writes nothing itself:
- * *Change…* opens the project's sheet (`client/project-sheet.tsx`), as every tab does.
+ * (`client/connections-focus.ts`), where things stand from `client/connections-place.ts`. It writes nothing itself but a
+ * connection (`client/connections-changing.tsx`): the cross beside a row takes it away, and *Change…* at a service, an
+ * account or *Can be messaged by* opens the choice of the projects. Every other *Change…* opens the project's sheet
+ * (`client/project-sheet.tsx`), as every tab does.
  */
 
 const T = CONNECTION_TEXTS.page;
@@ -112,7 +115,15 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
   });
   const view = focusView(model, listed, state);
   const editable = messages.state === "read" && model.job?.settingsWritable === true;
-  const { latest } = useSbLists(editable);
+  const { lists, latest } = useSbLists(editable);
+  const changing = useChanging({
+    hostId: host.id,
+    documents: { vault: vaultSettings, claude: claudeSettings, messages: messagesDocument },
+    inputs: { projects, vault, catalog: listed, claude, messages, jobStatus, lists },
+    model,
+    refs,
+    theme,
+  });
   const removed = editable && messages.state === "read" ? removedLines(messages.value, latest, projects) : [];
 
   const { middle } = view;
@@ -243,10 +254,19 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
           if (middle.thing.kind === "project") sheet.pressOf(middle.thing.key)(view);
         }}
         action={phone ? updated : null}
+        changing={changing}
         onPick={(thing) => pick(thing, true)}
         onChange={(part) => sheet.open(middle.thing.key, part)}
         onJump={jump}
       />
+    );
+
+  // Pinned under what scrolls: a change far down a long page is said in sight, and nothing moves for it.
+  const became =
+    place === null ? null : (
+      <View style={{ paddingHorizontal: place.beside, paddingVertical: changing.said ? SPACE.m : 0 }}>
+        {changing.line}
+      </View>
     );
 
   // Hidden behind another screen the page has no width; it stands as it was when it is shown again.
@@ -275,6 +295,7 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
               </View>
             </ScrollView>
           ) : null}
+          {became}
         </>
       ) : (
         <View style={{ flex: 1, flexDirection: "row" }}>
@@ -300,25 +321,29 @@ function Connections({ theme, host, layout }: PluginScreenProps) {
               </View>
             </ScrollView>
           </View>
-          <ScrollView ref={fromTop} style={{ flex: 1 }}>
-            <View
-              style={{
-                paddingHorizontal: place.beside,
-                paddingTop: SPACE.xl + SPACE.s,
-                gap: SPACE.xl,
-              }}
-            >
-              {head}
-              {notices}
-              {picture}
-            </View>
-          </ScrollView>
+          <View style={{ flex: 1 }}>
+            <ScrollView ref={fromTop} style={{ flex: 1 }}>
+              <View
+                style={{
+                  paddingHorizontal: place.beside,
+                  paddingTop: SPACE.xl + SPACE.s,
+                  gap: SPACE.xl,
+                }}
+              >
+                {head}
+                {notices}
+                {picture}
+              </View>
+            </ScrollView>
+            {became}
+          </View>
         </View>
       )}
       {/* `Page` tells what a dialog holds whether the page is a phone's; it takes no room and no press here. */}
       <View style={{ position: "absolute", top: 0, right: 0, left: 0, pointerEvents: "none" }}>
         <Page compact={phone}>
           <ProjectSheetHere hostId={host.id} sheet={sheet} lines="strong" theme={theme} />
+          {changing.dialog}
         </Page>
       </View>
     </View>
