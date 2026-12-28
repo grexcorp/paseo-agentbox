@@ -237,11 +237,11 @@ function EditDialog({ opened, entry, ...given }: Given & { opened: EntryStatus; 
   }, [number]);
   /** Says so where another window changed the entry since it was shown here; the next press then goes over that. */
   const check = async (): Promise<string | null> => {
-    const text = await inTime(() => ask.current({ number })).then(
-      (answer) => answer.text,
-      () => null,
-    );
-    if (text === null) return T.after.unreadable;
+    const answer = await inTime(() => ask.current({ number })).catch(() => null);
+    if (answer === null) return T.after.unreadable;
+    const { text } = answer;
+    // The entry is gone, or the queue can't be read: the daemon's answer to the change says which.
+    if (text === null) return null;
     const now = { title: entry.title, text, waits: waitsNow(entry) };
     if (sameData(now, was)) return null;
     setWas(now);

@@ -36,6 +36,7 @@ import {
   type Typed,
 } from "../client/queue-view";
 import { clock } from "../client/clock";
+import { sendDialogWrite } from "../client/dialog-write";
 import { QUEUE_TEXTS } from "../client/queue-texts";
 import { EMPTY, type Queue } from "../server/queue/format";
 import { REST_MS } from "../server/queue/planner";
@@ -43,7 +44,14 @@ import { applyStart, applyStep, nextUp, type Step } from "../server/queue/rules"
 import { START_LIMITS } from "../server/queue/start";
 import { queueStatus, type Facts } from "../server/queue/status";
 import { GB } from "../shared/box-memory";
-import { queueAnswerSchema, queueRefusalSchema, type QueueAnswer, type QueueRefusal } from "../shared/queue-rpc";
+import {
+  queueAnswerSchema,
+  queueRefusalSchema,
+  queueTextRpc,
+  type QueueAnswer,
+  type QueueRefusal,
+  type QueueStep,
+} from "../shared/queue-rpc";
 import { queueSettingsSchema } from "../shared/queue-settings";
 import {
   entryStatusSchema,
@@ -57,7 +65,9 @@ import {
   type QueueStatus,
   type WaitReason,
 } from "../shared/queue-status";
+import { sameData } from "../shared/same-data";
 import { next, ORDER, ROOM } from "./queue-fixtures";
+import { drawnIn, mounted, type Drawn } from "./source-code";
 
 const NOW = new Date(2026, 0, 14, 15, 12).getTime();
 const at = (hour: number, minute: number) => new Date(2026, 0, 14, hour, minute).getTime();
@@ -817,6 +827,67 @@ test("QT6: what a dialog takes as typed the daemon takes too, and only what was 
   assert.equal(editStep(1, { ...was, title: "a " }, was), null);
   assert.deepEqual(editStep(1, { ...was, title: " b" }, was), { do: "edit", number: 1, title: "b" });
   assert.deepEqual(editStep(1, { ...was, start: "none" }, was), { do: "edit", number: 1, waits: "none" });
+});
+
+test("QT6: Save in Edit Entry says of an entry deleted elsewhere that it is gone, and that it can't be read only where that is so", async () => {
+  const { queue, entries } = told(newEntry("a"), newEntry("b"));
+  const opened = entries[1]!;
+  const removed = applyStep(queue, { do: "remove", number: 2 }, NOW);
+  assert.ok(removed.ok);
+  const settled = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  /** The dialog of #2, open and changed, on a daemon whose queue is `now` (null: it can't be read). */
+  const dialog = async () => {
+    const daemon = { now: queue as Queue | null, answers: true, asked: 0 };
+    const useStep = mounted("client/queue-dialogs.tsx", "useStep", {
+      dialogSaid,
+      useDialogWrite: (close: () => void) => ({
+        busy: false,
+        send: (write: () => Promise<boolean>) =>
+          void sendDialogWrite({ busy: false, mounted: true }, () => undefined, close, write),
+      }),
+    });
+    const draw = mounted<[object], Drawn>("client/queue-dialogs.tsx", "EditDialog", {
+      ...{ D: QUEUE_TEXTS.dialog, T: QUEUE_TEXTS, queueTextRpc, sameData, startOf, startOptions, editStep, whole },
+      inTime: (ask: () => Promise<unknown>) => ask(),
+      useStep,
+      // As `QueueCalls.text`: null also where the queue can't be read.
+      useRpc: () => async (asked: { number: number }) => {
+        if (!daemon.answers) throw new Error("no answer");
+        return { text: daemon.now?.entries.find((e) => e.number === asked.number)?.text ?? null };
+      },
+    });
+    const change = async (_revision: number, step: QueueStep): Promise<QueueAnswer> => {
+      daemon.asked++;
+      if (daemon.now === null) return { is: "unreadable" };
+      const made = applyStep(daemon.now, step as Step, NOW);
+      return made.ok ? { is: "done" } : { is: "refused", why: made.refusal.why as QueueRefusal };
+    };
+    const shown = () =>
+      draw({ read: status({ entries }), opened, entry: opened, close: () => undefined, change, gone: () => undefined });
+    shown();
+    await settled();
+    const fields = drawnIn(shown(), "EntryFields")[0]!.props as { typed: Typed; onChange(typed: Typed): void };
+    fields.onChange({ ...fields.typed, title: "b, better" });
+    const save = async () => {
+      (drawnIn(shown(), "DialogButtons")[0]!.props.onConfirm as () => void)();
+      await settled();
+      return drawnIn(shown(), "Said").at(-1)!.props.text;
+    };
+    return { daemon, save };
+  };
+  const unread = "It can't be read right now, so nothing was changed.";
+  const one = await dialog();
+  one.daemon.now = removed.queue;
+  for (const press of ["first", "second"])
+    assert.equal(await one.save(), "The entry is no longer there, so nothing was changed.", press);
+  one.daemon.now = null;
+  assert.equal(await one.save(), unread, "the queue can't be read");
+  const { asked } = one.daemon;
+  one.daemon.answers = false;
+  assert.equal(await one.save(), unread, "no answer");
+  assert.equal(one.daemon.asked, asked, "and nothing was sent");
 });
 
 test("QT6: Delete says that what waited for an entry waits for the owner's word then, where that one did", () => {

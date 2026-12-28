@@ -136,6 +136,8 @@ That it still can't be read or saved goes with the button it asks to press, as t
 The dialogs say who waits for whom after the press, as the daemon does it: both go by `shared/queue-order.ts`.
 *Edit…* names as chosen what the entry really waits for, and one that waits for its owner's word can always be given it.
 What a dialog takes as typed the daemon takes too.
+That an entry is gone, or that the queue can't be read, is the daemon's answer to the change, never told from a task it did
+not give.
 
 **Test:**
 
@@ -143,7 +145,8 @@ What a dialog takes as typed the daemon takes too.
   offers when an entry starts, and names as chosen what it waits for now, also where another entry stands between", "QT6: an
   entry whose one before was skipped can be told to start, also as the first of the list, and nothing is chosen for it", "QT6:
   what a dialog takes as typed the daemon takes too, and only what was changed is sent", "QT6: Delete says that what waited for
-  an entry waits for the owner's word then, where that one did"
+  an entry waits for the owner's word then, where that one did", "QT6: Save in Edit Entry says of an entry deleted
+  elsewhere that it is gone, and that it can't be read only where that is so"
 
 ### QT7
 
