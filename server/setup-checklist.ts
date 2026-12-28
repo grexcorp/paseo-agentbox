@@ -478,6 +478,19 @@ export type SetupChecklistHost = Omit<SetupReaderOptions, "inBoxMode" | "boxMode
     lifetime: SetupChecklistParts["lifetime"];
   };
 
+const isLate = (line: SetupLine): boolean => line.reason === "podmanLate";
+
+/**
+ * Whether setup lets chats start, by its `lines`: `unknown` while all that closes starts is that Podman did not answer in
+ * time or a provider still loads, as neither says that something is wrong.
+ */
+export function setupRoom(lines: readonly SetupLine[]): "room" | "none" | "unknown" {
+  if (!setupCloses(lines)) return "room";
+  return lines.every((line) => !line.closes || isLate(line) || line.reason === "agentToolsLoading")
+    ? "unknown"
+    : "none";
+}
+
 /** The setup checklist: the tab's lines, the gate of each start, and box mode's setup. */
 export class SetupChecklist {
   /** The checklist on the host: its readers of the host, Paseo and the plugin's state, and box mode's setup. */
@@ -550,8 +563,7 @@ export class SetupChecklist {
       const closes = lines.filter((line) => line.closes);
       if (closes.every((line) => line.reason === "imageNotAllowed")) sentence = BUILD_IMAGE_FIRST;
       // What is known to be wrong goes before what is only late; a provider still loading is not known to be wrong.
-      const late = (line: SetupLine) => line.reason === "podmanLate";
-      if (closes.some(late) && closes.every((line) => late(line) || line.reason === "agentToolsLoading"))
+      if (closes.some(isLate) && setupRoom(lines) === "unknown")
         [sentence, why] = [PODMAN_LATE, "Podman did not answer in time"];
       closing = closes.map((line) => `${line.check} (${line.reason})`).join(", ");
     } catch (error) {

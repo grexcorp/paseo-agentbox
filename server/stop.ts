@@ -303,6 +303,8 @@ export interface PluginHost {
    * calls from its hooks and RPCs alone.
    */
   whenOwnPaseo(told: (paseo: PaseoCalls) => void): void;
+  /** Whether the plugin has such a client on this Paseo, counting already or not: known from the start on. */
+  readonly ownPaseoComes: boolean;
   addHook: AddHook;
   registerSettings: PluginServerContext["registerSettings"];
   /** Registers a usage source; what its `discover` or `fetch` throws reaches Paseo as an RPC's error does (`RpcHandle`). */
@@ -454,6 +456,7 @@ export class PluginStop implements Landing {
         if (this.ownPaseo !== null && this.lastPaseo !== null) told(this.ownPaseo);
         else this.toTell.push(told);
       },
+      ownPaseoComes: own !== null,
       addHook: (name, handler, share) => {
         const given = this.hookShares.get(name) ?? 0;
         // Checked here too: a caller the typecheck does not reach may leave it out.
