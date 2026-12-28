@@ -176,6 +176,11 @@ export async function download(
  * beyond ten within a second. Firefox and WebKit take them at any pace.
  */
 export const SAVES_APART_MS = 150;
+/**
+ * The most files downloaded at once: while Chromium asks whether a page may download several, it keeps 50 waiting and
+ * drops what comes after them without a word, also once that is allowed.
+ */
+export const DOWNLOADS_MAX = 50;
 
 /** An entry of a folder as it was shown. */
 export interface Marked {

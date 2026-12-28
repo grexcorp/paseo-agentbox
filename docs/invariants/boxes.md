@@ -1735,7 +1735,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   in it (`denied`). Uploads go one after the
   other, and a refused one holds up none after it. A call whose answer does not come ends them all and says that more may be done
   (`unread`). Downloads of several files go the same way, except that one whose answer does not come is only not downloaded; each is handed
-  to the browser once all of it is there, at least `SAVES_APART_MS` after the one before. An archive is made within one call or not at all (`tooMuch`).
+  over for saving once all of it is there, at least `SAVES_APART_MS` after the one before, at most `DOWNLOADS_MAX` at once. An archive is made within one call or not at all (`tooMuch`).
 - **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
   not `.` or `..`, at most 255 bytes; at most `PATH_MAX` of them). The place's folder comes from the box's record. Anything
   else runs nothing, whether Paseo checked the input or not.
@@ -1800,6 +1800,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: an upload asks before it takes the place of a listed file, and Delete says what goes, each with every name"
   - "B43: what is marked goes only to another folder of its place, and never into itself"
   - "B43: what is marked can be downloaded once it is only files; else the screen names both steps with Compress…, or says that a thing can't be downloaded, and an app that can't save offers nothing"
+  - "B43: at most 50 files are downloaded at once, as Chromium keeps no more waiting while it asks; with more the screen says so and names both steps with Compress…"
   - "B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used"
   - "B43: many entries are asked for again and again until all are dealt with, and Cancel ends between two calls"
   - "B43: of several uploads a file that is refused holds up none after it, and Cancel and a lost answer end them all"

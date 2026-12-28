@@ -13,7 +13,7 @@ import {
 } from "../shared/box-files";
 import { oneLine } from "../shared/one-line";
 import { BOX_TEXTS } from "./boxes-texts";
-import type { EachEnded, Marked } from "./box-files-transfer";
+import { DOWNLOADS_MAX, type EachEnded, type Marked } from "./box-files-transfer";
 import { yearClock } from "./clock";
 import { count } from "./count";
 import type { Known } from "./known";
@@ -105,6 +105,7 @@ export const FILES_TEXTS = {
   /** Why what is marked can't be downloaded, in place of the folder's path. */
   notDownloaded: {
     folders: "Compress…, then download the archive",
+    many: `Over ${DOWNLOADS_MAX} files: Compress…, then download the archive`,
     others: "Sockets, pipes and devices can't be downloaded",
   },
   /**
@@ -339,7 +340,13 @@ export function markedDownload(
   if (!transfers) return null;
   const T = FILES_TEXTS.notDownloaded;
   const some = (...kinds: FileKind[]) => marked.some(({ kind }) => kinds.includes(kind));
-  const why = some("other") ? T.others : some("folder", "link") ? T.folders : null;
+  const why = some("other")
+    ? T.others
+    : some("folder", "link")
+      ? T.folders
+      : marked.length > DOWNLOADS_MAX
+        ? T.many
+        : null;
   return { ready: why === null && marked.length > 0, why };
 }
 

@@ -223,6 +223,16 @@ test("B43: what is marked can be downloaded once it is only files; else the scre
   assert.ok(steps.startsWith(FILES_TEXTS.pack) && Math.max(steps.length, never.length) <= 80);
 });
 
+test("B43: at most 50 files are downloaded at once, as Chromium keeps no more waiting while it asks; with more the screen says so and names both steps with Compress…", () => {
+  const files = (n: number): Marked[] => Array.from({ length: n }, (_, i) => ({ name: `${i}`, kind: "file" }));
+  assert.deepEqual(markedDownload(files(50), true), { ready: true, why: null });
+  const why = "Over 50 files: Compress…, then download the archive";
+  assert.deepEqual(markedDownload(files(51), true), { ready: false, why });
+  assert.ok(why.length <= 80);
+  const folder: Marked = { name: "src", kind: "folder" };
+  assert.equal(markedDownload([...files(51), folder], true)?.why, "Compress…, then download the archive");
+});
+
 test("B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used", () => {
   const one = (name: string): Marked[] => [{ name, kind: "folder" }];
   const two = [...one("a"), ...one("b")];
