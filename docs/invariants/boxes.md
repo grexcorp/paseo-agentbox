@@ -1077,7 +1077,8 @@ container can come back.
 A creation that has marked the box while the plugin's start ends the swap (a start right after Paseo's own) finds the
 note still there, saying that nothing is to be undone: so it knows that the box is there, makes none, and removes the note.
 Podman may go on with a `rename` alone and put the old container aside only after the plugin has looked: then the box has
-only that one, and *Create Box* gives it its name back.
+only that one, and *Create Box* gives it its name back, when Podman says it is this project's
+(`docs/classes/state-per-box-name.md`).
 
 **Test:**
 
@@ -1104,6 +1105,9 @@ only that one, and *Create Box* gives it its name back.
   the plugin starts anew, and a start, one that comes before the plugin has ended the swap, one after Podman's call under
   way went on without it, the same action again, *Set Up Again*, *Delete Box* with data and the other project of the name
   each get a host of their own (`test/box-cut-off.test.ts`)
+- "B29 B30 box mode: another project's container put aside under the box's name never becomes the box (Create Box)" (also
+  *Set Up Again*, and outside box mode), and "B30 box mode: a container put aside stays so while Podman does not say what
+  it mounts, and Create Box ends with that" (also outside box mode) (`test/box-cut-off.test.ts`)
 - "B30 box mode: a swap cut off once the copied home is in place, before the new container runs, gives the home back
   too" (`test/built-in-boxes.test.ts`)
 - "B30: an old container that can't be brought back leaves the box missing with home and project, and the next start

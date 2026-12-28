@@ -255,9 +255,24 @@ export function podmanBoxContainersArgv(name: string): PodmanArgv {
   return podman(["ps", "--all", "--filter", `label=${BOX_LABEL}=${name}`, "--format", "json"]);
 }
 
-/** Prints what the box's container mounts, also a stopped one's, as JSON (`mountsCa`). Pure. */
-export function podmanMountsArgv(name: string): PodmanArgv {
-  return podman(["container", "inspect", "--format={{json .Mounts}}", containerName(name)]);
+/**
+ * Prints what the box's container mounts, or the one put aside, also a stopped one's, as JSON (`mountsCa`,
+ * `mountSources`). Pure.
+ */
+export function podmanMountsArgv(name: string, which: "box" | "aside" = "box"): PodmanArgv {
+  const container = which === "box" ? containerName(name) : asideName(name);
+  return podman(["container", "inspect", "--format={{json .Mounts}}", container]);
+}
+
+/** Each folder of the host in the output of `podmanMountsArgv`, by its path in the box; null when it is no such list. Pure. */
+export function mountSources(stdout: string): Map<string, string> | null {
+  const sources = new Map<string, string>();
+  const list = jsonArray(stdout);
+  for (const mount of list ?? []) {
+    const { Source, Destination } = (mount ?? {}) as { Source?: unknown; Destination?: unknown };
+    if (typeof Source === "string" && typeof Destination === "string") sources.set(Destination, Source);
+  }
+  return list === null ? null : sources;
 }
 
 /**
