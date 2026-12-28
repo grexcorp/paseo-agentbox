@@ -71,15 +71,16 @@ Settings changed while they are read are read once more, and never told as ones 
 ### QT1
 
 Every state of the queue and every cause that stops it has a sentence in the status row, and what it means and what to do
-once the row is opened.
+once the row is opened, naming only a button that is there.
 A number that isn't known is said to be not known, never as full or free, and the head says that not everything could be read.
 
 **Test:**
 
 - In `test/queue-view.test.ts`: "QT1: every cause that stops the queue has the design's sentence in the status row, and says
   there what to do", "QT1: running, paused and off say what the design says, and what isn't known is said, never as full or
-  free", "QT1: the Claude account's room is told, also why it won't be known by waiting", "QT1: the head says that not everything
-  could be read, of what the tab should show alone"
+  free", "QT1: a queue that can't be saved names the button its row has, also while it is paused or off", "QT1:
+  the Claude account's room is told, also why it won't be known by waiting", "QT1: the head says that not everything could be
+  read, of what the tab should show alone"
 
 ### QT2
 
@@ -106,12 +107,14 @@ In an app that gives a tab no way to a chat, no button leads to one.
 ### QT4
 
 What is to be done in another tab first stands above everything, and what the daemon would refuse then can't be pressed.
+Beside *Turn On* stands what starts then, as *Reset…* leaves the entries.
 A closed entry says how and when, and which one still holds its task.
 
 **Test:**
 
 - In `test/queue-view.test.ts`: "QT4: what is to be done first is told in its order, and locks what the daemon refuses", "QT4:
-  the queue can be turned on once nothing is to be done first and all three are chosen, the model also as shown", "QT4: the closed
+  the queue can be turned on once nothing is to be done first and all three are chosen, the model also as shown", "QT4:
+  beside Turn On stands which entry starts then, and that nothing does only where none is open", "QT4: the closed
   entries say how and when, the newest first, and which still hold their task"
 
 ### QT5

@@ -94,11 +94,18 @@ const NO_NUMBERS: readonly Standstill[] = [
   "unsaved",
 ];
 
+/** What `cause` means and what to do; a queue that is paused or off has its own button in the row, not *Try Again*. */
+function causeNotes({ why }: Cause, state: QueueStatus["state"]): string[] {
+  const { causeNotes, unsavedAtRest, presses } = T;
+  if (why === "unsaved" && (state === "paused" || state === "off"))
+    return [causeNotes.unsaved[0], unsavedAtRest(presses[state === "paused" ? "resume" : "turnOn"].label)];
+  return [...((causeNotes as Partial<Record<Cause["why"], readonly string[]>>)[why] ?? [])];
+}
+
 export function statusView(status: QueueStatus): StatusView {
   const { state, cause, places, project, entries } = status;
   const shown = state === "stopped" ? cause : null;
-  const notes =
-    cause === null ? [] : [...((T.causeNotes as Partial<Record<Cause["why"], readonly string[]>>)[cause.why] ?? [])];
+  const notes = cause === null ? [] : causeNotes(cause, state);
   const numbers = status.measuredAt !== null && !(cause !== null && NO_NUMBERS.some((why) => why === cause.why));
   const { facts, account } = numbers ? roomFacts(status) : { facts: [], account: null };
   if (status.account.is === "unknown" && status.account.lasting && numbers)
@@ -206,9 +213,18 @@ export const setsUp = ({ state, missing, settings, entries, closed }: QueueStatu
 export function turnOnView(status: QueueStatus, model: boolean): { hint: string; ready: boolean } {
   const { steps, doFirst } = firstSteps(status);
   const missing = status.missing.filter((what) => what !== "model" || !model);
-  const { choose, ready } = T.setUp;
   if (steps.length > 0) return { hint: doFirst, ready: false };
-  return { hint: missing.length > 0 ? choose(missing) : ready, ready: missing.length === 0 };
+  if (missing.length > 0) return { hint: T.setUp.choose(missing), ready: false };
+  return { hint: onceOn(status), ready: true };
+}
+
+/** What starts once the queue is on: *Reset…* leaves the entries, so there may be some already. */
+function onceOn({ entries, cause }: QueueStatus): string {
+  const { ready, starts, goesOn } = T.setUp;
+  if (entries?.length === 0) return ready;
+  // Only the next one waits for nothing but the queue.
+  const next = entries?.find((entry) => entry.state === "waiting" && entry.reason.why === "off");
+  return next === undefined || cause !== null ? goesOn : starts(nameOf(next));
 }
 
 // ---- The entries ----

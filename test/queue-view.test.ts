@@ -213,6 +213,20 @@ test("QT1: running, paused and off say what the design says, and what isn't know
   ]);
 });
 
+test("QT1: a queue that can't be saved names the button its row has, also while it is paused or off", () => {
+  const cause: Cause = { why: "unsaved" };
+  const stays = "Chats at work go on and every entry stays, but nothing starts.";
+  const check = "Check that the disk has free space and that Paseo can write to the plugin's data folder";
+  for (const [state, press, does] of [
+    ["stopped", "saveAgain", `${check}. Then press Try Again: once the queue is saved, it goes on.`],
+    ["paused", "resume", `${check} before you press Resume.`],
+    ["off", "turnOn", `${check} before you press Turn On.`],
+  ] as const) {
+    const view = statusView(status({ state, cause }));
+    assert.deepEqual([view.press, view.notes], [press, [stays, does]], state);
+  }
+});
+
 test("QT1: the Claude account's room is told, also why it won't be known by waiting", () => {
   const how = (account: QueueStatus["account"]) => {
     const view = statusView(status({ account, allKnown: account.is !== "unknown" }));
@@ -478,7 +492,7 @@ test("QT4: what is to be done first is told in its order, and locks what the dae
 });
 
 test("QT4: the queue can be turned on once nothing is to be done first and all three are chosen, the model also as shown", () => {
-  const off = status({ state: "off" });
+  const off = status({ state: "off", entries: [] });
   assert.deepEqual(turnOnView(off, false), { hint: "Nothing starts until you add an entry", ready: true });
   assert.deepEqual(turnOnView({ ...off, missing: ["model"] }, false), { hint: "Choose a model first", ready: false });
   assert.equal(turnOnView({ ...off, missing: ["model"] }, true).ready, true, "Paseo's default stands there as chosen");
@@ -487,6 +501,18 @@ test("QT4: the queue can be turned on once nothing is to be done first and all t
     ready: false,
   });
   assert.deepEqual(turnOnView({ ...off, first: ["gateway"] }, true), { hint: "Do the step above first", ready: false });
+});
+
+test("QT4: beside Turn On stands which entry starts then, and that nothing does only where none is open", () => {
+  const hint = (over: Partial<QueueStatus>) => turnOnView(status({ state: "off", ...over }), true).hint;
+  const nextUp = [ROWS[0]!, waiting({ why: "off" }), waiting({ why: "notFirst", number: 8 }, 9)];
+  const goesOn = "The queue goes on with its open entries";
+  assert.equal(hint({ entries: [] }), "Nothing starts until you add an entry");
+  // As after Reset…, which leaves the entries: the model stands there as Paseo's default.
+  assert.equal(hint({ missing: ["model"], entries: nextUp }), "#8 Newsletter form starts as soon as there is room");
+  assert.equal(hint({ entries: nextUp, cause: { why: "notStarted", number: 3 } }), goesOn, "something is in its way");
+  assert.equal(hint({ entries: ROWS }), goesOn, "the one that waits does so for another one");
+  assert.equal(hint({ entries: null, cause: { why: "unreadable" } }), goesOn, "nobody knows that none is open");
 });
 
 test("QT1: the head says that not everything could be read, of what the tab should show alone", () => {

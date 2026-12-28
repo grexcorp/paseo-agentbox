@@ -45,6 +45,8 @@ export const QUEUE_TEXTS = {
     title: "Set up the queue",
     turnOn: "Turn on the queue",
     ready: "Nothing starts until you add an entry",
+    starts: (entry: string) => `${entry} starts as soon as there is room`,
+    goesOn: "The queue goes on with its open entries",
     choose: (what: readonly string[]) => `Choose ${listOf(what.map((one) => `a ${one}`))} first`,
   },
 
@@ -93,6 +95,9 @@ export const QUEUE_TEXTS = {
     ],
     project: ["Nothing starts until another project is chosen under Settings, at the end of this tab."],
   },
+  /** The last of `causeNotes.unsaved` while the queue is paused or off, with the button its row has then. */
+  unsavedAtRest: (label: string) =>
+    `Check that the disk has free space and that Paseo can write to the plugin's data folder before you press ${label}.`,
   someUnknown: "Nothing starts while one of these is not known. The queue looks again every minute.",
   /** Why the room of the Claude account won't be known by waiting. */
   lasting: {
