@@ -429,6 +429,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "tab-projects.ts",
   ],
   screens: [
+    "assigned-services-view.ts",
     "box-files-screen.tsx",
     "box-files-transfer.ts",
     "box-files-view.ts",
@@ -1477,6 +1478,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "NOT_GRANTED",
       "SwitchOnClash",
       "addSingleService",
+      "bundleEntry",
       "bundleGroups",
       "bundleOf",
       "bundleState",
