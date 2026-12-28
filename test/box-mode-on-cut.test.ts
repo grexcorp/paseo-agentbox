@@ -19,6 +19,7 @@ import {
 import { dirname, join } from "node:path";
 import { BOXES_FOLDER, DATA_FOLDER, RECORD_FILE } from "../shared/box-record";
 import { changing, contents, cuts, host, keptCopies, setupToCut } from "./box-mode-cut";
+import { PATCHED_FILES } from "./box-mode-install";
 import {
   cliFolder,
   libDir,
@@ -27,6 +28,7 @@ import {
   onArgs,
   patchedTexts,
   REFUSED,
+  ROOT,
   setup,
   unitsDir,
 } from "./box-mode-machine";
@@ -241,4 +243,110 @@ test("setup B264: on killed at a step leaves what was kept of that moment", () =
     cut.at(null);
     assert.deepEqual(filesOf(m, m.user), filesOf(m, wanted.folder), wanted.call);
   }
+});
+
+/** `setup.sh` of LIB, as a refusal names it. */
+const setupInLib = (m: Machine, args: string[]) =>
+  spawnSync(join(libDir(m), "box-mode", "setup.sh"), args, { encoding: "utf8", env: m.env, timeout: 60_000 });
+
+test("setup B264: box mode's files an off cut off at its end left never stand for those of an on cut off after it: the off it names runs", () => {
+  const m = host(false);
+  const lib = libDir(m);
+  const home = contents(m.paseoHome);
+  const cut = cuts(m);
+  const on = () => {
+    const r = setup(m, onArgs(m));
+    assert.equal(r.status, 0, r.stderr);
+  };
+  on();
+  cut.at("0 never");
+  assert.equal(setup(m, ["off"]).status, 0);
+  const last = 1 + cut.calls().findIndex((call) => call.startsWith("rm ") && call.includes(` ${lib}/server `));
+  assert.ok(last > 0, cut.calls().join("\n"));
+  /** Ends `off` at its removal of LIB's files, once LIB/state is gone. */
+  const offCut = (moment: "before" | "after") => {
+    on();
+    cut.at(`${last} ${moment}`);
+    assert.notEqual(setupToCut(m, ["off"]).status, 0);
+    cut.at(null);
+    assert.ok(!existsSync(join(lib, "state")) && existsSync(join(lib, "box-mode", "setup.sh")), moment);
+    assert.equal(existsSync(join(lib, "server")), moment === "before", moment);
+  };
+  offCut("before");
+  // That copy is whole, but the files `on` would copy are those it removes first.
+  const left = filesOf(m, m.user);
+  const own = setupInLib(m, onArgs(m));
+  assert.equal(own.status, REFUSED, own.stderr);
+  assert.match(
+    own.stderr,
+    /box-mode is what an earlier off left; run the plugin's own box-mode\/setup\.sh on; nothing/,
+  );
+  assert.deepEqual(filesOf(m, m.user), left);
+  offCut("after");
+  const moments = cut.keep(on);
+  const placed = moments.findIndex(({ call }) => call.endsWith(` ${lib}/new/box-mode ${lib}/box-mode`));
+  assert.ok(placed > 0);
+  const seen = new Set<string>();
+  // From the state's first file to box mode's new files in their place.
+  for (const cutOff of moments.slice(1, placed + 2)) {
+    const same = JSON.stringify(filesOf(m, cutOff.folder));
+    if (seen.has(same)) continue;
+    seen.add(same);
+    const at = `${cutOff.point}: ${cutOff.call}`;
+    cut.restore(cutOff);
+    const again = setup(m, onArgs(m));
+    if (again.status !== 0) {
+      assert.equal(again.status, REFUSED, `${at}: ${again.stderr}`);
+      assert.ok(again.stderr.includes(`run ${lib}/box-mode/setup.sh off first`), `${at}: ${again.stderr}`);
+    }
+    const off = setupInLib(m, ["off"]);
+    assert.equal(off.status, 0, `${at}: ${off.stderr}`);
+    assert.deepEqual(contents(m.paseoHome), home, at);
+  }
+  assert.ok(seen.size > 5, `${seen.size} states of the host`);
+});
+
+test("setup B264: the network guard's script on cut off had removed is back before off forgets box mode", () => {
+  const { m, cut, left } = shared();
+  const script = join(libDir(m), "box-mode", "net-guard.sh");
+  const gone = left.find(({ point, call }) => point.endsWith(" after") && call === `rm -rf -- ${dirname(script)}`);
+  assert.ok(gone);
+  cut.restore(gone);
+  assert.ok(!existsSync(script));
+  cut.at("0 never");
+  assert.equal(setup(m, ["off"]).status, 0);
+  const calls = cut.calls();
+  const forgets = calls.findIndex((call) => call.endsWith("/state.went") && call.startsWith("mv "));
+  assert.ok(forgets >= 0, calls.join("\n"));
+  const text = readFileSync(join(ROOT, "box-mode", "net-guard.sh"), "utf8");
+  for (const [i, call] of calls.entries())
+    for (const moment of ["before", "during", "after"]) {
+      // From the step before that one on; a rename has no middle, and rm alone has one here.
+      if (i < forgets - 1 || (moment === "during" && !/^(rm|cp) /.test(call))) continue;
+      cut.restore(gone);
+      cut.at(`${i + 1} ${moment}`);
+      assert.notEqual(setupToCut(m, ["off"]).status, 0, `${moment} ${call}: cut off`);
+      cut.at(null);
+      const again = setup(m, ["off"]);
+      assert.equal(again.status, 0, `${moment} ${call}: ${again.stderr}`);
+      assert.ok(existsSync(script), `${moment} ${call}: the script is there`);
+      assert.equal(readFileSync(script, "utf8"), text, `${moment} ${call}`);
+    }
+});
+
+test("setup B264: a Paseo installed by hand after on was cut off in the patch keeps its files when off runs", () => {
+  const { m, cut, left } = shared();
+  const newer = shared().before.paseo.map((text) => `${text}\n// a newer Paseo\n`);
+  let met = 0;
+  for (const cutOff of left) {
+    if (!cutOff.call.includes("/apply-patch.mjs ")) continue;
+    cut.restore(cutOff);
+    if (!existsSync(join(libDir(m), "state", "patch-backup"))) continue;
+    met++;
+    for (const [i, file] of PATCHED_FILES.entries()) writeFileSync(join(m.server, "dist", "server", file), newer[i]!);
+    const off = setup(m, ["off"]);
+    assert.equal(off.status, 0, `${cutOff.point}: ${off.stderr}`);
+    assert.deepEqual(patchedTexts(m), newer, cutOff.point);
+  }
+  assert.ok(met > PATCHED_FILES.length, `${met} moments with a backup of Paseo`);
 });
