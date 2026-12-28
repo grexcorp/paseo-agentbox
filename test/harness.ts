@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { PluginServerContext, PluginSettingsState } from "@getpaseo/plugin/server";
 import { isPreviewPort } from "../shared/box-record";
 import { boxSettingsDefinition } from "../shared/box-settings";
+import { queueSettingsDefinition } from "../shared/queue-settings";
 import { settingsDefinition, settingsSchema, type Settings } from "../shared/settings";
 import { claudeSettingsDefinition, claudeSettingsSchema, type ClaudeSettings } from "../shared/claude-settings";
 import type { createPlugin } from "../server/plugin";
@@ -234,6 +235,10 @@ export function createHarness(initial: Partial<Settings>, claudeInitial: Partial
     /** Stores the boxes' settings document raw, as an app may send anything; a read checks it as Paseo does. */
     setBoxSettings(values: unknown): void {
       void host.setSettings(values, boxSettingsDefinition.id);
+    },
+    /** Stores the queue's settings document raw; a read checks it as Paseo does. */
+    setQueueSettings(values: unknown): void {
+      void host.setSettings(values, queueSettingsDefinition.id);
     },
     /** Stores the Switchboard part's messages document (raw, checked with its schema as Paseo does). */
     setMessages(values: unknown): void {

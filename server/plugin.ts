@@ -53,6 +53,7 @@ import {
 import { boxGroupsDefinition } from "../shared/box-groups";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { snapshotsDoRpc, snapshotsRpc } from "../shared/box-snapshots";
+import { queueSettingsDefinition } from "../shared/queue-settings";
 import { paseoHomeOf } from "./paseo-worktrees";
 import { hostProfile } from "./host-profile";
 import { DEFAULT_PREVIEW_BASE } from "../shared/preview-base";
@@ -80,6 +81,7 @@ import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, RpcError, type PaseoCalls, errorText } from "./stop";
 import { workingAgents } from "./working-agents";
 import { AppGit } from "./app-git";
+import { QueuePlanner, type PlannerDeps } from "./queue/planner";
 import type { NetGuardPaths } from "./net-guard-reader.mjs";
 import type { HostUser } from "./login-path";
 import { createSwitchboard } from "./switchboard/index";
@@ -176,6 +178,8 @@ export interface PluginDeps {
   hostUser?: () => HostUser;
   /** Replaces what starts the app's git commands (`BoxCommand.wrapped`), for tests. */
   appGitRunner?: WrappedRunner;
+  /** Replaces the read of the host's memory for the queue, for tests. */
+  hostMemory?: PlannerDeps["memory"];
   /** Replaces where box mode's network guard's folder, rules and the uid map are read (`NET_GUARD_PATHS`), for tests. */
   netGuardPaths?: NetGuardPaths;
 }
@@ -424,7 +428,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   const claude = createClaudeAccounts(host, {
     lifetime: stop,
     // The turn an agent's reopening waited for may have been this one.
-    turnEnded: () => reopener.soon(),
+    turnEnded: () => {
+      reopener.soon();
+      queue.soon();
+    },
     turnBegan: ({ id, workspaceId }) => {
       if (workspaceId) reopener.turnBegan(id, workspaceId);
     },
@@ -441,6 +448,22 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         return null;
       }
     },
+  });
+
+  // The queue (server/queue/planner.ts): starts one entry after another by itself, where box mode is on, Paseo gives the
+  // plugin a client of its own and the queue is turned on; else it reads nothing and waits for nothing.
+  const queue = new QueuePlanner({
+    boxMode: inBoxMode,
+    host,
+    lifetime: stop,
+    data,
+    settings: host.registerSettings(queueSettingsDefinition),
+    setup: (paseo) => checklist.lines(paseo),
+    boxes,
+    accounts: claude,
+    log,
+    now,
+    ...(deps.hostMemory ? { memory: deps.hostMemory } : {}),
   });
 
   // The starts of an open agent's process that Paseo makes without a hook (server/agent-starts.ts).
@@ -937,9 +960,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       manager.untrackAgent(agent.id);
       agentStarts.forget(agent.id);
       claude.forget(agent.id);
+      queue.soon();
     },
     { budgetMs: NOTE_SHARE_MS, boundMs: 0 },
   );
+  // Only where the queue can run: Paseo holds a chat's question back until each handler of this hook has answered.
+  if (queue.here)
+    host.addHook("agent.permission.before", async () => queue.soon(), { budgetMs: NOTE_SHARE_MS, boundMs: 0 });
   // The Switchboard part, after the vault's hooks: Paseo chains one plugin's handlers in the order they
   // were registered, so the part's handlers get the request the vault's made and only add to it.
   const switchboard = (deps.switchboard ?? createSwitchboard)(host, {
