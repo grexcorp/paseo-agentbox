@@ -237,9 +237,9 @@ export function onlyIdles(stdout: string): boolean {
   return entries.length > 0 && entries.every((entry) => entry !== null && (entry[1] === "1" || idle(entry[2] ?? "")));
 }
 
-/** Whether Podman has a container of the box `name`, also a stopped one: exit 0 yes, 1 no. Pure. */
-export function podmanContainerExistsArgv(name: string): PodmanArgv {
-  return podman(["container", "exists", containerName(name)]);
+/** Whether Podman has a container of the box `name`, or one put aside, also a stopped one: exit 0 yes, 1 no. Pure. */
+export function podmanContainerExistsArgv(name: string, which: "box" | "aside" = "box"): PodmanArgv {
+  return podman(["container", "exists", which === "box" ? containerName(name) : asideName(name)]);
 }
 
 /**

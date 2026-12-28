@@ -15,6 +15,7 @@ import { BOX_IMAGE } from "../server/box-image";
 import { creationMark, JOB_FILE } from "../server/box-lock";
 import { Boxes, boxStateFolder } from "../server/boxes";
 import { RIGHTS_FILE, transcriptsSlug, type ProjectFolder } from "../server/built-in-boxes";
+import { SWAP_FILE } from "../server/box-swap";
 import { DataFolder } from "../server/data-dir";
 import { Lifetime } from "../server/lifetime";
 import { holderOf, holds } from "../server/lock-reader.mjs";
@@ -742,6 +743,21 @@ async function putAside(w: World, boxMode: boolean): Promise<Plugin> {
   assert.equal(p.podman(["rename", containerName(BOX), asideName(BOX)]).code, 0);
   return p;
 }
+/** The box of the project `OTHER`, with the container of `OWN`, whose box is gone, put aside under its name. */
+async function besideAnother(w: World, boxMode: boolean): Promise<Plugin> {
+  const p = await putAside(w, boxMode);
+  fs.rmSync(w.state, { recursive: true });
+  fs.rmSync(w.boxHome(boxMode), { recursive: true, force: true });
+  assert.equal((await p.create(OTHER)).state, "done", p.logs.join("\n"));
+  return p;
+}
+/** The box of the project `OWN` with a second container of its own put aside that no note tells of. */
+async function besideItself(w: World, boxMode: boolean): Promise<void> {
+  await made(boxMode)(w);
+  const [box] = w.containers();
+  const aside = { ...box, id: "b".repeat(64), name: asideName(BOX), state: "exited" };
+  fs.appendFileSync(join(w.run, "podman-containers"), `${JSON.stringify(aside)}\n`);
+}
 /** Each container's name and the project folder it mounts. */
 const whose = (w: World) =>
   w
@@ -754,10 +770,7 @@ for (const boxMode of [false, true]) {
   for (const way of ["new", "renew"] as const)
     test(`B29 B30${mode}: another project's container put aside under the box's name never becomes the box (${way === "new" ? "Create Box" : "Set Up Again"})`, async () => {
       const w = world();
-      const p = await putAside(w, boxMode);
-      fs.rmSync(w.state, { recursive: true });
-      fs.rmSync(w.boxHome(boxMode), { recursive: true, force: true });
-      assert.equal((await p.create(OTHER)).state, "done", p.logs.join("\n"));
+      const p = await besideAnother(w, boxMode);
       assert.equal(p.podman(["rm", "--force", containerName(BOX)]).code, 0);
       if (way === "renew") {
         // A run Podman refuses has *Set Up Again* look for a container to bring back.
@@ -786,6 +799,103 @@ for (const boxMode of [false, true]) {
     assert.equal((await p.create(OWN)).state, "done", p.logs.join("\n"));
     assert.deepEqual(whose(w), [[containerName(BOX), OWN]]);
     p.end();
+  });
+
+  test(`B29 B30 B33${mode}: Set Up Again and Delete Box leave another project's container put aside under the box's name, also cut off after any of their steps`, async () => {
+    const another = [asideName(BOX), OWN];
+    const box = [containerName(BOX), OTHER];
+    for (const [what, request, there, ends, left] of [
+      ["Set Up Again", { action: "renew" }, true, ["refused", PODMAN_STEP_REFUSED.setAside], [box, another]],
+      ["Set Up Again without a container", { action: "renew" }, false, ["done", null], [box, another]],
+      ["Delete Box", { action: "rm" }, true, ["done", null], [another]],
+      ["Delete Box with data", { action: "rm", data: true }, true, ["done", null], [another]],
+    ] as const) {
+      const w = world();
+      const p = await besideAnother(w, boxMode);
+      if (!there) assert.equal(p.podman(["rm", "--force", containerName(BOX)]).code, 0);
+      const cuts = await stepsOf(w, async () => {
+        const job = await p.act(request);
+        assert.deepEqual([job.state, job.reason], ends, `${what}\n${p.logs.join("\n")}`);
+      });
+      p.end();
+      assert.deepEqual(whose(w), left, what);
+      assert.equal(
+        w.containers().find(({ name }) => name === containerName(BOX))?.state,
+        left.length > 1 ? "running" : undefined,
+        what,
+      );
+      if (there)
+        assert.match(p.logs.join("\n"), /put aside .* stays, as it mounts another project folder or home/, what);
+      for (const cut of cuts) {
+        putBack(w.root, cut.host);
+        const q = w.start(boxMode);
+        await q.begin();
+        await q.quiet();
+        assert.deepEqual(whose(w).at(-1), another, `${what}, cut after ${cut.after}`);
+        // Deleting it stays possible.
+        if (fs.existsSync(join(w.state, "box.json"))) {
+          assert.equal((await q.act({ action: "rm", data: true })).state, "done", q.logs.join("\n"));
+          assert.deepEqual(whose(w), [another], `${what}, cut after ${cut.after}, then deleted`);
+        }
+        q.end();
+        await q.boxes.settled();
+      }
+    }
+  });
+
+  test(`B30${mode}: a swap whose note can't be read is ended without another project's container put aside under the box's name`, async () => {
+    const w = world();
+    const p = await besideAnother(w, boxMode);
+    assert.equal((await p.act({ action: "stop" })).state, "done");
+    p.end();
+    const before = w.containers();
+    fs.writeFileSync(join(w.state, SWAP_FILE), "{");
+    const q = w.start(boxMode);
+    await q.begin();
+    assert.deepEqual(w.containers(), before);
+    assert.ok(!fs.existsSync(join(w.state, SWAP_FILE)));
+    assert.ok(await q.enters(OTHER), "the start is refused");
+    q.end();
+  });
+
+  test(`B30 B33${mode}: the box's own container put aside goes with Set Up Again and Delete Box, also without its project folder, its record or a container beside it`, async () => {
+    const only = (w: World) => w.start(boxMode).podman(["rm", "--force", containerName(BOX)]);
+    for (const [what, request, before] of [
+      ["Set Up Again", { action: "renew" }, () => undefined],
+      ["Delete Box", { action: "rm" }, () => undefined],
+      ["no container beside it", { action: "rm" }, only],
+      ["its project folder is gone", { action: "rm" }, (w: World) => fs.rmSync(w.folder(OWN), { recursive: true })],
+      ["its record is gone", { action: "rm", data: true }, (w: World) => fs.rmSync(join(w.state, "box.json"))],
+    ] as const)
+      // In box mode also a box made before it was on.
+      for (const madeIn of boxMode ? [true, false] : [false]) {
+        const w = world();
+        await besideItself(w, madeIn);
+        before(w);
+        const p = w.start(boxMode);
+        assert.equal((await p.act(request)).state, "done", `${what}\n${p.logs.join("\n")}`);
+        assert.deepEqual(whose(w), request.action === "rm" ? [] : [[containerName(BOX), OWN]], what);
+        p.end();
+      }
+  });
+
+  test(`B30 B33${mode}: while Podman does not say what a container put aside mounts, Set Up Again and Delete Box remove nothing and end with that`, async () => {
+    for (const request of [{ action: "renew" }, { action: "rm" }, { action: "rm", data: true }]) {
+      const w = world();
+      await besideItself(w, boxMode);
+      const p = w.start(boxMode);
+      const before = w.containers();
+      fs.writeFileSync(join(w.run, "podman-fail"), "container\n");
+      const job = await p.act(request);
+      assert.deepEqual([job.state, job.reason], ["refused", PODMAN_STEP_REFUSED.look], p.logs.join("\n"));
+      assert.deepEqual(w.containers(), before);
+      assert.ok(fs.existsSync(chatIn(w.boxHome(boxMode))), "the chats");
+      assert.ok(await p.enters(OWN), "the start is refused");
+      fs.rmSync(join(w.run, "podman-fail"));
+      assert.equal((await p.act({ action: "rm" })).state, "done", p.logs.join("\n"));
+      assert.deepEqual(w.containers(), []);
+      p.end();
+    }
   });
 }
 
