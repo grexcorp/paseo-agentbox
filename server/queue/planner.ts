@@ -718,7 +718,9 @@ export class QueuePlanner {
       if (!("told" in entry)) continue;
       const waits = now - entry.since;
       const settled = waits >= SETTLES_MS;
-      const stops = entry.state === "notStarted" || (entry.state === "needsYou" && entry.why === "unclear" && settled);
+      const unclear = entry.state === "needsYou" && entry.why === "unclear" && settled;
+      // A queue its owner paused starts nothing anyway: that something stops it is news once it goes on.
+      const stops = !queue.paused && (entry.state === "notStarted" || unclear);
       if (entry.state === "needsYou" && entry.why === "interrupted" && !entry.told.includes("now")) {
         if (settled) interrupted.push(entry);
         else moreToCome = true;
@@ -762,7 +764,8 @@ export class QueuePlanner {
     if (this.#stood === null || (!this.#stood.told && this.#stood.why !== why))
       this.#stood = { why, since: now, told: false };
     const { since, told } = this.#stood;
-    const waits = this.#queue === null || nextUp(this.#queue) !== null;
+    // One its owner paused starts nothing anyway: told once it goes on.
+    const waits = this.#queue === null || (nextUp(this.#queue) !== null && !this.#queue.paused);
     // Nobody knows whether the queue is on while the settings can't be read or are not valid, unless it was.
     const unsure = !this.#wasOn && (why === "settingsUnread" || why === "settingsInvalid");
     if (told || now - since < SETTLES_MS || !waits || unsure) return;

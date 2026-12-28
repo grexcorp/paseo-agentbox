@@ -190,6 +190,8 @@ What stops the queue without an entry of its own (the setup, the gateway, the pr
 once an entry could start and it has lasted for `SETTLES_MS`, and once for as long as it lasts: until it is known to be
 over, not when one look can't say, and another cause that comes before that is no news.
 That is kept in memory alone, as the file may be what fails, so a new process of the plugin tells it once more.
+A queue its owner paused starts nothing anyway: while it is paused he is not told that it stands still, neither for such a
+reason nor for an entry, and what still stops it once it goes on is told then.
 Settings that can't be read or are not valid are told only by a process that had read the queue before and last knew it
 to be on, as nobody else knows that it was; nothing else is told meanwhile, nor while the queue is off.
 A push that can't be sent is logged and not tried again.
@@ -198,13 +200,15 @@ A push and a log line name the project and the number of the entry, never its ti
 **Test:**
 
 - "Q22: an entry that waits for its owner is told after 2 and after 24 hours, once each, also over restarts", "Q22:
-  nothing is told that couldn't be noted, so it isn't told again with every look", "Q22: chats a restart interrupted are
-  told once, together, and only while they are", "Q22: chats one restart interrupted are told together also when Paseo
-  says of one later, or one had only begun", "Q22: chats a restart interrupted are told together though Paseo never says
-  how another one is", "Q22: no chat is counted in two pushes when noting that they are told fails", "Q22: settings that
-  become invalid while the queue runs are told once an entry could start, and then nothing beats", "Q22: that the queue
-  stands still is told once for as long as it does, whatever one look can't say, and anew after a restart", "Q22: a push that can't be sent is logged and not tried again, and neither
-  a push nor a log line holds a title or a text" in `test/queue-planner.test.ts`
+  nothing is told that couldn't be noted, so it isn't told again with every look", "Q22: chats a restart interrupted
+  are told once, together, and only while they are", "Q22: chats one restart interrupted are told together also when
+  Paseo says of one later, or one had only begun", "Q22: chats a restart interrupted are told together though Paseo
+  never says how another one is", "Q22: no chat is counted in two pushes when noting that they are told fails", "Q22:
+  settings that become invalid while the queue runs are told once an entry could start, and then nothing beats", "Q22:
+  that the queue stands still is told once for as long as it does, whatever one look can't say, and anew after a
+  restart", "Q22: a queue its owner paused isn't told to stand still; what still stops it once it goes on is told
+  then", "Q22: a push that can't be sent is logged and not tried again, and neither a push nor a log line holds a
+  title or a text" in `test/queue-planner.test.ts`
 - "Q7: what the owner was told of an entry stays with its state: once each, kept while nothing changed, gone with it",
   "Q7: that the owner is told of several entries is noted of all of them or of none" in `test/queue-rules.test.ts`
 - "Q20: in the whole plugin a start that was cut off makes no second chat and sends no second task, and neither a push nor

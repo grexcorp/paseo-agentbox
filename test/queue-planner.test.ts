@@ -761,6 +761,33 @@ test("Q22: that the queue stands still is told once for as long as it does, what
   assert.equal(on.pushes.length, 2, "it ended, and began anew");
 });
 
+test("Q22: a queue its owner paused isn't told to stand still; what still stops it once it goes on is told then", async () => {
+  const on = stage();
+  await on.quiet();
+  await on.press({ do: "pause", paused: true });
+  await on.add("a");
+  Object.assign(on.world, { gateway: false, account: { answer: "unknown", why: "noGateway" } });
+  await on.passes(5 * BEAT_MS);
+  assert.deepEqual(on.pushes, []);
+  await on.press({ do: "pause", paused: false });
+  await on.passes(2 * BEAT_MS);
+  assert.deepEqual(on.pushes, ["Alpha: the queue has stopped"]);
+
+  // Its owner pauses it while a start is under way, which fails then.
+  const failed = stage();
+  await failed.quiet();
+  failed.host.creating.before = async () => {
+    await failed.planner.press(failed.queue().revision, { do: "pause", paused: true });
+    throw new Error("no");
+  };
+  await failed.add("a");
+  await failed.passes(3 * BEAT_MS);
+  assert.deepEqual([failed.entry(1)?.state, failed.queue().paused, failed.pushes], ["notStarted", true, []]);
+  await failed.press({ do: "pause", paused: false });
+  await failed.passes(BEAT_MS);
+  assert.deepEqual(failed.pushes, ["Alpha: the queue has stopped at entry 1"]);
+});
+
 test("Q22: a push that can't be sent is logged and not tried again, and neither a push nor a log line holds a title or a text", async () => {
   const on = stage();
   await on.quiet();
