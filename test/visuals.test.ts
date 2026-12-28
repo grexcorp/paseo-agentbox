@@ -35,13 +35,14 @@ import {
 } from "../client/colors";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { CORNERS, cardDivider, cardEdge, openEdge } from "../client/edges";
-import { SWITCH, TARGET } from "../client/shapes";
+import { ROW, ROW_PADDING, SWITCH, TARGET } from "../client/shapes";
 import { typeScale, UI_BASE } from "../client/type-scale";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLIENT, clientProgram, resolved } from "./client-program";
 import { component } from "./connections.fixtures";
 import {
+  drawnIn,
   functionIn,
   importGraph,
   initializers,
@@ -52,6 +53,7 @@ import {
   parseSource,
   printed,
   returnedJsx,
+  type Drawn,
 } from "./source-code";
 import { ROOT } from "./sources";
 import { themeColorsAt, unwrap } from "./theme-colors-check";
@@ -494,45 +496,12 @@ test("T3: a button's fill keeps the theme's colour where its label already reads
   assert.ok(ratio("#ffffff", fill) >= 4.5 && ratio("#ffffff", mix(claude.accent, fill, 0.9)) < 4.5, fill);
 });
 
-test("F8: in every Paseo theme a chosen tile has Paseo's accent as its edge, standing out from the card at 3:1 or more, and its words read at 4.5:1 on its fill; in Midnight it is blue", () => {
-  const low: string[] = [];
-  for (const colors of PASEO_THEMES) {
-    for (const chosen of [true, false]) {
-      const { fill, edge, text, quiet } = selectionColors("tile", chosen, colors);
-      for (const [name, color] of [
-        ["text", text],
-        ["quiet", quiet],
-      ] as const) {
-        const contrast = ratio(color, opaque(fill, colors.surface0));
-        if (!(contrast >= 4.5)) low.push(`tile ${chosen} ${name} on ${colors.surface0}: ${contrast.toFixed(2)}:1`);
-      }
-      if (chosen) {
-        // The accent as it is where it stands out on the card; else moved toward the text colour, never another hue.
-        const card = opaque(colors.surface1, colors.surface0);
-        if (ratio(opaque(colors.accent, colors.surface0), card) >= 3) assert.equal(edge, colors.accent);
-        else {
-          const [a, e, f] = [colors.accent, edge, colors.foreground].map((c) => luminance(c, colors.surface0));
-          assert.ok(Math.min(a!, f!) <= e! && e! <= Math.max(a!, f!), `${colors.surface0}: ${edge}`);
-        }
-        const stands = ratio(opaque(edge, colors.surface0), opaque(colors.surface1, colors.surface0));
-        if (!(stands >= 3)) low.push(`tile edge on ${colors.surface0}: ${stands.toFixed(2)}:1`);
-      }
-    }
-  }
-  assert.deepEqual(low, []);
-  // Midnight (Paseo 0.21's dark blue theme): the chosen tile is blue, not the text colour.
-  const midnight = PASEO_THEMES_0_21[3]!;
-  const tile = selectionColors("tile", true, midnight);
-  assert.equal(tile.edge, "#3b6fcf");
-  assert.notEqual(tile.fill, midnight.foreground);
-});
-
 test("F8: in every Paseo theme a chosen segment is a light pill on the grey track, as Paseo's segmented control, its word at 4.5:1 and the others' on the track", () => {
   const low: string[] = [];
   for (const colors of PASEO_THEMES) {
     const track = segmentTrack(colors);
-    const chosen = selectionColors("segment", true, colors);
-    const other = selectionColors("segment", false, colors);
+    const chosen = selectionColors(true, colors);
+    const other = selectionColors(false, colors);
     // The pill is lighter than the track, light theme or dark, and never the text colour.
     assert.ok(luminance(chosen.fill) > luminance(track), `${colors.surface0}: ${chosen.fill} on ${track}`);
     assert.notEqual(chosen.fill, colors.foreground);
@@ -547,7 +516,7 @@ test("F8: in every Paseo theme a chosen segment is a light pill on the grey trac
   }
   assert.deepEqual(low, []);
   // In a light theme the pill is the base surface, as Paseo's thumb.
-  assert.equal(selectionColors("segment", true, PASEO_LIGHT).fill, PASEO_LIGHT.surface0.toLowerCase());
+  assert.equal(selectionColors(true, PASEO_LIGHT).fill, PASEO_LIGHT.surface0.toLowerCase());
 });
 
 test("F6: the plugin's one switch is sized as Paseo's and drawn by Toggle alone: on, the thumb reads on the accent track at 4.5:1; off, a white thumb on a grey track that shows on a card, in every Paseo theme", () => {
@@ -639,7 +608,7 @@ test("L13: what a press hits of the switch, of a segment and of a section's head
   const styleOf = (name: string) =>
     objectOf(jsxIn(functionIn("client/visuals.tsx", name), "Pressable")[0]!.values.get("style"));
   const roomOf = (name: string) => initializers(functionIn("client/visuals.tsx", name), "room").map(printed);
-  for (const name of ["Toggle", "Segments", "FoldingSection"])
+  for (const name of ["Toggle", "Segments"])
     assert.deepEqual(
       initializers(functionIn("client/visuals.tsx", name), "sizing").map(printed),
       ["useControlSizing()"],
@@ -660,16 +629,6 @@ test("L13: what a press hits of the switch, of a segment and of a section's head
   const [pill] = jsxIn(functionIn("client/visuals.tsx", "Segments"), "View").slice(1);
   const drawn = objectOf(pill!.values.get("style"));
   assert.deepEqual([drawn.get("paddingVertical"), drawn.get("borderWidth")], ["4", "1"]);
-  // The head is as high as its count (`CountPill`), or higher with an account's mark.
-  assert.deepEqual(roomOf("FoldingSection"), ["Math.max(0, (TARGET[sizing] - scale.px(16)) / 2)"]);
-  const head = styleOf("FoldingSection");
-  assert.deepEqual(
-    [head.get("paddingVertical"), head.get("marginTop"), head.get("marginBottom")],
-    ["room", "-room", "12 - room"],
-  );
-  // Touch-sized it reaches 2 px over the card under it, 12 px away: there it stands above the card, so they are its own.
-  assert.equal(head.get("zIndex"), "1");
-  assert.match(component("CountPill", "visuals.tsx"), /lineHeight: scale\.px\(16\)/);
   // The head of a list's section, for what folds it and what it does (Check Again): the whole head stands above the card.
   const section = functionIn("client/list.tsx", "Section");
   const line = returnedJsx(section)[0]!.elements[0]!;
@@ -691,6 +650,70 @@ test("L13: what a press hits of the switch, of a segment and of a section's head
     [room.get("minHeight"), room.get("marginVertical")],
     ["TARGET[sizing]", "(scale.px(ROW.chevron) - TARGET[sizing]) / 2"],
   );
+});
+
+test("L26: a press at the right end of a section's head keeps the keyboard's focus while it runs: it is not disabled, says that it is busy, and a press does nothing until it is done", () => {
+  const presses: string[] = [];
+  const draw = mounted<[object], Drawn>("client/list.tsx", "HeadPress", {
+    ...{ ROW, mutedTextColor: () => "", quietTextColor: () => "", typeScale: () => ({ px: (size: number) => size }) },
+  });
+  const press = (busy: boolean) =>
+    draw({
+      action: { label: "Check Again", icon: "RotateCw", busy, onPress: () => presses.push("read") },
+      ...{ words: {}, target: {}, theme: { colors: {}, fontSize: {} } },
+    }).props as { onPress?: () => void; disabled?: boolean; "aria-disabled"?: boolean; "aria-busy": boolean };
+  const [running, rests] = [press(true), press(false)];
+  // A browser takes the focus off a button that gets disabled, and it does not come back.
+  assert.deepEqual([running.disabled, running["aria-disabled"], running["aria-busy"]], [undefined, undefined, true]);
+  assert.equal(rests["aria-busy"], false);
+  running.onPress?.();
+  assert.deepEqual(presses, []);
+  rests.onPress?.();
+  assert.deepEqual(presses, ["read"]);
+});
+
+test("a More line on a phone has no empty line under its value where its pill or its action is handed in as null", () => {
+  const draw = mounted<[object], Drawn>("client/visuals.tsx", "Facts", {
+    ...{ ROW_PADDING, MORE_GAP: 8, MORE_LINE: 24, CardLinesContext: null },
+    ...{ usePhone: () => true, useContext: () => "strong", cardDivider: () => ({}), spokenLine: () => undefined },
+    ...{ strongerColors: () => ({ quietText: "" }), typeScale: () => ({ small: 12, smallLine: 16 }) },
+  });
+  /** The views under the value's own, in the column a phone stacks a line in. */
+  const lines = (fact: object) => {
+    const [line] = drawnIn(
+      draw({ facts: [{ label: "Account", value: "Work", ...fact }], theme: { colors: {} } }),
+      "FactLine",
+    );
+    return line!.children[0]!.children.filter((child) => child.tag === "View").length - 1;
+  };
+  assert.deepEqual([lines({}), lines({ pill: null }), lines({ pill: null, action: null })], [0, 0, 0]);
+  assert.deepEqual([lines({ pill: "Off" }), lines({ action: "Change" })], [1, 1]);
+});
+
+test("a dialog without a fact draws no line under its sentences, as the question about a route with nothing left to lose", () => {
+  const draw = mounted<[object], Drawn | null>("client/visuals.tsx", "DialogFacts", {
+    ...{ PHONE_MAX: 600, useWindowDimensions: () => ({ width: 1280 }) },
+  });
+  const facts = (given: object[]) => {
+    const drawn = draw({ facts: given, theme: {} });
+    return drawn === null ? 0 : drawnIn(drawn, "Facts").length;
+  };
+  assert.deepEqual([facts([]), facts([{ label: "Agent", value: "Claude" }])], [0, 1]);
+});
+
+test("the dot of a project's box lies on its mark and takes no room, in the colour of its state, grey while something is under way; without a state there is none", () => {
+  const draw = mounted<[object], Drawn>("client/visuals.tsx", "BoxDot", {
+    ...{ dotColor, mutedTextColor, typeScale: () => ({ px: (size: number) => size }) },
+  });
+  const dot = (box: object | null) => drawnIn(draw({ box, on: "#fff", theme: { colors: LIGHT } }), "View").slice(1);
+  const styleOf = (state: string) => dot({ dot: state, said: "" })[0]!.props.style as Record<string, unknown>;
+  assert.deepEqual(dot(null), []);
+  for (const state of ["on", "off", "bad"] as const)
+    assert.deepEqual(
+      [styleOf(state).position, styleOf(state).borderColor, styleOf(state).backgroundColor],
+      ["absolute", "#fff", dotColor(state, LIGHT)],
+    );
+  assert.equal(styleOf("busy").backgroundColor, mutedTextColor(LIGHT));
 });
 
 test("L26: where the presses of a section's head break into lines, what a finger hits of two of them does not overlap", () => {
@@ -739,20 +762,6 @@ test("in every Paseo theme the stronger quiet text is readable on the page and o
       assert.ok(ratio(quietText, base) >= 4.5, `${quietText} on ${base}: ${ratio(quietText, base).toFixed(2)}:1`);
       assert.ok(ratio(quietText, base) > ratio(colors.foregroundMuted, base));
     }
-  }
-});
-
-test("in every Paseo theme a count pill's quiet text is readable on the pill's raised surface (4.5:1 or more)", () => {
-  // `CountPill` in client/visuals.tsx: the stronger quiet text on `surface2`, after a group's title and on the map card.
-  const pill = component("CountPill", "visuals.tsx");
-  assert.match(pill, /backgroundColor: theme\.colors\.surface2/);
-  assert.match(pill, /color: strongerColors\(theme\.colors\)\.quietText/);
-  for (const colors of PASEO_THEMES) {
-    const { quietText } = strongerColors(colors);
-    assert.ok(
-      ratio(quietText, colors.surface2) >= 4.5,
-      `${quietText} on ${colors.surface2}: ${ratio(quietText, colors.surface2).toFixed(2)}:1`,
-    );
   }
 });
 
@@ -961,7 +970,7 @@ function lineKinds(override: ReadonlyMap<string, string> = new Map()): Map<strin
 }
 
 /** The pieces that draw a card, a tile or a card's More panel, and so take the tab's `lines`. */
-const CARD_PIECES = new Set(["AttentionCard", "Tile", "List"]);
+const CARD_PIECES = new Set(["AttentionCard", "List"]);
 /**
  * The functions that give a card's line, an opened card's edge and the stronger colours: client/colors.ts's, and the
  * edges block's (client/edges.ts), of which `cardEdge` takes the line as its second argument as `cardLineColor` does.
@@ -1114,7 +1123,7 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
   // A tab beside Paseo's cards: its cards name "paseo"; the strong line in any form is found.
   assert.equal(found("claude-screen.tsx", '<AttentionCard theme={theme} lines="paseo" tone="warning" />'), 0);
   assert.equal(found("claude-screen.tsx", '<AttentionCard theme={theme} lines="strong" tone="warning" />'), 1);
-  assert.equal(found("overview.tsx", '<Tile theme={theme} lines="strong" />'), 1);
+  assert.equal(found("overview.tsx", '<List theme={theme} lines="strong" />'), 1);
   assert.equal(found("settings-screen.tsx", 'const a = { borderColor: cardLineColor(theme.colors, "strong") };'), 1);
   assert.equal(found("settings-screen.tsx", "const a = { borderColor: strongerColors(theme.colors).line };"), 1);
   assert.equal(found("settings-screen.tsx", "const { line } = strongerColors(theme.colors);"), 1);
@@ -1176,7 +1185,7 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
   assert.equal(found("claude-screen.tsx", "const s = strongerColors(theme.colors);\nconst a = { s };"), 1);
   assert.equal(found("claude-screen.tsx", "function f() {\n  return strongerColors(theme.colors);\n}"), 1);
   // The edges block counts as the line functions do: its line named in a tab, passed on in a shared file.
-  assert.equal(found("connections-page.tsx", 'const a = { ...cardEdge(theme, "strong", "node") };'), 0);
+  assert.equal(found("connections-page.tsx", 'const a = { ...cardEdge(theme, "strong") };'), 0);
   assert.equal(found("boxes-screen.tsx", 'const a = cardEdge(theme, "paseo");'), 1);
   assert.equal(found("claude-screen.tsx", 'const a = { ...cardEdge(theme, "strong") };'), 1);
   assert.equal(found("claude-screen.tsx", 'const a = { ...cardEdge(theme, "paseo") };'), 0);
@@ -1184,7 +1193,7 @@ test("L7: the card line check finds a card in Boxes or Connections without the s
     found("claude-screen.tsx", 'import { cardEdge as e } from "./edges";\nconst a = { ...e(theme, "strong") };'),
     1,
   );
-  assert.equal(found("connections-page.tsx", 'const a = { ...openEdge(theme, "node") };'), 0);
+  assert.equal(found("connections-page.tsx", "const a = { ...openEdge(theme) };"), 0);
   assert.equal(found("overview.tsx", "const a = { ...openEdge(theme) };"), 1);
   assert.equal(found("visuals.tsx", "const a = cardEdge(theme, lines);"), 0);
   assert.equal(found("visuals.tsx", 'const a = cardEdge(theme, "strong");'), 1);
@@ -1256,21 +1265,18 @@ test("L7: the strong card line only in Boxes, Connections, Scheduled runs, Messa
   assert.deepEqual(findings, []);
 });
 
-test("L3, L7: the edges block gives each card the radius and line it had, in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge, a map node's 18 grown with the text", () => {
+test("L3, L7: the edges block gives each card the radius and line it had, in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge", () => {
   for (const colors of PASEO_THEMES)
     for (let base = UI_BASE.min; base <= UI_BASE.max; base++) {
       const theme = { colors, fontSize: { base } } as PluginTheme;
-      const node = typeScale(theme.fontSize).px(18);
       for (const lines of ["strong", "paseo"] as const) {
         const line = cardLineColor(colors, lines);
         assert.deepEqual(cardEdge(theme, lines), { borderWidth: 1, borderRadius: 8, borderColor: line });
-        assert.deepEqual(cardEdge(theme, lines, "node"), { borderWidth: 1, borderRadius: node, borderColor: line });
         const inner = { borderTopWidth: 1, borderTopColor: rowLineColor(colors, lines) };
         assert.deepEqual(cardDivider(theme, lines), inner);
       }
       const open = openCardEdge(colors);
       assert.deepEqual(openEdge(theme), { borderWidth: 1, borderRadius: 8, borderColor: open });
-      assert.deepEqual(openEdge(theme, "node"), { borderWidth: 1, borderRadius: node, borderColor: open });
       assert.equal(quietTextColor(colors), strongerColors(colors).quietText);
     }
   assert.deepEqual(CORNERS, { chip: { borderRadius: 6 }, field: { borderRadius: 8 } });
@@ -1806,9 +1812,7 @@ function colorSheet(colors: Colors): Record<string, unknown> {
   for (const kind of ["main", "side", "delete"] as const)
     for (const disabled of [false, true])
       sheet[`buttonColors ${kind} ${disabled}`] = buttonColors(kind, colors, disabled);
-  for (const shape of ["tile", "segment"] as const)
-    for (const chosen of [false, true])
-      sheet[`selectionColors ${shape} ${chosen}`] = selectionColors(shape, chosen, colors);
+  for (const chosen of [false, true]) sheet[`selectionColors ${chosen}`] = selectionColors(chosen, colors);
   for (const on of [false, true]) sheet[`switchColors ${on}`] = switchColors(on, colors);
   for (const dot of dots) sheet[`dotColor ${dot}`] = dotColor(dot, colors);
   for (const dot of [...dots, "busy"] as const) sheet[`stateWordColor ${dot}`] = stateWordColor(dot, colors);
@@ -1864,7 +1868,6 @@ test("T2: in every light Paseo theme the plugin's quiet text reads at 7:1 or mor
       "strong tab": cardLineColor(colors, "strong"),
       "paseo tab": cardLineColor(colors, "paseo"),
       themeLineColor: themeLineColor(colors),
-      "unchosen tile": selectionColors("tile", false, colors).edge,
       "route that does not work": routeLineColor("warning", true, colors),
     };
     for (const [what, color] of Object.entries(lines))

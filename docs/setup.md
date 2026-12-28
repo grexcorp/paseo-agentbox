@@ -176,7 +176,7 @@ says of the others counts all the same.
 
 **What rights it needs.** Only root and the daemon user may be able to change `podman` and the folders of the `PATH` it
 gets ([the rule](security.md#box-check)). A `podman` `root:root` with mode `0755` in `/usr/bin` passes. One
-that fails is not started: the tab's setup says *A program isn't safe to start*, an action fails, and the daemon log
+that fails is not started: the tab's setup says *Make a program safe to start*, an action fails, and the daemon log
 names the path and why, such as `box list: /opt/podman/bin is writable by group or others`. After a fix (such as `chmod go-w`),
 the next read works again, without a restart.
 
@@ -186,7 +186,7 @@ the next read works again, without a restart.
 `pam_umask`), so `npm -g` with the prefix `~/.local` and the daemon make their folders with mode 775, writable by the
 user's group. The program check then refuses every program the plugin starts, since every folder of the `PATH` counts:
 the daemon log says, for example, `paseo cli: /home/<user>/.local is writable by group or others`, and the
-[setup](#setup-checklist) says *A program isn't safe to start* (`programRefused`).
+[setup](#setup-checklist) says *Make a program safe to start* (`programRefused`).
 Fix each folder the log names with `chmod go-w <folder>`; so that new folders stay that way, set `UMask=0022` in the
 `[Service]` section of the daemon's systemd unit (as box mode's `paseo-box-updater.service` does), then
 `systemctl --user daemon-reload` and restart the daemon.

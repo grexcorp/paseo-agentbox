@@ -1,10 +1,17 @@
 // scripts/open-tickets.ts (`npm run tickets`), the answer to "what is open": run on a small `.scratch/` folder with a
-// stand-in for GitHub's pull requests.
+// stand-in for GitHub's pull requests, and the last stress run of main on a stand-in for GitHub's runs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { report, type PullRequest, type Pulls } from "../scripts/open-tickets";
+import {
+  report,
+  stressReport,
+  type Annotation,
+  type PullRequest,
+  type Pulls,
+  type StressRuns,
+} from "../scripts/open-tickets";
 import { tempDir } from "./temp-dir";
 
 const PREFIXES = [
@@ -149,4 +156,162 @@ test("when GitHub cannot be asked, the tickets still show and a ticket waiting o
     );
     assert.match(text, /## Pull requests\n\nGitHub could not be asked: gh: not reachable\n$/);
   });
+});
+
+/** Each run of CI on `main`, newest first, by its stress jobs' conclusions; `undefined`: the run is not finished. */
+function runs(list: (string[] | undefined)[], annotations: Record<number, Annotation[]> = {}): StressRuns {
+  return {
+    list: () =>
+      list.map((conclusions, index) => ({
+        id: index + 1,
+        event: "push",
+        status: conclusions ? "completed" : "in_progress",
+        created_at: `2026-01-${20 - index}T03:17:00Z`,
+        html_url: `https://example.com/runs/${index + 1}`,
+      })),
+    jobs: (run) => [
+      { id: run * 10, name: "build", conclusion: "success" },
+      ...(list[run - 1] ?? []).map((conclusion, index) => ({
+        id: run * 10 + index + 1,
+        name: `stress (1, --part=${index + 1})`,
+        conclusion,
+      })),
+    ],
+    annotations: (job) => annotations[job] ?? [],
+  };
+}
+
+function refused(): never {
+  throw new Error("gh: not reachable");
+}
+
+const EXIT: Annotation = {
+  path: ".github",
+  annotation_level: "failure",
+  title: "",
+  message: "Process completed with exit code 1.",
+};
+/** What GitHub says of a job it calls cancelled: past its time limit, or by a person. The runner adds the second line. */
+const runnerSays = (message: string): Annotation[] => [
+  { ...EXIT, message },
+  { ...EXIT, message: "The operation was canceled." },
+];
+const OVERTIME = runnerSays("The job has exceeded the maximum execution time of 15m0s");
+const BY_HAND = runnerSays("The run was canceled by @someone.");
+
+test("the last stress run of main is green with its date and link when every stress job passed", () => {
+  assert.equal(
+    stressReport(runs([["success", "success"], ["failure"]])),
+    ["## Last stress run on main", "", "Green: 2026-01-20 03:17 UTC, https://example.com/runs/1", ""].join("\n"),
+  );
+});
+
+test("a red stress run names the first red run after the last green one, and its red tests with their seeds", () => {
+  const annotations = {
+    12: [
+      EXIT,
+      {
+        path: "test/a.model.test.ts",
+        annotation_level: "failure",
+        title: "a model | holds",
+        message: "Property failed after 205 tests, seed -7502, round 1: S2",
+      },
+      { path: "test/b.test.ts", annotation_level: "failure", title: "b waits", message: "timed out" },
+      { path: ".github", annotation_level: "notice", title: "Round 1", message: "FC_SEED=-7502" },
+    ],
+    13: [EXIT],
+    21: BY_HAND,
+  };
+  // Between the red runs one was cancelled, and one behind the last green run is red again.
+  const list = [["success", "failure", "failure"], ["cancelled"], ["failure"], ["skipped"], ["success"], ["failure"]];
+  assert.equal(
+    stressReport(runs(list, annotations)),
+    [
+      "## Last stress run on main",
+      "",
+      "Red: 2026-01-20 03:17 UTC, https://example.com/runs/1",
+      "Red since: 2026-01-18 03:17 UTC, https://example.com/runs/3",
+      "",
+      "| Red test | File | Seed |",
+      "| --- | --- | --- |",
+      "| a model \\| holds | test/a.model.test.ts | -7502 |",
+      "| b waits | test/b.test.ts | -7502 |",
+      "| (GitHub names no test for the job stress (1, --part=3)) |  |  |",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("a stress job past its time limit, which GitHub calls cancelled, is red with the tests it named", () => {
+  const annotations = {
+    12: [
+      ...OVERTIME,
+      {
+        path: "test/a.model.test.ts",
+        annotation_level: "failure",
+        title: "a model holds",
+        message: "Property failed after 215 tests, seed -1342, round 1: S1",
+      },
+      { path: ".github", annotation_level: "notice", title: "Round 1", message: "FC_SEED=-1342" },
+    ],
+    13: BY_HAND,
+    21: OVERTIME,
+  };
+  const text = stressReport(runs([["success", "cancelled", "cancelled"], ["cancelled"], ["success"]], annotations));
+  assert.match(text, /^Red: 2026-01-20 .*\nRed since: 2026-01-19 .*\/2$/m);
+  assert.match(text, /\| --- \|\n\| a model holds \| test\/a\.model\.test\.ts \| -1342 \|\n$/);
+});
+
+test("a cancelled stress job whose annotations cannot be read is not known, and leaves a red run red", () => {
+  const refusing = (list: string[][]) => ({ ...runs(list), annotations: refused });
+  const failure = "GitHub could not be asked: gh: not reachable";
+  assert.equal(
+    stressReport(refusing([["success", "cancelled"], ["success"]])),
+    `## Last stress run on main\n\nNot known: ${failure}\n`,
+  );
+  const text = stressReport(refusing([["cancelled", "failure"], ["cancelled"], ["success"]]));
+  assert.match(text, new RegExp(`^Red: 2026-01-20 .*\nRed since: not known, ${failure}$`, "m"));
+  for (const part of [1, 2])
+    assert.match(text, new RegExp(`could not be asked for the job stress \\(1, --part=${part}\\)`));
+});
+
+test("a stress run that is running, cancelled or skipped is neither green nor red, and so is a pull request's", () => {
+  for (const newer of [undefined, ["success", "cancelled"], ["skipped"], []])
+    assert.match(
+      stressReport(runs([newer, ["success"]], { 11: BY_HAND, 12: BY_HAND })),
+      /^Green: 2026-01-19 /m,
+      String(newer),
+    );
+  const pullRequest = runs([["success"], ["failure"]]);
+  const list = pullRequest.list().map((run) => (run.id === 1 ? { ...run, event: "pull_request" } : run));
+  assert.match(stressReport({ ...pullRequest, list: () => list }), /^Red: 2026-01-19 /m);
+  for (const none of [runs([]), runs([undefined, ["cancelled"]])]) {
+    const text = stressReport(none);
+    assert.match(text, /\n\nNot known: no finished stress run among the last \d+ runs of CI on main\.\n$/);
+    assert.doesNotMatch(text, /green|red:/i);
+  }
+});
+
+test("a stress run red in every run GitHub lists is red at least since the oldest", () => {
+  assert.match(stressReport(runs([["failure"], ["failure"]])), /^Red since: 2026-01-19 .*\/2 or earlier$/m);
+});
+
+test("what GitHub cannot be asked about the stress run is said so, and is never green", () => {
+  const known = runs([["failure"], ["success"]]);
+  const jobsOf = (failing: number) => (run: number) => (run === failing ? refused() : known.jobs(run));
+  for (const runsRefused of [
+    { ...known, list: refused },
+    { ...known, jobs: jobsOf(1) },
+  ])
+    assert.equal(
+      stressReport(runsRefused),
+      "## Last stress run on main\n\nNot known: GitHub could not be asked: gh: not reachable\n",
+    );
+  // What was answered stands: the run is red.
+  const since = stressReport({ ...known, jobs: jobsOf(2) });
+  assert.match(since, /^Red: 2026-01-20 /m);
+  assert.match(since, /^Red since: not known, GitHub could not be asked: gh: not reachable$/m);
+  const tests = stressReport({ ...known, annotations: refused });
+  assert.match(tests, /^Red since: 2026-01-20 /m);
+  assert.match(tests, /^\| \(GitHub could not be asked for the job stress \(1, --part=1\): gh: not reachable\) \|/m);
 });

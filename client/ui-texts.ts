@@ -104,6 +104,12 @@ export const SUMMARY_TEXTS = {
 } as const;
 
 /**
+ * A section's title with the number of what stands under it, without one where nothing does. The number never stands
+ * alone on a line: where a long title breaks, its last word goes with it.
+ */
+export const headCount = (title: string, n: number): string => (n === 0 ? title : `${title}\u00a0·\u00a0${n}`);
+
+/**
  * Every word a state pill says (`StatusPill`, `RoutePill`, a row's pill in a view model), one list for the whole
  * client, so one state has one word in every tab ("UI texts" in CONTRIBUTING.md): a word outside it does not compile.
  * What is fine has no pill. Sentence case, as states are.

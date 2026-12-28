@@ -1,5 +1,4 @@
 import type { BoxesResult } from "../shared/rpc";
-import { SETUP_CLOSED, setupStep } from "../shared/setup-checklist";
 import { boxCounts, boxLine, boxListState } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
@@ -55,9 +54,8 @@ export const OVERVIEW_TEXTS = {
   gotIt: "Got It",
   section: "Status",
   checking: "Checking…",
-  /** The one line above the rows, from what to do as a step's title says it; a name it begins with stays as it is. */
-  next: (step: string) =>
-    `Next: ${/^(?:Infisical|Paseo|Podman)\b/.test(step) ? step : step.charAt(0).toLowerCase() + step.slice(1)}`,
+  /** The one line above the rows, from what to do as a step's title says it: every title begins with its verb. */
+  next: (step: string) => `Next: ${step.charAt(0).toLowerCase()}${step.slice(1)}`,
   connectVault: "Connect Agent Vault",
   vaultWhy: "Agents get no services until then",
   vaultNotSetUp: "Not set up yet. The Agent Vault tab asks for all it needs.",
@@ -99,15 +97,6 @@ export function overviewRows(
 /** A step of the setup. */
 type Step = SetupView["steps"][number];
 
-/** Without a provider no agent starts, although this closes nothing: terminals and commands go on. */
-const NO_PROVIDER = setupStep({ check: "wrap", reason: "wrapNoProvider" })?.title;
-/** Closes every start only until Paseo has looked, by itself. */
-const PROVIDERS_LOADING = setupStep({ check: "agentTools", reason: "agentToolsLoading" })?.title;
-
-/** Whether a step keeps agents from starting until someone does it; one that closes every start says so. */
-const keepsAgents = ({ title, line }: Step): boolean =>
-  title === NO_PROVIDER || (title !== PROVIDERS_LOADING && (line.text ?? "").includes(SETUP_CLOSED));
-
 /** The tab where a step is done: the one it leads to, else Boxes, which holds the setup. */
 const tabOf = ({ opens }: Step): TabId => (opens !== null && "tab" in opens ? opens.tab : "boxes");
 
@@ -123,9 +112,7 @@ function nextStep({ vault, vaultNewer, setup }: NextFrom): { tab: TabId; step: N
   const { next, connectVault, vaultWhy } = OVERVIEW_TEXTS;
   if (vault?.complete === false) return { tab: "vault", step: { title: next(connectVault), why: vaultWhy } };
   const answers = vaultNewer && vault?.tone === "success";
-  const step = setup.steps.find(
-    (s) => keepsAgents(s) && s.button?.does.kind !== "tab" && !(answers && tabOf(s) === "vault"),
-  );
+  const step = setup.steps.find((s) => s.keeps && s.button?.does.kind !== "tab" && !(answers && tabOf(s) === "vault"));
   return step === undefined
     ? null
     : { tab: tabOf(step), step: { title: next(step.title), why: step.line.text ?? null } };

@@ -49,7 +49,7 @@ const COLUMNS: readonly Columns[] = [
   { from: 1520, list: LIST.wide, incoming: 272, gap: 120, middle: 316, beside: SPACE.xl },
   { from: DIVISIONS.three, list: LIST.least, incoming: 244, gap: 84, middle: 316, beside: SPACE.xl },
   { from: 1188, list: LIST.least, incoming: null, gap: 112, middle: 316, beside: SPACE.xl },
-  { from: 928, list: LIST.least, incoming: null, gap: 68, middle: 284, beside: SPACE.xl },
+  { from: 928, list: LIST.least, incoming: null, gap: 68, middle: 300, beside: SPACE.xl },
   { from: DIVISIONS.two, list: LIST.least, incoming: null, gap: 56, middle: 252, beside: SPACE.l },
 ];
 

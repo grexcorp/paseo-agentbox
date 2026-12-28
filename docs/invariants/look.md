@@ -82,28 +82,25 @@ The words of both live in `SUMMARY_TEXTS` (`client/ui-texts.ts`).
 
 ### L3
 
-Every rectangular card, tile, notice and the card in the middle of Connections has the radius
-`CARD_RADIUS` (8 px); a pill is fully round (9999), a map node keeps
-`MAP_NODE_RADIUS`.
-The raw radii live in `client/shapes.ts`, which only the building blocks reach (L12): a card, a tile, a notice, the
-card in the middle and a map node take their edge from the edges block (`cardEdge`, `openEdge` in
-`client/edges.ts`), and a small shape a screen draws (a chip, a tick's box, a field's corners) its corners from its
+Every rectangular card, notice and the card in the middle of Connections has the radius `CARD_RADIUS` (8 px); a pill is
+fully round (9999).
+The raw radii live in `client/shapes.ts`, which only the building blocks reach (L12): a card, a notice and the card in
+the middle take their edge from the edges block (`cardEdge`, `openEdge` in `client/edges.ts`), and a small shape a screen draws (a chip, a tick's box, a field's corners) its corners from its
 `CORNERS`.
 No radius in `client/` is written by hand: a small shape (a dot, a mark, a radio, a meter's track, a chip, a text field)
 takes its radius by name from `SMALL_RADIUS`; a shape that grows with the text (an account's mark, a
-radio's ring, a map node) takes the type scale's `px` of its named radius.
-The check follows a radius by the declaration it stands for, with the type checker (`CARD_RADIUS`,
-`MAP_NODE_RADIUS`, `SMALL_RADIUS.*`,
+radio's ring) takes the type scale's `px` of its named radius.
+The check follows a radius by the declaration it stands for, with the type checker (`CARD_RADIUS`, `SMALL_RADIUS.*`,
 9999, and `TypeScale.px` of one of them), through import names, consts, shorthands and props, never by its text. It
 stays beside the allowlist: an import list cannot refuse a radius written as a number.
 
 **Test:**
 
-- "L3: the radius check finds a hand-written radius on a card, a tile or a notice, however it is written"
-- "L3: every card, tile, notice and the card in the middle of Connections has the one radius of 8; a pill and a map
-  node keep their own, small shapes are named"
+- "L3: the radius check finds a hand-written radius on a card or a notice, however it is written"
+- "L3: every card, notice and the card in the middle of Connections has the one radius of 8; a pill keeps its own, small
+  shapes are named"
 - In `test/visuals.test.ts`: "L3, L7: the edges block gives each card the radius and line it had, in every Paseo theme
-  and Interface size: 8 in the tab's line or an opened card's edge, a map node's 18 grown with the text"
+  and Interface size: 8 in the tab's line or an opened card's edge"
 - In `test/import-allowlist.test.ts`: "L12: a screen reaches no radius and no card line: the raw radii and the line
   colours are refused in every form, the edges block passes"
 
@@ -128,7 +125,7 @@ account's name without its mark; so does a row's quiet line, which is text alone
 
 ### L5
 
-On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel and a tile put the text across the width,
+On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel puts the text across the width,
 then the pill at the left and the action at the right (a jump line's chevron stays
 at the line's right end); no pill of these stands at a line's right end.
 The row of a list has its pill at the right at every width, before its button and its chevron (L26).
@@ -136,8 +133,7 @@ Pills inside Paseo's own settings rows (`SettingsRow`) are left to Paseo, which 
 
 **Test:**
 
-- "L5: on a phone a More line and a tile put the pill at the left, under the text and before the action, never at the
-  right end"
+- "L5: on a phone a More line puts the pill at the left, under the text and before the action, never at the right end"
 
 ### L6
 
@@ -184,8 +180,7 @@ A tab is its screen's import graph: a client file only the strong tabs' screens 
 file `boxes-screen.tsx` imports counts as Boxes), one only the other screens reach takes Paseo's border, and one both
 reach is shared and takes the tab's line as its `lines` prop.
 Screens take a card's line only through the building blocks: the card pieces (a `List` with the line as its `lines`),
-and the edges block's `cardEdge` (the line as its second argument) and `openEdge` (an opened card's edge), and a chip's
-edge as `chipEdge`; the line between rows is the pieces' to draw. `cardDivider`, `cardLineColor`, `faintLineColor`,
+and the edges block's `cardEdge` (the line as its second argument) and `openEdge` (an opened card's edge); the line between rows is the pieces' to draw. `cardDivider`, `cardLineColor`, `faintLineColor`,
 `rowLineColor`, `openCardEdge`, `themeLineColor` and the stronger colours are for the blocks alone (L12), and a screen's quiet text is
 `quietTextColor` or `mutedTextColor`.
 A card piece, `cardLineColor` and the edges block's functions count under any import name, a namespace import or a
@@ -205,8 +200,7 @@ in the theme's border by hand, found with the type checker through any name that
   card line only in Boxes, Connections, Scheduled runs, Messages and the threads screen, Paseo's border on the plugin's
   cards in every other tab", "the card line check finds the theme's border however it is written, and only the theme's",
   "the strong tabs draw no card edge in the theme's border by hand, in any client file they import", "L3, L7: the edges block gives each card the radius and line it had,
-  in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge, a map node's 18 grown with the
-  text", "an opened card's edge: the text colour in a light theme, a light grey in a dark one; in every Paseo theme
+  in every Paseo theme and Interface size: 8 in the tab's line or an opened card's edge", "an opened card's edge: the text colour in a light theme, a light grey in a dark one; in every Paseo theme
   clearly stronger than a card's border", "in every Paseo theme a card's edge stands out more than the border, and the
   lines between its rows less than its edge", "L7: the line between a card's rows is there and never stronger than the
   card's edge, in every Paseo theme, in a tab of strong lines and beside Paseo's own cards"
@@ -215,16 +209,15 @@ in the theme's border by hand, found with the type checker through any name that
 
 ### L8
 
-A folding section's count is the count pill after its title (`CountPill`); its quiet text reads at
-4.5:1 or more on the pill in every Paseo theme.
-A section of the plugin's one list (L26) and a group of Connections' list have no pill in their head: the count follows
-the title after a dot (*Clients · 4*), in the title's own quiet text.
+No head has a pill for its count: in a section of the plugin's one list (L26) and in a group of Connections' list the
+count follows the title after a dot (*Clients · 4*), in the title's own quiet text. It is held to the title's last word
+(`headCount` in `client/ui-texts.ts`), so where a long title breaks the number never stands alone on a line; without
+anything under the title there is none.
 
 **Test:**
 
-- "L8: a folding section's count is the count pill after its title"
-- in `test/visuals.test.ts`: "in every Paseo theme a count pill's quiet text is readable on the pill's raised surface
-  (4.5:1 or more)"
+- In `test/ui-texts.test.ts`: "L8: the number after a section's title never stands alone on a line: it is held to the
+  title's last word, and without anything under it there is none"
 
 ### L9
 
@@ -240,6 +233,8 @@ One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Pas
 (`accessibilityElementsHidden`, `importantForAccessibility="no-hide-descendants"`, `aria-hidden`), since the name stands
 beside it and the icon's fallback initial would be read.
 Without a reference its slot stays empty at the same size, so the names line up and a row never shifts.
+On the Connections page its corner carries the state of the project's box as a dot (`BoxDot`), which takes no room; who
+draws it reads the state aloud with the name.
 It cuts no name: the row of a list (L26) and a line of Connections' list wrap theirs beside it and cut none.
 The icon check reads code parsed, finds `ProjectIcon` under another import name, re-exported, through a namespace
 import, a run-time `import()` or `require()` or an `export *` of Paseo's UI module, and outside `ProjectMark`.
@@ -261,7 +256,7 @@ import, a run-time `import()` or `require()` or an `export *` of Paseo's UI modu
 The plugin's text is drawn in Paseo's own sizes and follows Paseo's Interface size (Settings > Appearance), as Paseo's
 own does: one type scale (`typeScale` in `client/type-scale.ts`) reads Paseo's sizes from the theme (`theme.fontSize`,
 which Paseo before 0.21 does not give): small text is Paseo's `sm` (12 at 14), a row's text `base` (14), a tab's title
-and a tile's number `4xl` (26, Paseo's own titles), a command to copy `code` (12, which follows Paseo's Code size
+and a big number `4xl` (26, Paseo's own titles), a command to copy `code` (12, which follows Paseo's Code size
 alone, 9 to 22, not the Interface size, with a line height of 1.5 times it, Paseo's own factor).
 Its base, kept within Paseo's range (10 to 21), scales the rest by it over 14, each rounded as Paseo rounds its own
 (`Math.round(X * base / 14)`): the line heights (small 18, base 20, title and number 32), which Paseo hands plugins
@@ -283,7 +278,7 @@ type checker refuses a size written by hand in a screen in every form; a key set
 through, changes nothing, as the block's own keys stand over the caller's style. The two pattern checks stay: a screen
 can still hold a field in a view or a Pressable of its own height (an animated text is refused to it, as `Animated` is
 `client/soft.tsx`'s alone, L12), and a block is not refused.
-What holds text grows with it: a button's height, an account's and a project's mark, a radio's ring, a tile's and a
+What holds text grows with it: a button's height, an account's and a project's mark, a radio's ring, a
 dialog's icon, the height of every text field and of the view that holds it (the search field, the Boxes dialogs'
 fields), the width from which a notice's jump wraps under its sentence, a dialog field's least
 width, the chevron's column, a list row's mark, chevron and widest text (L26) and the columns of the Connections page
@@ -321,7 +316,7 @@ the Agent Vault tab's settings opens and More settings under its form. Dialogs a
 Apart from these, the dots on the lines of the Resources screen move for as long as a box works (B45): they run in the
 frame's own page (N12), change no place of anything, and stand under Reduce Motion.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
-0 and 1, `GlideView` for a view that fades with it), the only file the import allowlist (L12) lets take `Animated`,
+0 and 1), the only file the import allowlist (L12) lets take `Animated`,
 hands `Animated.timing` the length and curve of `client/motion.ts`: 250 ms, eased out as `Easing.out(Easing.cubic)`,
 only height and opacity, never on the native driver. Under the system's Reduce Motion every move takes 0 ms
 (`AccessibilityInfo`, read once for every user and followed on a change).
@@ -360,7 +355,7 @@ counted at the file that imports it. No group may use `react-native-svg` or an i
 `<path>`): the client draws with plain views. A name can have one home inside its group: `Animated` only in
 `client/soft.tsx` (L11), so no screen and no other building block starts a move; React Native's `Easing` is listed for
 no group. The lists hold today's imports; narrowing them is how a screen loses a raw value. Screens reach no radius and
-no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `MAP_NODE_RADIUS`, `cardLineColor`, `faintLineColor`,
+no card line (L3, L7): not `CARD_RADIUS`, `SMALL_RADIUS`, `cardLineColor`, `faintLineColor`,
 `openCardEdge`, `themeLineColor` or `strongerColors`, only the edges block without its `cardDivider`, `quietTextColor`,
 `mutedTextColor` and `dimmedOpacity` (T2). A button's, a choice's, a pill's and the
 switch's colours and sizes (`buttonColors`, `selectionColors`, `segmentTrack`, `pillColors`, `switchColors`, `BUTTON`,
@@ -370,8 +365,8 @@ group (L16).
 The measures of a More line (`MORE_LINE`, `MORE_LABEL`, `moreLabel`, `MORE_GAP`, `MORE_CHEVRON`, `MORE_BLEED`) are
 `client/visuals.tsx`'s alone, not even another building block's; a pill's colours (`pillColors`) and an account's mark
 (`markColors`, `ACCOUNT_MARK`) are the building blocks' alone. A screen draws them as `Facts`, `StatusPill`,
-`CountPill`, `ToneIcon` (a state's icon in its pill's colour), `AccountMark` or `AccountPiece`, and takes an account's
-map line as `accountLineColor` and the room of its mark as `accountMarkRoom`.
+`ToneIcon` (a state's icon in its pill's colour), `AccountMark` or `AccountPiece`, and takes an account's line as
+`accountLineColor`.
 The raw status of a route, a Claude account, a box and its image, the Agent Vault connection's last test, the setup
 lines and the Messages switch (the fields of the RPC answers and documents its state comes from, `RAW_FIELDS`) is read
 only in that thing's state modules, however the field is read: a member, a literal key, a
@@ -433,7 +428,7 @@ controls (`controlSizing`: touch-sized in a window narrower than 600 or where to
 height, as Paseo's, so a label at a large Interface size still fits. What a press hits is at least 44 touch-sized and 24
 pointer-sized (`TARGET`), also where less is drawn: that room is the pressable's own height, which the web hits too
 (`hitSlop` does nothing there), and takes none in the layout. So it is with the switch (`Toggle`), a segment
-(`Segments`) and the head of a folding section (`FoldingSection`): padding of their own, which their margin takes
+(`Segments`) and the head of a list's section: padding of their own, which their margin takes
 back, never a `hitSlop`. Where the
 head's room reaches over the card under it, it lies above that card, so it is hit there too.
 A red button takes no press in its first half second (`usePress`): it may come up right under the press that asks, and
@@ -463,9 +458,7 @@ the second press of a double click must not answer the question.
 
 ### L14
 
-A choice among a few is drawn by a block, never by a screen: a tile of which one is chosen is a `SelectTile` (chosen:
-Paseo's accent as its edge over a light tint of it; the edge moved toward the text colour only where the accent does
-not stand out from the card at 3:1), a row of segments is `Segments` (Paseo's segmented control: the chosen one a light
+A choice among a few is drawn by a block, never by a screen: a row of segments is `Segments` (Paseo's segmented control: the chosen one a light
 pill on the grey track). A choice in a whole settings row is Paseo's own `SettingsSelect` (the Connections sheet,
 Messages, Claude accounts); `Segments` stands only where none fits, above the list of the Connections page and above the
 hosts of the Resources screen, since Paseo hands plugins no bare segmented control. Their colours come from `selectionColors` and `segmentTrack`
@@ -475,13 +468,12 @@ edge, however the colour is reached (read with the type checker, as the card lin
 
 **Test:**
 
-- In `test/visuals.test.ts`: "F8: in every Paseo theme a chosen tile has Paseo's accent as its edge, standing out from
-  the card at 3:1 or more, and its words read at 4.5:1 on its fill; in Midnight it is blue", "F8: in every Paseo theme
+- In `test/visuals.test.ts`: "F8: in every Paseo theme
   a chosen segment is a light pill on the grey track, as Paseo's segmented control, its word at 4.5:1 and the others'
   on the track"
 - In `test/look.test.ts`: "L14: the fill check finds a pressable filled by hand with the theme's text colour or accent,
   however the colour is reached, and lets the blocks and other colours pass", "L14: no pressable of the client is
-  filled by hand with the theme's text colour or accent: a choice is SelectTile or Segments, a filled button is Button"
+  filled by hand with the theme's text colour or accent: a choice is Segments, a filled button is Button"
 
 ### L15
 
@@ -600,7 +592,7 @@ is drawn.
 ### L22
 
 Every action of the client (a `Button`) stands in a card: an `AttentionCard`, a `List` with what its rows open
-(`RowMore`), a More panel's `Facts`, a `Tile`, the `SummaryLine` (a line of its own above the cards), a `Dialog`,
+(`RowMore`), a More panel's `Facts`, the `SummaryLine` (a line of its own above the cards), a `Dialog`,
 Paseo's `SettingsCard`, or a view framed by `cardEdge` or `openEdge` (`client/edges.ts`). The check follows an action's
 place through the code: up its JSX parents, through a const that holds it, through the function it stands in to each
 place that function is drawn, and into a component it is handed to as a prop or as children, to where that component
@@ -728,7 +720,9 @@ A section's head is as quiet as Paseo's own. What a press does for the whole sec
 again, L2) stands at its right end, where the rows of its card end, and under the title where a phone has no room for
 both; a second press for the whole section stands left of it (`before`: *Update All…* in Boxes), and where the two
 break into lines, what a finger hits of them does not overlap; so the chevron of a section that folds away stands
-right after its title, as in Paseo's sidebar.
+right after its title, as in Paseo's sidebar. While it runs it takes no press and says that it is busy, but it is not
+disabled: a browser takes the keyboard's focus off a button that is, and whoever pressed it would start again at the top.
+What opens and closes says so by `aria-expanded` beside `accessibilityState`, which the web drops.
 What there is to explain about a section stands behind an info sign after its title (`HeadInfo`), closed at first, but
 open where there is nothing else to show yet (the steps to a first schedule).
 A row may have a switch in its button's place (`RowSwitch`): the word for all of them stands once over their column
@@ -756,9 +750,12 @@ out. A screen not yet moved to `SPACE` is named in the test with how many it may
   checkbox, its tick at the row's end where a chevron stands else", "L26: the distance check
   finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
   pass", "L26: a screen takes its distances from SPACE; one not yet moved to it writes no more of its own than it did",
-  "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it"
+  "L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it",
+  "L26: the web announces what is open and what is closed: whatever tells a native reader so by accessibilityState says
+  it by aria-expanded too"
 - In `test/visuals.test.ts`: "L26: where the presses of a section's head break into lines, what a finger hits of two of
-  them does not overlap"
+  them does not overlap", "L26: a press at the right end of a section's head keeps the keyboard's focus while it runs: it
+  is not disabled, says that it is busy, and a press does nothing until it is done"
 - In `test/import-allowlist.test.ts`: "L12: the import allowlist keeps a button's, a choice's and a pill's colours, a
   button's height and a row's measures to the building blocks, and react-native's Switch to no group, in every form"
 - In `test/boxes.view.test.ts`: "a row has at most one button, for what comes next: Create Box where the box is missing,
@@ -773,9 +770,11 @@ out. A screen not yet moved to `SPACE` is named in the test with how many it may
 What a list and a dialog say is short, so it is read.
 A row's title has at most 40 characters and its quiet line at most 80, names someone gave left out; the line is one
 thought without its full stop, or two sentences each with it.
+A step of the setup begins its title with a verb, and its quiet line never says only where to read why or what else would
+do.
 A dialog says what happens in at most two sentences; what more there is to know before the press (how long it takes,
 what stays, what goes) stands under them as facts (`DialogFacts`), each a label and a few words, on a phone the label
-above them. A list of names, which may be long, is under its label everywhere and scrolls by itself (`DIALOG_NAMES`).
+above them; without one there is no line. A list of names, which may be long, is under its label everywhere and scrolls by itself (`DIALOG_NAMES`).
 Its title ends with a question mark only where something is deleted (its button is the red one).
 The two are checked for every text of the Boxes tab and its setup, for the Overview's own and for the Claude accounts tab,
 the first also for that tab's row on the Overview, for the workspace panel and for the Agent Vault tab, and a row's for
@@ -790,7 +789,11 @@ the Resources screen and for what the Messages tab says under its switch; a tab 
   sentences; what stays stands under them"
 - In `test/boxes.view.test.ts`: "L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the
   quiet line at most 80; one sentence stands without its full stop, two each with it", "L27: a dialog of the Boxes tab
-  says what happens in at most two sentences, and its title asks only before something is deleted"
+  says what happens in at most two sentences, and its title asks only before something is deleted", "a step of the setup
+  says what to do, not what was checked: its title begins with a verb, and its quiet line never says only where to
+  read why or what else would do"
+- In `test/visuals.test.ts`: "a dialog without a fact draws no line under its sentences, as the question about a route
+  with nothing left to lose"
 - In `test/sb-messages-view.test.ts`: "every row under the switch is short enough to read at a glance: a title of at
   most 40 characters, a line of at most 80 with a full stop only between two sentences, and no text speaks of Advanced
   or of a place on the page"
@@ -814,7 +817,7 @@ settings too, has answered or failed once for this host, and not again when the 
 next stands above them from the first answer that says so. The welcome never comes in above rows that stand.
 The next step (`overviewRows` in `client/overview-view.ts`) is to connect Agent Vault, by the saved settings alone: until
 they are read there is no step, and while they can't be read none to connect it. Then comes the first step of the setup
-that keeps agents from starting: one that closes every start, or that Paseo has no provider, by the last answers that
+that keeps agents from starting (`keeps` of a step, `client/setup-view.ts`): one that closes every start, or that Paseo has no provider, by the last answers that
 could be read. Its line and its button lead to the tab where it is done. No next step is what passes by itself (Paseo
 still looks for its providers), what is done by a newer answer (the service list, read after the setup said that
 Infisical doesn't answer), and what is only worth doing or turned off.

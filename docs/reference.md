@@ -245,6 +245,10 @@ Paseo does not remove it when you uninstall the plugin.
 - `switchboard/fingerprint` (mode 600): a SHA-256 hash of the secret and the token hash, so a set whose change was
   cut off between its files is refused rather than used. A link, a file or folder of another user, one other users
   can open and a value that is not 64 hex digits are refused too.
+- `switchboard/hosts.json` (mode 600): the hosts paired with this one, each with a private key made for that pairing
+  alone, the other host's public key, its ID, name and address and the service that leads to it. A private key never
+  leaves this file. No screen pairs hosts yet, so the file is not there. A file that cannot be read is left as it is,
+  and only messages between hosts stay off (invariant SH2): delete it to pair again.
 - `switchboard/threads.json` (mode 600): the Switchboard part's own count of each thread's replies and whether it is
   done, so a thread record an agent puts back counts for no more than the part last counted; no text. While it
   cannot be read, messages stay off (invariant SN4).
@@ -253,7 +257,8 @@ Paseo does not remove it when you uninstall the plugin.
   and messages and schedules set by agents stay off until the keys are made anew; while the job is this plugin's,
   messages are on and a listen address and port are set, scheduled runs are not tidied up either. To fix it, delete the
   `switchboard/` folder; the next start makes a new secret. Badges, thread records and the marks of schedules set by
-  agents made with the old secret then no longer verify, and a service token set before has to be set again.
+  agents made with the old secret then no longer verify, a service token set before has to be set again, and paired
+  hosts have to be paired again.
 
 **Who can read the credentials.** The files belong to the daemon user, and every process of that user on the host can
 read them ([what runs there](limits.md#boxes-what-paseo-runs-on-the-host)); a box does not mount them. To keep them out
@@ -594,7 +599,8 @@ kept on the device or the host.
 - **The list.** *Projects*, *Services* and *Accounts* choose what it holds: the projects under the Claude account they
   get (the accounts in the settings' order, projects without one last; one list while no account is listed or the
   accounts are not known), the services and bundles that projects use, by name, or the accounts. A press puts a thing in
-  the middle; until then the list's first project stands there. A tick marks what is connected to the middle, a sign
+  the middle; until then the list's first project stands there. A dot on a project's icon is its box's state
+  (green while it runs, red where it does not work, else grey), a tick marks what is connected to the middle, a sign
   what needs a look. *Find a project or service* looks in all three at once, ignoring case and spaces around what is
   typed, and says how many it finds, or that nothing matches.
 - **The middle.** A project's card shows its name after its [icon](#project-icons), its box's state in the Boxes tab's

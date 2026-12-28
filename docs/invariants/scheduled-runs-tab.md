@@ -121,7 +121,8 @@ A schedule that needs a look says what to do in its second line, and the questio
 switch stands at the right under *Tidy up*, which stands once over the switches, each read with its schedule's name.
 The list's title counts what there is, never a count of zero.
 How to set a schedule up, with the button that copies the sentence, stands behind the info sign after the title, open at
-first while Paseo lists no schedule.
+first while Paseo lists no schedule: then its card says so in its first line, and a card of its own does only once it is
+closed.
 What became of a write stands in the row it was asked for in: that it runs in its second line, and why it failed under
 it.
 No line of the tab starts with a middle dot where it breaks (`dotsHeld`), nor one of the threads screen.
@@ -134,6 +135,8 @@ No line of the tab starts with a middle dot where it breaks (`dotsHeld`), nor on
   counts them"
 - "the head counts only what there is: no count of zero, and nothing at all where there is nothing to count"
 - "F22: without schedules the tab has no count, only the empty card's sentence; with one it counts"
+- "F22: without schedules that there is none stands in the card of the steps, open by itself, and in a card of its own
+  only once the steps are closed: never two cards"
 - "what became of a write stands in the row it was asked for in: each write names its row, every row says that its write
   runs and why it failed, and a toast says only what was copied"
 - "no line starts with a middle dot where it breaks: each dot is held to the words before it, in the heads, the rows and

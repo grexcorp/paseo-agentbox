@@ -213,6 +213,30 @@ test("N4 for the page: each list has every thing of its kind once, one is in the
   );
 });
 
+test("N4 for the page: a project's mark carries its box's state wherever it stands, in the list and beside the middle, with the word its card says; a project without one, a service and an account carry none", () => {
+  fc.assert(
+    fc.property(anyHost, fc.nat(), ({ inputs: i }, pick) => {
+      const model = connectionsModel(i);
+      const all = things(model);
+      if (all.length === 0) return;
+      const boxOf = (thing: Thing | null) => {
+        const box = thing?.kind === "project" ? model.projects.find((p) => p.id === thing.key)!.box : null;
+        return box?.dot ? { dot: box.dot, said: `box ${box.word.toLowerCase()}` } : null;
+      };
+      for (const kind of KINDS) {
+        const view = focusView(model, UNLISTED, at(all[pick % all.length]!, { kind }));
+        for (const p of view.sections.flatMap((s) => s.picks)) assert.deepEqual(p.box, boxOf(p.thing), p.title);
+        for (const { links } of [...view.middle!.incoming, ...view.middle!.outgoing])
+          for (const link of links) assert.deepEqual(link.box, boxOf(link.thing), link.title);
+      }
+    }),
+    params,
+  );
+  const picks = focusView(example(), UNLISTED, FIRST).sections.flatMap((s) => s.picks);
+  assert.deepEqual(new Set(picks.map((p) => p.box?.dot ?? null)), new Set(["on", "off", "bad", null]));
+  assert.equal(T.said("web-shop", "box running", true, false), "web-shop, box running, connected");
+});
+
 test("N4 for the page: the projects stand under the account they get, the accounts in the settings' order, those without one last; in one list while there is no account", () => {
   fc.assert(
     fc.property(anyHost, ({ inputs: i }) => {
@@ -323,10 +347,10 @@ test("what the middle shows of the example host: who may message it and whom it 
     ]);
   };
   assert.deepEqual(rows("p-shop"), [
-    ["Can be messaged by · 2", ["blog", "It doesn't have the messages service"], "research-notes"],
-    ["Can use · 4", "bundle observability", "github", "messages", "stripe"],
+    ["Can be messaged by\u00a0·\u00a02", ["blog", "It doesn't have the messages service"], "research-notes"],
+    ["Can use\u00a0·\u00a04", "bundle observability", "github", "messages", "stripe"],
     [
-      "Can message · 3",
+      "Can message\u00a0·\u00a03",
       ["p-gone", "Paseo no longer lists the receiving project"],
       "research-notes",
       "Within this project",
@@ -334,8 +358,8 @@ test("what the middle shows of the example host: who may message it and whom it 
   ]);
   assert.deepEqual(rows("p-billing"), [
     ["Can be messaged by", "No project yet"],
-    ["Can use · 1", "stripe"],
-    ["Can message · 1", ["research-notes", "This route has more than one rule, so none applies; remove one"]],
+    ["Can use\u00a0·\u00a01", "stripe"],
+    ["Can message\u00a0·\u00a01", ["research-notes", "This route has more than one rule, so none applies; remove one"]],
   ]);
 });
 
@@ -594,6 +618,11 @@ test("a larger Interface size divides the page as a narrower one, each of its co
     }),
     params,
   );
+});
+
+test("the card in the middle keeps The active account on one line beside its button in a window of 1280 px, where Paseo's sidebar leaves the page 960", () => {
+  // Measured: the words take 101 px, what stands beside them in the row 199; at 284 the line broke.
+  assert.ok(division(960).middle! >= 101 + 199, String(division(960).middle));
 });
 
 test("the choice above the list fits its column at every Interface size Paseo offers, 10 to 21", () => {

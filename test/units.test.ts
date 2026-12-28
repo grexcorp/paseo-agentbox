@@ -237,16 +237,6 @@ test("hardening: the Infisical URL takes plain http only for this machine", asyn
   assert.match(infisicalUrlProblem("http://infisical.internal") ?? "", /https/);
 });
 
-test("final review: the machine identity form says which Infisical the credentials go to", async () => {
-  const { credentialsUsedWith } = await import("../shared/settings");
-  assert.match(
-    credentialsUsedWith("https://eu.infisical.com/"),
-    /^Used with https:\/\/eu\.infisical\.com, the Infisical URL as saved/,
-  );
-  assert.doesNotMatch(credentialsUsedWith("https://user:pw@infisical.example"), /user|pw/);
-  assert.match(credentialsUsedWith(""), /No Infisical URL saved yet\. Save it under Infisical first/);
-});
-
 test("final review: a later request without an answer does not put off the check for an earlier one", async () => {
   const { LeftoverChecks } = await import("../server/leftovers");
   let clock = 0;

@@ -58,6 +58,9 @@ off of a move does); the lint rule `invariant/c12-waiting`
 waiting agent leaves the list only once it was told, or its going on failed while the decision held (C7, P2).
 Every rule about time in stages 2 and 3 is decided on the decision's own time, one read of the part's clock right
 after its last read (`clock` in `server/switchboard/request-decision.ts`), which the decision hands to its write.
+The queue of tasks is changed and started only in its store's own turns (`server/queue/store.ts`): a change names the
+revision it was decided on and is refused on another one (Q2), and a start is looked at once more after its
+reservation was written, in the same run of code that hands it out (Q3).
 
 **Covered by:**
 
@@ -111,3 +114,4 @@ after its last read (`clock` in `server/switchboard/request-decision.ts`), which
   its reply is counted gets 404 (thread-expired): the send decides the age at its own decision time"
   (`test/sb-reply.test.ts`), "the cap counts a create with an unclear outcome at the decision time: one whose two CLI
   time limits end during the cap's ls no longer counts" (`test/sb-stage3-marks.test.ts`)
+- Q2 and Q3 (`test/queue-store.test.ts`, `test/queue-store.properties.test.ts`)

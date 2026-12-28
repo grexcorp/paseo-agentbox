@@ -44,7 +44,7 @@ import {
 } from "../client/sb-runs-view";
 import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
-import { functionIn, nodesIn, parseSource, printed } from "./source-code";
+import { drawnIn, functionIn, mounted, nodesIn, parseSource, printed, type Drawn } from "./source-code";
 import { ROOT } from "./sources";
 
 const ZONE = "Etc/GMT-1";
@@ -1010,6 +1010,42 @@ test("F22: without schedules the tab has no count, only the empty card's sentenc
   assert.deepEqual([empty.counts, empty.empty], [null, "Paseo lists no schedules."]);
   const one = runsView(input());
   assert.deepEqual([one.counts !== null, one.empty], [true, null]);
+});
+
+test("F22: without schedules that there is none stands in the card of the steps, open by itself, and in a card of its own only once the steps are closed: never two cards", () => {
+  const FILE = "client/sb-runs-screen.tsx";
+  const draw = mounted<[object], Drawn>(FILE, "ScheduledRuns", {
+    ...{
+      RUNS_TEXTS,
+      RUNS_KEYS: [],
+      SB_SCHEDULES_KEY: [],
+      GREY: {},
+      SPACE: {},
+      CONNECTION_TEXTS: {},
+      SETTINGS_TEXTS: {},
+    },
+    ...{ settingsDefinition: {}, schedulesRpc: {}, dotsHeld, runsView, readAgainHead: () => null },
+    useSettings: () => ({ status: "ready", revision: 1 }),
+    loaded: () => ({ state: "read", value: settingsSchema.parse({ activeIn: "agentbox" }) }),
+    useQuery: () => ({ data: { listed: true, runsRead: true, schedules: [] }, isError: false }),
+    useJobStatus: () => ({ state: "read", value: { state: "active" } }),
+    ...{ useTabProjects: () => ({ refs: new Map() }), deviceZone: () => ZONE },
+    ...Object.fromEntries(
+      ["useRpc", "useCopy", "useNav", "useReadAgain", "useSettingsUpdater"].map((n) => [n, () => null]),
+    ),
+  });
+  const steps = mounted<[object], Drawn>(FILE, "Steps", { RUNS_TEXTS });
+  const labels = (drawn: Drawn) => drawnIn(drawn, "SettingsRow").map((row) => row.props.label);
+  const drawn = () => {
+    const [section] = drawnIn(draw({ host: { id: "h" }, theme: {} }), "Section");
+    const info = section!.props.info as { open: boolean; onToggle(): void; children: Drawn };
+    return { info, within: labels(steps(info.children.props)), own: labels(section!) };
+  };
+  const first = drawn();
+  assert.deepEqual([first.info.open, first.within, first.own], [true, [RUNS_TEXTS.none], []]);
+  first.info.onToggle();
+  const closed = drawn();
+  assert.deepEqual([closed.info.open, closed.own], [false, [RUNS_TEXTS.none]]);
 });
 
 test("each schedule stands once in the list: those that need a look first, then the gone, then the others, each group in Paseo's order, the same when read again", () => {

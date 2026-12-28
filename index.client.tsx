@@ -182,7 +182,7 @@ export default function contribute(client: PluginClientContext) {
     removers.push(
       client.addWorkspaceRowBadgeItem({
         id: "services",
-        title: "Agent Vault services",
+        title: "Blocked from Agent Vault",
         icon: "KeyRound",
         Component: VaultBadge,
       }),

@@ -5,7 +5,7 @@ import type { AddServiceProblem } from "../shared/assignment";
 import { MAX_ENTRIES, MAX_PROJECTS } from "../shared/settings";
 
 import { count } from "./count";
-import { DISCLOSURE_TEXTS, quoted, titleCase } from "./ui-texts";
+import { DISCLOSURE_TEXTS, headCount, quoted, titleCase } from "./ui-texts";
 import { tabTitle, type TabId } from "./nav";
 
 /** A write's refusal (a toast's words, without a full stop) as a sentence beside its control: with its full stop. */
@@ -77,9 +77,16 @@ export const CONNECTION_TEXTS = {
     /** The page's head: how many things need a look, which opens them; without any, how many projects there are. */
     needLook: (n: number) => `${n} ${n === 1 ? "needs" : "need"} a look`,
     projectCount: (n: number) => count(n, "project"),
-    /** A line of the list read aloud: its name, then its signs. */
-    said: (title: string, linked: boolean, needsLook: boolean) =>
-      [title, ...(linked ? ["connected"] : []), ...(needsLook ? [NEEDS_LOOK.toLowerCase()] : [])].join(", "),
+    /** The state of a project's box read aloud, where only its dot is seen. */
+    boxSaid: (word: string) => `box ${word.toLowerCase()}`,
+    /** A line of the list read aloud: its name, then the state of its box and its signs. */
+    said: (title: string, box: string | null, linked: boolean, needsLook: boolean) =>
+      [
+        title,
+        ...(box === null ? [] : [box]),
+        ...(linked ? ["connected"] : []),
+        ...(needsLook ? [NEEDS_LOOK.toLowerCase()] : []),
+      ].join(", "),
     /** What stands in the middle, over its card. */
     middle: { project: "Project", service: "Service", account: BOX_TEXTS.facts.claude },
     /** What stands beside the middle. */
@@ -88,7 +95,7 @@ export const CONNECTION_TEXTS = {
     to: "Can message",
     users: "Used by",
     noProject: "No project yet",
-    groupTitle: (title: string, n: number) => (n === 0 ? title : `${title} · ${n}`),
+    groupTitle: headCount,
     showMore: (n: number) => `Show ${n} more`,
     boxFails: "Its box doesn't work",
     gone: "Not in Agent Vault any more",
@@ -144,10 +151,13 @@ export const CONNECTION_TEXTS = {
     archiveOn: "On",
     askTitle: (title: string) => `Remove the Route to ${quoted(title)}?`,
     askText: "Agents here can't message it any more. Ticking it again doesn't bring these settings back.",
+    /** The same once nothing goes with the route any more, while the question stands. */
+    askTextAlone: "Agents here can't message it any more.",
     /** The same for the route within the project, which a switch removes. */
     askWithin: titleCase("Remove the Route Within This Project?"),
     askWithinText:
       "Agents here can't message each other any more. Switching it on again doesn't bring these settings back.",
+    askWithinTextAlone: "Agents here can't message each other any more.",
     askRemove: titleCase("Remove Route"),
     removing: "Removing…",
     twoRules: sentence(ROUTE_WRITE_TEXTS.twoRules),

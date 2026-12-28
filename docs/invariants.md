@@ -44,8 +44,10 @@ file; `grep -rn '^### SR8$' docs/invariants/` finds it. `test/doc-test-names.tes
 - [Messages, the parts that decide](invariants/messages-decide.md)
 - [Messages, the listener and the badge](invariants/messages-listener.md)
 - [Messages and replies](invariants/messages-replies.md)
+- [Messages between hosts](invariants/messages-hosts.md)
 - [Schedules set by agents](invariants/agent-schedules.md)
 - [Across stages 2 and 3](invariants/across-stages.md)
+- [Queue of tasks](invariants/queue.md)
 
 ## Other seeds and replaying a failure
 
