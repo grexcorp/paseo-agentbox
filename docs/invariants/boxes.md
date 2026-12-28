@@ -865,7 +865,7 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   in its project folder, before it is set up again" (`test/launch-wrap.test.ts`)
 - "B29: without PASEO_HOME, Paseo's default worktrees folder in ~/.paseo is mounted, though a hidden folder of the home"
   (`test/built-in-boxes.test.ts`)
-- "B29: Paseo's home and its worktrees base as Paseo resolves them: PASEO_HOME with ~ or empty, worktrees.root
+- "B29: Paseo's home and its worktrees base as Paseo resolves them: PASEO_HOME with ~ or blank, worktrees.root
   trimmed, with ~, relative or absolute, a config with a byte order mark" (`test/paseo-worktrees.test.ts`)
 - "B29: the folder name of a project's worktrees is Paseo's" (`test/paseo-worktrees.test.ts`)
 - "B29: a second box gets the next port; Delete Box with data frees it and removes the home, the history link and the
@@ -875,7 +875,7 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   other", "B29: Delete Box with data that cannot read the daemon user's Claude projects folder does not end done",
   "B29: a project folder whose name Claude would shorten gets no history link, yet the box opens its Claude projects
   folder for a worktree's link" (`test/built-in-boxes.test.ts`)
-- "B29: the plugin's data folder and host id lie in Paseo's home as Paseo resolves it: PASEO_HOME with ~ or empty"
+- "B29: the plugin's data folder and host id lie in Paseo's home as Paseo resolves it: PASEO_HOME with ~ or blank"
   (`test/paseo-worktrees.test.ts`)
 - "B29 box mode: Create Box of a box that ran puts no Git identity into a home its user emptied" (also outside box mode)
   (`test/box-cut-off.test.ts`)

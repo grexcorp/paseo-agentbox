@@ -18,10 +18,10 @@ const paseoHome = () => import("../node_modules/@getpaseo/server/dist/server/ser
 /** Paseo expands `~` with the process's home: the daemon's `HOME` is that home. */
 const HOME = homedir();
 
-test("B29: Paseo's home and its worktrees base as Paseo resolves them: PASEO_HOME with ~ or empty, worktrees.root trimmed, with ~, relative or absolute, a config with a byte order mark", async () => {
+test("B29: Paseo's home and its worktrees base as Paseo resolves them: PASEO_HOME with ~ or blank, worktrees.root trimmed, with ~, relative or absolute, a config with a byte order mark", async () => {
   const { resolvePaseoHome } = await paseoHome();
   const { resolvePaseoWorktreesBaseRoot } = await paseo();
-  for (const value of [undefined, "", "~", "~/.paseo-dev", "/srv/paseo", "rel/paseo", "/srv/paseo/../p"]) {
+  for (const value of [undefined, "", " ", "~", "~/.paseo-dev", "/srv/paseo", "rel/paseo", "/srv/paseo/../p"]) {
     const env: NodeJS.ProcessEnv = { HOME, ...(value === undefined ? {} : { PASEO_HOME: value }) };
     const home = resolvePaseoHome(env);
     assert.equal(paseoHomeOf(env), home, String(value));
@@ -40,9 +40,9 @@ test("B29: Paseo's home and its worktrees base as Paseo resolves them: PASEO_HOM
   assert.equal(worktreesBase({ HOME, PASEO_HOME: "/p" }, '{"worktrees":{"root":7}}'), "/p/worktrees");
 });
 
-test("B29: the plugin's data folder and host id lie in Paseo's home as Paseo resolves it: PASEO_HOME with ~ or empty", async () => {
+test("B29: the plugin's data folder and host id lie in Paseo's home as Paseo resolves it: PASEO_HOME with ~ or blank", async () => {
   const { resolvePaseoHome } = await paseoHome();
-  for (const value of [undefined, "", "~", "~/.paseo-dev", "/srv/paseo", "rel/paseo"]) {
+  for (const value of [undefined, "", " ", "~", "~/.paseo-dev", "/srv/paseo", "rel/paseo"]) {
     const env: NodeJS.ProcessEnv = { HOME, ...(value === undefined ? {} : { PASEO_HOME: value }) };
     const home = resolvePaseoHome(env);
     assert.equal(defaultDataDir(env), join(home, "plugin-data", "agentbox"), String(value));
