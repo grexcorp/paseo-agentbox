@@ -236,9 +236,9 @@ export class QueuePlanner {
     return this.#here === "here" ? null : this.#here;
   }
 
-  /** Whether another process of the plugin had the queue when its file was asked for last. */
-  get elsewhere(): boolean {
-    return this.#store.held?.is === "elsewhere";
+  /** Why this process doesn't have the queue, null while it has it: another one does, or it can't be found out. */
+  get without(): "elsewhere" | "unreadable" | null {
+    return this.#store.without;
   }
 
   /** Whether the setup closes all starts, asked now: `unknown` also before the plugin has its client. */

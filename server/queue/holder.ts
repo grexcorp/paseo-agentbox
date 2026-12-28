@@ -42,6 +42,11 @@ export class QueueHolder {
     this.#alive = options.alive ?? holds;
   }
 
+  /** Whether this process has the queue's file now, without asking for it. */
+  get held(): boolean {
+    return this.#held;
+  }
+
   /**
    * Whether this process has the queue's file, from now until `release`. Asked again while a try is under way it
    * joins that one, so one that takes long counts once it is done.

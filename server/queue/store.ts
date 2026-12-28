@@ -131,6 +131,12 @@ export class QueueStore {
     return this.#held;
   }
 
+  /** Why this process doesn't have the queue's file, as known now; null while it has it, also when it can't read it. */
+  get without(): "elsewhere" | "unreadable" | null {
+    if (this.#holder.held) return null;
+    return this.#held?.is === "unreadable" ? "unreadable" : "elsewhere";
+  }
+
   /** The queue once all asked for so far is done. */
   read(): Promise<Held> {
     return this.#turns.run(() => this.#known());
