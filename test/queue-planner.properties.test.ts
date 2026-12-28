@@ -74,7 +74,9 @@ type Event =
   | { is: "lacks"; lack: Lack }
   | { is: "room" | "reload" | "restart" | "daemon dies" | "lets go" | "by hand" | "by hand ends" }
   | { is: "settings"; values: Partial<QueueSettings> | "invalid" }
-  | { is: "jump"; hours: number };
+  | { is: "jump"; hours: number }
+  /** Something stands in the way, for one look nobody can say so, then it is told as before. */
+  | { is: "blinks"; lack: "setup" | "projectGone" };
 
 const timed = { fates: fatesArb, disk: diskArb };
 const eventArb: fc.Arbitrary<Event> = fc.oneof(
@@ -171,6 +173,13 @@ const eventArb: fc.Arbitrary<Event> = fc.oneof(
       ),
     }),
   },
+  {
+    weight: 3,
+    arbitrary: fc.record({
+      is: fc.constant("blinks" as const),
+      lack: fc.constantFrom("setup" as const, "projectGone" as const),
+    }),
+  },
   { weight: 1, arbitrary: fc.record({ is: fc.constant("jump" as const), hours: fc.constantFrom(2, 24) }) },
 );
 const added = (press: Press): Event => ({ is: "press", press, pick: 0, fates: [], disk: [], meanwhile: false });
@@ -227,13 +236,13 @@ test("Q16 to Q22 over random presses, chats, room, unknown answers, writes that 
       const twice: string[] = [];
       /** What was told of each entry, with the state it was in: that goes only once a state. */
       const toldOf = new Set<string>();
-      /** The processes that told that the queue stands still, since something may have ended that or begun it anew. */
+      /** The processes that told that the queue stands still, since something may have ended that. */
       const stopTold = new Set<number>();
-      const mayEnd = (event: Event): boolean =>
-        event.is === "room" ||
-        event.is === "settings" ||
-        event.is === "lets go" ||
-        ("fates" in event && (event.fates.some((f) => f !== "comes") || event.disk.some((f) => f !== "lands")));
+      /** Whether a call or a write may have failed since the last look that had all it asked for. */
+      let faults = false;
+      const failing = (event: Event): boolean =>
+        "fates" in event && (event.fates.some((f) => f !== "comes") || event.disk.some((f) => f !== "lands"));
+      const mayEnd = (event: Event): boolean => ["room", "settings", "lets go"].includes(event.is);
       const news = (key: string) => !toldOf.has(key) && toldOf.add(key);
       on.onPush((title, process) => {
         const { entries } = on.queue();
@@ -248,7 +257,7 @@ test("Q16 to Q22 over random presses, chats, room, unknown answers, writes that 
         } else if (number !== undefined) {
           const entry = entries.find((e) => e.number === Number(number));
           if (!news(`${title} ${entry?.state} ${entry?.since}`)) twice.push(title);
-        } else if (stopTold.has(process)) twice.push(title);
+        } else if (stopTold.has(process) && !faults) twice.push(title);
         else stopTold.add(process);
       });
       const pick = <T>(of: readonly T[], n: number): T | undefined => of[n % (of.length || 1)];
@@ -354,6 +363,7 @@ test("Q16 to Q22 over random presses, chats, room, unknown answers, writes that 
 
       for (const event of events) {
         if (mayEnd(event)) stopTold.clear();
+        faults ||= failing(event);
         switch (event.is) {
           case "time":
             await on.quiet();
@@ -362,7 +372,23 @@ test("Q16 to Q22 over random presses, chats, room, unknown answers, writes that 
             await on.passes(event.ms);
             on.fates.length = 0;
             on.on.fates.length = 0;
+            // All was read and written once more: what was told of a call or a write that failed is over.
+            if (faults && !failing(event) && event.ms >= BEAT_MS && on.on.hanging() === 0) {
+              faults = false;
+              stopTold.clear();
+            }
             break;
+          case "blinks": {
+            const hides = LACKS[event.lack === "setup" ? "setupLate" : "projectsUnread"];
+            LACKS[event.lack](on);
+            await on.passes(3 * BEAT_MS);
+            hides(on);
+            await on.passes(BEAT_MS);
+            host.fail["projects.list"] = false;
+            LACKS[event.lack](on);
+            await on.passes(3 * BEAT_MS);
+            break;
+          }
           case "press":
             await on.quiet();
             on.fates.push(...event.fates);
