@@ -23,12 +23,11 @@ What such a line reads is worked out once per line by `spokenLine` (`client/ui-t
 the tab named by `openIn`.
 A value drawn as a piece carries its words (`spoken`), which the type `Fact` needs wherever such a value has a jump, so
 no line is read as the tab alone.
-What a row of Boxes opens, what a schedule's row opens in Scheduled runs and what *Everything works* opens in Messages
-draw it, and what *Settings* opens there stands line by line under its faint line (`Facts` without a fact); no tab draws
+What the rows of a project's sheet open, what a box without a project opens in Boxes, what a schedule's row opens in
+Scheduled runs and what *Everything works* opens in Messages draw it, and what *Settings* opens there stands line by line under its faint line (`Facts` without a fact); no tab draws
 a More line of its own: no client file but `client/visuals.tsx` reaches `MORE_LINE`,
 `MORE_LABEL`, `moreLabel` or another measure of a More line (L12), and in the Boxes, Files, Connections, Scheduled runs,
-Messages and threads screens a More's lines, found by type, go only to `Facts` or `ProjectFacts`, which draws one
-`Facts`.
+Messages and threads screens a More's lines, found by type, go only to `Facts`.
 
 **Test:**
 
@@ -108,7 +107,7 @@ stays beside the allowlist: an import list cannot refuse a radius written as a n
 
 Wherever an account's name stands its mark stands before it: as the mark of its row or line on the Claude accounts tab
 (L26) and on the Connections page, in the same column as every other mark there, and else as the account piece
-(`AccountPiece`): its mark, its name, then how it is used in quiet text: the Boxes fact *Claude account*.
+(`AccountPiece`): its mark, its name, then how it is used in quiet text: the fact *New agents get* in a project's sheet.
 Its mark is the one the Connections page draws; no piece in `client/` is drawn with `mark` left out, null or undefined
 (a piece without an account gets a null mark only from its data, as *No account*).
 Limit: the Claude accounts tab's project picker is Paseo's `SettingsSelect`, which takes plain strings, so it shows the
@@ -117,7 +116,7 @@ account's name without its mark; so does a row's quiet line, which is text alone
 **Test:**
 
 - "L4: an account's name stands with its mark: as a row's mark on the Claude accounts tab, and as the account piece in
-  the Boxes fact Claude account"
+  what a project's sheet says of its account"
 - in `test/claude.view.test.ts`: "L4: each account's mark is the one the Connections tab draws: its title's initial, on
   the colour of its place in the list"
 - in `test/boxes.view.test.ts`: "a project's Claude account: its own or the active one, with the latest 5-hour and
@@ -225,6 +224,8 @@ A project's mark stands before its name in every list of the Boxes, Claude accou
 the threads screen and Resources that names a project: Connections' list and the lists of its picture, the rows of Boxes and Resources, the Claude
 accounts tab's projects (also those its one row for all the others opens) and Agent Vault's projects (rows of the one
 list, L26), and what a row of Scheduled runs opens (`ProjectName`, `client/visuals.tsx`).
+It stands before the name in the head of the project's sheet too, larger (`PROJECT_MARK.head`), in the slot Paseo's
+dialog has for an icon.
 A row of Scheduled runs starts with the mark of its schedule's project, one of the threads screen with that of the
 project its agent works in; the project's name follows in the row's quiet line.
 One component draws it (`ProjectMark`, `client/visuals.tsx`), the only place Paseo's `ProjectIcon` is used: at

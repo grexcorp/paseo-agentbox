@@ -314,7 +314,7 @@ test("A4: the switches without a pick from the picker", () => {
  * A step as the picker decides it on the list it shows (`view`) and applies it to the list as saved
  * by then (`latest`), which another window may have changed: whether a switch goes on or off, and
  * whether it is offered at all, comes from `view`; the change runs on `latest`, as in
- * `client/bundle-picker.tsx`. Null when the picker does not offer the step on `view`.
+ * `changeServices` (`client/assigned-services-view.ts`). Null when the picker does not offer the step on `view`.
  */
 function applyStale(
   view: readonly string[],
@@ -892,7 +892,7 @@ test("final review: switching on a service that clashes with one saved meanwhile
   // A member a whole bundle leaves out can be taken with "Use … instead".
   const whole = ["bundle:extra", "svc-api"];
   assert.equal(switchOnClash(whole, "svc-api2", catalog)?.leftOut, true);
-  assert.match(describeSwitchOnClash(switchOnClash(whole, "svc-api2", catalog)!), /Use “Use svc-api2 instead”/);
+  assert.match(describeSwitchOnClash(switchOnClash(whole, "svc-api2", catalog)!), /Use “Use Instead” at svc-api2/);
   // Without a clash it is switched on as before.
   assert.deepEqual(setSingleService([], "svc-api2", true, catalog), ["svc-api2"]);
 });

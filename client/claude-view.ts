@@ -31,7 +31,7 @@ import type { RowLine } from "./list";
 import { type HomeRow, movedRow, orderLine, projectHomes, projectsOn } from "./order-view";
 import { READING_PART, unreadSettings, type OverviewPart } from "./overview-view";
 import type { RemoveDialog } from "./remove-row";
-import { quoted, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
+import { asSentence, quoted, SUMMARY_TEXTS, type PillWord } from "./ui-texts";
 
 /**
  * What the Claude accounts tab and the overview show, worked out from the settings and the
@@ -700,9 +700,6 @@ export function projectRows<Project extends { id: string }>(
 
 /** What a blocked workspace gets, whatever session its project has: the panel's line, and what the badge is read as. */
 const NO_SESSION = "No session: you haven't allowed this workspace";
-
-/** A message of the daemon as a sentence of its own: with its full stop, which some bring. */
-const asSentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
 /** A project's last error, as it stands under its session. */
 function lastErrorNotice({ lastError, session, assigned }: ProjectStatus): PanelRow["notice"] {

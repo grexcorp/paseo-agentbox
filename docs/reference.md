@@ -4,11 +4,10 @@
 
 - **Catalog:** reads the services granted to the plugin's Infisical identity (kinds `http` and `mcp`), grouped
   by access bundle.
-- **Per-project assignment:** per project, in the plugin settings and in the workspace panel, you switch on
-  whole access bundles or open a bundle and pick single services. A whole bundle follows the bundle in
-  Infisical: a service added to it later reaches the project's next session without a change in Paseo. Each
-  bundle card shows how much of it is assigned, also when it is closed: in words (*2 of 5*) and as a bar along
-  its top edge that fills from the left, completely for a whole bundle. Every project in
+- **Per-project assignment:** per project, in [its sheet](#a-projects-sheet) and in the workspace panel, one list has
+  a switch for each service, on where the project's next session gets it, and under them one for each whole
+  bundle. A whole bundle follows the bundle in
+  Infisical: a service added to it later reaches the project's next session without a change in Paseo. Every project in
   the list shows a one-line summary. Switching off a single service of a whole bundle keeps the rest
   of that bundle as single services. Assignments are stored per Paseo project (also for projects without
   Git). Projects without their own list use the host defaults, which are empty out of the box.
@@ -363,10 +362,10 @@ it gets none: its folder name is no box name, or another project has the same.
 At the row's right end stands at most one button, for what comes next: *Create Box* for a project without a box (*Create Box…* in box mode, when an earlier box of this name left its files: it asks first whether they are this project's, [Setup](setup.md#box-mode-set-up-and-back)), *Update…* where an update is there or the last one failed, *Start*
 for a stopped box, *Preview ↗* for one that runs and has a preview address, *Restart* for one that runs without a network, *Force Stop…* or *Force Restart…* where that action just found the box in use.
 
-A press on the row opens the rest in place, one fact per line: the project folder, the box name where it is not the
+A press on a project's row opens [its sheet](#a-projects-sheet); the row of a box without a project opens in place. Either
+has the rest, one fact per line: the project folder, the box name where it is not the
 project's, how to get the update, what it waits for, and when and why the last one failed, each preview address and, while the box runs, what listens at its port there (*Server*, looked at anew every 10 seconds while the row stands open), that the box has another number of addresses than set now, how much memory the box may use, how many programs Linux ended as memory ran out since the box started, when it is stopped as [idle](setup.md#idle-boxes) or was, the state
-as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
-Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
+as Podman reported it where the row's word does not say it, and the last error. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Preview on Other Devices…* where the preview base is a name in your tailnet ([Setup](setup.md#built-in-boxes)), *Files* for a box that runs
 ([The files of a box](#the-files-of-a-box)), *Snapshots* ([The snapshots of a box](#the-snapshots-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
 row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…* and *Delete
@@ -378,10 +377,30 @@ An action answers at once; the row's line then shows the job under way, its butt
 until a list read that began after the job ended, so the state never jumps back. How often the tab reads the list:
 [Setup](setup.md#boxes). How a job ended shows as one sentence under its row until it is closed, the box's next job
 replaces it or ten minutes have passed: *in use* (a chat, a terminal or another program runs in the box), a refusal, or a failure; where
-the sentence does not name the cause, the opened row does (*Last error*). A failed update's sentence comes back when the tab is opened anew, until one succeeds. A call the daemon refuses (the box busy, too
+the sentence does not name the cause, the opened row does (*Last error*). A failed update's sentence comes back when the app is started anew, until one succeeds. A call the daemon refuses (the box busy, too
 many boxes changing at once) says so in one sentence under the row, and so does a preview that didn't open. A call made
 while the plugin stops is rejected before it reaches the box actions; the row then says that it did not work, with the
 error ("The plugin stopped") in the opened row.
+
+### A project's sheet
+
+A press on a project opens the same sheet from the *Boxes*, *Agent Vault* and *Claude accounts* tabs, under the project's
+name with its icon. It holds four rows, each of which opens in place; the one the tab is about stands open already. Every
+change is saved at once, and *Done* or the X closes the sheet also while something still works or is saved: how the box's
+job ended, and a change that was not saved, then stands at the project's row in *Boxes*.
+
+- **Box:** its state as in the list, how many of the project's agents are at work, and the button for what comes next. Opened:
+  the box's facts and *Preview*, *Files*, *Snapshots*, *Stop*, *Restart* and *Update…*. Closing its dialogs leads back to
+  the sheet.
+- **Claude account:** which account the project's new agents get and why, with its limits, the choice of another one, and
+  *Set Own Order…*. Left out while no account is set up.
+- **Services:** how many of the host's services the project gets (*2 of 5 chosen*). Opened: a switch for each service, on
+  where the next session gets it. One that shares a host with a service that is on can't be switched on and says so, one a
+  whole bundle leaves out has *Use Instead*, and one no longer granted can only be removed. Under them stand the whole bundles,
+  and *Use the defaults for new projects*. Switching off a service of a whole bundle keeps the rest of it one by one.
+- **More:** what is set up once: the folder, *Set Up Again…*, *Memory…*, *Keep Running*, *Move to Group…* and *Delete Box…*.
+
+Before a change that agents already at work would notice, or not, a quiet line says what happens to them.
 
 ### The boxes' settings
 

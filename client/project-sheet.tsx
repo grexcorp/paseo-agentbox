@@ -1,0 +1,366 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { View } from "react-native";
+import { useQuery } from "@tanstack/react-query";
+import type { PluginTheme } from "@getpaseo/plugin";
+import { useRpc, useSettings } from "@getpaseo/plugin/client";
+import { useToast } from "@getpaseo/plugin/client/ui";
+import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
+import { statusRpc } from "../shared/rpc";
+import { assignedServices, type Changed, type Settings } from "../shared/settings";
+import { useAssigned } from "./assigned-services";
+import { keep, nextId } from "./box-kept";
+import { useServers } from "./box-ports-read";
+import { useBoxWork, type BoxWork } from "./box-work";
+import { BOX_TEXTS } from "./boxes-texts";
+import { claudeProjectView, type BoxRow, type ClaudeProjectView, type RowButton, type TabProject } from "./boxes-view";
+import { useClaudeStatus } from "./claude-status";
+import { projectRows } from "./claude-view";
+import type { CardLines } from "./colors";
+import { listedServices } from "./connection-state";
+import { statusKey } from "./keys";
+import { List, RowMore, type ListRow, type RowAction, type RowLead } from "./list";
+import { OrderDialog } from "./order-dialog";
+import { ProjectAccount, ProjectOrder, useWayBack } from "./project-account";
+import { ProjectServicesEditor } from "./project-services";
+import {
+  accountSays,
+  boxNote,
+  boxSays,
+  boxShares,
+  moreSays,
+  noticesOf,
+  servicesSay,
+  type BoxShare,
+  type SheetPart,
+} from "./project-sheet-view";
+import { useServices } from "./services";
+import { useSettingsUpdater, useVaultSettings } from "./settings-store";
+import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
+import { AccountPiece, Dialog, DialogDone, Facts, Meter, Notice, ProjectMark, type Fact } from "./visuals";
+import { asWritten } from "./ui-texts";
+
+/*
+ * The one sheet of a project: its box, its Claude account and its services, a row each, opened from the Boxes, Agent
+ * Vault and Claude accounts tabs at the row that belongs there. It saves each change right away, so it only ends with
+ * *Done*, which always works: every write lives outside of what the sheet draws and goes on once it is closed.
+ */
+
+/** Which project's sheet a tab has open and which of its rows are, and the rows of the tab it goes back to. */
+export interface SheetState {
+  at: { id: string; open: ReadonlySet<SheetPart> } | null;
+  open(id: string, part: SheetPart): void;
+  toggle(part: SheetPart): void;
+  /** Closes it; the keyboard's focus goes back to the row it was opened from. */
+  close(): void;
+  /** What a row of the tab gives as its `press`, so the focus finds it again. */
+  pressOf(id: string): (row: View | null) => void;
+}
+
+export function useProjectSheet(): SheetState {
+  const [at, setAt] = useState<SheetState["at"]>(null);
+  const rows = useRef(new Map<string, View>());
+  return {
+    at,
+    open: (id, part) => setAt({ id, open: new Set([part]) }),
+    toggle: (part) =>
+      setAt((now) => {
+        if (now === null) return null;
+        const open = new Set(now.open);
+        if (!open.delete(part)) open.add(part);
+        return { ...now, open };
+      }),
+    close: () => {
+      const id = at?.id;
+      setAt(null);
+      // Once the dialog is gone, which holds the focus until then.
+      if (id !== undefined) setTimeout(() => rows.current.get(id)?.focus(), 0);
+    },
+    pressOf: (id) => (row) => {
+      if (row === null) rows.current.delete(id);
+      else rows.current.set(id, row);
+    },
+  };
+}
+
+interface SheetProps {
+  hostId: string;
+  sheet: SheetState;
+  work: BoxWork;
+  /** The card line of the tab that opened it (L7). */
+  lines: CardLines;
+  theme: PluginTheme;
+}
+
+/**
+ * The sheet for a tab that shows no boxes itself: what it needs of them is read from the first time it opens, and its
+ * dialogs are drawn here.
+ */
+export function ProjectSheetHere(props: Omit<SheetProps, "work">) {
+  const used = useRef(false);
+  used.current ||= props.sheet.at !== null;
+  return used.current ? <WithBoxes {...props} /> : null;
+}
+
+function WithBoxes(props: Omit<SheetProps, "work">) {
+  const work = useBoxWork(props);
+  return (
+    <>
+      <ProjectSheet work={work} {...props} />
+      {work.dialogs}
+    </>
+  );
+}
+
+/**
+ * Stays in its tab while the sheet is closed: it holds the updaters, so a write under way ends as it should
+ * (`useSettingsUpdater`), and says at the project's row in Boxes when it failed (`keep`).
+ */
+export function ProjectSheet({ hostId, sheet, work, lines, theme }: SheetProps) {
+  const vault = useVaultSettings();
+  const updateVault = useSettingsUpdater<Settings>(vault);
+  const claude = useSettings(claudeSettingsDefinition);
+  const updateClaude = useSettingsUpdater<ClaudeSettings>(claude);
+  const toast = useToast();
+  const [ordering, setOrdering] = useState<TabProject | null>(null);
+  const { at, close } = sheet;
+  const project = at === null ? undefined : work.projects.find(({ id }) => id === at.id);
+  const gone = at !== null && project === undefined;
+  // The project went away: there is nothing to show of it, and nothing went wrong.
+  useEffect(() => {
+    if (gone) close();
+  }, [gone]);
+
+  const wrote = (part: "services" | "account", projectId: string) => (said: string | null) =>
+    keep(hostId, (kept) => {
+      const key = `${part}:${projectId}`;
+      if (said === null && !kept.tab.unsaved.has(key)) return kept;
+      const unsaved = new Map(kept.tab.unsaved);
+      if (said === null) unsaved.delete(key);
+      else unsaved.set(key, { id: nextId(), said });
+      return { ...kept, tab: { ...kept.tab, unsaved } };
+    });
+  const saveAccount =
+    (projectId: string) =>
+    async (change: (values: ClaudeSettings) => Changed<ClaudeSettings>): Promise<boolean> => {
+      const said = await updateChanged(updateClaude, change, SETTINGS_TEXTS.notSaved);
+      if (said !== null) toast.error(said);
+      wrote("account", projectId)(said);
+      return said === null;
+    };
+
+  const accounts = claude.status === "ready" ? (claude.values ?? null) : null;
+  return (
+    <>
+      {at !== null && project !== undefined ? (
+        // One dialog at a time: while one of the box's is open the sheet waits behind it, its rows as they are.
+        <Sheet
+          key={project.id}
+          open={!work.asking && ordering === null}
+          project={project}
+          sheet={sheet}
+          parts={at.open}
+          work={work}
+          vault={vault.status === "ready" ? ((vault.values as Settings | undefined) ?? null) : null}
+          updateVault={updateVault}
+          wroteServices={wrote("services", project.id)}
+          accounts={accounts}
+          saveAccount={saveAccount(project.id)}
+          order={() => setOrdering(project)}
+          lines={lines}
+          theme={theme}
+        />
+      ) : null}
+      {ordering !== null && accounts !== null ? (
+        <OrderDialog
+          project={ordering}
+          values={accounts}
+          saveChanged={saveAccount(ordering.id)}
+          close={() => setOrdering(null)}
+          theme={theme}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** What a project's agents run with, read only while its sheet is open. */
+function Sheet({
+  open,
+  project,
+  sheet,
+  parts,
+  work,
+  vault,
+  updateVault,
+  wroteServices,
+  accounts,
+  saveAccount,
+  order,
+  lines,
+  theme,
+}: {
+  open: boolean;
+  project: TabProject;
+  sheet: SheetState;
+  parts: ReadonlySet<SheetPart>;
+  work: BoxWork;
+  vault: Settings | null;
+  updateVault(change: (values: Settings) => Settings): Promise<boolean>;
+  wroteServices(said: string | null): void;
+  accounts: ClaudeSettings | null;
+  saveAccount(change: (values: ClaudeSettings) => Changed<ClaudeSettings>): Promise<boolean>;
+  order(): void;
+  lines: CardLines;
+  theme: PluginTheme;
+}) {
+  const { id, title } = project;
+  const getStatus = useRpc(statusRpc);
+  const { data: status } = useQuery({
+    queryKey: [...statusKey(id), "agents"],
+    queryFn: () => getStatus({ projectId: id, countAgents: true }),
+    refetchInterval: 60_000,
+  });
+  const usage = useClaudeStatus().data ?? null;
+  const wayBack = useWayBack();
+  const now = usage?.now ?? Date.now();
+  const listed = listedServices(useServices());
+  const services = listed.state === "read" ? listed.value : [];
+  const entries = vault === null ? [] : assignedServices(vault, id);
+  const { view } = useAssigned(services, entries);
+
+  const row = work.view.projects.find(({ projectId }) => projectId === id)!;
+  const { box, more } = boxShares(row);
+  const working = status?.working ?? null;
+  const account = claudeProjectView(accounts, usage, id, now);
+  const home = accounts === null ? null : (projectRows(accounts, usage, [project], now).own[0] ?? null);
+
+  /** A press that leads to another screen leaves the sheet behind. */
+  const actionOf = (button: RowButton): RowAction => {
+    const action = work.actionOf(button);
+    const leaves = button.act?.kind === "files" || button.act?.kind === "snapshots";
+    return leaves ? { ...action, onPress: () => (sheet.close(), action.onPress()) } : action;
+  };
+  const share = ({ facts, buttons }: BoxShare, note: string | null = null) => (
+    <RowMore notes={note === null ? [] : [note]} actions={buttons.map(actionOf)} theme={theme}>
+      {facts.length > 0 ? <Facts facts={facts} theme={theme} /> : null}
+    </RowMore>
+  );
+  const part = (
+    key: SheetPart,
+    lead: RowLead,
+    rest: Pick<ListRow, "title" | "line" | "pill" | "action">,
+    opens: ReactNode,
+  ): ListRow => ({
+    key,
+    lead,
+    ...rest,
+    notes: work.notesOf(noticesOf(row.notices, key)),
+    more: opens,
+    opened: { open: parts.has(key), held: false, onToggle: () => sheet.toggle(key) },
+  });
+  // In the order of `SHEET_PARTS`; a part more is one more entry.
+  const rows: (ListRow | null)[] = [
+    part(
+      "box",
+      { icon: "Box" },
+      {
+        title: "Box",
+        line: boxSays(row.line, working),
+        action: row.button === null ? null : actionOf(row.button),
+      },
+      <BoxOpened row={{ ...row, ...box }}>{(served) => share(served, boxNote(box.buttons, working))}</BoxOpened>,
+    ),
+    account === null || accounts === null
+      ? null
+      : part(
+          "account",
+          account.kind === "account" ? { account: account.mark } : { icon: "Users" },
+          {
+            title: BOX_TEXTS.facts.claude,
+            line: accountSays(account),
+            pill: account.kind === "account" ? account.pill : null,
+            action: home === null ? null : wayBack(id, home),
+          },
+          <>
+            <RowMore notes={[ACCOUNT_NOTE]} actions={[]} theme={theme} />
+            <ProjectAccount id={id} label="Account" values={accounts} saveChanged={saveAccount} />
+            {account.kind === "account" ? (
+              <>
+                {/* Whose limits follow. */}
+                <Facts facts={newAgents(account, theme)} theme={theme} />
+                {account.meters.map((m) => (
+                  <Meter key={m.label} label={m.label} percent={m.percent} line={m.line} tone={m.tone} theme={theme} />
+                ))}
+              </>
+            ) : null}
+            {account.kind === "account" && account.notice !== null ? (
+              <Notice text={account.notice.text} tone={account.notice.tone} theme={theme} />
+            ) : null}
+            <ProjectOrder id={id} values={accounts} saveChanged={saveAccount} order={order} theme={theme} />
+          </>,
+        ),
+    part(
+      "services",
+      { icon: "KeyRound" },
+      {
+        title: "Services",
+        line:
+          vault === null
+            ? { text: SETTINGS_UNREAD }
+            : listed.state === "reading"
+              ? { text: BOX_TEXTS.checking }
+              : servicesSay(
+                  listed.state === "read" ? view : null,
+                  entries,
+                  vault.assignments[id] === undefined,
+                  status,
+                ),
+      },
+      vault === null || listed.state === "reading" ? (
+        <RowMore notes={[vault === null ? SETTINGS_UNREAD : BOX_TEXTS.checking]} actions={[]} theme={theme} />
+      ) : (
+        <ProjectServicesEditor
+          projectId={id}
+          values={vault}
+          update={updateVault}
+          services={services}
+          catalogError={listed.state === "failed" ? LIST_UNREAD : null}
+          onWritten={wroteServices}
+          lines={null}
+          theme={theme}
+        />
+      ),
+    ),
+    part("more", { icon: "Ellipsis" }, { title: "More", line: { text: moreSays(more) } }, share(more)),
+  ];
+  return (
+    <Dialog
+      title={asWritten(title)}
+      icon={<ProjectMark id={id} refs={work.refs} head theme={theme} />}
+      open={open}
+      close={sheet.close}
+    >
+      <List rows={rows.filter((one) => one !== null)} lines={lines} theme={theme} />
+      <DialogDone says="Changes save right away" close={sheet.close} theme={theme} />
+    </Dialog>
+  );
+}
+
+/** The account a project's new agents get, its mark before its name (L4), and why it is this one. */
+function newAgents(account: Extract<ClaudeProjectView, { kind: "account" }>, theme: PluginTheme): Fact[] {
+  const { mark, title, how } = account;
+  return [{ label: "New agents get", value: <AccountPiece mark={mark} name={title} how={how} theme={theme} /> }];
+}
+
+/** What a change of the account does to agents that run, said before it. */
+const ACCOUNT_NOTE = "Running agents keep their account until they are opened again";
+
+/** No list of services was ever read: the Agent Vault tab's status says why. */
+const LIST_UNREAD = "Infisical gave no list yet; the Agent Vault tab says why";
+
+const SETTINGS_UNREAD = "The settings can't be read";
+
+/** The box's facts with what listens at its previews, asked for only while its row is open. */
+function BoxOpened({ row, children }: { row: BoxRow; children(row: BoxRow): ReactNode }) {
+  return children(useServers(row));
+}

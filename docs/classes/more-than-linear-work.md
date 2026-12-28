@@ -78,7 +78,7 @@ that follows the defaults costs one run together, the headline's bundle count is
 what it shows per drawing from one per catalog (`pickerView` in `client/bundle-picker-view.ts`), its previews from one
 run of the list (`Expansion` in `shared/assignment.ts`) that runs again only the members a change reaches, and at most
 `MAX_PREFER_ROWS` (10) "Use … instead" rows per drawing, each hint one run of its changed list. A chain of clashes can
-make a folded card's preview and each hint a whole run, so the picker is linear in the catalog times a factor that
+make a bundle's preview and each hint a whole run, so the picker is linear in the catalog times a factor that
 `MAX_ENTRIES` and `MAX_PREFER_ROWS` bound, never one per member or bundle; the rows, the count and the picker stand in
 a cost test from `MAX_CATALOG` to thirty times past it, one case to a hundred times (A11).
 Scheduled runs and its tile look a schedule Paseo lists up in the document's schedules through a map made once per view

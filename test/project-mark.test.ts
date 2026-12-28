@@ -110,10 +110,12 @@ test("L9: the icon check finds ProjectIcon however it is reached: another file, 
 });
 
 test("L9: ProjectMark is the project icon at its size, hidden from screen readers, in a slot of the same size with or without a reference", () => {
-  assert.deepEqual(PROJECT_MARK, { size: 16, gap: 8 });
+  assert.deepEqual(PROJECT_MARK, { size: 16, head: 28, gap: 8 });
   const mark = functionIn(VISUALS, "ProjectMark");
   // Its size: PROJECT_MARK.size at the type scale of Paseo's Interface size, so it grows with the name beside it.
-  assert.deepEqual(initializers(mark, "size").map(printed), ["typeScale(theme.fontSize).px(PROJECT_MARK.size)"]);
+  assert.deepEqual(initializers(mark, "size").map(printed), [
+    "typeScale(theme.fontSize).px(head ? PROJECT_MARK.head : PROJECT_MARK.size)",
+  ]);
   // One element whatever it is given: no early return, so the slot is always there.
   const returned = returnedJsx(mark);
   assert.equal(returned.length, 1);
@@ -227,44 +229,43 @@ test("L9: ProjectMark stands before a project's name in every list: Connections'
     "{ project: id, refs }",
   ]);
   assert.deepEqual(given("client/project-services.tsx", "ProjectsSection", "title"), ["DEFAULTS", "title"]);
-  // So does the Claude accounts tab with each project that has an account of its own. The others stand in what their one
-  // row opens, each before the choice of its account, which has the project's name as its label, beside it in one row.
+  // So does the Claude accounts tab with each project, those with an account of their own and the others in what their
+  // one row opens, by one maker of rows: its mark, its name, and the sheet with the choice of its account.
   const tab = functionIn("client/claude-screen.tsx", "Projects");
   assert.deepEqual(leadsOf("client/claude-screen.tsx", "Projects"), [
-    "{ project: project.id, refs }",
+    "{ project: id, refs }",
     // The agents without a project, moved to another account at a limit.
     '{ icon: "Folder" }',
     '{ icon: "Folders" }',
   ]);
-  const others = jsxIn(tab, "ProjectMark");
+  assert.deepEqual(given("client/claude-screen.tsx", "Projects", "title")[0], "title");
+  assert.ok(printed(initializers(tab, "rows")[0]!).includes("...rowOf(project)"));
   assert.deepEqual(
-    others.map((m) => [...m.attributes]),
-    [
-      [
-        ["id", "id"],
-        ["refs", "refs"],
-        ["theme", "theme"],
-      ],
-    ],
+    jsxIn(tab, "MoreRows").map((rows) => rows.attributes.get("rows")),
+    ["rest.projects.map(rowOf)"],
   );
-  const choices = jsxIn(tab, "ProjectAccount").filter((c) => c.attributes.get("label") === "title");
+  // The sheet stands under the project's name with its mark, larger, and the choice of the account is labelled.
+  const heads = jsxIn(functionIn("client/project-sheet.tsx", "Sheet"), "Dialog");
   assert.deepEqual(
-    choices.map((c) => c.attributes.get("id")),
-    ["id"],
+    heads.map((d) => [d.attributes.get("title"), d.attributes.get("icon")]),
+    [["asWritten(title)", "<ProjectMark id={id} refs={work.refs} head theme={theme}/>"]],
   );
-  assert.ok(others[0]!.node.getStart() < choices[0]!.node.getStart());
-  const line = jsx(enclosing(others[0]!.node));
-  assert.equal(enclosing(enclosing(choices[0]!.node)), line.node);
-  assert.equal(objectOf(line.values.get("style")).get("flexDirection"), '"row"');
+  const choices = jsxIn(functionIn("client/project-sheet.tsx", "Sheet"), "ProjectAccount");
+  assert.deepEqual(
+    choices.map((c) => [c.attributes.get("id"), c.attributes.get("label")]),
+    [["id", '"Account"']],
+  );
   assert.equal(
-    printed(jsxIn(functionIn("client/claude-screen.tsx", "ProjectAccount"), "SettingsSelect")[0]!.values.get("label")!),
+    printed(
+      jsxIn(functionIn("client/project-account.tsx", "ProjectAccount"), "SettingsSelect")[0]!.values.get("label")!,
+    ),
     "label",
   );
   // And nowhere else: these lists are every use.
   const uses = sourcesIn(["client"]).flatMap(([file, code]) =>
     jsxIn(parseSource(file, code), "ProjectMark").map(() => file),
   );
-  assert.deepEqual(uses.sort(), ["client/claude-screen.tsx", PICKS, "client/list.tsx", VISUALS]);
+  assert.deepEqual(uses.sort(), [PICKS, "client/list.tsx", "client/project-sheet.tsx", VISUALS]);
 });
 
 /** Where a project is named through `ProjectName`, with the project each hands it: what a schedule's row opens in Scheduled runs. */

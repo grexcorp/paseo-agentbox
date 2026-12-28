@@ -88,8 +88,8 @@ have moved since.
      is wrong, the reason stands in red under it. Correct it and click *Try Again*; the other values stay.
    - Once every step works, the client ID and secret go into files only the daemon user can read, then the settings are
      saved, and the form makes room for *Status*, *Projects* and *Settings*.
-   - Under *Projects*, click a project and switch on its access bundles, or open a bundle with *Choose* to pick single
-     services. The *Agent Vault* panel of a workspace has the same switches. The next agent or terminal you start in
+   - Under *Projects*, click a project and switch on its services, or under them a whole bundle. The *Agent Vault* panel of
+     a workspace has the same switches. The next agent or terminal you start in
      that project can use them. A box that was there before you connected needs *Set Up Again* once, so that it gets the
      proxy's certificate.
 

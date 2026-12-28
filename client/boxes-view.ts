@@ -136,6 +136,11 @@ export interface TabState {
   refusals: ReadonlyMap<string, CallRefusal>;
   /** The preview that did not open last, per box name until the next press there; its number tells it from the next. */
   unopened: ReadonlyMap<string, number>;
+  /**
+   * The last change of a project made in its sheet that was not saved, by `PART:PROJECT` until one of that part is, with
+   * the sentence it was refused with; its number tells it from the next.
+   */
+  unsaved: ReadonlyMap<string, { id: number; said: string }>;
   /** Keys of the notices closed with ✕. */
   dismissed: ReadonlySet<string>;
 }
@@ -145,6 +150,7 @@ export const NO_TAB_STATE: TabState = {
   asked: new Map(),
   refusals: new Map(),
   unopened: new Map(),
+  unsaved: new Map(),
   dismissed: new Set(),
 };
 
@@ -180,6 +186,8 @@ export interface RowNotice {
   key: string;
   tone: "warning" | "danger";
   text: string;
+  /** What of the project it is about, where that is not its box. */
+  of?: "services" | "account";
 }
 
 /** What a press on a button of a row does: sends a request, opens a preview, opens a dialog, or reads the groups again. */
@@ -450,6 +458,18 @@ function activityOf(
   if (attachmentsOld.has(name))
     notices.push({ key: `attachments:${name}`, tone: "warning", text: BOX_TEXTS.attachmentsOld(called(name)) });
   return { busy: null, notices: notices.filter((n) => !tab.dismissed.has(n.key)), error, force };
+}
+
+/** Of what of a project a change that was not saved is told at its row, also after its sheet was closed. */
+const UNSAVED_PARTS = ["services", "account"] as const;
+
+function unsavedOf(projectId: string, { unsaved, dismissed }: TabState): RowNotice[] {
+  return UNSAVED_PARTS.flatMap((of): RowNotice[] => {
+    const held = unsaved.get(`${of}:${projectId}`);
+    const key = `unsaved:${of}:${projectId}:${held?.id}`;
+    if (held === undefined || dismissed.has(key)) return [];
+    return [{ key, tone: "danger", text: BOX_TEXTS.unsaved[of](held.said), of }];
+  });
 }
 
 /** What every row has before its box is known: its key, its place in the groups and its name. */
@@ -1007,6 +1027,11 @@ export function boxesView(
     ...all,
     pollMs: pollMs(answer, tab),
   });
+  /** A project's row with what of the project itself was not saved. */
+  const told = (row: BoxRow, projectId: string): BoxRow => {
+    const unsaved = unsavedOf(projectId, tab);
+    return unsaved.length === 0 ? row : { ...row, notices: [...unsaved, ...row.notices] };
+  };
   const asked = new Set([...tab.asked].flatMap(([name, ask]) => (ask === "update" ? [name] : [])));
   const states = boxStates(projects, answer, tab.pending, asked);
   if (answer.state !== "read" || states.state !== "read") {
@@ -1015,7 +1040,7 @@ export function boxesView(
     // An answer without the box list still says how far the updates are.
     const still = updatesRead(answer);
     return finish(
-      projects.map((project) => plainRow(projectBase(project), line)),
+      projects.map((project) => told(plainRow(projectBase(project), line), project.id)),
       [],
       [],
       { run: still === null ? null : runRow(still.updates, still.checkedAt, tab), updateAll: null },
@@ -1040,10 +1065,11 @@ export function boxesView(
         };
   const homes = new Map(list.homesWithoutRecord.map((home) => [home.name, home]));
   const rows = read.projects.map(({ name, box, hint }, index): BoxRow => {
-    const base = projectBase(projects[index]!);
-    if (name === null) return plainRow(base, { text: hint });
+    const project = projects[index]!;
+    const base = projectBase(project);
+    if (name === null) return told(plainRow(base, { text: hint }), project.id);
     const activity = activityOf(name, read, tab, attachmentsOld, box);
-    return boxRow(
+    const row = boxRow(
       base,
       hint,
       name,
@@ -1056,6 +1082,7 @@ export function boxesView(
       forAll,
       updateOf(box),
     );
+    return told(row, project.id);
   });
   const others = read.others.map((box) =>
     boxRow(

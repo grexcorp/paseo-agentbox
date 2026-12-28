@@ -131,10 +131,10 @@ export const DIALOG_NAMES = 220;
 
 /**
  * A project's mark before its name (`ProjectMark` in `client/visuals.tsx`): Paseo's project icon at `size` (at scale 1,
- * drawn at `px` of it), and the gap between it and the name. One constant, so the icon and every layout that makes
+ * drawn at `px` of it), at `head` in the head of the project's sheet, and the gap between it and the name. One constant, so the icon and every layout that makes
  * room for it agree.
  */
-export const PROJECT_MARK = { size: 16, gap: 8 } as const;
+export const PROJECT_MARK = { size: 16, head: 28, gap: 8 } as const;
 
 /**
  * An account's mark before its name (`AccountMark` and `AccountPiece` in `client/visuals.tsx`): its round mark at

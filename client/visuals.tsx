@@ -69,6 +69,11 @@ const PhoneContext = createContext(false);
  */
 const CardLinesContext = createContext<CardLines>("paseo");
 
+/** The line of the card a piece stands in, for rows drawn inside it (`MoreRows` in client/list.tsx). */
+export function useCardLines(): CardLines {
+  return useContext(CardLinesContext);
+}
+
 /**
  * A tab's page: measures its width and tells the pieces drawn in it whether it is a phone's (narrower than
  * `PHONE_MAX`), so every row and More line with a pill follows one phone rule. Until measured, Paseo's compact
@@ -956,6 +961,21 @@ export function DialogFacts({
 }
 
 /**
+ * The end of a dialog that saves each change right away: `says` that, quietly, and *Done*, which only closes it, so it
+ * always works.
+ */
+export function DialogDone({ says, close, theme }: { says: string; close(): void; theme: PluginTheme }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: SPACE.m, marginTop: SPACE.s }}>
+      <View style={{ flex: 1 }}>
+        <DialogText text={says} tone="quiet" theme={theme} />
+      </View>
+      <Button kind="main" label={DIALOG_TEXTS.done} onPress={close} theme={theme} />
+    </View>
+  );
+}
+
+/**
  * The end of every dialog that does something (F24): *Cancel*, always there to press, then the verb, in the accent or,
  * where something goes for good, red, which says so while the dialog stays open for what it does (`work`). `aside` is a
  * way to another dialog, at the left.
@@ -1116,37 +1136,6 @@ export function Meter({
   );
 }
 
-export type Segment = "on" | "off" | "left-out";
-
-/**
- * The bar along a bundle card's top edge, filled from the left like a meter: 2 of 9 services fill
- * 2/9 of it, a whole bundle fills all of it. A service the session leaves out follows in the warning
- * color. With nothing assigned the bar stays empty.
- */
-export function CoverageBand({
-  segments,
-  whole,
-  theme,
-}: {
-  segments: readonly Segment[];
-  whole: boolean;
-  theme: PluginTheme;
-}) {
-  const hidden = { accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" as const };
-  // The same height in every state, so switching a bundle does not move the card's rows.
-  const height = 3;
-  const on = segments.filter((s) => s === "on").length;
-  const out = segments.filter((s) => s === "left-out").length;
-  if (whole && out === 0) return <View {...hidden} style={{ height, backgroundColor: theme.colors.accent }} />;
-  return (
-    <View {...hidden} style={{ height, flexDirection: "row" }}>
-      <View style={{ flex: on, backgroundColor: theme.colors.accent }} />
-      <View style={{ flex: out, backgroundColor: theme.colors.statusWarning }} />
-      <View style={{ flex: Math.max(segments.length - on - out, 0) }} />
-    </View>
-  );
-}
-
 /**
  * One choice of several, as a radio: a ring with a dot in it when chosen, the label, and what may follow it. All of its
  * line left of that is pressed, as high as the text field that may stand there (`fieldOf`).
@@ -1289,14 +1278,17 @@ export function AccountMark({ mark, theme }: { mark: Mark; theme: PluginTheme })
 export function ProjectMark({
   id,
   refs,
+  head = false,
   theme,
 }: {
   id: string | null;
   refs: ReadonlyMap<string, ProjectRef>;
+  /** In the head of the project's sheet, where it stands beside the title. */
+  head?: boolean;
   theme: PluginTheme;
 }) {
   const project = id === null ? undefined : refs.get(id);
-  const size = typeScale(theme.fontSize).px(PROJECT_MARK.size);
+  const size = typeScale(theme.fontSize).px(head ? PROJECT_MARK.head : PROJECT_MARK.size);
   return (
     <View
       accessibilityElementsHidden

@@ -49,6 +49,7 @@ export function ServicesDialog({
           update={update}
           services={listed.state === "read" ? listed.value : []}
           catalogError={listed.state === "read" ? null : T.notRead}
+          lines="strong"
           theme={theme}
         />
       ) : (

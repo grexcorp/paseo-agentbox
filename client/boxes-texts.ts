@@ -21,7 +21,7 @@ import {
 } from "../shared/box-updates";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { count, listOf } from "./count";
-import { headCount, quoted, RAN_OUT, SUMMARY_TEXTS, titleCase } from "./ui-texts";
+import { asSentence, headCount, quoted, RAN_OUT, SUMMARY_TEXTS, titleCase } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -549,6 +549,11 @@ export const BOX_TEXTS = {
   removeAllConfirm: "Delete Box and Chats",
 
   checking: SUMMARY_TEXTS.checking,
+  /** A change made in a project's sheet that was not saved; `said` is why. */
+  unsaved: {
+    services: (said: string) => `Its services weren't changed. ${asSentence(said)}`,
+    account: (said: string) => `Its Claude account wasn't changed. ${asSentence(said)}`,
+  },
   noServices: "No services",
   servicesFailed: (message: string) => `Can't ask the plugin for the services: ${message}`,
   services: (assigned: string, gets: string) => `${assigned}. A new session gets ${gets}.`,

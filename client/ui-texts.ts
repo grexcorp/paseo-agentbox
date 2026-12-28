@@ -80,7 +80,11 @@ export const SAVE_TEXTS = {
 /** The words every dialog says alike. */
 export const DIALOG_TEXTS = {
   cancel: "Cancel",
+  done: "Done",
 } as const;
+
+/** A sentence given without its full stop, as one that others stand beside; one that ends keeps its end. */
+export const asSentence = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
 /** What the rows of a list (`List` in client/list.tsx) say beside their own words, the same in every tab. */
 export const LIST_TEXTS = {

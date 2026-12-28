@@ -14,7 +14,8 @@ The rule's one option, `allowForKnownSafeCalls`, names `test` of `node:test` (it
 fail, and never rejects); no other option and no comment that turns the rule off takes a finding out.
 The instances fixed when the rule came: a settings unsubscribe left unhandled in the stop of `server/plugin.ts`, of
 `server/claude-accounts.ts` and of `server/switchboard/stage2.ts` (now logged), the client's removals in
-`index.client.tsx` (now handed to Paseo), and a bundle switch's write in `client/bundle-picker.tsx`.
+`index.client.tsx` (now handed to Paseo), and a bundle switch's write in the bundle picker, which the flat list of
+services (`client/assigned-services.tsx`) replaced.
 
 **Covered by:**
 

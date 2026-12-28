@@ -585,7 +585,6 @@ test("L6: every disclosure toggle says Less while open, checked in each screen: 
     Object.entries(words).map(([file, list]) => [file, list.map((w) => w.replace(/^\d+: /, ""))]),
   );
   assert.deepEqual(lessOnly, {
-    "client/bundle-picker.tsx": ["Less"],
     "client/connections-sheet.tsx": ["Less", "Less"],
   });
   // Closed, a toggle says More, or names what it opens; never a bare Show.

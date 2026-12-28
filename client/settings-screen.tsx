@@ -63,6 +63,7 @@ import {
 import { CATALOG_KEY } from "./keys";
 import { InfoSection, List, ReadingSection, RowMore, Section, type ListRow } from "./list";
 import { ProjectsSection } from "./project-services";
+import { ProjectSheetHere, useProjectSheet } from "./project-sheet";
 import { PROXY_CA_KEY, useProxyCaRows } from "./proxy-ca";
 import { readAgainHead, readCatalogAnew, useReadAgain } from "./read-again";
 import { useCatalog } from "./service-list";
@@ -360,6 +361,7 @@ function NotConnected(tab: Tab) {
 /** The tab once connected: how the connection is, each project's services, then the settings, folded away. */
 function Connected(tab: Tab) {
   const { values, current, edits, changed, discard, saving, lock, update, write, hostId, theme } = tab;
+  const sheet = useProjectSheet();
   const toast = useToast();
   const queryClient = useQueryClient();
   const catalog = useCatalog(values);
@@ -534,8 +536,10 @@ function Connected(tab: Tab) {
           known={cat?.fetchedAt != null}
           catalogError={cat ? (cat.error ?? (cat.fetchedAt ? null : LIST_NOT_READ)) : LIST_NOT_READ}
           lines="paseo"
+          sheet={sheet}
           theme={theme}
         />
+        <ProjectSheetHere hostId={hostId} sheet={sheet} lines="paseo" theme={theme} />
         {stale.length > 0 ? (
           <SettingsCard>
             <RemoveRow

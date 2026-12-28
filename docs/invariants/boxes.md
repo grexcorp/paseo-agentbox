@@ -288,7 +288,7 @@ The tab makes a box only for a project, from the project's own row; a box of ano
 
 The screen sends an action only through one function whose parameter is the view model's request type, which only
 `client/boxes-view.ts` makes, in one function that checks each request with `boxActionPlan` (no other cast to it
-anywhere); the action RPC is used only in `client/boxes-screen.tsx`, once.
+anywhere); the action RPC is used only in `client/box-work.tsx`, once.
 The screen hands on only the request a view-model object holds (a button's, a dialog's), and it has no select that could
 send one: the tab's only selects, the boxes' settings, stand in a component of their own (`client/box-settings.tsx`) that
 writes its settings document and knows no request.
@@ -379,7 +379,7 @@ do not change ([Security](../security.md#box-delete)).
   type"
 - "B25: for any typed text, Delete gives a request with data exactly when the text is the box name"
 
-The tab's screen (`client/boxes-screen.tsx`) has no automated test: that it draws these views, that *Preview*
+The tab's screen (`client/boxes-screen.tsx`) and its actions (`client/box-work.tsx`) have no automated test: that it draws these views, that *Preview*
 hands the preview to `openPreview` (the last test of B9) and that it sends only the view model's requests (B18)
 are checked only by reading its source. That a dialog's button sends the request of the dialog shown (a change
 dialog is kept as the view model made it when the value was chosen), that a select shows the value it is given,
@@ -2204,3 +2204,36 @@ With several hosts in the app the *Resources* screen shows every one of them, or
 - "B50: with one host in the app there is nothing to choose; with more all are shown, this one first, then the connected
   ones, each by name", "B50: a host without a picture says why: not connected, no plugin that can be asked, another
   version, or numbers that can't be read" (`test/resources.view.test.ts`)
+
+### B51
+
+A project has one sheet, the same from the Boxes, Agent Vault and Claude accounts tabs: a list of four rows (*Box*,
+*Claude account*, *Services*, *More*), each of which opens in place.
+
+- **Nothing lost.** Every fact and every action the view model gives a project's box in a state stands in the sheet in
+  that state, once, as the same object: what is needed day by day in the row *Box*, what is set up once in the row
+  *More* (`boxShares` in `client/project-sheet-view.ts`). An action the sheet does not know stays in *Box*.
+- **One way to act.** The box's jobs, their dialogs and what was said of them come from one hook (`useBoxWork` in
+  `client/box-work.tsx`), and what it keeps is one store per host (`client/box-kept.ts`), so a job begun in one tab is
+  under way in the others too. The services are written by `ProjectServicesEditor` and the account by `ProjectAccount`
+  and `ProjectOrder`, as everywhere else.
+- **Done and X always work.** No write holds them back: the settings are written by the part of the sheet that stays
+  while it is closed. A change of the services or the account that was not saved then says so at the project's row in
+  *Boxes*, until it is closed or a change of the same part was saved.
+- **One dialog at a time.** While a dialog of the box or the account's order is open the sheet waits, its rows as they
+  were. A project that goes away closes its sheet without an error.
+- **Agents that run.** The row *Box* says how many of the project's agents are at work, only where the number is known
+  (S15).
+
+**Test:**
+
+- "B51: every fact and every action a project's opened row had in a state stands in its sheet in the same state, once, in
+  the row Box or the row More", "B51: what is needed day by day stands in the row Box, what is set up once in the row
+  More", "the sheet's row Box says how many of the project's agents run, and what Stop does to them, only where the
+  number is known and there are any", "a change of a project that was not saved says so at its row in Boxes, whatever is
+  known of its box, until closed or saved" (`test/boxes.view.test.ts`)
+- "the sheet opens at the row it was asked for, its rows open and close each by itself, and closed the focus goes back to
+  the row it came from", "Done and X close the sheet also while something is written; the write goes on, and what became
+  of it stands at the project's row in Boxes", "a project that goes away closes its sheet without a word", "one dialog at
+  a time: while a dialog of the box or the order is open the sheet waits, its rows as they were"
+  (`test/project-sheet.test.ts`)

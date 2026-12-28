@@ -262,7 +262,7 @@ function ProjectPanel({
       </Section>
 
       {values === null ? (
-        <Section title="Assignment" theme={theme}>
+        <Section title="Services" theme={theme}>
           <List
             rows={[
               {
@@ -282,7 +282,7 @@ function ProjectPanel({
           />
         </Section>
       ) : listed === undefined && !catalog.isError ? (
-        <ReadingSection title="Assignment" rows={2} lines="paseo" theme={theme} />
+        <ReadingSection title="Services" rows={2} lines="paseo" theme={theme} />
       ) : (
         <ProjectServicesEditor
           projectId={projectId}
@@ -300,6 +300,7 @@ function ProjectPanel({
           theme={theme}
           disabled={off}
           onBusyChange={setSaving}
+          lines="paseo"
         />
       )}
 

@@ -2,22 +2,24 @@ import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon, SettingsCard, SettingsRow, SettingsSection, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
-import { CatalogIndex, changeProjectList, describeAssignment, entryLabel, type Catalog } from "../shared/assignment";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { CatalogIndex, changeProjectList, describeSwitchOnClash, type SwitchOnClash } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
 import { assignedServices, ownListWorded, setDefaultServices, type Changed, type Settings } from "../shared/settings";
 import { statusKey } from "./keys";
 import { updateChanged } from "./settings-update";
-import { BundlePicker } from "./bundle-picker";
+import { Framed, serviceRows, useAssigned } from "./assigned-services";
+import { changeServices, chosenLine, type ServiceChange } from "./assigned-services-view";
 import { followDefaults, names, ownListLoss, serviceLines, type OwnListLoss } from "./bundle-picker-view";
 import { mutedTextColor, type CardLines } from "./colors";
 import { useDialogWrite } from "./dialog-write";
-import { List, type ListRow } from "./list";
+import { count } from "./count";
+import { InfoSection, List, type ListRow } from "./list";
 import { SPACE } from "./shapes";
 import { useTabProjects } from "./tab-projects";
 import { Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
 import { grow } from "./words";
-import { asWritten, titleCase } from "./ui-texts";
+import { titleCase } from "./ui-texts";
 
 /** The defaults' row and their dialog's title (in Title Case there). */
 const DEFAULTS = "Defaults for new projects";
@@ -25,8 +27,8 @@ const DEFAULTS = "Defaults for new projects";
 type Update = (change: (values: Settings) => Settings) => Promise<boolean>;
 
 const BUNDLES_INFO =
-  "Switch on a bundle to give the whole bundle, including services added to it in Infisical later. " +
-  "Under Single services you can pick parts of a bundle instead. The bar on each card's top edge fills with the share of the bundle that is assigned.";
+  "A switch gives one service. A whole bundle also gives the services added to it in Infisical later; switching one of " +
+  "its services off picks the rest of it one by one.";
 
 const REVOKE_INFO =
   "Changes apply right away. Agents and terminals that run keep their access when you add a service; they get it once " +
@@ -38,41 +40,33 @@ const DEFAULTS_INFO =
   "access when you add a service; they get it once reopened, new starts at once. Taking out a service they have revokes " +
   "their session: they lose access within about a minute. Agents get another session once idle, terminals once reopened.";
 
-/**
- * The one-line summary; without a readable catalog it lists the entries as they are stored. A list of summaries passes
- * the catalog's index, made once for the list.
- */
-export function summaryText(entries: readonly string[], catalog: Catalog, catalogError: string | null): string {
-  if (catalogError) return entries.length > 0 ? entries.map(entryLabel).join(", ") : "No services";
-  return describeAssignment(entries, catalog);
-}
+/** What a change does to agents that run, over the switches. */
+export const RUNNING_NOTE = "Taking a service out ends the access of running agents, adding one doesn't";
 
-function Bundles({
-  services,
-  entries,
-  catalogError,
-  onChange,
-  disabled,
-  theme,
-}: {
-  services: readonly CatalogService[];
-  entries: readonly string[];
-  catalogError: string | null;
-  onChange(change: (entries: readonly string[]) => string[]): Promise<unknown> | void;
-  disabled: boolean;
-  theme: PluginTheme;
-}) {
-  return (
-    <SettingsSection title="Access bundles" info={BUNDLES_INFO}>
-      {catalogError ? (
-        <SettingsCard>
-          <SettingsRow label="Can't read the services" error={catalogError} />
-        </SettingsCard>
-      ) : (
-        <BundlePicker services={services} entries={entries} onChange={onChange} disabled={disabled} theme={theme} />
-      )}
-    </SettingsSection>
-  );
+/** The list of services could not be read: the switches can't be drawn, what is saved stays. */
+const unread = (error: string): ListRow => ({
+  key: "unread",
+  lead: { tone: "warning" },
+  title: "Can't read the services",
+  line: { look: error },
+});
+
+/** Makes a press of the flat list (`change`) with `write`, and says why a service was not switched on. */
+async function press(
+  change: ServiceChange,
+  index: CatalogIndex,
+  write: (next: (entries: readonly string[]) => string[]) => Promise<unknown>,
+  toast: { error(text: string): void },
+): Promise<void> {
+  // The switch was offered for the list on screen; the saved list may by now use a service this one clashes with. Then
+  // the list stays as it is and the toast says why.
+  let clash: SwitchOnClash | null = null;
+  await write((latest) => {
+    const made = changeServices(latest, change, index);
+    clash = made.clash;
+    return made.entries;
+  });
+  if (clash !== null) toast.error(describeSwitchOnClash(clash));
 }
 
 /** The most services the question names of those the defaults bring; the rest is counted. */
@@ -119,12 +113,11 @@ function DefaultsQuestion({
 }
 
 /**
- * The switches for one project: follow the host defaults, or an own list of bundles and services.
+ * The services of one project: follow the host defaults, or a list of its own with a switch per service and per bundle.
  * Every change is worked out from the latest saved values, so quick clicks do not undo each other.
  */
 export function ProjectServicesEditor({
   projectId,
-  path,
   values,
   update,
   services,
@@ -132,10 +125,10 @@ export function ProjectServicesEditor({
   disabled,
   catalogError,
   onBusyChange,
+  onWritten,
+  lines,
 }: {
   projectId: string;
-  /** The project's folder, shown under the summary. */
-  path?: string;
   values: Settings;
   update: Update;
   services: readonly CatalogService[];
@@ -145,6 +138,10 @@ export function ProjectServicesEditor({
   catalogError?: string | null;
   /** Lets the surrounding screen hold back other actions while a change is saved. */
   onBusyChange?(busy: boolean): void;
+  /** After each write: null once it is saved, else the sentence that says why not. Also once this is gone. */
+  onWritten?(said: string | null): void;
+  /** The card line of the tab (L7), or null in what a row of the project's sheet opens. */
+  lines: CardLines | null;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -165,15 +162,15 @@ export function ProjectServicesEditor({
       const said = await updateChanged(update, write, "Could not save the assignment");
       setBusy(false);
       if (said !== null) toast.error(said);
+      onWritten?.(said);
       // The server applies the change a moment later; then the status shows the revocation.
       setTimeout(() => void queryClient.invalidateQueries({ queryKey: statusKey(projectId) }), 800);
       return said === null;
     },
-    [update, projectId, toast, setBusy, queryClient],
+    [update, projectId, toast, setBusy, queryClient, onWritten],
   );
 
   const off = busy || !!disabled;
-  const summary = summaryText(entries, services, catalogError ?? null);
   // The last list Infisical gave, also while it can't be read. Without one the question names the entries as stored.
   const catalog = services.length === 0 ? null : services;
   const loss = ownListLoss(values, projectId, catalog);
@@ -184,45 +181,44 @@ export function ProjectServicesEditor({
     if (!defaults) void change((v) => ownListWorded(changeProjectList(v, projectId, (own) => own)));
     else if (loss === null) void follow(null);
   };
-  return (
-    <>
-      <SettingsSection title="Assignment" info={REVOKE_INFO}>
-        <SettingsCard>
-          <SettingsRow
-            label="Assigned"
-            hint={[summary, path, "Taking a service out ends the access of running agents, adding one doesn't"]
-              .filter(Boolean)
-              .join("\n")}
-          />
-          <SettingsSwitch
-            label="Use the defaults for new projects"
-            hint={
-              ownEntry === undefined
-                ? "Switch off to give this project its own bundles"
-                : "This project has its own list; switch on to follow the defaults again"
-            }
-            value={ownEntry === undefined}
-            disabled={off || (asking && loss !== null)}
-            onValueChange={onSwitch}
-          />
-          {asking && loss !== null ? (
-            <DefaultsQuestion loss={loss} write={() => follow(loss)} close={() => setAsking(false)} theme={theme} />
-          ) : null}
-        </SettingsCard>
-      </SettingsSection>
-      <Bundles
-        services={services}
-        entries={entries}
-        catalogError={catalogError ?? null}
-        onChange={(next) => change((v) => ownListWorded(changeProjectList(v, projectId, next)))}
-        disabled={off}
-        theme={theme}
-      />
-    </>
+  const { index, view } = useAssigned(services, entries);
+  const defaults: ListRow = {
+    key: "defaults",
+    title: "Use the defaults for new projects",
+    line: {
+      text: ownEntry === undefined ? "Off gives this project a list of its own" : "This project has its own list",
+    },
+    toggle: {
+      on: ownEntry === undefined,
+      label: "Use the defaults for new projects",
+      disabled: off || (asking && loss !== null),
+      onChange: onSwitch,
+    },
+    below:
+      asking && loss !== null ? (
+        <DefaultsQuestion loss={loss} write={() => follow(loss)} close={() => setAsking(false)} theme={theme} />
+      ) : null,
+  };
+  const rows = catalogError
+    ? [unread(catalogError)]
+    : serviceRows({
+        view,
+        change: (made) =>
+          void press(made, index, (next) => change((v) => ownListWorded(changeProjectList(v, projectId, next))), toast),
+        disabled: off,
+        theme,
+      });
+  const list = <Framed lines={lines} note={RUNNING_NOTE} rows={[defaults, ...rows]} theme={theme} />;
+  return lines === null ? (
+    list
+  ) : (
+    <InfoSection title="Services" info={[BUNDLES_INFO, REVOKE_INFO]} lines={lines} theme={theme}>
+      {list}
+    </InfoSection>
   );
 }
 
-/** The bundles every project without its own list gets. */
+/** The services every project without its own list gets. */
 function DefaultsEditor({
   values,
   update,
@@ -230,47 +226,51 @@ function DefaultsEditor({
   catalogError,
   theme,
   projectIds,
-}: {
+  lines,
+}: Shared & {
   /** The host's current projects; assignments of removed ones do not count. */
   projectIds: ReadonlySet<string>;
-  values: Settings;
-  update: Update;
-  services: readonly CatalogService[];
-  catalogError: string | null;
-  theme: PluginTheme;
+  lines: CardLines;
 }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const own = Object.keys(values.assignments).filter((id) => projectIds.has(id)).length;
+  const { index, view } = useAssigned(services, values.defaultServices);
+  const write = async (next: (entries: readonly string[]) => string[]) => {
+    setBusy(true);
+    const said = await updateChanged(
+      update,
+      (v) => setDefaultServices(v, next(v.defaultServices)),
+      "Could not save the defaults",
+    );
+    setBusy(false);
+    if (said !== null) toast.error(said);
+  };
+  const chosen = chosenLine(catalogError === null ? view : null, values.defaultServices, false);
+  const rows: ListRow[] = [
+    {
+      key: "chosen",
+      title: "Every project without its own list",
+      line: {
+        ...chosen,
+        text: [chosen.text, own === 0 ? null : `${count(own, "project")} with a list of its own`]
+          .filter(Boolean)
+          .join(" · "),
+      },
+    },
+    ...(catalogError !== null
+      ? [unread(catalogError)]
+      : serviceRows({
+          view,
+          change: (made) => void press(made, index, write, toast),
+          disabled: busy,
+          theme,
+        })),
+  ];
   return (
-    <>
-      <SettingsSection title="Assignment" info={DEFAULTS_INFO}>
-        <SettingsCard>
-          <SettingsRow
-            label="Projects without their own list get"
-            hint={`${summaryText(values.defaultServices, services, catalogError)}. ${own === 1 ? "1 project has its own list and does" : `${own} projects have their own list and do`} not follow these.`}
-          />
-        </SettingsCard>
-      </SettingsSection>
-      <Bundles
-        services={services}
-        entries={values.defaultServices}
-        catalogError={catalogError}
-        onChange={(next) => {
-          setBusy(true);
-          return updateChanged(
-            update,
-            (v) => setDefaultServices(v, next(v.defaultServices)),
-            "Could not save the defaults",
-          ).then((said) => {
-            setBusy(false);
-            if (said !== null) toast.error(said);
-          });
-        }}
-        disabled={busy}
-        theme={theme}
-      />
-    </>
+    <InfoSection title="Services" info={[BUNDLES_INFO, DEFAULTS_INFO]} lines={lines} theme={theme}>
+      <Framed lines={lines} note={RUNNING_NOTE} rows={rows} theme={theme} />
+    </InfoSection>
   );
 }
 
@@ -282,16 +282,15 @@ interface Shared {
   theme: PluginTheme;
 }
 
-type Editing = { kind: "defaults" } | { kind: "project"; id: string; name: string; path: string };
-
 /**
  * Every project of this host in one list, each with the names of the services it gets and nothing else; a press on its
- * row opens its services in a dialog. The first row is what a project without a list of its own gets.
+ * row opens its sheet at its services. The first row is what a project without a list of its own gets, in a dialog.
  */
 export function ProjectsSection({
   hostId,
   known,
   lines,
+  sheet,
   ...shared
 }: Shared & {
   hostId: string;
@@ -299,14 +298,11 @@ export function ProjectsSection({
   known: boolean;
   /** The tab's card line (L7): this file is shared, as the Connections page draws the editor in it. */
   lines: CardLines;
+  /** The sheets of the tab's projects, which the tab draws. */
+  sheet: { open(id: string, part: "services"): void; pressOf(id: string): (row: View | null) => void };
 }) {
   const { projects, refs } = useTabProjects(hostId);
-  const [editing, setEditing] = useState<Editing | null>(null);
   const [open, setOpen] = useState(false);
-  const edit = (target: Editing) => {
-    setEditing(target);
-    setOpen(true);
-  };
   const { services, values, theme } = shared;
   // One index of the catalog, and one line per list of entries, for every row.
   const lineOf = useMemo(() => serviceLines(known ? new CatalogIndex(services) : null), [known, services]);
@@ -316,32 +312,28 @@ export function ProjectsSection({
       lead: { icon: "KeyRound" },
       title: DEFAULTS,
       line: lineOf(values.defaultServices),
-      go: () => edit({ kind: "defaults" }),
+      go: () => setOpen(true),
     },
-    ...projects.map(({ id, title, rootPath }): ListRow => ({
+    ...projects.map(({ id, title }): ListRow => ({
       key: id,
       lead: { project: id, refs },
       title,
       line: lineOf(assignedServices(values, id)),
-      go: () => edit({ kind: "project", id, name: title, path: rootPath }),
+      press: sheet.pressOf(id),
+      go: () => sheet.open(id, "services"),
     })),
     ...(projects.length === 0 ? [NO_PROJECTS] : []),
   ];
   return (
     <>
       <List rows={rows} lines={lines} theme={theme} />
-      {editing ? (
+      {open ? (
         <Dialog
-          title={editing.kind === "defaults" ? titleCase(DEFAULTS) : asWritten(editing.name)}
+          title={titleCase(DEFAULTS)}
           icon={<Icon name="KeyRound" size={grow(theme).px(16)} color={mutedTextColor(theme.colors)} />}
-          open={open}
           close={() => setOpen(false)}
         >
-          {editing.kind === "defaults" ? (
-            <DefaultsEditor projectIds={new Set(projects.map((p) => p.id))} {...shared} />
-          ) : (
-            <ProjectServicesEditor key={editing.id} projectId={editing.id} path={editing.path} {...shared} />
-          )}
+          <DefaultsEditor projectIds={new Set(projects.map((p) => p.id))} lines={lines} {...shared} />
         </Dialog>
       ) : null}
     </>
