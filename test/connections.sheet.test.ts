@@ -1971,7 +1971,11 @@ test("N14: the sheet's ticks, routes, agents and labels, and the removed project
             id: to,
             title,
             on: route !== undefined,
-            pill: route === undefined ? null : { tone: route.state.tone, word: route.state.word },
+            // A route that works has no word, so no pill (L17).
+            pill:
+              route === undefined || route.state.word === null
+                ? null
+                : { tone: route.state.tone, word: route.state.word },
             hint: gone ?? (route !== undefined && route.state.tone === "warning" ? route.state.reason : null),
             disabled: !view.editable || (route === undefined && view.addProblem !== null),
             lost: lostTo(to),
