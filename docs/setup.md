@@ -1288,7 +1288,7 @@ whose `paseoTools` Paseo drops (invariant BM26). It refuses too while a provider
 (named in `config.json`, or on by Paseo's default without an entry) or `claude` or `codex` is on without the guard as
 its command's first word; the sentence names the provider and how to turn it off (invariant BM33). A host set up
 before setup turned the tools or the other providers off refuses too: run `off`, install the plugin anew and run `on`
-from that install. Paseo's usage of OpenCode Go and omp still calls `opencode` and `omp` on the daemon's `PATH`
+from that install. Paseo's usage sources still call some programs by name on the daemon's `PATH`
 ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
 
 What it keeps for `off` lies in `~/.local/lib/paseo-box/state`, yours. Run again, `on` says box
