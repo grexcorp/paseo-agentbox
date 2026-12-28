@@ -120,9 +120,10 @@ export class QueueCalls {
   async set(revision: string, change: QueueSetting, caller: Caller): Promise<QueueAnswer> {
     const why = await this.#refuses(caller);
     if (why !== null) return refused(why);
-    const { settings, cause } = await this.#deps.planner.status();
+    const { planner } = this.#deps;
+    const { settings } = await planner.status();
     // Two processes of the plugin run while Paseo loads it again: only the one that has the queue changes anything.
-    if (cause?.why === "elsewhere") return { is: "elsewhere" };
+    if (planner.elsewhere) return { is: "elsewhere" };
     if (settings.is === "unread") return { is: "unreadable" };
     if (settings.revision !== revision) return refused("stale");
     const next = await this.#changed(settings, change);

@@ -232,6 +232,11 @@ export class QueuePlanner {
     return this.#here === "here" ? null : this.#here;
   }
 
+  /** Whether another process of the plugin had the queue when its file was asked for last. */
+  get elsewhere(): boolean {
+    return this.#store.held?.is === "elsewhere";
+  }
+
   /** Whether the setup closes all starts, asked now: `unknown` also before the plugin has its client. */
   async setupNow(): Promise<Answer> {
     const paseo = this.#paseo;

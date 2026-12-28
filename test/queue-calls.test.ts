@@ -3,8 +3,9 @@
 // themselves: test/queue-rules.test.ts.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { holderOf } from "../server/lock-reader.mjs";
 import { refusedCaller } from "../server/queue/calls";
 import { MAX_ENTRIES, TEXT_MAX, TITLE_MAX } from "../server/queue/format";
 import { QueueSettingsStore } from "../server/queue/settings";
@@ -201,6 +202,27 @@ test("Q24: a change decided on an older queue, or on older settings, is refused 
   for (const change of Object.values(SETTINGS))
     assert.deepEqual(await s.set(change, settings.revision), stale, change.do);
   assert.deepEqual(s.files(), before);
+});
+
+test("Q17: while another process has the queue no change goes through, of its settings neither, also when they are not valid", async (t) => {
+  for (const valid of [true, false]) {
+    const s = await stage(t, {
+      first: ({ h }) => {
+        const [holders, queue] = ["queue-holders", "queue"].map((name) => join(h.dir, "data", name)) as [
+          string,
+          string,
+        ];
+        mkdirSync(holders, { mode: 0o700 });
+        writeFileSync(join(holders, "00000000-0000-4000-8000-0000000000aa"), holderOf(process.pid)!, { mode: 0o600 });
+        if (!valid) writeFileSync(join(queue, "settings.json"), '{"on":"yes"}', { mode: 0o600 });
+      },
+    });
+    const before = s.files();
+    assert.deepEqual(await s.change(STEPS.add), { is: "elsewhere" });
+    for (const change of Object.values(SETTINGS))
+      assert.deepEqual(await s.set(change), { is: "elsewhere" }, `${change.do}, valid: ${valid}`);
+    assert.deepEqual(s.files(), before);
+  }
 });
 
 test("Q24: a title or a task that is empty or too long, and one entry too many, are refused in the answer", async (t) => {

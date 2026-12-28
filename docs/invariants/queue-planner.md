@@ -53,6 +53,8 @@ holds nothing.
   time one at most has the file, and one of them comes to it" in `test/queue-store.test.ts`
 - "Q17: while the old process of a reload still runs the new one starts nothing, and takes over once it has stopped" in
   `test/queue-planner.test.ts`
+- "Q17: while another process has the queue no change goes through, of its settings neither, also when they are not
+  valid" in `test/queue-calls.test.ts`
 - "Q16 to Q22 over random presses, chats, room, unknown answers, …" in `test/queue-planner.properties.test.ts`
 
 ### Q18
