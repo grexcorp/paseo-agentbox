@@ -3,13 +3,13 @@ import { View } from "react-native";
 import { useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { CatalogIndex, changeProjectList, describeSwitchOnClash, type SwitchOnClash } from "../shared/assignment";
+import { CatalogIndex, changeProjectList } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
-import { assignedServices, ownListWorded, setDefaultServices, type Changed, type Settings } from "../shared/settings";
+import { assignedServices, ownListWorded, type Changed, type Settings } from "../shared/settings";
 import { statusKey } from "./keys";
 import { updateChanged } from "./settings-update";
 import { Framed, serviceRows, useAssigned } from "./assigned-services";
-import { changeServices, chosenLine, type ServiceChange } from "./assigned-services-view";
+import { changeDefaultServices, changeProjectServices, chosenLine, type ServiceChange } from "./assigned-services-view";
 import { followDefaults, names, ownListLoss, serviceLines, type OwnListLoss } from "./bundle-picker-view";
 import { mutedTextColor, type CardLines } from "./colors";
 import { useDialogWrite } from "./dialog-write";
@@ -51,24 +51,6 @@ const unread = (error: string): ListRow => ({
   title: "Can't read the services",
   line: { look: error },
 });
-
-/** Makes a press of the flat list (`change`) with `write`, and says why a service was not switched on. */
-async function press(
-  change: ServiceChange,
-  index: CatalogIndex,
-  write: (next: (entries: readonly string[]) => string[]) => Promise<unknown>,
-  toast: { error(text: string): void },
-): Promise<void> {
-  // The switch was offered for the list on screen; the saved list may by now use a service this one clashes with. Then
-  // the list stays as it is and the toast says why.
-  let clash: SwitchOnClash | null = null;
-  await write((latest) => {
-    const made = changeServices(latest, change, index);
-    clash = made.clash;
-    return made.entries;
-  });
-  if (clash !== null) toast.error(describeSwitchOnClash(clash));
-}
 
 /** The most services the question names of those the defaults bring; the rest is counted. */
 const NAMED = 20;
@@ -204,8 +186,7 @@ export function ProjectServicesEditor({
     ? [unread(catalogError)]
     : serviceRows({
         view,
-        change: (made) =>
-          void press(made, index, (next) => change((v) => ownListWorded(changeProjectList(v, projectId, next))), toast),
+        change: (made) => void change((v) => changeProjectServices(v, projectId, made, index)),
         disabled: off,
         theme,
       });
@@ -237,11 +218,11 @@ function DefaultsEditor({
   const [busy, setBusy] = useState(false);
   const own = Object.keys(values.assignments).filter((id) => projectIds.has(id)).length;
   const { index, view } = useAssigned(services, values.defaultServices);
-  const write = async (next: (entries: readonly string[]) => string[]) => {
+  const change = async (made: ServiceChange) => {
     setBusy(true);
     const said = await updateChanged(
       update,
-      (v) => setDefaultServices(v, next(v.defaultServices)),
+      (v) => changeDefaultServices(v, made, index),
       "Could not save the defaults",
     );
     setBusy(false);
@@ -263,7 +244,7 @@ function DefaultsEditor({
       ? [unread(catalogError)]
       : serviceRows({
           view,
-          change: (made) => void press(made, index, write, toast),
+          change: (made) => void change(made),
           disabled: busy,
           theme,
         })),

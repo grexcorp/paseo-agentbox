@@ -1,6 +1,8 @@
 import {
   bundleEntry,
   bundleOf,
+  changeProjectList,
+  describeSwitchOnClash,
   entryLabel,
   isBundleEntry,
   NOT_GRANTED,
@@ -14,7 +16,14 @@ import {
   type SwitchOnClash,
 } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
-import { assignmentEntrySchema } from "../shared/settings";
+import {
+  assignedServices,
+  assignmentEntrySchema,
+  ownListWorded,
+  setDefaultServices,
+  type Changed,
+  type Settings,
+} from "../shared/settings";
 import { MAX_PREFER_ROWS, names, pickerView } from "./bundle-picker-view";
 import { count } from "./count";
 import type { RowLine } from "./list";
@@ -61,6 +70,34 @@ export function changeServices(
     case "remove":
       return plain(entries.filter((entry) => entry !== change.entry));
   }
+}
+
+/**
+ * `settings` with `change` made in the project's list. A clash is refused with its reason and writes nothing: a project
+ * that follows the defaults still does.
+ */
+export function changeProjectServices(
+  settings: Settings,
+  projectId: string,
+  change: ServiceChange,
+  index: CatalogIndex,
+): Changed<Settings> {
+  const { entries, clash } = changeServices(assignedServices(settings, projectId), change, index);
+  return clash === null
+    ? ownListWorded(changeProjectList(settings, projectId, () => entries))
+    : { values: settings, problem: describeSwitchOnClash(clash) };
+}
+
+/** `settings` with `change` made in the defaults for new projects; a clash is refused as `changeProjectServices` does. */
+export function changeDefaultServices(
+  settings: Settings,
+  change: ServiceChange,
+  index: CatalogIndex,
+): Changed<Settings> {
+  const { entries, clash } = changeServices(settings.defaultServices, change, index);
+  return clash === null
+    ? setDefaultServices(settings, entries)
+    : { values: settings, problem: describeSwitchOnClash(clash) };
 }
 
 /** One service: its switch, or where a whole bundle leaves it out the button that takes it all the same. */

@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import {
   assignedView,
+  changeDefaultServices,
+  changeProjectServices,
   changeServices,
   chosenLine,
   USE_INSTEAD,
@@ -17,6 +19,7 @@ import {
   bundleEntry,
   bundleOf,
   CatalogIndex,
+  describeSwitchOnClash,
   expandEntries,
   isBundleEntry,
   preferService,
@@ -25,6 +28,7 @@ import {
   switchOnClash,
 } from "../shared/assignment";
 import type { CatalogService } from "../shared/rpc";
+import { settingsSchema } from "../shared/settings";
 import { propertyOptions } from "./property";
 
 const NAMES = ["s0", "s1", "s2", "s3", "s4", "s5", "s6"];
@@ -141,6 +145,32 @@ test("A12: a press writes exactly what the assignment's rules make of the list a
       }
     }),
     propertyOptions({ seed: 20261229, numRuns: 1500 }),
+  );
+});
+
+test("A12: a press refused for a clash writes nothing, so a project that follows the defaults still does; any other is saved as the project's own list, or as the defaults", () => {
+  fc.assert(
+    fc.property(catalogArb, entriesArb, entriesArb, fc.boolean(), (catalog, shown, latest, follows) => {
+      const index = new CatalogIndex(catalog);
+      const saved = settingsSchema.parse(
+        follows ? { defaultServices: latest } : { assignments: { p1: latest, p2: ["s1"] } },
+      );
+      for (const change of offered(assignedView(index, shown))) {
+        const { entries, clash } = changeServices(latest, change, index);
+        const project = changeProjectServices(saved, "p1", change, index);
+        const defaults = changeDefaultServices({ ...saved, defaultServices: latest }, change, index);
+        if (clash === null) {
+          assert.deepEqual([project.problem, project.values.assignments.p1], [null, sorted(entries)]);
+          assert.deepEqual([defaults.problem, defaults.values.defaultServices], [null, entries]);
+          assert.deepEqual({ ...project.values, assignments: {} }, { ...saved, assignments: {} });
+        } else {
+          assert.equal(project.values, saved);
+          assert.deepEqual([project.problem, defaults.problem], Array(2).fill(describeSwitchOnClash(clash)));
+          assert.deepEqual(defaults.values.defaultServices, latest);
+        }
+      }
+    }),
+    propertyOptions({ seed: 20270101, numRuns: 1000 }),
   );
 });
 

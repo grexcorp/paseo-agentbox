@@ -245,7 +245,9 @@ more, then a row per bundle to take whole (`client/assigned-services-view.ts`).
   leaves out has *Use Instead* in the switch's place (the first 10, A11), and an entry not granted any more can only be
   removed.
 - **A press writes what the rules make of it.** Every press goes through one function (`changeServices`), which hands the
-  list as saved by then to the rules of `shared/assignment.ts` and adds none.
+  list as saved by then to the rules of `shared/assignment.ts` and adds none. A service that clashes with that list is
+  refused with its reason and nothing is written (`changeProjectServices`), so a project that follows the defaults still
+  does.
 - **A bundle stays whole.** Only switching off one of its own services takes a bundle apart, into the rest of its services
   one by one. While it is whole, a service added to it later comes by itself.
 
@@ -253,7 +255,10 @@ more, then a row per bundle to take whole (`client/assigned-services-view.ts`).
 
 - In `test/assigned-services.test.ts`: "A12: each service of the catalog is one switch, on exactly where a new session gets
   it, and one that can't be switched on says which service is in its way", "A12: a press writes exactly what the
-  assignment's rules make of the list as saved by then", "A12: a press changes the service it stands at, and takes another
+  assignment's rules make of the list as saved by then", "A12: a press refused for a clash writes nothing, so a project
+  that follows the defaults still does; any other is saved as the project's own list, or as the defaults", "A12: a press changes the service it stands at, and takes another
   away only for one a whole bundle then gives its host to; a bundle is taken apart only by switching off one of its
   services", "A12: a service added to an assigned bundle
   later comes by itself, unless a service that is on has its host"
+- In linear time: the tests of the picker under A11 time `assignedView`, the flat list, which makes the picker once
+  (`test/assignment.cost.test.ts`)

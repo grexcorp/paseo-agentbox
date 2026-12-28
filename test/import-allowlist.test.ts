@@ -877,6 +877,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ServiceChange",
       "USE_INSTEAD",
       "assignedView",
+      "changeDefaultServices",
+      "changeProjectServices",
       "changeServices",
       "chosenLine",
     ],
