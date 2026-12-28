@@ -1,12 +1,12 @@
 # Stop
 
-Code: `server/stop.ts`, `server/lifetime.ts`, `server/data-dir.ts`, `server/credential-store.ts`, `server/plugin.ts`
+Code: `server/stop.ts`, `server/caller.ts`, `server/lifetime.ts`, `server/data-dir.ts`, `server/credential-store.ts`, `server/plugin.ts`
 
 In `test/stop.test.ts`. The plugin does not rely on Paseo to stop calling it, nor to drop what the plugin
 calls after its stop. One stop object (`PluginStop`) has two moments: the stop *begins* when Paseo asks the
 plugin to stop, and it is *over* when the plugin's stop function returns, also when it ran out of time.
 Everything the plugin registers with Paseo and calls on it goes through `PluginStop.host`: RPCs, hooks, the
-subscription a connected app holds open (`seeApps`, which only keeps Paseo's calls), the usage source, settings listeners, notifications, and Paseo's API as handlers get it, narrowed to the calls in
+subscription a connected app holds open (`seeApps`, which only keeps Paseo's calls or lets the own client count), the plugin's own client (P6), the usage source, settings listeners, notifications, and Paseo's API as handlers get it, narrowed to the calls in
 `PASEO_CALLS`. Paseo's CLI, the one way to Paseo's schedules, is started only by `PaseoCli` (`server/paseo-cli.ts`),
 which gets the same stop. Every file the plugin writes or deletes goes through `DataFolder`. P1 calls every RPC and every
 hook the plugin registered, P1 and P3 every Paseo call the plugin can make, and P1 and P3 every write `DataFolder`
@@ -110,7 +110,18 @@ it last, and a pair that does not match its fingerprint is refused with "The sto
 together; store them again" in the catalog, the status and the connection test, holding neither value. A half-deleted
 pair has a file missing and cannot log in. A pair without a fingerprint is refused the same way: a save writes it first
 and a deletion removes it last, so the plugin never leaves such a pair: only a data folder changed by hand holds one.
-What a save cut off there left beside the files, the client secret in it, goes with the next save and with a deletion.
+What a save cut off there left beside the files, the client secret in it, goes with the next save, with a deletion and
+after the next start: at once when it is 10 minutes old, else as soon as it is, since a newer one may be a save another
+process is still at. The client secret takes its place last, so a cut-off save leaves none in its place without the
+client ID it belongs to; what it leaves there without one is a client ID and the fingerprint.
+A save beside files of the user's own whose settings were not written is taken back by the app, and only the pair just
+stored: it goes only when the settings, read in the turn of a credential change, lead to neither of its files, by the
+file itself and not its path.
+Where nobody asks for that (the app was closed, or no answer came), the pair stays, and the *Credentials* row says it is
+stored but not in use and deletes it on a press, by the same check. Where it can't be known whether the pair is in use,
+as the settings can't be read or one of their paths can't be followed, it stays too, but is not called unused and not
+offered for deletion. A path with nothing at its end leads to no stored file, and neither does one with
+`$CREDENTIALS_DIRECTORY` while that is not set for the daemon.
 The same holds for the proxy CA and its record: a CA file its record does not describe is not used after a restart, unless the record names it as the CA before the changed one.
 Then only the changed CA's file did not land: launches keep the one they had, and the changed one is fetched again at once and told as changed; a launch meanwhile waits for that fetch as for a first one.
 Each file, of a pair or alone, is written beside its place and is on the disk whole before it takes its name (`server/data-dir.ts`).
@@ -121,6 +132,12 @@ Each file, of a pair or alone, is written beside its place and is on the disk wh
 - "a deletion cut off between the two files leaves nothing that logs in"
 - "a pair without a fingerprint is not used, and says so", "what a save cut off by the end of the process left beside
   the files goes with the next save and with a deletion, and nothing else there does" in `test/credentials.test.ts`
+- "B270: Store cut off at any step leaves no secret beside the files after the next start, and no pair out of sight or
+  taken away", "B270: what a save of another process may still be writing stays until it is old", "B270: a pair stored
+  beside the user's own files is taken back when the settings were not written, and those files go on", "B270: a stored
+  pair the settings name by any path to one of its files, or may name, is never taken for unused", "B270: a path
+  with $CREDENTIALS_DIRECTORY leads to no stored file while the daemon has none, and to the one it names else", "B270: a
+  stored pair stays where the settings can't be read" in `test/credential-cut-off.test.ts`
 - "a CA file its record does not describe is not used after a restart", "a changed CA whose file did not land beside its
   record is told as changed after a restart, also when the record from before could not be brought back or the process
   ended in between", "a launch right after a start that finds only the CA before the changed one waits for the changed
@@ -193,6 +210,39 @@ operations, see P3).
   "lifetime: work that outlives a call starts only from an owner's registration, never from the lifetime itself" (a
   type test: the typecheck fails otherwise), "lifetime: the stop's write phase begins once every call under way and the
   work it handed on have ended" in `test/lifetime.test.ts`
+
+### P6
+
+One place decides which of Paseo's clients the plugin works with, `PluginStop` in `server/stop.ts`; nobody else asks for
+Paseo's version or for `server.paseo`.
+Where Paseo gives the plugin a client of its own, every handler and all work after it use that one, never the one an
+app's call brought, which Paseo closes as the call ends.
+It counts from the first RPC, hook or connected app on, which shows that Paseo knows the plugin's hooks, or
+`OWN_CLIENT_AFTER_MS` after the start without one, so after a restart the plugin works with no app connected; not
+before, as an agent opened then would start without its session and its box.
+Where Paseo gives none, the client the last call brought counts, and none before the first.
+*Narrowed:* that Paseo knows the hooks after `OWN_CLIENT_AFTER_MS` is a time taken from its limits, not an answer of its.
+
+**Test:**
+
+- "P6: without a client of its own the plugin works with the one the last call brought, and with none before", "P6: the
+  plugin's own client counts without a call of Paseo's, but only once Paseo had time to know the plugin's hooks", "P6: the
+  first call of Paseo's shows that it knows the plugin, so the own client counts at once, and is told once", "P6: work
+  goes on with the own client after the app's call or subscription that began it has ended, whose client Paseo closes",
+  "P6: once the stop has begun the own client no longer comes to count" in `test/own-paseo.test.ts`
+- "the app's git: with a client of the plugin's own, a click runs a minute after a restart with no app connected" in
+  `test/app-git.test.ts`
+
+### P7
+
+A handler hears who made its call as Paseo names it (`account` and `origin`, read in one place, `callerOf` in
+`server/caller.ts`), and "unknown" for each that Paseo does not name, names empty or names in a form not known there:
+never "from the app".
+
+**Test:**
+
+- "P7: a handler hears who made the call as Paseo names it, and unknown for what Paseo does not name" in
+  `test/own-paseo.test.ts`
 
 Not covered: what Paseo does with a call the plugin made before the stop was over. A metadata write or an
 agent reload that Paseo is still carrying out when the stop begins or returns may take effect afterwards; the

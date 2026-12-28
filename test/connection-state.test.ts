@@ -356,7 +356,7 @@ test("F19: a failed read of the service list says one plain sentence per kind of
   for (const [failure, raw, sentence, button] of cases) {
     const cat = failedCatalog(failure, raw);
     const head = connectionState(cat, null, null, SET_UP);
-    assert.deepEqual([head.pill, head.hint, head.detail], ["Not working", sentence, raw]);
+    assert.deepEqual([head.pill, head.hint], ["Not working", sentence]);
     const status = row(cat, null, null, SET_UP);
     assert.deepEqual([status.line, status.detail], [sentence, raw]);
     assert.deepEqual(status.button, { ...button, disabled: false });
@@ -552,12 +552,12 @@ test("F20: the tab shows the form exactly while the connection test could only f
   assert.equal(asksToConnect(GIT_WRONG), false);
   const unreadable = failedCatalog({ kind: "unavailable", status: 503 }, "Infisical refused GET /x (HTTP 503)");
   const state = connectionState(unreadable, null, null, SET_UP);
-  assert.deepEqual([state.steps, state.retry, state.complete], [false, true, true]);
+  assert.deepEqual([state.steps, state.complete], [false, true]);
   const noPlugin = connectionState(undefined, "Cannot reach the daemon", null, SET_UP);
-  assert.deepEqual([noPlugin.steps, noPlugin.retry, noPlugin.complete], [false, true, true]);
+  assert.deepEqual([noPlugin.steps, noPlugin.complete], [false, true]);
   for (const cat of [CONNECTED, undefined]) {
     const fine = connectionState(cat, null, null, SET_UP);
-    assert.deepEqual([fine.steps, fine.retry], [false, false]);
+    assert.deepEqual([fine.steps], [false]);
   }
   for (const failed of [null, "Cannot reach the daemon"])
     assert.equal(connectionState(CONNECTED, failed, null, { ...SET_UP, projectId: "" }).complete, false, `${failed}`);
@@ -661,6 +661,7 @@ function daemon(result: ConnectionTestResult, { stores = true, writes = true } =
       seen.written.push(files);
       return writes;
     },
+    takeBack: async () => void calls.push("takeBack"),
   };
   return { calls, seen, steps };
 }
@@ -800,11 +801,11 @@ test("Connect tests the addresses as a save writes them, so no field is blamed f
   );
 });
 
-test("a pair typed in place of files the user manages stays typed until the settings name the stored one: till then those files hold, and another try needs nothing typed again", async () => {
+test("a pair typed in place of files the user manages stays typed until the settings name the stored one: till then those files hold, what was stored is taken back, and another try needs nothing typed again", async () => {
   const locked = daemon(PASSED, { writes: false });
   const pair = typedPair();
   const first = await connect(ADDRESSES, pair, locked.steps, true);
-  assert.deepEqual([locked.calls, pair], [["test", "passed", "store", "write"], typedPair()]);
+  assert.deepEqual([locked.calls, pair], [["test", "passed", "store", "write", "takeBack"], typedPair()]);
   assert.deepEqual([first.trouble?.text, first.stored], ["The settings couldn't be written", null]);
   const again = daemon(PASSED);
   assert.deepEqual(await connect(ADDRESSES, pair, again.steps, true), { trouble: null, stored: FILES });
@@ -920,6 +921,7 @@ const storedIn = (storedAt: string | null): CredentialsStatus => ({
   storedAt,
   inUse: storedAt !== null,
   setByHand: false,
+  unused: false,
 });
 
 test("the client ID and secret are asked for only where they are typed: never while the settings name files of the user's own, nor over stored ones until new ones are typed", () => {

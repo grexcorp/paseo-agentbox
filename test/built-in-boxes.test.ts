@@ -723,6 +723,7 @@ test("B29: a second box gets the next port; Delete Box with data frees it and re
   const job = await w.act({ action: "rm", name: "web", data: true });
   assert.deepEqual([job.state, job.reason], ["done", null]);
   assert.deepEqual(w.podmanRuns(), [
+    ["container", "exists", asideName("web")],
     ["rm", "--force", "--ignore", containerName("web"), asideName("web")],
     ["rm", `${containerName("web")}.snapshots`],
     ["volume", "rm", `${containerName("web")}.snapshots`],
@@ -1459,7 +1460,10 @@ test("B29: Delete Box without data removes only the container; Create Box again 
   await w.act({ action: "new", name: "web", project: "prj_web" });
   w.podmanRuns();
   await w.act({ action: "rm", name: "web" });
-  assert.deepEqual(w.podmanRuns(), [["rm", "--force", "--ignore", containerName("web"), asideName("web")]]);
+  assert.deepEqual(w.podmanRuns(), [
+    ["container", "exists", asideName("web")],
+    ["rm", "--force", "--ignore", containerName("web"), asideName("web")],
+  ]);
   assert.ok(existsSync(join(w.boxHome("web"), ".gitconfig")));
   assert.ok(lstatSync(w.historyLink(web)).isSymbolicLink());
 
@@ -3222,6 +3226,7 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   const job = await w.act({ action: "rm", name: "web", data: true });
   assert.deepEqual([job.state, job.reason], ["done", null]);
   assert.deepEqual(w.podmanRuns(), [
+    ["container", "exists", asideName("web")],
     ["rm", "--force", "--ignore", containerName("web"), asideName("web")],
     ["rm", `${containerName("web")}.snapshots`],
     ["volume", "rm", `${containerName("web")}.snapshots`],
@@ -3232,8 +3237,9 @@ test("B29 box mode: Delete Box with data removes the home itself, never through 
   assert.ok(!existsSync(w.historyLink(web)));
   assert.equal(readFileSync(join(victim, "secret"), "utf8"), "keep\n");
   assert.equal(readFileSync(join(web, "README.md"), "utf8"), "work not pushed\n");
-  // image check, the CA's helper, run, rm, the snapshots' container and volume: every call over the socket.
-  assert.deepEqual(w.podmanHosts(), Array(6).fill(w.daemonEnv.CONTAINER_HOST));
+  // image check, the CA's helper, run, the look for one put aside, rm, the snapshots' container and volume: every call
+  // over the socket.
+  assert.deepEqual(w.podmanHosts(), Array(7).fill(w.daemonEnv.CONTAINER_HOST));
 });
 
 /**

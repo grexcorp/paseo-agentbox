@@ -684,7 +684,7 @@ function statusListRow(
 function credentialsLine({ there, status }: Pair): string {
   if (status === undefined) return "Loading…";
   if (status === null) return NOT_READ;
-  if (there === "files") return "Files you manage";
+  if (there === "files") return status.unused ? "Files you manage; a stored pair isn't in use" : "Files you manage";
   return status.storedAt === null ? "Not stored" : `Stored on ${storedAtText(status.storedAt)}`;
 }
 

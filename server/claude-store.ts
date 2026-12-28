@@ -317,14 +317,14 @@ export class ClaudeStore {
    * (`Move.goes`), and the account it left. All of it in the same run of code; answers once the files are written.
    */
   async addMove(agentId: string, projectId: string | null, move: Move): Promise<void> {
-    const { goes, from, at } = move;
+    const { goes, from, at, leaves = from } = move;
     const away = (leftAt: number) => leftAt <= at && at - leftAt < SWITCH_COOLDOWN_MS;
     const left = Object.entries(this.moved.left).flatMap(([id, accounts]) => {
       const kept = Object.entries(accounts).filter(([, leftAt]) => away(leftAt));
       return kept.length === 0 ? [] : [[id, Object.fromEntries(kept)] as const];
     });
     const all: Places["left"] = Object.fromEntries(left);
-    all[agentId] = { ...all[agentId], [from]: at };
+    if (leaves !== null) all[agentId] = { ...all[agentId], [leaves]: at };
     const places =
       goes.with === "project"
         ? { ...this.moved.places, [projectId ?? NO_PROJECT]: { ...goes.place, order: [...goes.place.order] } }
@@ -336,21 +336,25 @@ export class ClaudeStore {
 
   /**
    * Keeps each move as made under what `under` says of it by its project (null: of agents without one), or forgets it where
-   * that is null: the moves of projects, and those of single agents made under an order.
+   * that is null: the moves of projects (`agentId` null), and those of single agents made under an order. Asks `under` of
+   * all of them before it answers.
    */
-  async keepMoves(under: (projectId: string | null, move: Place) => MadeUnder | null): Promise<void> {
+  async keepMoves(
+    under: (projectId: string | null, move: Place, agentId: string | null) => MadeUnder | null,
+  ): Promise<void> {
     const kept = <T extends object>(move: T, by: MadeUnder) => {
       const { own, fixed } = by;
       return { ...move, own, fixed, order: [...by.order] };
     };
     const places = this.places().flatMap(({ projectId, place }) => {
-      const by = under(projectId, place);
+      const by = under(projectId, place, null);
       return by === null ? [] : [[projectId ?? NO_PROJECT, kept(place, by)] as const];
     });
     const overrides = Object.entries(this.record.overrides).flatMap(([id, override]) => {
       const { order, own, fixed, projectId, account, from, at } = override;
       if (order === undefined || projectId === undefined) return [[id, override] as const];
-      const by = under(projectId, { account, from, at, order, own: own === true, fixed: fixed === true });
+      const move = { account, from, at, order, own: own === true, fixed: fixed === true };
+      const by = under(projectId, move, id);
       return by === null ? [] : [[id, kept(override, by)] as const];
     });
     const writes: Promise<void>[] = [];

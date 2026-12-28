@@ -216,7 +216,7 @@ test("the heads: the open and the finished threads, each with its count, none fo
     { ...ROW, agentId: "t3", state: "archived" as const },
   ];
   const view = threadsView(input({ read: listed(rows) }));
-  assert.deepEqual([view.title, view.finishedTitle], ["Open · 2", "Finished · 1"]);
+  assert.deepEqual([view.title, view.finishedTitle], ["Open\u00a0·\u00a02", "Finished\u00a0·\u00a01"]);
   assert.deepEqual(
     view.open.map((l) => l.agentId),
     ["t2", "created-1"],

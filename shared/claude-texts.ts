@@ -151,6 +151,10 @@ const HINT_WAYS = {
 } as const;
 export type HintWay = keyof typeof HINT_WAYS;
 
+/** Why an agent left `from`: its limit, or the check that failed (`Move.failed`). */
+const whyLeft = (from: string, failed?: CheckError) =>
+  failed ? `The last check of ${from} failed (${checkErrorShort(failed)})` : `${from} is at its limit`;
+
 /** Notifications, made on the daemon: they say how long, not at what time (see `inTime`). */
 export const notifications = {
   /** `stays`: its project was moved with it, and stays there. */
@@ -158,15 +162,15 @@ export const notifications = {
     title: `Agent moved to Claude account ${to}`,
     body: `${from} is at its limit, free again ${inTime(until - now)}. The agent goes on with ${to}${stays ? ", and its project stays on it" : ""}.`,
   }),
-  moveFailed: (from: string, to: string) => ({
+  moveFailed: (from: string, to: string, failed?: CheckError) => ({
     title: `Agent couldn't go on with Claude account ${to}`,
-    body: `${from} is at its limit, so the agent was moved to ${to}, but it couldn't be opened again and told to go on: open it and send a message.`,
+    body: `${whyLeft(from, failed)}, so the agent was moved to ${to}, but it couldn't be opened again and told to go on: open it and send a message.`,
   }),
   allFull: (from: string, firstFree: { name: string; at: number } | null, now: number) => ({
     title: "All Claude accounts are at their limit",
     body: firstFree
       ? `${from} is at its limit. ${firstFree.name} is free first, ${inTime(firstFree.at - now)}. The agent ${GOES_ON_BY_ITSELF}`
-      : `${from} is at its limit, and no other account can be chosen. The agent ${GOES_ON_BY_ITSELF}`,
+      : `${from} is at its limit, and it isn't known yet which account has room first. The agent ${GOES_ON_BY_ITSELF}`,
   }),
   /** `other`: an account with room, and what brings the agent there (`HintWay`). */
   hint: (from: string, until: number, other: { name: string; way: HintWay } | null, now: number) => ({
@@ -176,6 +180,11 @@ export const notifications = {
   resumed: (account: string) => ({
     title: `Agent goes on with Claude account ${account}`,
     body: `${account} has room again, so the agent was opened again and told to go on.`,
+  }),
+  /** It waited, and goes on with `to`, as the account it would have got, `from`, is refused. */
+  resumedElsewhere: (from: string, to: string, failed: CheckError) => ({
+    title: `Agent goes on with Claude account ${to}`,
+    body: `${whyLeft(from, failed)}, so the agent was opened again with ${to}, which has room, and told to go on. See Settings, Claude accounts.`,
   }),
   resumeFailed: (account: string) => ({
     title: `Agent couldn't go on with Claude account ${account}`,

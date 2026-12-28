@@ -11,6 +11,7 @@ import { paseoTime } from "../../shared/paseo-values";
 import type { Lists } from "../../shared/switchboard/rpc";
 import type { Settings, settingsDefinition } from "../../shared/switchboard/settings";
 import type { Deadline } from "../deadline";
+import { AGENT_PAGES, AGENTS_A_PAGE, openAgents, type AgentEntry } from "../open-agents";
 import { SCHEDULE_ID, scheduleListArgv, type CliFailure, type PaseoCli } from "../paseo-cli";
 import type { PaseoCalls } from "../stop";
 import type { ListedSchedule } from "./agent-schedules";
@@ -20,7 +21,6 @@ import { agentListError } from "./texts";
 import { limitWithin, within, type PartTime } from "./within";
 
 type SettingsDocument = PluginSettings<typeof settingsDefinition.schema>;
-type AgentEntry = Awaited<ReturnType<PaseoCalls["agents"]["list"]>>["entries"][number];
 type Found = NonNullable<Awaited<ReturnType<ReturnType<PaseoCalls["agents"]["ref"]>["refresh"]>>>;
 type TimelinePage = Awaited<ReturnType<ReturnType<PaseoCalls["agents"]["ref"]>["timeline"]["refetch"]>>;
 /** One project of Paseo's project list. */
@@ -83,7 +83,7 @@ export interface Reads {
    */
   agent(agentId: string): Promise<AgentNow | { state: "unread"; error: unknown }>;
   /**
-   * Every non-archived agent of the host that Paseo lists, page by page, each page under the limit for
+   * Every non-archived agent of the host that Paseo lists (`openAgents`), page by page, each page under the limit for
    * one Paseo call. With `includeBackground`, background agents too. Paseo lists no agent without a
    * placement and none of its internal helper agents, which it creates without a workspace
    * (`test/switchboard/harness.ts` names the Paseo source). Not read when the list cannot be read completely.
@@ -135,10 +135,6 @@ export interface ReadsDeps {
   /** The plugin's lifetime, for the deadline of reads that share none. */
   time: PartTime;
 }
-
-const PAGE_SIZE = 200;
-/** The most pages read; a host with more agents than this counts as unknown. */
-const MAX_PAGES = 50;
 
 /**
  * One Paseo call under `time`: begun only while its deadline has not passed, limited to `paseoMs` within what is left
@@ -198,23 +194,9 @@ export function createReads(deps: ReadsDeps): ReadsModule {
 
       openAgents: (includeBackground) =>
         read(async () => {
-          const entries: AgentEntry[] = [];
-          let cursor: string | undefined;
-          for (let page = 0; page < MAX_PAGES; page++) {
-            const result = await paseoCall(time, () =>
-              paseo.agents.list({
-                includeBackground,
-                // Paseo 0.18.2 ignores `includeInternal`; asked anyway, in case a later Paseo lists them.
-                filter: { includeArchived: false, includeBackground, includeInternal: true },
-                page: cursor ? { limit: PAGE_SIZE, cursor } : { limit: PAGE_SIZE },
-              }),
-            );
-            entries.push(...result.entries.filter((e) => !e.agent.archivedAt));
-            if (!result.pageInfo.hasMore) return entries;
-            if (!result.pageInfo.nextCursor) throw agentListError.incomplete();
-            cursor = result.pageInfo.nextCursor;
-          }
-          throw agentListError.incomplete();
+          const entries = await openAgents(paseo, includeBackground, (call) => paseoCall(time, call));
+          if (entries === null) throw agentListError.incomplete();
+          return entries;
         }),
 
       recentAgents: (since) =>
@@ -223,12 +205,12 @@ export function createReads(deps: ReadsDeps): ReadsModule {
           // An agent whose creation time cannot be read counts as older than `since`, so the read stops at it.
           const after = (e: AgentEntry) => (paseoTime(e.agent.createdAt) ?? -Infinity) >= since.getTime();
           let cursor: string | undefined;
-          for (let page = 0; page < MAX_PAGES; page++) {
+          for (let page = 0; page < AGENT_PAGES; page++) {
             const result = await paseoCall(time, () =>
               paseo.agents.list({
                 filter: { includeArchived: true },
                 sort: [{ key: "created_at", direction: "desc" }],
-                page: cursor ? { limit: PAGE_SIZE, cursor } : { limit: PAGE_SIZE },
+                page: cursor ? { limit: AGENTS_A_PAGE, cursor } : { limit: AGENTS_A_PAGE },
               }),
             );
             entries.push(...result.entries.filter(after));

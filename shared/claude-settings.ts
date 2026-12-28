@@ -219,13 +219,15 @@ export function setAccountOrder(
  * Gives a project its own account (`null`: it follows the active account again, and the order for all). In an order of
  * its own the account takes the first place. An account for one
  * project more than `MAX_PROJECTS` changes nothing and says why in one sentence. Applied to the
- * settings as saved by then, so it is safe on any of them.
+ * settings as saved by then, so it is safe on any of them: an account that went meanwhile is refused too.
  */
 export function setProjectAccount(
   settings: ClaudeSettings,
   projectId: string,
   account: string | null,
 ): Changed<ClaudeSettings> {
+  if (account !== null && !settings.accounts.some((a) => a.name === account))
+    return { values: settings, problem: "This account isn't in the list any more; choose another one" };
   if (account !== null && !canAddProject(settings.projectAccounts, projectId)) {
     return {
       values: settings,

@@ -91,8 +91,7 @@ the search field and of the switch, which read the piece's code (`component` in 
 search of the text, stricter than a parse: a comment or a string that names SVG fails it too, and it stays so (L12's
 import allowlist also refuses SVG by its module and its elements); B13 and "the fixed reasons also used as log text are
 each written once in the sources" (`test/shipped.tree.test.ts`); B9, B18, G7 (`test/client.tree.test.ts`) and the texts
-and layout checks (`test/boxes.view.test.ts`); L4's two named pieces, L5's checks of a More line and a tile, and a
-folding section's count pill of L8 (`test/look.test.ts`); the one helper of the device settings
+and layout checks (`test/boxes.view.test.ts`); L4's two named pieces, L5's check of a More line (`test/look.test.ts`); the one helper of the device settings
 (`test/device-settings.test.ts`); BM25's search of the shell scripts' lines for `podman unshare` and `chown`, which
 finds the scripts that hand `PASEO_HOME` over (`test/box-mode-read-whole.test.ts`). Most search a whole file for a name,
 so a comment or string only makes them fail; they miss a name reached another way. One home for counting words is held
@@ -120,7 +119,7 @@ Claude accounts texts avoid by `invariant/claude-accounts-words`
   label it cannot follow" (`test/ui-texts.test.ts`)
 - "L7: the card line check finds a card in Boxes or Connections without the strong line, and a card elsewhere with it"
   (`test/visuals.test.ts`)
-- "L3: the radius check finds a hand-written radius on a card, a tile or a notice, however it is written", "L10: the
+- "L3: the radius check finds a hand-written radius on a card or a notice, however it is written", "L10: the
   type size check finds a text size or line height written by hand, however it is written", "L10: the field height
   check finds a text field whose height does not grow with its text, however its style is written", "L2's check reads
   code, not text: a rule kept only in a comment and replaced fails it, and so does reading again by hand beside a head

@@ -12,7 +12,6 @@ import {
   BUTTON_HEIGHT,
   CARD_RADIUS,
   controlSizing,
-  MAP_NODE_RADIUS,
   MORE_BLEED,
   MORE_CHEVRON,
   MORE_LABEL,
@@ -339,6 +338,19 @@ test("the search field shows focus on its round edge, not as a square outline in
   assert.match(search, /onBlur=\{\(\) => setFocused\(false\)\}/);
   assert.match(search, /borderColor: focused \? theme\.colors\.foreground : themeLineColor\(theme\.colors\)/);
   assert.match(search, /outlineWidth: focused \? 1 : 0/);
+});
+
+test("L26: the web announces what is open and what is closed: whatever tells a native reader so by accessibilityState says it by aria-expanded too", () => {
+  // React Native Web drops `accessibilityState`; it makes aria-expanded of the aria prop alone.
+  const given = ({ node }: { node: ts.Node }) =>
+    printed((ts.isJsxElement(node) ? node.openingElement : (node as ts.JsxSelfClosingElement)).attributes);
+  const silent = sourcesIn(["client"]).flatMap(([file, code]) =>
+    jsxIn(parseSource(file, code))
+      .filter((element) => /accessibilityState[^>]*\bexpanded\b/.test(given(element)))
+      .filter((element) => !/aria-expanded/.test(given(element)))
+      .map((element) => `${file}: ${element.tag}`),
+  );
+  assert.deepEqual(silent, []);
 });
 
 test("the web announces what is selected and what is checked: a switch of several sets aria-selected, a toggle, a choice and a route's tick aria-checked, as native gets accessibilityState", () => {
@@ -740,8 +752,8 @@ function topFunction(node: ts.Node): ts.FunctionDeclaration | null {
 
 /**
  * The cards of the client (L13 counts main buttons per card, L22 wants every action in one): the blocks `AttentionCard`,
- * a `List` (with what its rows open, `RowMore`), a More panel's `Facts`, a `Tile`, the `SummaryLine` (a line of its own
- * above the cards) and a `Dialog`; Paseo's `SettingsCard`; and a view drawn by hand with the card's frame (`cardEdge` or
+ * a `List` (with what its rows open, `RowMore`), a More panel's `Facts`, the `SummaryLine` (a line of its own above the
+ * cards) and a `Dialog`; Paseo's `SettingsCard`; and a view drawn by hand with the card's frame (`cardEdge` or
  * `openEdge` of client/edges.ts) in its style, written in place or held in a const.
  */
 const CARDS = new Set([
@@ -749,7 +761,6 @@ const CARDS = new Set([
   "list.tsx:RowMore",
   "visuals.tsx:AttentionCard",
   "visuals.tsx:Facts",
-  "visuals.tsx:Tile",
   "visuals.tsx:SummaryLine",
   "visuals.tsx:Dialog",
 ]);
@@ -1062,7 +1073,7 @@ test("L14: the fill check finds a pressable filled by hand with the theme's text
   );
 });
 
-test("L14: no pressable of the client is filled by hand with the theme's text colour or accent: a choice is SelectTile or Segments, a filled button is Button", () => {
+test("L14: no pressable of the client is filled by hand with the theme's text colour or accent: a choice is Segments, a filled button is Button", () => {
   assert.deepEqual(handFills(clientProgram()), []);
 });
 
@@ -1274,9 +1285,9 @@ test("L15: every date and clock time of the client is written by client/clock.ts
 
 /**
  * The radii a style may take, by the declaration a name stands for (not by its text): the card's, the named small
- * shapes, a map node's, and a pill's 9999.
+ * shapes, and a pill's 9999.
  */
-const RADII = new Set(["shapes.ts:CARD_RADIUS", "shapes.ts:MAP_NODE_RADIUS"]);
+const RADII = new Set(["shapes.ts:CARD_RADIUS"]);
 const NAMED_RADII = /^shapes\.ts:SMALL_RADIUS\.\w+$/;
 
 /** Whether `call` is the type scale's `px` (`TypeScale.px`, client/type-scale.ts), by the declaration it stands for. */
@@ -1363,18 +1374,15 @@ function handRadii(program: ts.Program, file: ts.SourceFile): string[] {
 
 /** Each source held as a file of its own beside the client's, in one program, and the radii the check finds in each. */
 function radiiIn(bodies: readonly string[]): number[] {
-  const imports = 'import { CARD_RADIUS, MAP_NODE_RADIUS, SMALL_RADIUS } from "./shapes";\n';
+  const imports = 'import { CARD_RADIUS, SMALL_RADIUS } from "./shapes";\n';
   const files = bodies.map((body, i) => [join(CLIENT, `l3-case-${i}.tsx`), imports + body] as const);
   const program = clientProgram(new Map(files));
   return files.map(([path]) => handRadii(program, program.getSourceFile(path)!).length);
 }
 
-test("L3: the radius check finds a hand-written radius on a card, a tile or a notice, however it is written", () => {
+test("L3: the radius check finds a hand-written radius on a card or a notice, however it is written", () => {
   const cases: [string, number][] = [
-    [
-      "const a = { borderRadius: CARD_RADIUS, b: { borderRadius: 9999 }, c: { borderRadius: SMALL_RADIUS.dot }, d: { borderRadius: MAP_NODE_RADIUS } };",
-      0,
-    ],
+    ["const a = { borderRadius: CARD_RADIUS, b: { borderRadius: 9999 }, c: { borderRadius: SMALL_RADIUS.dot } };", 0],
     ['const a = { borderRadius: SMALL_RADIUS.chip, b: { borderRadius: SMALL_RADIUS["field"] } };', 0],
     [
       "const borderRadius = CARD_RADIUS;\nconst a = { borderRadius, b: { borderTopLeftRadius: true ? CARD_RADIUS : 9999 } };",
@@ -1398,7 +1406,7 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
     ],
     // A small shape that grows with the text: the type scale's px of a named radius, and nothing else through px.
     [
-      'import { typeScale } from "./type-scale";\nconst scale = typeScale(undefined);\nconst a = { borderRadius: scale.px(SMALL_RADIUS.mark), b: { borderRadius: typeScale(undefined).px(MAP_NODE_RADIUS) } };',
+      'import { typeScale } from "./type-scale";\nconst scale = typeScale(undefined);\nconst a = { borderRadius: scale.px(SMALL_RADIUS.mark), b: { borderRadius: typeScale(undefined).px(SMALL_RADIUS.radio) } };',
       0,
     ],
     [
@@ -1418,9 +1426,8 @@ test("L3: the radius check finds a hand-written radius on a card, a tile or a no
   );
 });
 
-test("L3: every card, tile, notice and the card in the middle of Connections has the one radius of 8; a pill and a map node keep their own, small shapes are named", () => {
+test("L3: every card, notice and the card in the middle of Connections has the one radius of 8; a pill keeps its own, small shapes are named", () => {
   assert.equal(CARD_RADIUS, 8);
-  assert.equal(MAP_NODE_RADIUS, 18);
   // No project card keeps a radius of its own: the list by projects draws its rows in its section's card.
   assert.doesNotMatch(readFileSync(join(CLIENT, "shapes.ts"), "utf8"), /PROJECT_CARD/);
   // A named small shape is small: a dot, a mark (half its 18 px), a radio, a meter's track, a chip, a text field.
@@ -1432,12 +1439,10 @@ test("L3: every card, tile, notice and the card in the middle of Connections has
     files.flatMap((file) => handRadii(program, file)),
     [],
   );
-  // The cards, tiles and notices take the card's edge from the edges block (CARD_RADIUS, `test/visuals.test.ts`) and
+  // The cards and notices take the card's edge from the edges block (CARD_RADIUS, `test/visuals.test.ts`) and
   // write no radius of their own.
   for (const [name, file, edge] of [
     ["AttentionCard", "visuals.tsx", "cardEdge(theme, lines)"],
-    ["Tile", "visuals.tsx", "cardEdge(theme, lines)"],
-    ["SelectTile", "visuals.tsx", "cardEdge(theme, lines)"],
     ["Picture", "connections-picture.tsx", "openEdge(theme)"],
   ] as const) {
     const nodes = nodesIn(functionIn(`client/${file}`, name));
@@ -1514,25 +1519,13 @@ test("L4: an account's name stands with its mark: as a row's mark on the Claude 
   );
 });
 
-test("L5: on a phone a More line and a tile put the pill at the left, under the text and before the action, never at the right end", () => {
+test("L5: on a phone a More line puts the pill at the left, under the text and before the action, never at the right end", () => {
   const facts = component("Facts", "visuals.tsx");
   const stacked = facts.slice(facts.indexOf("if (stacked)"), facts.search(/\n {8}return \(/));
   assert.match(
     stacked,
-    /<Text style=\{label\}>\{fact\.label\}<\/Text>\s*\{value\}\s*\{fact\.pill !== undefined \|\| fact\.action !== undefined \? \(\s*<View style=\{\{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 \}\}>\s*\{fact\.pill\}\s*<View style=\{\{ marginLeft: "auto" \}\}>\{fact\.action\}<\/View>/,
+    /<Text style=\{label\}>\{fact\.label\}<\/Text>\s*\{value\}\s*\{under \? \(\s*<View style=\{\{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 \}\}>\s*\{fact\.pill\}\s*<View style=\{\{ marginLeft: "auto" \}\}>\{fact\.action\}<\/View>/,
   );
-  const tile = component("Tile", "visuals.tsx");
-  assert.match(tile, /const phone = usePhone\(\);/);
-  // Under the line, at the left, on a phone; at the right end only wide.
-  assert.match(
-    tile,
-    /\{line\}\s*<\/Text>\s*\{phone && pillShown !== null \? <View style=\{\{ flexDirection: "row", marginTop: 6 \}\}>\{pillShown\}<\/View> : null\}\s*<\/View>\s*\{phone \? null : pillShown\}/,
-  );
-  assert.equal(tile.match(/\{pillShown\}|\? null : pillShown/g)?.length, 2);
-});
-
-test("L8: a folding section's count is the count pill after its title", () => {
-  assert.match(component("FoldingSection", "visuals.tsx"), /<CountPill count=\{count\} theme=\{theme\} \/>/);
 });
 
 /** The text sizes `client/visuals.tsx` exported before the type scale; no client file declares or imports one again. */
@@ -2025,7 +2018,7 @@ test("L11: client/soft.tsx moves a value by one Animated.timing, with client/mot
   // The move is the one client/motion.ts works out (test/motion.test.ts checks it): its end and its length.
   assert.equal(config.get("toValue"), "move.toValue");
   assert.equal(config.get("duration"), "move.duration");
-  assert.deepEqual(initializers(soft, "move").map(printed), ["glideFrom(now, target, reduced || still)"]);
+  assert.deepEqual(initializers(soft, "move").map(printed), ["glideFrom(now, target, reduced)"]);
   const calls = nodesIn(soft).filter(ts.isCallExpression).map(printed);
   assert.ok(
     calls.some((c) => c.startsWith("AccessibilityInfo.isReduceMotionEnabled(")),
@@ -2060,19 +2053,8 @@ test("L11: what needs a look opens and closes softly under the Connections page'
   const head = functionIn("client/connections-page.tsx", "Head");
   assert.deepEqual(softParts(head), ["fold?.open === true"]);
   assert.deepEqual(shownOnlyWhen(head, "fold"), []);
-  const folding = functionIn("client/visuals.tsx", "FoldingSection");
-  assert.deepEqual(
-    jsxIn(folding, "SoftPart").map((p) => [p.attributes.get("open"), p.attributes.get("still")]),
-    [["!collapsed", "!soft"]],
-  );
-  assert.deepEqual(shownOnlyWhen(folding, "collapsed"), []);
-  const drawn = sourcesIn(["client"]).filter(
-    ([file, code]) => jsxIn(parseSource(file, code), "FoldingSection").length > 0,
-  );
-  assert.deepEqual(
-    drawn.map(([file]) => file),
-    [],
-  );
+  const folding = sourcesIn(["client"]).filter(([file, code]) => softParts(parseSource(file, code)).length > 0);
+  assert.deepEqual(folding.map(([file]) => file).sort(), ["client/connections-page.tsx", "client/list.tsx"]);
 });
 
 test("L11: the Agent Vault tab's settings, and More settings under its form while not connected, open and close as a SoftPart, not at once", () => {
@@ -2155,7 +2137,7 @@ test("F20: the Agent Vault tab shows what comes next first: not connected the fo
       [
         '{address("infisicalUrl")}',
         '{address("projectId")}',
-        '{pairLines(pair, connecting, { size: "normal", ownHint: "Client ID and secret are read from the files named under More settings", overOwn: false, locked, theme})}',
+        '{pairLines(pair, connecting, { size: "normal", ownHint: "Client ID and secret are read from the files named under More settings", overOwn: false, lock, locked, theme})}',
         '{address("proxyUrl")}',
         "<ConnectLine>",
       ],
@@ -2275,7 +2257,7 @@ test("L18: no tab or screen draws a page title: no text of the client outside vi
 
 /**
  * Where an action of the client stands outside a card (L22): a `Button` none of whose places is inside a card
- * (`AttentionCard`, a `List`, Paseo's `SettingsCard`, a More panel's `Facts`, a `Tile`, or a view framed by
+ * (`AttentionCard`, a `List`, Paseo's `SettingsCard`, a More panel's `Facts`, or a view framed by
  * client/edges.ts's `cardEdge` or `openEdge`, such as a project's own card). Its place is followed through
  * the code, not the text: up its JSX parents; through a const that holds it (`const toggle = <Button …/>`) to each
  * place the const is read; through the function it stands in to each place that function is drawn or called. One
@@ -2617,9 +2599,9 @@ test("L26: a list's row is as Paseo's settings row, with one place each for its 
       name,
     );
   const file = parseSource("client/list.tsx", readFileSync(join(CLIENT, "list.tsx"), "utf8"));
-  // One pill, the row's own, drawn by the shared piece in the colours of its tone; no count pill in a head (L8).
+  // One pill, the row's own, drawn by the shared piece in the colours of its tone; no count pill in a head.
   assert.deepEqual(
-    ["StatusPill", "CountPill"].flatMap((pill) => jsxIn(file, pill).map((p) => Object.fromEntries(p.attributes))),
+    jsxIn(file, "StatusPill").map((p) => Object.fromEntries(p.attributes)),
     [{ tone: "pill.tone", label: "pill.word", theme: "theme" }],
   );
   // At the right in this order: the pill, the button, the chevron; under the row what it always shows (`below`), then
@@ -2845,7 +2827,7 @@ test("L28: a section being read shows its title and grey rows, each as high as a
   assert.deepEqual([blank.has("go"), blank.has("more"), blank.has("action")], [false, false, false]);
 });
 
-test("L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above its value where the window is a phone's, as no page around a dialog says so, and above a long list of names", () => {
+test("L27: a dialog's facts are the lines of a More panel at the dialog's own edge, the label above its value where the window is a phone's, as no page around a dialog says so, and above a long list of names or commands for several addresses", () => {
   const facts = jsxIn(functionIn("client/visuals.tsx", "DialogFacts"), "Facts");
   assert.deepEqual(
     facts.map((f) => Object.fromEntries(f.attributes)),
@@ -2854,11 +2836,17 @@ test("L27: a dialog's facts are the lines of a More panel at the dialog's own ed
   assert.deepEqual(initializers(functionIn("client/visuals.tsx", "Facts"), "stacked").map(printed), [
     "narrow ?? phone",
   ]);
-  // Only a list of names is always stacked: beside its middle the label would stand out of sight.
+  // Only a list of names is always stacked, and commands once they cover several addresses: beside the middle of many
+  // lines the label would stand out of sight.
   const stacked = [...sourcesIn(["client"])].flatMap(([file, code]) =>
-    jsxIn(parseSource(file, code), "DialogFacts").some((f) => f.attributes.has("stacked")) ? [file] : [],
+    jsxIn(parseSource(file, code), "DialogFacts")
+      .filter((f) => f.attributes.has("stacked"))
+      .map((f) => [file, printed(f.node).match(/ stacked(?:=\{[^}]*\})?/)?.[0]]),
   );
-  assert.deepEqual(stacked, ["client/box-files-screen.tsx"]);
+  assert.deepEqual(stacked, [
+    ["client/box-files-screen.tsx", " stacked"],
+    ["client/boxes-screen.tsx", " stacked={ports.length > 1}"],
+  ]);
 });
 
 test("L26: a choice of a dialog is pressed over its whole line, as high as the text field that may stand beside it", () => {

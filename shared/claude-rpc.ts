@@ -44,6 +44,11 @@ export const switchEventSchema = z.object({
   to: accountNameSchema,
   /** `limit`: the agent stopped at the limit and was moved; `open`: it opened while its account was at its limit. */
   reason: z.enum(["limit", "open"]),
+  /**
+   * For an agent that waited since a limit: why the check of `from` failed, where that is why it went on without it. An
+   * earlier plugin version reads the record without it.
+   */
+  failed: z.enum(CHECK_ERRORS).optional(),
   /** For `limit`: whether the agent was told to go on. */
   continued: z.boolean().nullable(),
 });

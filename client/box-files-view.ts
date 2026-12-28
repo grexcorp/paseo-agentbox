@@ -13,7 +13,7 @@ import {
 } from "../shared/box-files";
 import { oneLine } from "../shared/one-line";
 import { BOX_TEXTS } from "./boxes-texts";
-import type { EachEnded, Marked } from "./box-files-transfer";
+import { DOWNLOADS_MAX, type EachEnded, type Marked } from "./box-files-transfer";
 import { yearClock } from "./clock";
 import { count } from "./count";
 import type { Known } from "./known";
@@ -96,13 +96,24 @@ export const FILES_TEXTS = {
   noTransfer: "No upload or download in this app",
   noTransferText: "Open Paseo in a browser for them",
   unread: "The box didn't answer.",
+  notSaved: "This app couldn't save it.",
   uploading: (name: string) => `Uploading ${name}`,
   downloading: "Downloading",
   deleting: "Deleting",
   progress: (percent: number) => `${percent}%`,
   /** One of several files, after its name. */
   nth: (nth: number, of: number) => `${nth} of ${of}`,
-  notDownloaded: (name: string, why: string) => `${quoted(name)} wasn't downloaded. ${why}`,
+  /** Why what is marked can't be downloaded, in place of the folder's path. */
+  notDownloaded: {
+    folders: "Compress…, then download the archive",
+    many: `Over ${DOWNLOADS_MAX} files: Compress…, then download the archive`,
+    others: "Sockets, pipes and devices can't be downloaded",
+  },
+  /**
+   * After any download: a browser may ask, or refuse, from the second file since the page was loaded on. Until it is
+   * allowed there, it holds back every later one, one alone too, and tells the page nothing of it.
+   */
+  ifMissing: "If a file handed over is missing, allow several downloads for Paseo and press Download again.",
   newFolderDialog: {
     title: "Create a Folder",
     label: "Name",
@@ -322,6 +333,24 @@ export const namesText = (names: readonly string[]): string => names.map((name) 
 /** The entry `target` names, as a request and a dialog take it. */
 export const markedAt = ({ at, kind }: Target): Marked => ({ name: at.path.at(-1)!, kind });
 
+/** *Download* for what is marked: null where the app saves nothing, else whether it can be pressed, and why not. */
+export function markedDownload(
+  marked: readonly Marked[],
+  transfers: boolean,
+): { ready: boolean; why: string | null } | null {
+  if (!transfers) return null;
+  const T = FILES_TEXTS.notDownloaded;
+  const some = (...kinds: FileKind[]) => marked.some(({ kind }) => kinds.includes(kind));
+  const why = some("other")
+    ? T.others
+    : some("folder", "link")
+      ? T.folders
+      : marked.length > DOWNLOADS_MAX
+        ? T.many
+        : null;
+  return { ready: why === null && marked.length > 0, why };
+}
+
 const ARCHIVE = ".tar.gz";
 /** The name an archive of `entries` is offered: the one entry's, else the folder's. */
 export function archiveName(entries: readonly Marked[], at: At): string {
@@ -351,19 +380,30 @@ export function carriedTo({ from, entries }: Carried, at: At | null): string | n
   return entries.some(({ name }) => isWithin(at, into(from, name))) ? T.itself : null;
 }
 
+/** Why one of several things was not done. */
+type Stayed = EachEnded["stayed"][number]["why"];
+
 const DOING = {
   remove: { now: FILES_TEXTS.deleting, done: "Deleted", not: "deleted", things: ["entry", "entries"] },
   move: { now: "Moving", done: "Moved", not: "moved", things: ["entry", "entries"] },
   upload: { now: "Uploading", done: "Uploaded", not: "uploaded", things: ["file", "files"] },
+  download: {
+    now: FILES_TEXTS.downloading,
+    done: "handed over for saving",
+    not: "downloaded",
+    things: ["file", "files"],
+  },
 } as const;
 
 /** What stands in the list while entries are deleted or moved. */
 export const doingText = (does: "remove" | "move", entries: readonly Marked[]): string =>
   `${DOING[does].now} ${these(entries)}`;
 
+const STAYED_TEXTS = { ...REFUSAL_TEXTS, notSaved: FILES_TEXTS.notSaved } satisfies Record<Stayed, string>;
+
 /** Which things were not done, each reason once: the first it holds for, and how many more. */
 function stayedTexts(stayed: EachEnded["stayed"]): string[] {
-  const names = new Map<FileRefusal, string[]>();
+  const names = new Map<Stayed, string[]>();
   for (const { name, why } of stayed) {
     const same = names.get(why);
     if (same === undefined) names.set(why, [name]);
@@ -371,11 +411,11 @@ function stayedTexts(stayed: EachEnded["stayed"]): string[] {
   }
   return [...names].map(([why, [first, ...more]]) => {
     const others = more.length === 0 ? "" : ` and ${more.length} more`;
-    return `${quoted(shown(first!))}${others}: ${REFUSAL_TEXTS[why]}`;
+    return `${quoted(shown(first!))}${others}: ${STAYED_TEXTS[why]}`;
   });
 }
 
-/** What became of deleting, moving or uploading things: how many were done, and why each of the others was not. */
+/** What became of doing something to things: how many were done, and why each of the others was not. */
 export function eachText(
   does: keyof typeof DOING,
   things: readonly { name: string }[],
@@ -383,19 +423,28 @@ export function eachText(
 ): { tone: "success" | "warning" | "danger"; text: string } {
   const { done, not } = DOING[does];
   const all = these(things, ...DOING[does].things);
-  if (early === null && stayed.length === 0) return { tone: "success", text: `${done} ${all}.` };
-  const tone = early === "cancelled" && stayed.length === 0 ? "warning" : "danger";
+  // Of a download only so much is known: whether it was kept, the browser or Paseo's desktop app never tells.
+  const handed = does === "download";
+  const whole = early === null && stayed.length === 0;
+  if (whole && !handed) return { tone: "success", text: `${done} ${all}.` };
+  const tone = whole ? "success" : early === "cancelled" && stayed.length === 0 ? "warning" : "danger";
   const why = early === null || early === "cancelled" || early === "unread" ? null : REFUSAL_TEXTS[early];
   if (things.length === 1) {
+    if (whole) return { tone, text: `${all} ${done}. ${FILES_TEXTS.ifMissing}` };
+    if (early === "unread" && does === "download") return { tone, text: `${all} wasn't ${not}. ${FILES_TEXTS.unread}` };
     if (early === "unread") return { tone, text: `The box didn't answer. Look in the list whether ${all} was ${not}.` };
-    const because = why ?? (stayed.length === 0 ? null : REFUSAL_TEXTS[stayed[0]!.why]);
+    const because = why ?? (stayed.length === 0 ? null : STAYED_TEXTS[stayed[0]!.why]);
     return { tone, text: `${all} wasn't ${not}.${because === null ? "" : ` ${because}`}` };
   }
+  const got = did - stayed.length;
   const sentences = [
-    `${early === "cancelled" ? "Stopped: " : ""}${did - stayed.length} of ${all} ${not}.`,
+    `${early === "cancelled" ? "Stopped: " : ""}${got} of ${all} ${handed ? done : not}.`,
     ...stayedTexts(stayed),
     ...(why === null ? [] : [why]),
-    ...(early === "unread" ? [`Then the box didn't answer, so more may be ${not}. Look in the list.`] : []),
+    ...(early !== "unread"
+      ? []
+      : [`Then the box didn't answer${handed ? "." : `, so more may be ${not}. Look in the list.`}`]),
+    ...(handed && got > 0 ? [FILES_TEXTS.ifMissing] : []),
   ];
   return { tone, text: sentences.join(" ") };
 }

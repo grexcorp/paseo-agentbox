@@ -13,7 +13,9 @@ import {
 import {
   doEach,
   download,
+  downloadEach,
   fromBase64,
+  SAVES_APART_MS,
   toBase64,
   upload,
   uploadEach,
@@ -35,6 +37,7 @@ import {
   folderName,
   folderView,
   into,
+  markedDownload,
   nameRefusal,
   namesText,
   placesView,
@@ -204,6 +207,32 @@ test("B43: what is marked goes only to another folder of its place, and never in
   assert.equal(FILES_TEXTS.carried(carried.entries.slice(1)), "Move “x”");
 });
 
+test("B43: what is marked can be downloaded once it is only files; else the screen names both steps with Compress…, or says that a thing can't be downloaded, and an app that can't save offers nothing", () => {
+  const marked = (...kinds: FileKind[]): Marked[] => kinds.map((kind, i) => ({ name: `${i}`, kind }));
+  const steps = "Compress…, then download the archive";
+  const never = "Sockets, pipes and devices can't be downloaded";
+  assert.deepEqual(markedDownload(marked("file"), true), { ready: true, why: null });
+  assert.deepEqual(markedDownload(marked("file", "file"), true), { ready: true, why: null });
+  assert.deepEqual(markedDownload([], true), { ready: false, why: null });
+  for (const kind of ["folder", "link"] as const)
+    assert.deepEqual(markedDownload(marked("file", kind), true), { ready: false, why: steps }, kind);
+  // An archive leaves a socket out, so Compress… is no way for these, whatever else is marked.
+  for (const kinds of [["other"], ["file", "other"], ["folder", "other"]] as const)
+    assert.deepEqual(markedDownload(marked(...kinds), true), { ready: false, why: never }, kinds.join());
+  assert.equal(markedDownload(marked("file", "folder"), false), null);
+  assert.ok(steps.startsWith(FILES_TEXTS.pack) && Math.max(steps.length, never.length) <= 80);
+});
+
+test("B43: at most 50 files are downloaded at once, as Chromium keeps no more waiting while it asks; with more the screen says so and names both steps with Compress…", () => {
+  const files = (n: number): Marked[] => Array.from({ length: n }, (_, i) => ({ name: `${i}`, kind: "file" }));
+  assert.deepEqual(markedDownload(files(50), true), { ready: true, why: null });
+  const why = "Over 50 files: Compress…, then download the archive";
+  assert.deepEqual(markedDownload(files(51), true), { ready: false, why });
+  assert.ok(why.length <= 80);
+  const folder: Marked = { name: "src", kind: "folder" };
+  assert.equal(markedDownload([...files(51), folder], true)?.why, "Compress…, then download the archive");
+});
+
 test("B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used", () => {
   const one = (name: string): Marked[] => [{ name, kind: "folder" }];
   const two = [...one("a"), ...one("b")];
@@ -281,6 +310,98 @@ test("B43: of several uploads a file that is refused holds up none after it, and
   assert.deepEqual(await run({ b: "lost" }), { wrote: ["a", "b"], ended: { did: 1, stayed: [], early: "unread" } });
 });
 
+const NAMES = ["a", "b", "c", "d"];
+/** Downloads `NAMES`, each one byte, and notes what was asked of the box and what the browser got. */
+function downloads(
+  answers: Record<string, FileRefusal | "lost" | "notSaved">,
+  given: (name: string, read: string[]) => boolean,
+) {
+  const read: string[] = [];
+  const saved: string[] = [];
+  const ended = downloadEach(
+    {
+      read: ({ path }) => {
+        const name = path.at(-1)!;
+        read.push(name);
+        const answer = answers[name];
+        if (answer === "lost") return Promise.reject(new Error("the connection to Paseo closed"));
+        if (answer !== undefined && answer !== "notSaved") return Promise.resolve({ ok: false, why: answer });
+        return Promise.resolve({ ok: true, size: 1, stamp: "s", data: toBase64(Buffer.from(name)) });
+      },
+    },
+    NAMES,
+    (name) => ({ box: "a", place: "project", path: ["src", name] }),
+    (name, parts) => {
+      if (answers[name] === "notSaved") throw new Error("the page can't make the Blob");
+      saved.push(`${name}=${Buffer.concat(parts).toString()}`);
+    },
+    (name) => ({ given: () => given(name, read), progress: () => undefined }),
+  );
+  return { read, saved, ended };
+}
+
+test("B43: of several downloads a file that is refused holds up none after it, and Cancel and a lost answer end them all but keep what was saved", async () => {
+  const run = async (...of: Parameters<typeof downloads>) => {
+    const { read, saved, ended } = downloads(...of);
+    return { ended: await ended, read: read.join(""), saved };
+  };
+  const never = () => false;
+  assert.deepEqual(await run({ a: "tooBig", b: "changed", d: "gone" }, never), {
+    ended: {
+      did: 4,
+      stayed: [
+        { name: "a", why: "tooBig" },
+        { name: "b", why: "changed" },
+        { name: "d", why: "gone" },
+      ],
+      early: null,
+    },
+    read: "abcd",
+    saved: ["c=c"],
+  });
+  assert.deepEqual(await run({ b: "lost" }, never), {
+    ended: { did: 1, stayed: [], early: "unread" },
+    read: "ab",
+    saved: ["a=a"],
+  });
+  const cancelled = { did: 1, stayed: [], early: "cancelled" };
+  assert.deepEqual(await run({}, (name) => name === "b"), { ended: cancelled, read: "a", saved: ["a=a"] });
+  // Pressed once the last part is here, while it waits for its turn.
+  const late = await run({}, (_, read) => read.includes("b"));
+  assert.deepEqual(late, { ended: cancelled, read: "ab", saved: ["a=a"] });
+});
+
+test("B43: of several downloads a file this app can't save holds up none after it, and is counted and named with words of its own", async () => {
+  const { saved, ended } = downloads({ b: "notSaved" }, () => false);
+  assert.deepEqual(await ended, { did: 4, stayed: [{ name: "b", why: "notSaved" }], early: null });
+  assert.deepEqual(saved, ["a=a", "c=c", "d=d"]);
+  const said = (names: string[]) =>
+    eachText(
+      "download",
+      names.map((name) => ({ name })),
+      { did: names.length, stayed: [{ name: "b", why: "notSaved" }], early: null },
+    );
+  assert.match(said(NAMES).text, /^3 of 4 files handed over for saving\. “b”: This app couldn't save it\. /);
+  assert.deepEqual(said(["b"]), { tone: "danger", text: "“b” wasn't downloaded. This app couldn't save it." });
+});
+
+test("B43: several downloads reach the browser so far apart that Chromium, which takes ten within a second, drops none", async (t) => {
+  assert.ok(10 * SAVES_APART_MS > 1000);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { saved, ended } = downloads({}, () => false);
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  await settled();
+  for (const [i] of NAMES.entries()) {
+    assert.equal(saved.length, i + 1);
+    t.mock.timers.tick(SAVES_APART_MS - 1);
+    await settled();
+    assert.equal(saved.length, i + 1, "not before its time");
+    t.mock.timers.tick(1);
+    await settled();
+  }
+  assert.deepEqual((await ended).early, null);
+});
+
 test("B43: what became of several things says how many were done, also after Cancel, and each reason why others were not", () => {
   const entries: Marked[] = ["a", "b", "c"].map((name) => ({ name, kind: "file" }));
   const text = (n: number, ended: Partial<EachEnded>) => {
@@ -326,6 +447,38 @@ test("B43: what became of several things says how many were done, also after Can
   assert.equal(
     eachText("upload", entries, { did: 1, stayed: [], early: "cancelled" }).text,
     "Stopped: 1 of 3 files uploaded.",
+  );
+  // Whether a file was kept is never told, not of one alone either, so it is only said to be handed over.
+  const got = (n: number, ended: Partial<EachEnded>) => {
+    const { tone, text } = eachText("download", entries.slice(0, n), { did: n, stayed: [], early: null, ...ended });
+    return `${tone}: ${text}`;
+  };
+  const asks = "If a file handed over is missing, allow several downloads for Paseo and press Download again.";
+  assert.deepEqual(
+    [
+      got(1, {}),
+      got(3, {}),
+      got(3, { stayed: [stay("b", "tooBig")] }),
+      got(3, { stayed: [stay("a", "gone"), stay("b", "changed")] }),
+      got(3, { did: 1, early: "cancelled" }),
+      got(3, { did: 0, early: "cancelled" }),
+      got(1, { did: 0, early: "cancelled" }),
+      got(1, { did: 0, early: "unread" }),
+      got(3, { did: 1, early: "unread" }),
+      got(1, { stayed: [stay("a", "gone")] }),
+    ],
+    [
+      `success: “a” handed over for saving. ${asks}`,
+      `success: 3 of 3 files handed over for saving. ${asks}`,
+      `danger: 2 of 3 files handed over for saving. “b”: ${REFUSAL_TEXTS.tooBig} ${asks}`,
+      `danger: 1 of 3 files handed over for saving. “a”: ${REFUSAL_TEXTS.gone} “b”: ${REFUSAL_TEXTS.changed} ${asks}`,
+      `warning: Stopped: 1 of 3 files handed over for saving. ${asks}`,
+      "warning: Stopped: 0 of 3 files handed over for saving.",
+      "warning: “a” wasn't downloaded.",
+      "danger: “a” wasn't downloaded. The box didn't answer.",
+      `danger: 1 of 3 files handed over for saving. Then the box didn't answer. ${asks}`,
+      `danger: “a” wasn't downloaded. ${REFUSAL_TEXTS.gone}`,
+    ],
   );
 });
 

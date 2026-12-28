@@ -230,8 +230,9 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      most one pill and one small button, or a switch whose word stands once over their column, never under the text.
    - **Cards** hold rows of one kind, never only a button, nor only an explanation: that opens from the info sign after
      a section's title. The lines in a card are never stronger than its edge (L7).
-   - **Steps** of a setup say what to do, not what was checked: the title is a verb and a thing, the quiet line why; the
-     step's one button does it. Where it is done in another tab, the whole row leads there.
+   - **Steps** of a setup say what to do, not what was checked: the title is a verb and a thing, the quiet line one
+     thought more, never only where to read why; the step's one button does it. Where it is done in another tab, the whole
+     row leads there.
    - **Section heads:** the title and its count at the left; at the right what a press does for the whole section, such
      as how old it is and reading it again; where there is a second one (*Update All…*), it stands left of that.
    - **Buttons:** small in a row and in what it opens, normal in a dialog and a form; those under one another are as
@@ -242,6 +243,9 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
      22 high (L17).
    - **What a press hits** is at least 44 high touch-sized and 24 pointer-sized (`TARGET`), as padding of its own, never a
      `hitSlop`, which the web ignores; that room takes none in the layout (L13).
+   - **Keyboard and screen reader:** the focus stays where someone was: what a section's head does is not disabled while it
+     runs, it only takes no press, and rows that come in place of the line that was pressed get the focus. What opens and
+     closes says which it is on the web too (`aria-expanded`, L26).
    - **Saving:** the save line stands only while something typed is not saved, as the last row of the card with its
      fields; it goes once that is saved or discarded (L20).
    - **Colour** always means something: green runs, yellow asks for a look, red does not work, an account's colour is

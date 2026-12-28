@@ -176,7 +176,7 @@ says of the others counts all the same.
 
 **What rights it needs.** Only root and the daemon user may be able to change `podman` and the folders of the `PATH` it
 gets ([the rule](security.md#box-check)). A `podman` `root:root` with mode `0755` in `/usr/bin` passes. One
-that fails is not started: the tab's setup says *A program isn't safe to start*, an action fails, and the daemon log
+that fails is not started: the tab's setup says *Make a program safe to start*, an action fails, and the daemon log
 names the path and why, such as `box list: /opt/podman/bin is writable by group or others`. After a fix (such as `chmod go-w`),
 the next read works again, without a restart.
 
@@ -186,7 +186,7 @@ the next read works again, without a restart.
 `pam_umask`), so `npm -g` with the prefix `~/.local` and the daemon make their folders with mode 775, writable by the
 user's group. The program check then refuses every program the plugin starts, since every folder of the `PATH` counts:
 the daemon log says, for example, `paseo cli: /home/<user>/.local is writable by group or others`, and the
-[setup](#setup-checklist) says *A program isn't safe to start* (`programRefused`).
+[setup](#setup-checklist) says *Make a program safe to start* (`programRefused`).
 Fix each folder the log names with `chmod go-w <folder>`; so that new folders stay that way, set `UMask=0022` in the
 `[Service]` section of the daemon's systemd unit (as box mode's `paseo-box-updater.service` does), then
 `systemctl --user daemon-reload` and restart the daemon.
@@ -388,8 +388,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     and B39).
   - **Previews over Tailscale.** To open previews on your phone or another computer in your tailnet, set
     `AGENTBOX_PREVIEW_BASE` to `https://` and the host's full name there, such as `https://server-a.example.ts.net`, and
-    restart the daemon, which reads it at its start. Each box's opened row then has *Copy for Tailscale*, which copies
-    one [`tailscale serve`](https://tailscale.com/docs/reference/tailscale-cli/serve) for each of the box's addresses:
+    restart the daemon, which reads it at its start. Each box's opened row then has *Preview on Other Devices…*: its
+    dialog copies one [`tailscale serve`](https://tailscale.com/docs/reference/tailscale-cli/serve) for each of the
+    box's addresses and shows what ends them:
 
     ```sh
     tailscale serve --bg --https=27500 http://127.0.0.1:27500
@@ -446,7 +447,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
     log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
-- **Delete Box** removes the box's container (`podman rm --force`), also an old one *Set Up Again* put aside. With *Also delete the box's chats and settings* it
+- **Delete Box** removes the box's container (`podman rm --force`), also an old one of this box *Set Up Again* put aside. With *Also delete the box's chats and settings* it
   also removes its [snapshots](#snapshots) (`podman volume rm`), its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
   worktrees') and its record, which frees the preview ports. The project folder and its files always stay, and stay the
   box's ([Take a project back](#take-a-project-back)).
@@ -460,7 +461,10 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   then, unless it ran once, and a missing history link is made (a file or folder in its place stays). A build that
   fails ends it as *build failed* and leaves the box as it was. The old container goes only once the new one runs: until
   then it is stopped and put aside as `paseo-agentbox-<name>.old`, and when the new one does not start it comes back, as
-  it was before, running or stopped, also after Paseo itself ended midway. A box that was stopped is stopped again
+  it was before, running or stopped, also after Paseo itself ended midway. Where another project's container has that name,
+  the plugin never touches it: *Set Up Again* of a box with a container ends with *Podman refused to set the old box
+  aside*, the box as it was, and the log names the container; once you know it isn't needed, remove it with
+  `podman rm <its name>`. A box that was stopped is stopped again
   afterwards. The whole job may take the build's 30 minutes and a
   set up's 15. Programs installed by hand inside the box are gone afterwards; the files in the home stay. The exact
   calls: invariant B30.

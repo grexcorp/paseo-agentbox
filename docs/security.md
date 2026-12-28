@@ -32,7 +32,11 @@ daemon log repeats a value typed. Only when every step works does the second one
 can read ([Files the plugin keeps](reference.md#files-the-plugin-keeps)); the plugin never sends them back ([Paseo's own
 file requests](#settings-that-name-an-address-or-a-file) can read them). Until then the
 app holds them in the fields and outside its own state, and empties both once the files hold them. In place of
-credential files you manage it empties them once the settings name the new ones; until then yours stay in use.
+credential files you manage it empties them once the settings name the new ones; until then yours stay in use, and new
+ones the settings don't get to name are deleted again or shown as not in use. Where the plugin can't know whether they
+are in use, they stay and are not shown as unused ([Reference](reference.md#files-the-plugin-keeps)).
+Storing that is cut off in the middle can leave a client ID and the hash of the pair without the secret: they log in
+nowhere, so they stay until the next *Store*.
 
 A test logs in at the Infisical URL typed beside the secret, or, for new credentials of a connected host, at the saved
 one, which the row names: check it before you press. Plain `http://` is refused there but for `localhost`.
@@ -66,6 +70,8 @@ Paseo itself gives a connected app more than any setting here. To Paseo every ap
 0.22.4): its file requests read each file the daemon's user can read but a few of Paseo's own, so also the files that hold
 the stored client ID and secret. The plugin can't close that. Give the daemon's password only to devices you would give
 the daemon's user, and set the identity's [trusted IPs](hardening.md#simple-host-identity).
+The plugin's own calls to Paseo have the plugin's rights, whichever app's click began them; a later Paseo that knows
+accounts with fewer rights lets only those with `daemon.manage` call the plugin (the nightlies of 0.22.5 do).
 
 A changed address stays after the app that changed it is gone. When an app should no longer have had access, look at the
 addresses in the *Agent Vault*, *Claude accounts* and *Messages* tabs too, revoke the sessions, and replace the client
@@ -589,7 +595,9 @@ holds the files and programs, the filter the rest:
 - **Nothing beyond files**: the filter is there for that code. Git and all it starts make no socket (so reach neither
   the network, the Podman service nor the daemon), send no signal, touch no other process, make no namespace, mount or
   shared memory, empty no file outside the repository and make none writable for everyone (also where `core.sharedRepository`
-  asks for it: Git goes on, and the mode stays); what is refused is one table, `scripts/git-seccomp.mjs`. What such code can still do is below.
+  asks for it: Git goes on, and the mode stays); what is refused is one table, `box-mode/git-seccomp.mjs`. That script
+  makes the two filter files and is in the npm package too: `node box-mode/git-seccomp.mjs --check`, run in the
+  package's folder, compares them byte for byte and writes nothing. What such code can still do is below.
 - **Read and write** only the repository of the folder git runs in, and write it only when it lies in a data root other
   than the box homes' folder. Which one that is the wrapper decides from the folder alone: the nearest folder with a
   `.git`, at or above it. A `.git` file counts only when the git folder it names names that folder back, as a worktree's

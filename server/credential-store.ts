@@ -1,9 +1,15 @@
 import { createHash } from "node:crypto";
-import { readFile, realpath, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { readFile, readlink, realpath, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { infisicalUrlProblem, type Settings } from "../shared/settings";
-import { expandPath, readCredentialFiles, readOwnCredentialFiles, type CredentialPair } from "./credentials";
-import type { DataFolder } from "./data-dir";
+import {
+  expandPath,
+  readCredentialFiles,
+  readOwnCredentialFiles,
+  type CredentialFiles,
+  type CredentialPair,
+} from "./credentials";
+import { CUT_OFF_AFTER_MS, type DataFolder } from "./data-dir";
 import { logLine, outside } from "./log-text";
 import { RpcError } from "./stop";
 import { wallMs } from "./time";
@@ -69,6 +75,41 @@ export class CredentialStore {
     return (!!settings.clientIdFile || !!settings.clientSecretFile) && !this.inUse(settings);
   }
 
+  /**
+   * A save or a deletion here changes the pair `settings` name: one of their paths leads through the place of a stored
+   * file, by whatever link or mount of its folder, also while that file is missing or a link itself. A hard link keeps
+   * its file when the one here is replaced, so it is none. A path that cannot be followed for another reason than that
+   * nothing is there may lead here, so it counts as one that does.
+   */
+  async changes(settings: Settings): Promise<boolean> {
+    if (this.inUse(settings)) return true;
+    for (const path of [settings.clientIdFile, settings.clientSecretFile])
+      if (path !== "" && (await this.mayPassHere(path))) return true;
+    return false;
+  }
+
+  private async mayPassHere(path: string): Promise<boolean> {
+    let at: string;
+    try {
+      at = expandPath(path);
+    } catch {
+      return false; // As in `mayLeadHere`.
+    }
+    try {
+      const names = [this.clientIdFile, this.clientSecretFile].map((own) => basename(own));
+      const here = await folderAt(this.dir);
+      for (let links = 0; links <= MAX_LINKS; links++) {
+        if (names.includes(basename(at)) && (await folderAt(dirname(at))) === here) return true;
+        const target = await linkTarget(at);
+        if (target === null) return false;
+        at = target;
+      }
+      return false;
+    } catch (error) {
+      return !nothingThere(error);
+    }
+  }
+
   /** When both files were last written, or null when one is missing. */
   async storedAt(): Promise<string | null> {
     try {
@@ -109,21 +150,61 @@ export class CredentialStore {
     // The files are written first and then moved into place right after one another. A stop that
     // ends the process in between leaves a new file next to an old one; the fingerprint goes first,
     // so such a pair never matches it and is refused (`read`), as is the old pair once the new
-    // fingerprint is in place.
+    // fingerprint is in place. The secret goes last, so it never has its place without the client ID it belongs to.
     await this.folder.writeTogether([
       { path: this.fingerprintFile, content: `${fingerprint(id, secret)}\n${address}\n`, mode: 0o600 },
-      { path: this.clientSecretFile, content: secret + "\n", mode: 0o600 },
       { path: this.clientIdFile, content: id + "\n", mode: 0o600 },
+      { path: this.clientSecretFile, content: secret + "\n", mode: 0o600 },
     ]);
     // What an earlier save cut off by the end of the process left holds a secret too; a deletion tries again.
     await this.folder
-      .removeCutOff(this.clientSecretFile, this.clientIdFile, this.fingerprintFile)
+      .removeCutOff([this.clientSecretFile, this.clientIdFile, this.fingerprintFile])
       .catch(() => undefined);
     return {
       clientIdFile: this.clientIdFile,
       clientSecretFile: this.clientSecretFile,
       storedAt: (await this.storedAt()) ?? new Date(this.now()).toISOString(),
     };
+  }
+
+  /**
+   * Deletes what a save cut off by the end of the process left beside the files; never a file a login reads. Returns how
+   * many it deleted, and how many it left because a save of another process may still be writing them.
+   */
+  removeCutOff(): Promise<{ removed: number; left: number }> {
+    const files = [this.clientSecretFile, this.clientIdFile, this.fingerprintFile];
+    return this.folder.removeCutOff(files, this.now() - CUT_OFF_AFTER_MS);
+  }
+
+  /**
+   * A pair is stored and `settings` lead to neither of its files. A path that cannot be followed for another reason than
+   * that nothing is there may lead to them, so it counts as one that does.
+   */
+  async unused(settings: CredentialFiles): Promise<boolean> {
+    if ((await this.storedAt()) === null) return false;
+    for (const path of [settings.clientIdFile, settings.clientSecretFile])
+      if (path !== "" && (await this.mayLeadHere(path))) return false;
+    return true;
+  }
+
+  /** By the file itself, not its path: a link, a hard link or a mount leads to it too. */
+  private async mayLeadHere(path: string): Promise<boolean> {
+    let expanded: string;
+    try {
+      expanded = expandPath(path);
+    } catch {
+      return false; // `$CREDENTIALS_DIRECTORY` is not set for the daemon: a login refuses such a path too.
+    }
+    try {
+      const file = await stat(expanded, { bigint: true });
+      for (const own of [this.clientIdFile, this.clientSecretFile]) {
+        const stored = await stat(own, { bigint: true });
+        if (stored.dev === file.dev && stored.ino === file.ino) return true;
+      }
+      return false;
+    } catch (error) {
+      return !nothingThere(error);
+    }
   }
 
   /**
@@ -203,4 +284,38 @@ export class CredentialStore {
 
 function fingerprint(id: string, secret: string): string {
   return createHash("sha256").update(`${id}\n${secret}`).digest("hex");
+}
+
+/** The most links the system follows in one path; a login gets no file by a longer chain. */
+const MAX_LINKS = 40;
+
+const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;
+
+/** A path was not followed because nothing is there. */
+const nothingThere = (error: unknown): boolean => codeOf(error) === "ENOENT" || codeOf(error) === "ENOTDIR";
+
+/**
+ * The folder `path` leads to by what it is, so the same for every link and mount that leads to it; one that is missing
+ * by its name in the folder it would be made in.
+ */
+async function folderAt(path: string): Promise<string> {
+  try {
+    const { dev, ino } = await stat(path, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch (error) {
+    if (codeOf(error) !== "ENOENT" || dirname(path) === path) throw error;
+  }
+  const target = await linkTarget(path);
+  return target !== null ? folderAt(target) : `${await folderAt(dirname(path))}/${basename(path)}`;
+}
+
+/** Where the link at `path` leads, joined as text, since `..` after a link is not what `join` makes of it; null for none. */
+async function linkTarget(path: string): Promise<string | null> {
+  try {
+    const target = await readlink(path);
+    return isAbsolute(target) ? target : `${dirname(path)}/${target}`;
+  } catch (error) {
+    if (codeOf(error) === "EINVAL" || nothingThere(error)) return null;
+    throw error;
+  }
 }

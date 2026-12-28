@@ -91,7 +91,7 @@ export interface AppGitOptions {
   lifetime: Registrar;
   boxes: Pick<Boxes, "mounted" | "missing" | "running" | "used" | "fetch" | "command">;
   launches: Pick<Launches, "appGit">;
-  /** Paseo as last seen, or null before the first hook, RPC or connected app. */
+  /** Paseo's calls, or null while there are none after a start (`Lifetime.paseoSeen`). */
   paseo: () => PaseoCalls | null;
   projects: (paseo: PaseoCalls) => Promise<ProjectFolder[]>;
   workspace: (paseo: PaseoCalls, workspaceId: string) => Promise<LaunchWorkspace>;

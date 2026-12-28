@@ -192,6 +192,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `credentials/fingerprint` (mode 600): a SHA-256 hash of the stored pair, so a pair whose save was cut off
   between the two files is refused rather than used, and the address of the Infisical it was entered for, the only one it
   is sent to ([Security](security.md#client-id-and-secret)).
+- What a save of these three left beside them when the daemon ended in the middle is deleted after the next start, once
+  it is 10 minutes old.
 - `proxy-ca.pem` and `proxy-ca.json`: the CA fetched from the proxy and its fingerprint.
 - `box-proxy-ca.pem`: the certificates of the CA file set by hand, as built-in boxes outside box mode mount them.
 - `box-image/Containerfile`: the box image's Containerfile, written by a build in built-in mode
@@ -243,6 +245,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `switchboard/fingerprint` (mode 600): a SHA-256 hash of the secret and the token hash, so a set whose change was
   cut off between its files is refused rather than used. A link, a file or folder of another user, one other users
   can open and a value that is not 64 hex digits are refused too.
+- What a write of these three left beside them when the daemon ended in the middle is deleted after the next start, once
+  it is 10 minutes old.
 - `switchboard/hosts.json` (mode 600): the hosts paired with this one, each with a private key made for that pairing
   alone, the other host's public key, its ID, name and address and the service that leads to it. A private key never
   leaves this file. No screen pairs hosts yet, so the file is not there. A file that cannot be read is left as it is,
@@ -271,7 +275,13 @@ LoadCredential=agentbox-client-secret:/etc/paseo/agentbox-client-secret
 Then name `$CREDENTIALS_DIRECTORY/agentbox-client-id` and `$CREDENTIALS_DIRECTORY/agentbox-client-secret`
 as *Client ID file* and *Client secret file* under *More settings* of the form (once connected under *Settings*,
 *Credentials*). Each file holds only its value, as Infisical shows it. While these paths are set, the form asks for no client ID and secret; once connected, *Replace* in the same
-row stores new ones in their place, and your files stay in use until the settings name those.
+row stores new ones in their place, and your files stay in use until the settings name those. When the plugin can't tell
+at that moment whether your files lead to the stored ones (say, they are on a mount that stopped answering), it revokes
+the open sessions right away. When the settings can't be written, the new pair is deleted again. One that a closed app or
+a restart left there stays: the *Credentials* row says it
+isn't in use, and *Delete…* there removes it. Where the plugin can't know whether a pair is in use, as the settings can't
+be read or one of the two paths can't be followed (such as a folder the daemon user may not open), the pair stays, and the
+row neither calls it unused nor offers to delete it.
 
 If the daemon later runs as another user, it cannot read the old files, and the plugin refuses a folder that
 belongs to another user rather than writing into it. The app cannot fix that: give the folder to the daemon user
@@ -361,7 +371,7 @@ A press on the row opens the rest in place, one fact per line: the project folde
 project's, how to get the update, what it waits for, and when and why the last one failed, each preview address and, while the box runs, what listens at its port there (*Server*, looked at anew every 10 seconds while the row stands open), that the box has another number of addresses than set now, how much memory the box may use, how many programs Linux ended as memory ran out since the box started, when it is stopped as [idle](setup.md#idle-boxes) or was, the state
 as Podman reported it where the row's word does not say it, the last error, the project's Agent Vault services, and its
 Claude account with its mark, how the project gets it and its pill. Under them stands what else can be done: *Preview 2
-↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Copy for Tailscale* where the preview base is a name in your tailnet ([Setup](setup.md#built-in-boxes)), *Files* for a box that runs
+↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Preview on Other Devices…* where the preview base is a name in your tailnet ([Setup](setup.md#built-in-boxes)), *Files* for a box that runs
 ([The files of a box](#the-files-of-a-box)), *Snapshots* ([The snapshots of a box](#the-snapshots-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
 row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…* and *Delete
 Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
@@ -502,6 +512,9 @@ its size and date.
   entries along: open the folder they go to and press *Move Here*. That works within one of the box's folders, not from the project to the
   home, and what has the name of something there already stays where it was. *Compress…* packs them into one `.tar.gz`
   in the same folder, a way to download a whole folder. *Delete…* asks once and names all that goes. A line says how many were done, what stayed and why.
+  *Download* takes marked files, one after the other, and works while only files are marked, at most 50. For more, a folder
+  or a link press *Compress…*, then download the archive; a socket, a pipe or a device can't be downloaded.
+  Your browser may ask whether the page may download several files ([Limits](limits.md#files-of-a-box)).
 - **Upload.** Files with the names of files already there are replaced only after a dialog that names them. A file shows
   under its name only once all of it is there. A file that can't be uploaded holds up none of the others. One upload, download,
   move or deletion runs at a time. A row says how far it is, with *Cancel*: that of the file or folder it was started from, or one
@@ -595,7 +608,8 @@ kept on the device or the host.
 - **The list.** *Projects*, *Services* and *Accounts* choose what it holds: the projects under the Claude account they
   get (the accounts in the settings' order, projects without one last; one list while no account is listed or the
   accounts are not known), the services and bundles that projects use, by name, or the accounts. A press puts a thing in
-  the middle; until then the list's first project stands there. A tick marks what is connected to the middle, a sign
+  the middle; until then the list's first project stands there. A dot on a project's icon is its box's state
+  (green while it runs, red where it does not work, else grey), a tick marks what is connected to the middle, a sign
   what needs a look. *Find a project or service* looks in all three at once, ignoring case and spaces around what is
   typed, and says how many it finds, or that nothing matches.
 - **The middle.** A project's card shows its name after its [icon](#project-icons), its box's state in the Boxes tab's

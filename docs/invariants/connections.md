@@ -122,7 +122,9 @@ its text is part of the name of.
 While there is a project, one thing stands in the middle: what was pressed last, else the list's first project, and that
 one again once what stood there is gone.
 Its line is marked and says so to a screen reader (`aria-current`, the selected state), and a tick is on exactly the
-lines of what it is connected to; a line is read as its name with its signs.
+lines of what it is connected to; a line is read as its name, the state of its project's box and its signs.
+A project's mark carries its box's state as a dot (`BoxDot`, L9), in the list and beside the middle, read aloud in the
+word the card says (*box running*); in the card a line says it in words.
 A press beside the list (in the picture, the project's account included, or on what needs a look) turns the list to the
 kind of what was pressed and ends a search, so its line is there, marked; the list scrolls to it only where it is not
 all in sight, as little as it can (`kept` in `client/connections-place.ts`), also when a search ends any other way.
@@ -132,6 +134,8 @@ whoever comes back from a tab goes on where they were.
 Hidden behind another screen the page has no width; that divides nothing (N8), so its list and its picture stay scrolled
 to where they were. A list drawn anew, since the page is divided another way, scrolls to its chosen line again
 (`useKeptInSight` in `client/connections-spots.ts`).
+The keyboard's focus stays where someone was: *Show … more* gives it to the first row it brought, and *Check Again* keeps
+it while the page is read (L26).
 
 **Test:**
 
@@ -142,7 +146,9 @@ to where they were. A list drawn anew, since the page is divided another way, sc
   ignoring case and spaces around it, and says how many", "projects stand under their account, those without one last;
   while the accounts are not known, in one list", "where what was in the middle is gone, a project stands there again;
   without projects the page says so", "a press beside the list turns it to the kind of what was pressed and ends a
-  search; one in the list leaves both as they are", "N4 for the page: after a press beside the list the line of what
+  search; one in the list leaves both as they are", "N4 for the page: a project's mark carries its box's state wherever
+  it stands, in the list and beside the middle, with the word its card says; a project without one, a service and an
+  account carry none", "N4 for the page: after a press beside the list the line of what
   was pressed is in the list, marked, whatever was searched for", "a list scrolls to its chosen line only where it is
   not all in sight, and then it is", "N4 for the page: opened again it stands as it was left on that host, the search
   aside; another host's begins anew"
@@ -153,7 +159,9 @@ to where they were. A list drawn anew, since the page is divided another way, sc
   stood, with its line in focus, and one drawn anew, since the page is divided another way, begins at its top and
   scrolls to it again", "N4: the list scrolls to its chosen line also when a search ends, but not with every letter of
   one", "a press on a sentence above the picture opens the tab it names, one on what needs a look puts
-  its project in the middle, and what is typed is what the lists are searched for"
+  its project in the middle, and what is typed is what the lists are searched for", "Show … more puts the keyboard's
+  focus on the first row it brought, since the line that was pressed is gone; drawn anew, or with another thing in the
+  middle, nothing moves it"
 
 ### N5
 
@@ -269,7 +277,8 @@ page for its ID, whatever screen asks.
 
 **Test:**
 
-- in `test/connections-focus.test.ts`: "the page is divided by its width: 600, 820 and 1340 px each begin another
+- in `test/connections-focus.test.ts`: "the card in the middle keeps The active account on one line beside its button in
+  a window of 1280 px, where Paseo's sidebar leaves the page 960", "the page is divided by its width: 600, 820 and 1340 px each begin another
   division, with curves from 820 px on", "a larger Interface size divides the page as a narrower one, each of its columns
   that much wider; a smaller one as the default does", "the choice above the list fits its column at every Interface
   size Paseo offers, 10 to 21"
@@ -440,7 +449,8 @@ control the sheet does not have: a way on that needs one names the Agent Vault t
 Unticking a route asks first, and names what goes with it, where ticking it again would not bring the route back as it
 was: with an agent other than the usual one, with *Archive when done*, with a second rule, or while Paseo's providers are
 not known (`tickPress` in `client/connections-sheet-view.ts`). Switching off messages within the project removes a route
-too, and asks the same. Nothing is written before the answer, and the question goes with its route (`askedAbout`).
+too, and asks the same. Nothing is written before the answer, and the question goes with its route (`askedAbout`), but not
+because Paseo's providers were read meanwhile and nothing would be lost any more: it closes only by an answer.
 Where something is added, the control says why before it is pressed when the write would refuse it: the list of rules,
 the approvals' cap (`MAX_APPROVED`) and the record of projects (`canAddProject`) for messages within the project and for
 rules for schedules set by agents.
@@ -470,6 +480,8 @@ Names and fixed words only (N2).
   the route as it is, Remove Route takes that one alone", "N14: switching off messages within the project asks first
   too, where its route has settings of its own", "N14: the question about a route goes with the route, and never comes
   up by itself once the route is set again" (the sheet run from its source, `mounted` in `test/source-code.ts`)
+- in `test/connections-page.test.ts`: "the question before a route is removed stays until it is answered, also where
+  nothing goes with the route any more: Paseo's lists read meanwhile say that it has the usual agent"
 - "no route can be added while the list of rules is full, Paseo's providers are read or can't be, or none is offered;
   one set can still be unticked"
 - "a project without the messages service: one sentence above Add the Service, and why it can't be added while the

@@ -12,6 +12,11 @@ the reset is planned from it.
 The failure is not hidden: while the limit holds, the newest failed check stays beside it (`failedCheck`), and the
 card, Paseo's usage card and the warning at an agent's open tell it where and as long as they tell a failed check
 without a limit (a stale one says nothing).
+A failed check moves a waiting agent only where it is a refusal that no time ends (`REFUSALS`), and only to an account with
+room by a check of its own (`moveOff`, C7): no answer from the one it waits for is no reason, and none from another one is
+no room.
+Whether there is room for one more chat of the queue has three answers (`server/queue/room.ts`, `roomForStart` in
+`server/claude-accounts.ts`): a check that failed, a list not read whole and a number that makes no sense are *unknown*.
 
 **Covered by:**
 
@@ -21,3 +26,7 @@ without a limit (a stale one says nothing).
   model that answered found room (or none did), whatever failed after it" and "C8: keeping only the newest checks
   never changes what they tell, in general and for a model, however many failed after a limit" over generated check
   sequences
+- C7: "C7: while the account a waiting agent would go on with is refused for good, it goes on with the next one that has
+  room, never while its check only got no answer" (`test/claude-order.test.ts`), over every error of a check
+- C17 (`test/claude-room.test.ts`), Q13 and Q14 (`test/queue-room.test.ts`): a question that fails or gets no answer is
+  unknown, never room

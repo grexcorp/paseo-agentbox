@@ -5,6 +5,7 @@ import {
   accountAtOpen,
   accountNow,
   carriedOver,
+  CHECK_ERRORS,
   decideSwitch,
   homeAccount,
   HOUR,
@@ -12,6 +13,8 @@ import {
   resumeAccount,
   stateFor,
   SWITCH_COOLDOWN_MS,
+  type CheckError,
+  type MadeUnder,
   type ModelChecks,
   type Move,
   type Place,
@@ -188,6 +191,191 @@ test("C7: the account named as free first may be the project's own, also where t
   assert.equal(resumeAccount({ ...judged, histories: histories("aB") })?.account, "a");
 });
 
+test("C7: the account named as free first may be the project's own, never chosen by itself, that the agent left in the last 30 minutes", () => {
+  const s = neverBy(settings("ab"), "a");
+  const override = { account: "b", from: "a", at: NOW, until: NOW + HOUR, order: ["a"], own: false, fixed: false };
+  const st = standing(s, "p", { left: { a: NOW }, override: { ...override, projectId: "p" } });
+  const at = NOW + 10 * MINUTE;
+  const free = NOW + SWITCH_COOLDOWN_MS;
+  const b = check(1, NOW + 4 * HOUR, at);
+  for (const [a, when] of [
+    [check(1, NOW + HOUR, at), NOW + HOUR],
+    [check(1, NOW + 15 * MINUTE, at), free],
+    [check(0.2, NOW + HOUR, at), free],
+  ] as const) {
+    const judged = { standing: st, autoSwitch: true, accounts: s.accounts, from: "b" };
+    const decision = decideSwitch({ ...judged, histories: { a: [a], b: [b] }, now: at });
+    assert.deepEqual(decision.kind === "all-full" && decision.firstFree, { name: "a", at: when });
+    const then = { a: [check(0.1, when + HOUR, when)], b: [b] };
+    assert.equal(
+      resumeAccount({ ...judged, histories: then, now: when })?.account,
+      "a",
+      "it goes on with the one named",
+    );
+  }
+  // One whose check failed tells nothing of when it is free, so the notice names the one that does.
+  const failed: Reading = { at, kind: "error", error: "timeout", status: null, retryAt: null };
+  const decision = decideSwitch({
+    ...{ standing: st, autoSwitch: true, accounts: s.accounts, from: "b", now: at },
+    histories: { a: [failed], b: [b] },
+  });
+  assert.deepEqual(decision.kind === "all-full" && decision.firstFree, { name: "b", at: NOW + 4 * HOUR });
+});
+
+/** The errors of a check that say the account can't be used until someone repairs it. */
+const REFUSED = ["token-rejected", "session-invalid", "service-missing", "unknown-account"];
+const failing = (error: CheckError, at = NOW): Reading => ({ at, kind: "error", error, status: 401, retryAt: null });
+
+test("C7: while the account a waiting agent would go on with is refused for good, it goes on with the next one that has room, never while its check only got no answer", () => {
+  const s = settings("abc");
+  const place: Place = { account: "b", from: "a", at: NOW - HOUR, order: ["a"], own: false, fixed: false };
+  const st = standing(s, "p", { place });
+  const goesOn = (from: string, checks: Record<string, Reading[]>, over: Partial<Standing> = {}, values = s) =>
+    resumeAccount({
+      ...{ standing: { ...st, order: accountOrder(values, "p"), ...over }, autoSwitch: true, from, now: NOW },
+      ...{ accounts: values.accounts, histories: checks },
+    });
+  const full = check(1);
+  const room = check(0.2);
+  for (const error of CHECK_ERRORS) {
+    const refused = REFUSED.includes(error);
+    // It stopped on a while its project was on b already, or on b, which its project was moved to.
+    for (const from of ["a", "b"]) {
+      const on = goesOn(from, { a: [room], b: [failing(error)], c: [full] });
+      // A refusal of the check itself is a limit: then it moves as off any account at its limit.
+      assert.equal(on?.account ?? null, refused || error === "limited" ? "a" : null, `${error}, from ${from}`);
+      assert.equal(on?.move?.failed, refused ? error : undefined, error);
+    }
+  }
+  const b = [failing("token-rejected")];
+  const { move } = goesOn("a", { a: [room], b, c: [full] })!;
+  assert.ok(move?.goes.with === "agent", "it alone: the project stays on b");
+  assert.deepEqual([move.from, move.account], ["b", "a"]);
+  const after = { ...st, override: move.goes.override };
+  const next = { standing: after, accounts: s.accounts, histories: { a: [room], b }, now: NOW };
+  assert.equal(accountNow(next), "a", "its next open gives it the same");
+  // Room is only what a check says: neither a failed one, none, an old one nor a limit is that. A third account counts.
+  for (const a of [[failing("timeout")], b, [], [check(0.2, NOW + HOUR, NOW - HOUR)], [full]]) {
+    assert.equal(goesOn("a", { a, b, c: [full] }), null);
+    const third = goesOn("a", { a, b, c: [room] });
+    assert.deepEqual([third?.account, third?.move?.failed, third?.move?.goes.with], ["c", "token-rejected", "agent"]);
+  }
+  // The project's first account itself, refused since the agent stopped there.
+  const first = goesOn("a", { a: b, b: [room] }, { place: null });
+  assert.deepEqual([first?.account, first?.move?.from, first?.move?.goes.with], ["b", "a", "agent"]);
+  const inOrder = { ...s, accountOrder: ["b", "c"] };
+  assert.equal(goesOn("c", { a: [room], b, c: [room] }, {}, inOrder)?.account, "a", "the first of the order with room");
+  // An old refusal tells nothing any more, and one before a check that found room neither.
+  assert.equal(goesOn("a", { a: [room], b: [failing("token-rejected", NOW - HOUR)] }), null);
+  assert.equal(goesOn("a", { a: [room], b: [failing("token-rejected", NOW - MINUTE), room] })?.account, "b");
+  // Not within 30 minutes of its move off it, nor one that may not be chosen or is not in the order.
+  assert.equal(goesOn("b", { a: [room], b }, { left: { a: NOW - 10 * MINUTE } }), null);
+  // The refused one it left itself lately, and another agent brought the project back there: it does not wait those out.
+  assert.equal(goesOn("a", { a: [room], b }, { left: { b: NOW - 5 * MINUTE } })?.account, "a");
+  assert.equal(goesOn("c", { a: [full], b, c: [room] })?.account, "c");
+  assert.equal(goesOn("c", { a: [full], b, c: [room] }, {}, neverBy(s, "c")), null);
+  assert.equal(goesOn("c", { a: [full], b, c: [room] }, {}, { ...s, accountOrder: ["b"] }), null);
+  assert.equal(goesOn("a", { a: [room], b }, {}, neverBy(s, "a"))?.account, "a", "the first is taken in any case");
+  // The one it alone was moved to is refused: back with its project.
+  const override = { account: "b", from: "a", at: NOW - HOUR, until: NOW, order: ["a"], own: false, fixed: false };
+  const alone = goesOn("b", { a: [room], b }, { place: null, override: { ...override, projectId: "p" } });
+  assert.deepEqual([alone?.account, alone?.move?.goes.with], ["a", "home"]);
+});
+
+test("C7: a third account named as free first is the one a waiting agent goes on with once it has room, as an agent that stops then does", () => {
+  for (const s of [settings("abc"), settings("abc", { accountOrder: ["b", "c"] })]) {
+    const place: Place = { account: "b", from: "a", at: NOW - HOUR, order: ["a"], own: false, fixed: false };
+    const under = { ...place, order: accountOrder(s, "p").names ?? ["a"] };
+    const judged = { standing: standing(s, "p", { place: under }), autoSwitch: true, accounts: s.accounts, from: "a" };
+    const a = [check(1, NOW + 100 * HOUR)];
+    const refused = [failing("token-rejected")];
+    const at = NOW + HOUR;
+    const stopped = decideSwitch({ ...judged, histories: { a, b: refused, c: [check(1, at)] }, now: NOW });
+    assert.deepEqual(stopped.kind === "all-full" && stopped.firstFree, { name: "c", at });
+    const then = { a, b: [failing("token-rejected", at)], c: [check(0.1, at + HOUR, at)] };
+    const decision = decideSwitch({ ...judged, histories: then, now: at });
+    assert.equal(decision.kind === "switch" && decision.move.account, "c");
+    const resumed = resumeAccount({ ...judged, histories: then, now: at });
+    assert.equal(resumed?.account, "c");
+    // It leaves the account it stopped on, as the agent that stops then does, and not the one it never ran on.
+    assert.deepEqual(resumed?.move?.leaves, "a");
+  }
+});
+
+/** What the checks of an account say in the test below; `full`: until it is free, in tens of minutes. */
+const told = fc.oneof(
+  { weight: 5, arbitrary: fc.record({ full: fc.integer({ min: 1, max: 30 }) }) },
+  { weight: 2, arbitrary: fc.constant("token-rejected" as const) },
+  { weight: 1, arbitrary: fc.constantFrom("timeout" as const, "route-broken" as const, "anthropic" as const) },
+);
+
+test("C7: the account named as free first is the one a waiting agent goes on with, not before and not another, and the one an agent that stops then goes on with", () => {
+  const names = [..."abcd"];
+  let named = 0;
+  const four = <T>(of: fc.Arbitrary<T>) => fc.tuple(of, of, of, of);
+  const account = fc.constantFrom(...names);
+  fc.assert(
+    fc.property(
+      fc.record({
+        told: four(told),
+        never: four(fc.nat({ max: 3 }).map((n) => n === 0)),
+        /** How long ago the agent was moved off each, so that no two are over at once, nor with a limit. */
+        left: four(fc.option(fc.integer({ min: 0, max: 5 }), { nil: null, freq: 1 })),
+        order: fc.option(fc.uniqueArray(account, { minLength: 1 }), { nil: null }),
+        from: account,
+        place: fc.option(account, { nil: null }),
+        override: fc.option(account, { nil: null, freq: 1 }),
+      }),
+      ({ told, never, left, order, from, place, override }) => {
+        const s = {
+          ...settings("abcd", order === null ? {} : { activeAccount: order[0], accountOrder: order.slice(1) }),
+          accounts: names.map((name, i) => ({ ...settings("abcd").accounts[i]!, name, autoSelect: !never[i] })),
+        };
+        const under = accountOrder(s, "p");
+        const made = { from: "z", at: NOW - HOUR, own: false, fixed: false, order: under.names ?? [under.first!] };
+        const has = standing(s, "p", {
+          place: place === null ? null : { ...made, account: place },
+          override: override === null ? null : { ...made, account: override, until: NOW, projectId: "p" },
+          left: Object.fromEntries(
+            names.flatMap((name, i) => (left[i] === null ? [] : [[name, NOW - (left[i]! * 4 + 1 + i) * MINUTE + i]])),
+          ),
+        });
+        // No two limits end at once: then there would be two that are free first.
+        const until = (i: number) => {
+          const t = told[i]!;
+          return typeof t === "string" ? null : NOW + (t.full * 10 + i / 10) * MINUTE;
+        };
+        const at = (now: number) =>
+          Object.fromEntries(
+            names.map((name, i): [string, Reading[]] => {
+              const t = told[i]!;
+              if (typeof t === "string") return [name, [failing(t, now)]];
+              return [name, [until(i)! > now ? check(1, until(i)!, now) : check(0.2, now + 5 * HOUR, now)]];
+            }),
+          );
+        const judged = { standing: has, autoSwitch: true, accounts: s.accounts, from };
+        const goesOn = (now: number) => resumeAccount({ ...judged, histories: at(now), now });
+        const stopped = decideSwitch({ ...judged, histories: at(NOW), now: NOW });
+        fc.pre(stopped.kind === "all-full");
+        const first = stopped.kind === "all-full" ? stopped.firstFree : null;
+        if (first === null) {
+          for (let m = 0; m <= 310; m += 5) assert.equal(goesOn(NOW + m * MINUTE + 1000), null, "none was named");
+          return;
+        }
+        named++;
+        for (let now = NOW; now < first.at; now += 5 * MINUTE) assert.equal(goesOn(now), null, "not before");
+        assert.equal(goesOn(first.at - 1), null, "not before");
+        assert.equal(goesOn(first.at)?.account, first.name);
+        const stops = decideSwitch({ ...judged, histories: at(first.at), now: first.at });
+        // None stops on an account that has room again.
+        if (stops.kind !== "not-limited") assert.equal(stops.kind === "switch" && stops.move.account, first.name);
+      },
+    ),
+    { ...params, numRuns: Math.max(params.numRuns, 1000) },
+  );
+  assert.ok(named > 100, `${named} named one`);
+});
+
 test("C5: a waiting agent whose own move was taken off does not go on with its project's account within 30 minutes of leaving it", () => {
   const s = settings("ab");
   const after = (minutes: number) =>
@@ -283,6 +471,52 @@ test("C11: a project's move outlives an account taken off the list, also the fir
   assert.equal(moved(same, "b")(setProjectAccount(same, "p", null).values), "a");
 });
 
+test("C11: with no order set, a project's move outlives its own account taken off the list, and ends with a choice made since", () => {
+  const s = settings("xab", { projectAccounts: { p: "a" } });
+  const place: Place = { account: "b", from: "a", at: NOW, order: ["a"], own: false, fixed: true };
+  const home = (...changes: ClaudeSettings[]) => {
+    let kept: Place | null = place;
+    for (const s of changes) {
+      const under: MadeUnder | null = kept && carriedOver(kept, accountOrder(s, "p"), s.accounts);
+      kept = kept && under && { ...kept, ...under };
+    }
+    const last = changes.at(-1)!;
+    return homeAccount(standing(last, "p", { place: kept }), last.accounts);
+  };
+  const without = removeAccount(s, "a");
+  assert.equal(home(s), "b");
+  assert.equal(home(without), "b");
+  assert.equal(home(without, useAccount(addAccount(without, "c").values, "c")), "c", "another account for all");
+  assert.equal(home(setProjectAccount(without, "p", "x").values), "x", "another account of its own");
+  assert.equal(home(setProjectAccount(s, "p", null).values), "x", "back to the account for all, a still listed");
+  assert.equal(home(removeAccount(s, "b")), "a", "the account it is on taken off the list");
+});
+
+test("C11: with no order set, a project's move outlives the account for all taken off the list, until another is chosen, as with an order", () => {
+  for (const s of [settings("axb"), settings("axb", { accountOrder: ["x", "b"] })]) {
+    const order = accountOrder(s, "p").names ?? ["a"];
+    let place: Place | null = { account: "b", from: "a", at: NOW, order, own: false, fixed: false };
+    const home = (s: ClaudeSettings) => {
+      const under: MadeUnder | null = place && carriedOver(place, accountOrder(s, "p"), s.accounts);
+      place = place && under && { ...place, ...under };
+      return homeAccount(standing(s, "p", { place }), s.accounts);
+    };
+    const without = removeAccount(s, "a");
+    assert.equal(home(without), "b");
+    assert.equal(
+      homeAccount(standing(without, "q"), without.accounts),
+      s.accountOrder ? "x" : null,
+      "not moved: as said",
+    );
+    assert.equal(home(useAccount(without, s.accountOrder ? "b" : "x")), s.accountOrder ? "b" : "x", "a choice ends it");
+  }
+  // Its own account taken off the list while none is active for all.
+  const none = settings("ab", { activeAccount: "", projectAccounts: { p: "a" } });
+  const place: Place = { account: "b", from: "a", at: NOW, order: ["a"], own: false, fixed: true };
+  const without = removeAccount(none, "a");
+  assert.equal(homeAccount(standing(without, "p", { place }), without.accounts), "b");
+});
+
 test("an order goes with the last account beside the active one, so accounts added later are used", () => {
   let s = removeAccount(settings("ab", { accountOrder: ["b"] }), "b");
   assert.deepEqual([s.activeAccount, s.accountOrder], ["a", undefined]);
@@ -343,16 +577,32 @@ const change = fc.oneof(
     names: fc.option(fc.uniqueArray(fc.constantFrom("a", "b", "c", "d"), { minLength: 1 }), { nil: null }),
   }),
 );
+const TOKEN_REJECTED = -1;
+const NO_ANSWER = -2;
+type Step = typeof step extends fc.Arbitrary<infer T> ? T : never;
 const step = fc.record({
   minutes: fc.integer({ min: 1, max: 25 }),
-  /** The accounts' limits, found by checks now: until when each is full, in minutes; 0: it has room. */
-  full: fc.tuple(...Array.from({ length: 4 }, () => fc.constantFrom(0, 0, 5, 40, 200))),
+  /** What checks find now: until when each account is full, in minutes; 0: it has room; or why the check failed. */
+  full: fc.tuple(...Array.from({ length: 4 }, () => fc.constantFrom(0, 0, 5, 40, 200, TOKEN_REJECTED, NO_ANSWER))),
   /** The same for the model of agent 1 and 3 alone. */
   model: fc.tuple(...Array.from({ length: 4 }, () => fc.constantFrom(0, 0, 0, 60))),
   agent: fc.integer({ min: 0, max: 3 }),
   opens: fc.boolean(),
   change: fc.option(change, { nil: null, freq: 5 }),
 });
+
+/** One step of the test below, a minute long: what checks find for each account, and what the agent does. */
+const does = (agent: number, full: Step["full"], opens = false): Step => ({
+  ...{ minutes: 1, full, model: [0, 0, 0, 0], agent, opens, change: null },
+});
+/** Agent 0 is moved off a, agent 1 brings the project back there, someone opens agent 0 on it, and it stops there. */
+const BACK_ON_A = [
+  does(0, [200, 0, 200, 200]),
+  does(1, [200, 0, 200, 200], true),
+  does(1, [0, 200, 200, 200]),
+  does(0, [0, 200, 200, 200], true),
+  does(0, [200, 200, 200, 200]),
+];
 
 test("C5: over limits, resets, models and changed orders, no agent is moved, or goes on after a wait, to an account it was moved off at a limit in the last 30 minutes, and none is moved to one at its limit", async () => {
   await fc.assert(
@@ -378,7 +628,10 @@ test("C5: over limits, resets, models and changed orders, no agent is moved, or 
         if (change?.kind === "use") s = useAccount(s, change.name);
         if (change?.kind === "order") s = setAccountOrder(s, change.project, change.names).values;
         if (change !== null) changedAt = now;
-        const reading = (until: number) => [check(until === 0 ? 0.2 : 1, now + (until || 120) * MINUTE, now)];
+        const reading = (until: number) =>
+          until < 0
+            ? [failing(until === TOKEN_REJECTED ? "token-rejected" : "timeout", now)]
+            : [check(until === 0 ? 0.2 : 1, now + (until || 120) * MINUTE, now)];
         const by = (list: readonly number[]) => Object.fromEntries([..."abcd"].map((n, k) => [n, reading(list[k]!)]));
         const checks = by(full);
         const modelChecks: ModelChecks = Object.fromEntries(
@@ -405,16 +658,23 @@ test("C5: over limits, resets, models and changed orders, no agent is moved, or 
           return leftAt !== undefined && now - leftAt < SWITCH_COOLDOWN_MS;
         };
         let move: Move | null = null;
+        let stays = false;
+        /** The account it ran on until its move, or is given and leaves as it opens. */
+        let leaves = agent.account;
         if (agent.waits) {
           const resumed = resumeAccount({ ...input, from: agent.account });
           if (resumed === null) continue;
-          assert.ok(!early(resumed.account) || changedAt >= agent.left.get(resumed.account)!, "goes on there too soon");
+          // Where it stopped it was opened again since it left that one, so it stays there, and is not moved back.
+          stays = resumed.account === agent.account;
+          const chosen = changedAt >= (agent.left.get(resumed.account) ?? now);
+          assert.ok(stays || !early(resumed.account) || chosen, "goes on there too soon");
           agent.waits = false;
           move = resumed.move;
           if (move === null) agent.account = resumed.account;
         } else if (opens) {
           const opened = accountAtOpen(input);
           move = opened.move;
+          leaves = move?.from ?? leaves;
           if (move === null) agent.account = opened.account!;
           else assert.equal(opened.account, move.account);
         } else {
@@ -426,9 +686,9 @@ test("C5: over limits, resets, models and changed orders, no agent is moved, or 
         const view = agent.model === null ? null : { model: agent.model, checks: modelChecks };
         assert.equal(stateFor(checks, move.account, now, view).kind, "ok", "moved only to one with room");
         assert.ok(has.order.names?.includes(move.account) !== false, "moved only within the order");
-        assert.ok(!early(move.account), `back on ${move.account} too soon`);
+        assert.ok(stays || !early(move.account), `back on ${move.account} too soon`);
         await store.addMove(agent.id, agent.projectId, move);
-        agent.left.set(move.from, now);
+        if (!stays) agent.left.set(leaves, now);
         agent.account = move.account;
         assert.equal(
           accountNow({
@@ -440,6 +700,13 @@ test("C5: over limits, resets, models and changed orders, no agent is moved, or 
         );
       }
     }),
-    { ...params, numRuns: Math.min(params.numRuns ?? 150, 1000) },
+    {
+      ...{ ...params, numRuns: Math.min(params.numRuns ?? 150, 1000) },
+      examples: [
+        [[...BACK_ON_A, does(0, [0, 200, 200, 200])]],
+        // The project moves on to c, whose token is refused by the time a has room again.
+        [[...BACK_ON_A, does(1, [200, 200, 0, 200]), does(0, [0, 200, TOKEN_REJECTED, 200])]],
+      ],
+    },
   );
 });

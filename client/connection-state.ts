@@ -38,20 +38,14 @@ import type { PillWord } from "./ui-texts";
  * (`connect`), with why it did not in the same words. Without React, so the tests run what the app runs.
  */
 
-/**
- * The connection's state: one word on the pill, the reason or the reach under it as plain words, and the raw message
- * of a failure behind Details (`detail`, null when there is none to show).
- */
+/** The connection's state: one word on the pill, and the reason or the reach under it as plain words. */
 export interface ConnectionState {
   label: string;
   hint: string;
   tone: Tone;
   pill: PillWord;
-  detail: string | null;
   /** The setup is not complete: the Agent Vault tab asks for what is missing (F20). */
   steps: boolean;
-  /** The services could not be read with a complete setup, or the plugin not asked (F19). */
-  retry: boolean;
   /** Nothing the connection needs is missing or wrong, also while the plugin cannot be asked. */
   complete: boolean;
 }
@@ -281,17 +275,16 @@ export function connectionState(
   const problems = settings === null ? (cat?.configProblems ?? []) : connectionProblems(settings);
   const complete = problems.length === 0;
   const steps = failed === null && !complete;
-  const retry = failed !== null || (complete && !!cat?.error);
   const verdict = verdictOf(cat, failed, problems, testFor(last, settings), settings);
-  return { ...stateWords(verdict), steps, retry, complete };
+  return { ...stateWords(verdict), steps, complete };
 }
 
 /** A verdict as `ConnectionState` words it. */
-function stateWords(verdict: Verdict): Omit<ConnectionState, "steps" | "retry" | "complete"> {
+function stateWords(verdict: Verdict): Omit<ConnectionState, "steps" | "complete"> {
   switch (verdict.is) {
     case "wrong": {
-      const { label, reason, detail } = verdict;
-      return { label, hint: reason, tone: "danger", pill: "Not working", detail };
+      const { label, reason } = verdict;
+      return { label, hint: reason, tone: "danger", pill: "Not working" };
     }
     case "notSetUp":
       return {
@@ -299,14 +292,13 @@ function stateWords(verdict: Verdict): Omit<ConnectionState, "steps" | "retry" |
         hint: `${verdict.problems.join(". ")}.`,
         tone: "warning",
         pill: "Not set up",
-        detail: null,
       };
     case "checking":
-      return { label: "Checking the connection", hint: verdict.line, tone: "muted", pill: "Checking", detail: null };
+      return { label: "Checking the connection", hint: verdict.line, tone: "muted", pill: "Checking" };
     case "connected": {
       const { services, bundles, readAt } = verdict;
       const hint = `${granted(services, bundles)} granted to this host, read at ${clockOf(readAt)}`;
-      return { label: "Connected", hint, tone: "success", pill: "Active", detail: null };
+      return { label: "Connected", hint, tone: "success", pill: "Active" };
     }
   }
 }
@@ -549,8 +541,10 @@ export interface ConnectSteps {
   test(entered: EnteredConnection): Promise<ConnectionTestResult>;
   /** Puts the typed pair into files of the daemon, for the Infisical at `infisicalUrl`, where it was tested. */
   store(pair: TypedPair, infisicalUrl: string): Promise<CredentialFiles>;
-  /** Writes the settings with these files; false when they could not be written. */
+  /** Writes the settings with these files; false when they could not be written, or no answer came. */
   write(files: CredentialFiles): Promise<boolean>;
+  /** Has the daemon delete the pair just stored unless the settings name it after all; never rejects. */
+  takeBack(): Promise<void>;
   /** Every step of the test passed; from here on something is written. */
   passed(): void;
 }
@@ -572,7 +566,8 @@ function asSaved({ infisicalUrl, projectId, proxyUrl }: Addresses): Addresses {
  * Connects: tests the values as a save would write them, and only when every step passed puts the pair into its files,
  * then writes the settings. The typed pair is emptied as soon as it is in its files; when the settings can't be written
  * after that, those files stand in for it, so another try needs nothing typed again. In place of files of the user's own
- * (`overOwn`) they can't: the settings name those until they are written, so what is typed stays until then.
+ * (`overOwn`) they can't: the settings name those until they are written, so what is typed stays until then, and what
+ * was stored is taken back.
  */
 export async function connect(
   addresses: Addresses,
@@ -595,8 +590,10 @@ export async function connect(
     return { trouble: notSaved(messageOf(error)), stored: null };
   }
   if (!overOwn) empty();
-  if (!(await steps.write(files)))
+  if (!(await steps.write(files))) {
+    if (overOwn) await steps.takeBack();
     return { trouble: notSaved("The settings couldn't be written"), stored: overOwn ? null : files };
+  }
   empty();
   return { trouble: null, stored: files };
 }

@@ -3,11 +3,14 @@
 // it (`struct sock_filter`, 8 bytes each). Run after a change of the table and commit both files;
 // test/box-mode-git-seccomp.test.ts fails while they differ.
 //
+// It lies beside the two files, so whoever has only the npm package can make them again: in the package's folder,
+// `node box-mode/git-seccomp.mjs --check` (Node alone, no other package) compares them and writes nothing.
+//
 // A box writes a repository's settings, by which git can be brought to start the loader on a file of the repository, so
 // the filter takes from git, and from all it starts, what git does not need and what reaches past its files: Landlock
 // holds the files, but no socket, no signal, no file's owner or mode, and no way to open a file without reading or writing
 // it. What is not named here stays allowed.
-import { writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Each call that is refused (EPERM), with its number on x86_64 and on aarch64; null where there is none. */
@@ -158,6 +161,31 @@ export function gitFilter(machine) {
   return bytes;
 }
 
-if (process.argv[1] === import.meta.filename)
-  for (const machine of Object.keys(MACHINES))
-    writeFileSync(join(import.meta.dirname, "..", "box-mode", `git-seccomp.${machine}.bpf`), gitFilter(machine));
+/** Whether the file at `path` is `filter`, byte for byte; one that can't be read is not. */
+function isFilter(path, filter) {
+  try {
+    return readFileSync(path).equals(filter);
+  } catch {
+    return false;
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(import.meta.filename)) {
+  const args = process.argv.slice(2);
+  const check = args.length === 1 && args[0] === "--check";
+  if (args.length > 0 && !check) {
+    console.error("usage: node box-mode/git-seccomp.mjs [--check]");
+    process.exit(2);
+  }
+  for (const machine of Object.keys(MACHINES)) {
+    const name = `box-mode/git-seccomp.${machine}.bpf`;
+    const path = join(import.meta.dirname, `git-seccomp.${machine}.bpf`);
+    const filter = gitFilter(machine);
+    if (!check) writeFileSync(path, filter);
+    else if (isFilter(path, filter)) console.log(`${name}: the same, byte for byte`);
+    else {
+      console.log(`${name}: not what this script makes`);
+      process.exitCode = 1;
+    }
+  }
+}

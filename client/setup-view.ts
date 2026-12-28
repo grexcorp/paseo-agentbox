@@ -67,6 +67,8 @@ export interface SetupStepView {
   title: string;
   line: RowLine;
   button: SetupButton | null;
+  /** Whether no agent starts until someone does it: the next step the overview names. */
+  keeps: boolean;
   /**
    * What a press on the row opens: the tab that says more, or under it where to look further, with the docs, and
    * what the setup itself said (`said`: text from outside, shown as it is and nowhere else); else null.
@@ -199,15 +201,23 @@ export function setupView(
     const tone = known.length === 0 ? null : "muted";
     const steps: SetupStepView[] = [
       ...known,
-      { key: "reading", tone, title: words.checks, line, button: null, opens: null },
+      { key: "reading", tone, title: words.checks, line, button: null, keeps: false, opens: null },
     ];
     return { ...UNREAD, steps, next: nextOf(steps), notes: notesOf(sent, steps, null), summary: words.reading };
   }
   if (answer.state === "failed") {
-    const line: RowLine = list.state === "failed" ? { text: words.boxesFailedToo } : {};
+    const { title, why, both } = words.checkAgain;
     // The image can be built all the same: its step comes from the box list.
     const steps: SetupStepView[] = [
-      { key: "failed", tone: "danger", title: words.failed, line, button: buttonOf("again"), opens: null },
+      {
+        key: "failed",
+        tone: "danger",
+        title,
+        line: { text: list.state === "failed" ? both : why },
+        button: buttonOf("again"),
+        keeps: false,
+        opens: null,
+      },
       ...stepsOf(linesFromList(list, sent), list, sent),
     ];
     const notes = notesOf(sent, steps, null);
@@ -310,6 +320,14 @@ function stepsOf(
   return [...byTitle.values()];
 }
 
+/**
+ * Whether a line keeps agents from starting until someone does something about it. Without a provider none starts,
+ * although this closes nothing (terminals and commands go on); while Paseo looks for its providers every start is
+ * closed, but that passes by itself.
+ */
+const keepsAgents = ({ closes, reason }: SetupLine): boolean =>
+  closes ? reason !== "agentToolsLoading" : reason === "wrapNoProvider";
+
 function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, sent: SetupSent): SetupStepView {
   const job = line.check === "image" ? imageJob(list, sent) : null;
   const said =
@@ -323,6 +341,7 @@ function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, se
     title: step.title,
     line: { ...(step.busy === undefined ? {} : { state: { word: step.busy, dot: "busy" } }), text: said },
     button: step.act === null || step.act === "look" ? null : stepButton(line, step.act, step.busy !== undefined, link),
+    keeps: keepsAgents(line),
     opens:
       step.act === "look"
         ? { tab: VAULT_TAB }
@@ -367,9 +386,10 @@ const unreadBoxes = (list: Known<BoxesResult>): SetupStepView[] =>
         {
           key: "boxes",
           tone: "danger",
-          title: BOX_TEXTS.setup.boxesFailed,
-          line: {},
+          title: BOX_TEXTS.setup.readBoxes.title,
+          line: { text: BOX_TEXTS.setup.readBoxes.why },
           button: buttonOf("again"),
+          keeps: false,
           opens: null,
         },
       ];

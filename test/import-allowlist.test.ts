@@ -327,7 +327,7 @@ function usesIn(
 
 /**
  * Names one file alone may use, inside what its group allows: the one home of a job. `Animated` moves a value, so only
- * `client/soft.tsx` (`SoftPart`, `useGlide`, `GlideView`) takes it, with client/motion.ts's length and curve (L11).
+ * `client/soft.tsx` (`SoftPart`, `useGlide`) takes it, with client/motion.ts's length and curve (L11).
  * The More line's measures are `client/visuals.tsx`'s, which draws every More line (`Facts`, `LearnMore`), so no other
  * building block sizes a view as one. Paseo's frame for a page of HTML draws the curves of the Connections page and
  * nothing else, so only `client/connections-frame.tsx` takes it (N12).
@@ -408,7 +408,6 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "connected.ts",
     "connection-state.ts",
     "connections-sheet-reads.ts",
-    "connections-state.ts",
     "dialog-write.ts",
     "host-projects.ts",
     "hosts.ts",
@@ -451,7 +450,6 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "connections-focus.ts",
     "connections-frame.tsx",
     "connections-list.ts",
-    "connections-map.ts",
     "connections-model.ts",
     "connections-page.tsx",
     "connections-picks.tsx",
@@ -516,6 +514,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     react: [
       "Children",
       "ReactNode",
+      "Ref",
       "createContext",
       "isValidElement",
       "useContext",
@@ -536,10 +535,10 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "TextProps",
       "TextStyle",
       "View",
-      "ViewProps",
       "ViewStyle",
       "useWindowDimensions",
     ],
+    "client/box-state.ts": ["BoxSign"],
     "client/claude-view.ts": ["Mark", "badgeView"],
     "client/colors.ts": [
       "ButtonKind",
@@ -579,7 +578,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "ButtonSize",
       "CARD_RADIUS",
       "ControlSizing",
-      "MAP_NODE_RADIUS",
       "MORE_BLEED",
       "MORE_CHEVRON",
       "MORE_GAP",
@@ -620,6 +618,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/visuals.tsx": [
       "AccountMark",
       "AttentionCard",
+      "BoxDot",
       "Button",
       "Fact",
       "IconButton",
@@ -864,12 +863,13 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     zod: ["z"],
     "client/box-files-transfer.ts": [
+      "DOWNLOADS_MAX",
       "EachEnded",
       "Marked",
       "PickedFile",
       "TransferCalls",
       "doEach",
-      "download",
+      "downloadEach",
       "pickFiles",
       "saveFile",
       "uploadEach",
@@ -895,6 +895,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "isSame",
       "isWithin",
       "markedAt",
+      "markedDownload",
       "nameRefusal",
       "namesText",
       "pathText",
@@ -926,10 +927,11 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/box-memory.tsx": ["MemoryModal"],
     "client/box-ports-read.ts": ["useServers"],
-    "client/box-ports-view.ts": ["RowFact", "previewFacts", "tailscaleCommand"],
+    "client/box-ports-view.ts": ["RowFact", "otherDevicesDialog", "previewFacts", "tailnetPorts"],
     "client/box-settings.tsx": ["BoxSettingsSection", "useBoxSettings"],
     "client/box-list.ts": ["boxSent", "useBoxList"],
     "client/box-state.ts": [
+      "BoxSign",
       "BoxUpdate",
       "BoxesRead",
       "Dot",
@@ -1054,6 +1056,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "CONNECT_ROWS",
       "ConnectRow",
       "ConnectRowView",
+      "ConnectSteps",
       "ConnectTrouble",
       "ConnectionState",
       "CredentialFiles",
@@ -1086,7 +1089,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/connection-test.tsx": ["useConnectionTest", "useEnteredTest"],
     "client/connections-dialogs.tsx": ["AccountDialog", "ServicesDialog"],
     "client/connections-focus.ts": [
-      "FIRST",
       "FocusState",
       "FocusView",
       "Group",
@@ -1103,7 +1105,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "leave",
     ],
     "client/connections-frame.tsx": ["CurvesFrame"],
-    "client/connections-list.ts": ["RoutePill", "connectionsView", "noticesOf"],
+    "client/connections-list.ts": ["RoutePill", "noticesOf"],
     "client/connections-model.ts": [
       "ConnectionsModel",
       "ModelAccount",
@@ -1135,7 +1137,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     ],
     "client/connections-sheet.tsx": ["ConnectionsSheet"],
     "client/connections-spots.ts": ["Mark", "useFromTop", "useKeptInSight", "useSpots"],
-    "client/connections-state.ts": ["START", "TabState"],
     "client/connections-texts.ts": ["CONNECTION_TEXTS", "leading", "sentence", "thought"],
     "client/copy.ts": ["useCopy"],
     "client/count.ts": ["count", "listOf"],
@@ -1427,6 +1428,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "SAVE_TEXTS",
       "SUMMARY_TEXTS",
       "asWritten",
+      "headCount",
       "quoted",
       "sentences",
       "titleCase",
@@ -1436,6 +1438,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "AccountMark",
       "AccountPiece",
       "AttentionCard",
+      "BoxDot",
       "Button",
       "Choice",
       "CoverageBand",
@@ -1445,7 +1448,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "DialogText",
       "Fact",
       "Facts",
-      "FoldingSection",
       "LearnMore",
       "Meter",
       "Notice",
@@ -1459,7 +1461,6 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "StateDot",
       "StatusPill",
       "TickBox",
-      "Tile",
       "Toggle",
       "ToneIcon",
       "usePhone",
@@ -1665,6 +1666,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "catalogRpc",
       "credentialsRpc",
       "deleteCredentialsRpc",
+      "deleteUnusedCredentialsRpc",
       "proxyCaRpc",
       "renewRpc",
       "restartRpc",
@@ -2008,7 +2010,7 @@ test("L12: a screen reaches no radius and no card line: the raw radii and the li
       `import * as shapes from "./shapes";\nexport const a = shapes["CARD_RADIUS"];\n`,
       "client/shapes.ts: CARD_RADIUS",
     ],
-    ["node-radius.tsx", `export const a = require("./shapes").MAP_NODE_RADIUS;\n`, "client/shapes.ts: MAP_NODE_RADIUS"],
+    ["required-radius.tsx", `export const a = require("./shapes").SMALL_RADIUS;\n`, "client/shapes.ts: SMALL_RADIUS"],
     [
       "card-line.tsx",
       `import { cardLineColor as edge } from "./colors";\nexport const a = edge;\n`,
@@ -2182,7 +2184,7 @@ test("L10: in a screen, the allowlist or the type checker refuses each form of t
 /**
  * The measures of the More line, the pills and the account mark: only the building blocks of `client/visuals.tsx` and
  * its friends reach them, so a screen draws a More line, a pill or an account's mark only as `Facts`, `StatusPill`,
- * `CountPill`, `ToneIcon`, `AccountMark` or `AccountPiece`.
+ * `ToneIcon`, `AccountMark` or `AccountPiece`.
  */
 const BLOCKS_ONLY: Readonly<Record<string, readonly string[]>> = {
   "client/shapes.ts": [
@@ -2268,8 +2270,8 @@ test("L12: the import allowlist keeps the More line's, the pills' and the accoun
 
 /**
  * The colours of a button, a choice and a pill (L13, L14, F7) and the measures of a list's row (L26): only the building
- * blocks reach them, so a screen draws a button only as `Button`, a choice only as `SelectTile` or `Segments`, a pill
- * only as `StatusPill`, a row only as one of a `List`.
+ * blocks reach them, so a screen draws a button only as `Button`, a choice only as `Segments`, a pill only as
+ * `StatusPill`, a row only as one of a `List`.
  */
 const DRAWN_BY_BLOCKS: Readonly<Record<string, readonly string[]>> = {
   "client/colors.ts": [
@@ -2293,7 +2295,7 @@ test("L12: the import allowlist keeps a button's, a choice's and a pill's colour
     ],
     [
       "selection-renamed.tsx",
-      `import { selectionColors as pick } from "./colors";\nexport const a = (c: never) => pick("tile", true, c).fill;\n`,
+      `import { selectionColors as pick } from "./colors";\nexport const a = (c: never) => pick(true, c).fill;\n`,
       "client/colors.ts: selectionColors",
     ],
     [

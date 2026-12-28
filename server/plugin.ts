@@ -18,6 +18,7 @@ import {
   connectedSubscription,
   credentialsRpc,
   deleteCredentialsRpc,
+  deleteUnusedCredentialsRpc,
   resourcesRpc,
   proxyCaRpc,
   saveCredentialsRpc,
@@ -119,6 +120,11 @@ export const SETUP_READ_MS = 20_000;
 const CA_WAIT_MS = 2_000;
 /** How often the check for sessions an earlier run left behind is tried again after it failed. */
 const LEFTOVER_RETRY_MS = 5 * 60_000;
+/**
+ * How long a credential change looks whether the files the settings name lead to the stored ones: a few calls on the
+ * disk, but it holds up every start, and files of the user's own may lie on a mount that never answers.
+ */
+export const CREDENTIALS_LOOK_MS = 3_000;
 
 export interface PluginDeps {
   /** Replaces the Infisical client, for tests. */
@@ -1211,17 +1217,30 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       clientSecretFile: credentials.clientSecretFile,
       inUse: s ? credentials.inUse(s) : false,
       setByHand: s ? credentials.setByHand(s) : false,
+      unused: s ? await unusedBy(s) : false,
     };
+  }
+
+  /**
+   * Whether the stored pair is one none of these settings lead to. Where that can't be known in `CREDENTIALS_LOOK_MS`
+   * they may lead to it, so it is not called unused.
+   */
+  async function unusedBy(...all: Settings[]): Promise<boolean> {
+    const looks = Promise.all(all.map((s) => credentials.unused(s)));
+    return (await stop.within(CREDENTIALS_LOOK_MS, looks, { resolve: [false] })).every(Boolean);
   }
 
   /**
    * Revokes this host's sessions while the old credentials are still on disk: once the files are
    * replaced or gone, the old client could not log in again to revoke them. Then sets that client
-   * aside. Only when the settings use the stored files; other files do not change here.
+   * aside. Only when the settings use the stored files, by whatever path; other files do not change here. Where that
+   * can't be known in `CREDENTIALS_LOOK_MS` they may, so no session stays active unsaid.
    */
   async function setAsideOldCredentials(): Promise<{ unrevoked: number; setAside: boolean }> {
     const current = connection;
-    if (!current?.vault || !credentials.inUse(current.settings)) return { unrevoked: 0, setAside: false };
+    if (!current?.vault) return { unrevoked: 0, setAside: false };
+    const changing = await stop.within(CREDENTIALS_LOOK_MS, credentials.changes(current.settings), { resolve: true });
+    if (!changing) return { unrevoked: 0, setAside: false };
     const r = await manager.revokeAll("the credentials changed", stop.timeoutSignal(10_000));
     if (r.revoked > 0) log(logLine`revoked ${outside(r.revoked)} session(s) before changing the credentials`);
     if (r.failed > 0)
@@ -1302,6 +1321,42 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     }),
   );
 
+  host.handle(deleteUnusedCredentialsRpc, ({ storedAt }) =>
+    credentialChange(async () => {
+      // Paseo reads and writes the settings one after another, so this read knows every save the app got no answer to.
+      const state = await settingsHandle.read();
+      const unused =
+        state.status === "ready" &&
+        // The connection of settings changed just now revokes its sessions with the files they named.
+        (await unusedBy(state.values as Settings, ...(connection ? [connection.settings] : []))) &&
+        (await credentials.storedAt()) === storedAt;
+      if (!unused) return { removed: false };
+      const removed = await credentials.remove();
+      if (removed) log(logLine`deleted the unused client credentials in ${outside(credentials.dir)}`);
+      return { removed };
+    }),
+  );
+
+  /**
+   * What a save cut off by the end of the process left beside the credential files goes at the start, or in the upkeep
+   * once it is old enough that no other process can still be writing it.
+   */
+  const cutOff = { gone: false, failed: false };
+  async function removeCutOffCredentials(): Promise<void> {
+    if (cutOff.gone || stop.begun) return;
+    try {
+      const { removed, left } = await credentials.removeCutOff();
+      cutOff.gone = left === 0;
+      if (removed > 0) log(logLine`deleted ${outside(removed)} file(s) a cut-off save of the credentials left`);
+    } catch (error) {
+      // The upkeep tries again; the log says it once.
+      if (!cutOff.failed && !stop.begun)
+        log(logLine`could not delete what a cut-off save of the credentials left: ${failure(error)}`);
+      cutOff.failed = true;
+    }
+  }
+  void removeCutOffCredentials();
+
   const upkeepRegistration = stop.own("begin", () => stopUpkeep());
   const upkeep = deps.upkeep?.(upkeepRegistration) ?? upkeepRegistration;
   const stopUpkeep = upkeep.every(deps.pruneIntervalMs ?? 30_000, () => {
@@ -1311,6 +1366,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     void manager.confirmUsed().catch(() => undefined);
     reopener.run();
     leftovers.tick();
+    void removeCutOffCredentials();
     if (inBoxMode) keepNeutral();
   });
 

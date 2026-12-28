@@ -17,6 +17,7 @@ import {
   credentialsRpc,
   CONNECT_FIELDS,
   deleteCredentialsRpc,
+  deleteUnusedCredentialsRpc,
   saveCredentialsRpc,
   type ConnectField,
   type CredentialsStatus,
@@ -38,6 +39,7 @@ import {
   pairSource,
   type Addresses,
   type ConnectRow,
+  type ConnectSteps,
   type ConnectRowView,
   type ConnectTrouble,
   type CredentialFiles,
@@ -66,6 +68,13 @@ const DELETE_CREDENTIALS: RemoveDialog = {
   ],
   confirm: "Delete Credentials",
   working: "Deleting…",
+};
+
+/** For a pair stored in the app that the settings don't name (`CredentialsStatus.unused`). */
+const DELETE_UNUSED: RemoveDialog = {
+  ...DELETE_CREDENTIALS,
+  title: "Delete the Unused Credentials?",
+  text: ["Both stored files are deleted.", "Agents go on with the files you manage."],
 };
 
 type Update = (change: (values: Settings) => Settings) => Promise<boolean>;
@@ -399,6 +408,7 @@ function useConnect({
 }) {
   const test = useEnteredTest();
   const saveCredentials = useRpc(saveCredentialsRpc);
+  const deleteUnused = useRpc(deleteUnusedCredentialsRpc);
   const queryClient = useQueryClient();
   const toast = useToast();
   const sayUnrevoked = useUnrevoked();
@@ -419,24 +429,43 @@ function useConnect({
     ? pair.filled
     : { clientId: pair.files.clientIdFile !== "", clientSecret: pair.files.clientSecretFile !== "" };
 
-  const store = async (typed: TypedPair, infisicalUrl: string): Promise<CredentialFiles> => {
-    const { clientIdFile, clientSecretFile, unrevoked } = await saveCredentials({
+  const store = async (typed: TypedPair, infisicalUrl: string) => {
+    const { clientIdFile, clientSecretFile, unrevoked, storedAt } = await saveCredentials({
       ...typed,
       infisicalUrl,
       ...(pair.own ? { besideOwnFiles: true } : {}),
+    }).catch((error: unknown) => {
+      // Without its answer the pair may be stored all the same: the tab then shows it (`UnusedRow`).
+      void queryClient.invalidateQueries({ queryKey: CREDENTIALS_KEY });
+      throw error;
     });
     // Also when the settings can't be saved after this: sessions come from the replaced pair from here on. Files of the
     // user's own stay in use until the settings are.
     if (!pair.own) forgetTest(queryClient);
     sayUnrevoked(unrevoked);
     await queryClient.invalidateQueries({ queryKey: CREDENTIALS_KEY });
-    return { clientIdFile, clientSecretFile };
+    return { clientIdFile, clientSecretFile, storedAt };
   };
   const press = () =>
     void lock(async () => {
       setPhase("Testing…");
       setFailed(null);
-      const steps = { test, passed: () => setPhase("Saving…"), store, write };
+      let storedAt: string | null = null;
+      const steps: ConnectSteps = {
+        test,
+        passed: () => setPhase("Saving…"),
+        store: async (typed, infisicalUrl) => {
+          const { storedAt: at, ...files } = await store(typed, infisicalUrl);
+          storedAt = at;
+          return files;
+        },
+        write,
+        takeBack: async () => {
+          // One that stays, as the settings name it after all or no answer came, the tab shows (`UnusedRow`).
+          if (storedAt !== null) await deleteUnused({ storedAt }).catch(() => undefined);
+          void queryClient.invalidateQueries({ queryKey: CREDENTIALS_KEY });
+        },
+      };
       const { trouble, stored } = await connect(
         addresses,
         typing ? pair.typed : pair.files,
@@ -481,6 +510,49 @@ function troubleNow(
 
 type Connecting = ReturnType<typeof useConnect>;
 
+/**
+ * A pair stored in the app that the settings don't name, as a press cut off before it wrote them leaves it: nobody knows
+ * whether it is still wanted, so it stays until it is deleted here or new ones are stored in its place.
+ */
+function UnusedRow({
+  storedAt,
+  lock,
+  locked,
+  theme,
+}: {
+  storedAt: string;
+  lock: Lock;
+  locked: boolean;
+  theme: PluginTheme;
+}) {
+  const deleteUnused = useRpc(deleteUnusedCredentialsRpc);
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const remove = async (): Promise<boolean> => {
+    let gone = false;
+    await lock(async () => {
+      try {
+        gone = (await deleteUnused({ storedAt })).removed;
+        if (!gone) toast.error("Not deleted: the settings or the stored credentials have changed meanwhile.");
+      } catch (error) {
+        toast.error(messageOf(error));
+      }
+      await queryClient.invalidateQueries({ queryKey: CREDENTIALS_KEY });
+    });
+    return gone;
+  };
+  return (
+    <RemoveRow
+      label="Stored, but not in use"
+      hint={`A client ID and secret stored on ${storedAtText(storedAt)}`}
+      dialog={DELETE_UNUSED}
+      disabled={locked}
+      write={remove}
+      theme={theme}
+    />
+  );
+}
+
 /** How the lines for the client ID and secret look where they stand. */
 interface PairLook {
   /** Of the buttons: normal in the form, small in what a row opens. */
@@ -489,6 +561,7 @@ interface PairLook {
   ownHint: string;
   /** New ones can be typed in place of files the user manages: once connected, beside the lines of their paths. */
   overOwn: boolean;
+  lock: Lock;
   locked: boolean;
   theme: PluginTheme;
 }
@@ -506,7 +579,7 @@ function thereLine({ there, status }: Pair, ownHint: string): { title: string; h
 function pairLines(
   pair: Pair,
   connecting: Connecting,
-  { size, ownHint, overOwn, locked, theme }: PairLook,
+  { size, ownHint, overOwn, lock, locked, theme }: PairLook,
 ): ReactElement[] {
   const { source, there, status } = pair;
   const typing = source === "typed";
@@ -534,6 +607,10 @@ function pairLines(
             ) : null}
           </TypedLine>,
         ]
+      : []),
+    // While new ones are typed it is theirs that a press puts there.
+    ...(there === "files" && !typing && status?.unused && status.storedAt !== null
+      ? [<UnusedRow key="unused" storedAt={status.storedAt} lock={lock} locked={locked} theme={theme} />]
       : []),
     ...(typing
       ? [
@@ -643,6 +720,7 @@ export function ConnectForm({
           size: "normal",
           ownHint: "Client ID and secret are read from the files named under More settings",
           overOwn: false,
+          lock,
           locked,
           theme,
         })}
@@ -763,6 +841,7 @@ export function CredentialsPart({
             ? "In use until the new ones are stored"
             : "Client ID and secret are read from these files",
         overOwn: true,
+        lock,
         locked: locked || pathsTyped,
         theme,
       })}

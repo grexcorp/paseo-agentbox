@@ -11,6 +11,7 @@ import { connectionsModel, type ConnectionsModel, type Inputs } from "../client/
 import { kept, type Curve } from "../client/connections-place";
 import type { useKeptInSight } from "../client/connections-spots";
 import { listedServices } from "../client/connection-state";
+import { askedAbout } from "../client/connections-sheet-view";
 import { CONNECTION_TEXTS, leading } from "../client/connections-texts";
 import type { ListRow } from "../client/list";
 import { CORNERS } from "../client/edges";
@@ -19,7 +20,18 @@ import { CONNECTIONS_SCREEN, navOf, SETTINGS_TABS, tabTitle, type TabId } from "
 import { accountLabel, claudeSettingsSchema, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { settingsSchema as messagesSchema } from "../shared/switchboard/settings";
-import { answer, anyHost, inputs, JOB_ACTIVE, params, read, ROUTES, service, valueOf } from "./connections.fixtures";
+import {
+  answer,
+  anyHost,
+  inputs,
+  JOB_ACTIVE,
+  params,
+  read,
+  ROUTES,
+  service,
+  UNLISTED,
+  valueOf,
+} from "./connections.fixtures";
 import {
   commentedOut,
   drawnIn,
@@ -893,6 +905,48 @@ test("each row beside the middle is one of the view's, says why it doesn't work 
   assert.equal(rowsOf(SHOWN + 4).length, SHOWN + 4);
 });
 
+test("Show … more puts the keyboard's focus on the first row it brought, since the line that was pressed is gone; drawn anew, or with another thing in the middle, nothing moves it", () => {
+  const SHOWN = ran(initializers(parseSource(PICTURE, code(PICTURE)), "SHOWN")[0]!) as number;
+  const focused: string[] = [];
+  let [effects, reads]: [Array<() => void>, unknown[] | null] = [[], null];
+  const draw = mounted<[object], Drawn>(PICTURE, "Picture", {
+    ...{ T: CONNECTION_TEXTS.page, SHOWN, CARD: "card", openEdge: () => ({}), accountLineColor: () => "" },
+    useSpots: () => ({ frame: null, spots: {}, mark: () => null }),
+    leadOf: () => undefined,
+    cardRows: () => [],
+    // Its one effect, run once every row has its place, as React does.
+    useEffect: (effect: () => void, now: unknown[]) => {
+      if (reads === null || now.some((read, at) => !Object.is(read, reads![at]))) effects.push(effect);
+      reads = now;
+    },
+  });
+  const vault = vaultSchema.parse({
+    ...valueOf(inputs().vault),
+    assignments: { "p-shop": Array.from({ length: SHOWN + 4 }, (_, at) => `service-${at}`) },
+  });
+  const model = connectionsModel(inputs({ vault: read(vault) }));
+  /** The rows of what a project can use, drawn with it in the middle. */
+  const drawn = (key: string): ListRow[] => {
+    const { middle } = focusView(model, UNLISTED, { ...FIRST, chosen: { kind: "project", key } });
+    const lists = drawnIn(draw({ middle, place: { curves: false }, theme: {}, onPick: assert.fail }), "List");
+    const all = lists.map((list) => list.props.rows as ListRow[]);
+    for (const row of all.flat())
+      if (row.press) (row.press as { current: unknown }).current = { focus: () => focused.push(row.title) };
+    const now = effects;
+    effects = [];
+    for (const effect of now) effect();
+    return all[1]!;
+  };
+  drawn("p-shop").at(-1)!.go!();
+  assert.deepEqual(focused, []);
+  const whole = drawn("p-shop");
+  assert.deepEqual(focused, [whole[SHOWN]!.title]);
+  drawn("p-shop");
+  drawn("p-billing");
+  drawn("p-shop");
+  assert.equal(focused.length, 1);
+});
+
 test("N11: what a row beside the middle is measured by fills the row itself, so its curve ends at the row's middle", () => {
   const draw = mounted<[object], Drawn>(PICTURE, "Picture", {
     ...{ T: CONNECTION_TEXTS.page, SHOWN: 5, CARD: "card", openEdge: () => ({}), accountLineColor: () => "" },
@@ -1058,7 +1112,7 @@ test("a line of the list is a button that says its name with its signs, and that
     ['"button"', "said", "{ selected: chosen }", "chosen ? true : undefined"],
   );
   const [said] = jsxIn(functionIn(PICKS, "PickLine"), "Line").map((e) => e.attributes.get("said"));
-  assert.equal(said, "T.said(pick.title, pick.linked, pick.needsLook)");
+  assert.equal(said, "T.said(pick.title, pick.box?.said ?? null, pick.linked, pick.needsLook)");
 });
 
 test("N8: every line of the list is as high as what points at it needs, a finger or a mouse, however wide the page is", () => {
@@ -1094,7 +1148,7 @@ test("N4: the page opens as it was left on its host, and every change of what is
 
 test("N5: the number after a title is that of the lines under it, for a group of the list and a list of the picture alike; without any there is none", () => {
   const { groupTitle } = CONNECTION_TEXTS.page;
-  assert.deepEqual([groupTitle("Work", 13), groupTitle("Can use", 0)], ["Work · 13", "Can use"]);
+  assert.deepEqual([groupTitle("Work", 13), groupTitle("Can use", 0)], ["Work\u00a0·\u00a013", "Can use"]);
   const heads = jsxIn(functionIn(PICKS, "Picks"), "Words").filter(
     (e) => e.attributes.get("accessibilityRole") === '"header"',
   );
@@ -1106,6 +1160,19 @@ test("N5: the number after a title is that of the lines under it, for a group of
     jsxIn(functionIn(PICTURE, "Picture"), "Section").map((e) => e.attributes.get("title")),
     ["T.groupTitle(group.title, group.links.length)", "T.middle[middle.thing.kind]"],
   );
+});
+
+test("the question before a route is removed stays until it is answered, also where nothing goes with the route any more: Paseo's lists read meanwhile say that it has the usual agent", () => {
+  const { sheet } = CONNECTION_TEXTS;
+  const route = { id: "p-notes", title: "research-notes", on: true, pill: null, hint: null, disabled: false };
+  const own = [{ label: sheet.agent, value: "Claude · Opus · Plan" }];
+  const about = (lost: typeof own, on = true) =>
+    askedAbout({ ticks: [{ ...route, on, lost }], within: { on, lost } } as never, "p-shop", "p-notes");
+  assert.deepEqual([about(own)?.text, about(own)?.lost], [sheet.askText, own]);
+  // It says no more that settings are lost, and names none.
+  assert.deepEqual([about([])?.title, about([])?.lost], [sheet.askTitle("research-notes"), []]);
+  assert.equal(about([])?.text, "Agents here can't message it any more.");
+  assert.equal(about([], false), null);
 });
 
 test("a route's pill in the sheet stands in a slot as wide as the widest of the route words", () => {

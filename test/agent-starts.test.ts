@@ -342,6 +342,8 @@ test("S13: a start that took long has one log line with what took how long, also
   assert.deepEqual(lines(), [
     "agent a1: its start took 41 s: 2 s until the box was free, 38 s for podman start, 1 s for the look at its network, 0 s for the plugin's answer",
   ]);
+  // The chat also has its box made, beside it: what that says is there before the log is compared whole.
+  await until(() => paseo.logs.includes("box action: new shop: done"), "the making of the box ends");
   // One that gave up gets no variables, and the chat's process does not run.
   paseo.logs.length = 0;
   for (const ticket of [shop.env[TICKET_ENV], "unknown"])

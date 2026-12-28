@@ -38,15 +38,13 @@
     "buttonColors side true": { "text": "#bcbfbe", "fill": "#272A29", "border": "#272A29" },
     "buttonColors delete false": { "text": "#181B1A", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbfbe", "fill": "#272A29", "border": "#272A29" },
-    "selectionColors tile false": { "fill": "#1E2120", "edge": "#3f4443", "text": "#fafafa", "quiet": "#bcbfbe" },
-    "selectionColors tile true": { "fill": "#1e3028", "edge": "#27784f", "text": "#fafafa", "quiet": "#bcbfbe" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#bcbfbe"
     },
-    "selectionColors segment true": { "fill": "#404342", "edge": "#515453", "text": "#fafafa", "quiet": "#bcbfbe" },
+    "selectionColors true": { "fill": "#404342", "edge": "#515453", "text": "#fafafa", "quiet": "#bcbfbe" },
     "switchColors false": { "track": "#4d4f4f", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#20744A", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -110,15 +108,13 @@
     "buttonColors side true": { "text": "#bcbcc2", "fill": "#27272a", "border": "#27272a" },
     "buttonColors delete false": { "text": "#18181b", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbcc2", "fill": "#27272a", "border": "#27272a" },
-    "selectionColors tile false": { "fill": "#1f1f22", "edge": "#404043", "text": "#fafafa", "quiet": "#bcbcc2" },
-    "selectionColors tile true": { "fill": "#424245", "edge": "#e4e4e7", "text": "#fafafa", "quiet": "#bcbcc2" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#bcbcc2"
     },
-    "selectionColors segment true": { "fill": "#404043", "edge": "#515154", "text": "#fafafa", "quiet": "#bcbcc2" },
+    "selectionColors true": { "fill": "#404043", "edge": "#515154", "text": "#fafafa", "quiet": "#bcbcc2" },
     "switchColors false": { "track": "#4d4d4f", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#e4e4e7", "thumb": "#18181b", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -182,15 +178,13 @@
     "buttonColors side true": { "text": "#b7b9c6", "fill": "#252731", "border": "#252731" },
     "buttonColors delete false": { "text": "#161820", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#b7b9c6", "fill": "#252731", "border": "#252731" },
-    "selectionColors tile false": { "fill": "#1c1e27", "edge": "#3e3f4e", "text": "#fafafa", "quiet": "#b7b9c6" },
-    "selectionColors tile true": { "fill": "#222d45", "edge": "#3b6fcf", "text": "#fafafa", "quiet": "#b7b9c6" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#b7b9c6"
     },
-    "selectionColors segment true": { "fill": "#3f4049", "edge": "#505159", "text": "#fafafa", "quiet": "#b7b9c6" },
+    "selectionColors true": { "fill": "#3f4049", "edge": "#505159", "text": "#fafafa", "quiet": "#b7b9c6" },
     "switchColors false": { "track": "#4b4d55", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#3b6fcf", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -254,15 +248,13 @@
     "buttonColors side true": { "text": "#c4c1bf", "fill": "#2f2d2b", "border": "#2f2d2b" },
     "buttonColors delete false": { "text": "#1f1f1e", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#c4c1bf", "fill": "#2f2d2b", "border": "#2f2d2b" },
-    "selectionColors tile false": { "fill": "#262523", "edge": "#454340", "text": "#fafafa", "quiet": "#c4c1bf" },
-    "selectionColors tile true": { "fill": "#46342c", "edge": "#d97757", "text": "#fafafa", "quiet": "#c4c1bf" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#c4c1bf"
     },
-    "selectionColors segment true": { "fill": "#474644", "edge": "#585654", "text": "#fafafa", "quiet": "#c4c1bf" },
+    "selectionColors true": { "fill": "#474644", "edge": "#585654", "text": "#fafafa", "quiet": "#c4c1bf" },
     "switchColors false": { "track": "#545250", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#b06046", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -326,15 +318,13 @@
     "buttonColors side true": { "text": "#d7dae2", "fill": "#383c48", "border": "#383c48" },
     "buttonColors delete false": { "text": "#282c34", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#d7dae2", "fill": "#383c48", "border": "#383c48" },
-    "selectionColors tile false": { "fill": "#2f333d", "edge": "#4d515c", "text": "#fafafa", "quiet": "#d7dae2" },
-    "selectionColors tile true": { "fill": "#303e5a", "edge": "#4178e2", "text": "#fafafa", "quiet": "#d7dae2" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#d7dae2"
     },
-    "selectionColors segment true": { "fill": "#4f535d", "edge": "#5f626c", "text": "#fafafa", "quiet": "#d7dae2" },
+    "selectionColors true": { "fill": "#4f535d", "edge": "#5f626c", "text": "#fafafa", "quiet": "#d7dae2" },
     "switchColors false": { "track": "#5b5e68", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#3570e0", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -398,15 +388,13 @@
     "buttonColors side true": { "text": "#bcbcc2", "fill": "#181818", "border": "#181818" },
     "buttonColors delete false": { "text": "#000000", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbcc2", "fill": "#181818", "border": "#181818" },
-    "selectionColors tile false": { "fill": "#0a0a0a", "edge": "#373737", "text": "#fafafa", "quiet": "#bcbcc2" },
-    "selectionColors tile true": { "fill": "#0e1d16", "edge": "#20744A", "text": "#fafafa", "quiet": "#bcbcc2" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#bcbcc2"
     },
-    "selectionColors segment true": { "fill": "#333333", "edge": "#454545", "text": "#fafafa", "quiet": "#bcbcc2" },
+    "selectionColors true": { "fill": "#333333", "edge": "#454545", "text": "#fafafa", "quiet": "#bcbcc2" },
     "switchColors false": { "track": "#414141", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#20744A", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -470,15 +458,13 @@
     "buttonColors side true": { "text": "#bcbfbe", "fill": "#272A29", "border": "#272A29" },
     "buttonColors delete false": { "text": "#181B1A", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbfbe", "fill": "#272A29", "border": "#272A29" },
-    "selectionColors tile false": { "fill": "#1E2120", "edge": "#3a3d3c", "text": "#fafafa", "quiet": "#bcbfbe" },
-    "selectionColors tile true": { "fill": "#1e3028", "edge": "#27784f", "text": "#fafafa", "quiet": "#bcbfbe" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#bcbfbe"
     },
-    "selectionColors segment true": { "fill": "#404342", "edge": "#515453", "text": "#fafafa", "quiet": "#bcbfbe" },
+    "selectionColors true": { "fill": "#404342", "edge": "#515453", "text": "#fafafa", "quiet": "#bcbfbe" },
     "switchColors false": { "track": "#4d4f4f", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#20744A", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -542,15 +528,13 @@
     "buttonColors side true": { "text": "#bcbcc2", "fill": "#27272a", "border": "#27272a" },
     "buttonColors delete false": { "text": "#18181b", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbcc2", "fill": "#27272a", "border": "#27272a" },
-    "selectionColors tile false": { "fill": "#1f1f22", "edge": "#3a3a3d", "text": "#fafafa", "quiet": "#bcbcc2" },
-    "selectionColors tile true": { "fill": "#424245", "edge": "#e4e4e7", "text": "#fafafa", "quiet": "#bcbcc2" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#bcbcc2"
     },
-    "selectionColors segment true": { "fill": "#404043", "edge": "#515154", "text": "#fafafa", "quiet": "#bcbcc2" },
+    "selectionColors true": { "fill": "#404043", "edge": "#515154", "text": "#fafafa", "quiet": "#bcbcc2" },
     "switchColors false": { "track": "#4d4d4f", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#e4e4e7", "thumb": "#18181b", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -614,15 +598,13 @@
     "buttonColors side true": { "text": "#b7b9c6", "fill": "#252731", "border": "#252731" },
     "buttonColors delete false": { "text": "#161820", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#b7b9c6", "fill": "#252731", "border": "#252731" },
-    "selectionColors tile false": { "fill": "#1c1e27", "edge": "#383a41", "text": "#fafafa", "quiet": "#b7b9c6" },
-    "selectionColors tile true": { "fill": "#222d45", "edge": "#3b6fcf", "text": "#fafafa", "quiet": "#b7b9c6" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#b7b9c6"
     },
-    "selectionColors segment true": { "fill": "#3f4049", "edge": "#505159", "text": "#fafafa", "quiet": "#b7b9c6" },
+    "selectionColors true": { "fill": "#3f4049", "edge": "#505159", "text": "#fafafa", "quiet": "#b7b9c6" },
     "switchColors false": { "track": "#4b4d55", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#3b6fcf", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -686,15 +668,13 @@
     "buttonColors side true": { "text": "#c4c1bf", "fill": "#2f2d2b", "border": "#2f2d2b" },
     "buttonColors delete false": { "text": "#1f1f1e", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#c4c1bf", "fill": "#2f2d2b", "border": "#2f2d2b" },
-    "selectionColors tile false": { "fill": "#262523", "edge": "#40403f", "text": "#fafafa", "quiet": "#c4c1bf" },
-    "selectionColors tile true": { "fill": "#46342c", "edge": "#d97757", "text": "#fafafa", "quiet": "#c4c1bf" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#c4c1bf"
     },
-    "selectionColors segment true": { "fill": "#474644", "edge": "#585654", "text": "#fafafa", "quiet": "#c4c1bf" },
+    "selectionColors true": { "fill": "#474644", "edge": "#585654", "text": "#fafafa", "quiet": "#c4c1bf" },
     "switchColors false": { "track": "#545250", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#b06046", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -758,15 +738,13 @@
     "buttonColors side true": { "text": "#d7dae2", "fill": "#383c48", "border": "#383c48" },
     "buttonColors delete false": { "text": "#282c34", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#d7dae2", "fill": "#383c48", "border": "#383c48" },
-    "selectionColors tile false": { "fill": "#2f333d", "edge": "#474a51", "text": "#fafafa", "quiet": "#d7dae2" },
-    "selectionColors tile true": { "fill": "#303e5a", "edge": "#4178e2", "text": "#fafafa", "quiet": "#d7dae2" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#d7dae2"
     },
-    "selectionColors segment true": { "fill": "#4f535d", "edge": "#5f626c", "text": "#fafafa", "quiet": "#d7dae2" },
+    "selectionColors true": { "fill": "#4f535d", "edge": "#5f626c", "text": "#fafafa", "quiet": "#d7dae2" },
     "switchColors false": { "track": "#5b5e68", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#3570e0", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -830,15 +808,13 @@
     "buttonColors side true": { "text": "#aeaa9f", "fill": "#2f2e2c", "border": "#2f2e2c" },
     "buttonColors delete false": { "text": "#222222", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#aeaa9f", "fill": "#2f2e2c", "border": "#2f2e2c" },
-    "selectionColors tile false": { "fill": "#262626", "edge": "#3e3e3c", "text": "#dad7cb", "quiet": "#aeaa9f" },
-    "selectionColors tile true": { "fill": "#484436", "edge": "#e1cd81", "text": "#dad7cb", "quiet": "#b5b1a6" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#dad7cb",
       "quiet": "#aeaa9f"
     },
-    "selectionColors segment true": { "fill": "#44423f", "edge": "#51504c", "text": "#dad7cb", "quiet": "#b2aea3" },
+    "selectionColors true": { "fill": "#44423f", "edge": "#51504c", "text": "#dad7cb", "quiet": "#b2aea3" },
     "switchColors false": { "track": "#4e4c49", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#e1cd81", "thumb": "#1e1d1b", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",
@@ -902,15 +878,13 @@
     "buttonColors side true": { "text": "#bcbcc2", "fill": "#181818", "border": "#181818" },
     "buttonColors delete false": { "text": "#000000", "fill": "#d8847b", "border": "#d8847b" },
     "buttonColors delete true": { "text": "#bcbcc2", "fill": "#181818", "border": "#181818" },
-    "selectionColors tile false": { "fill": "#0a0a0a", "edge": "#2e2e2e", "text": "#fafafa", "quiet": "#bcbcc2" },
-    "selectionColors tile true": { "fill": "#0e1d16", "edge": "#20744A", "text": "#fafafa", "quiet": "#bcbcc2" },
-    "selectionColors segment false": {
+    "selectionColors false": {
       "fill": "transparent",
       "edge": "transparent",
       "text": "#fafafa",
       "quiet": "#bcbcc2"
     },
-    "selectionColors segment true": { "fill": "#333333", "edge": "#454545", "text": "#fafafa", "quiet": "#bcbcc2" },
+    "selectionColors true": { "fill": "#333333", "edge": "#454545", "text": "#fafafa", "quiet": "#bcbcc2" },
     "switchColors false": { "track": "#414141", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "switchColors true": { "track": "#20744A", "thumb": "#ffffff", "shadow": "0px 1px 2px rgba(0, 0, 0, 0.25)" },
     "dotColor on": "#6cb17b",

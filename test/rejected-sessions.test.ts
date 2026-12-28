@@ -824,6 +824,8 @@ test("S13: a start whose process is gone before its answer says nothing under th
   agentVaultProxy.silent = true;
   const cancelled = startsProcess(answer);
   await until(() => agentVaultProxy.asked.length === 1, "its session is asked about");
+  // The first start also has the box made, beside it: what that says is no word of the start looked at here.
+  await until(() => logs.some((l) => l.startsWith("box action: new prj-a")), "the making of the box ends");
   const before = logs.length;
   await cancelled.end();
   // The next start of the agent is answered after it.

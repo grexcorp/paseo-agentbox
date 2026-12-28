@@ -334,6 +334,12 @@ The settings applied last going on does not cover that client: from the moment i
 credentials stored anew or deleted) it makes no session, whatever its access token still allows. Starts get none, or are
 refused where the settings say so, until the new connection is in use. Settings that turn out invalid once they can
 be read give none either, until they are valid: the ones applied last may name the Infisical just replaced.
+Credentials stored anew or deleted set it aside, its sessions revoked first and the ones that could not be revoked
+counted in the answer, whenever that changes a file the settings applied lead to: named directly, or through a link or a
+mount of its folder, also while the stored file is missing or a link itself. A pair named by hard links keeps its files,
+so a *Store* beside it revokes nothing. Paths that can't be followed for another reason than that nothing is there, or
+not within `CREDENTIALS_LOOK_MS`, may lead to the stored files, so they count as ones that do: files on a mount that
+stopped answering never hold up the change, nor the starts that wait for it.
 A retry never undoes a saved change: a read of it that a change came after counts as one that failed, whichever of its
 reads it is, and applies nothing. The stop ends the retries.
 *Rest window:* a read that never answers is not ended by a time limit, so nothing is read again after it.
@@ -349,6 +355,13 @@ reads it is, and applies nothing. The stop ends the retries.
   last read fails, no start gets a session of the client set aside", "S8: a retry whose read still answers from before a change does not
   undo that change, whichever of its reads it is", "S8, C16: while the settings reads go on failing, each document says it
   once in the log, and the stop ends the retries"
+- In `test/credentials.test.ts`: "B278: a Store or a deletion over a pair the settings name through a link revokes its
+  sessions, or says which it could not, as over one named directly", "B278: a Store over a pair the settings name
+  through a link revokes its sessions also while the stored files are missing or links themselves, as over one named
+  directly", "B278: a Store beside own files on a mount that is gone ends, revokes the sessions as it can't know whether
+  they change, and starts go on with the stored pair", "B278: a stored pair
+  beside own files on a mount that never answers is not taken back nor called unused, and starts go on", "B278: a Store beside a pair the settings name by hard links, which
+  keep it, revokes nothing"
 
 ### S9
 

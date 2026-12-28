@@ -176,7 +176,14 @@ test("D1: a client ID and secret typed in the Agent Vault tab go with their fiel
   const drawn = initializers(functionIn(file, "pairLines"), "typing").map(printed);
   assert.deepEqual(drawn, ['source === "typed"']);
   const files = { clientIdFile: "/data/client-id", clientSecretFile: "/data/client-secret" };
-  const status = { ...files, dir: "/data", storedAt: "2026-12-21T10:00:00.000Z", inUse: true, setByHand: false };
+  const status = {
+    ...files,
+    dir: "/data",
+    storedAt: "2026-12-21T10:00:00.000Z",
+    inUse: true,
+    setByHand: false,
+    unused: false,
+  };
   for (const paths of [
     files,
     { clientIdFile: "", clientSecretFile: "" },

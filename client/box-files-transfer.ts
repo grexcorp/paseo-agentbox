@@ -59,7 +59,7 @@ export function saveFile(name: string, parts: readonly Uint8Array<ArrayBuffer>[]
   link.href = url;
   link.download = name;
   link.click();
-  // The browser has begun reading it by then.
+  // The browser has begun reading it by then, or holds it while it asks the reader whether several files may come.
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
@@ -151,7 +151,7 @@ export async function upload(
 
 /** Reads one file of the box, part by part. */
 export async function download(
-  calls: TransferCalls,
+  calls: Pick<TransferCalls, "read">,
   from: Entry,
   going: Going,
 ): Promise<Ended<Uint8Array<ArrayBuffer>[]>> {
@@ -171,16 +171,30 @@ export async function download(
   return { ok: true, value: parts };
 }
 
+/**
+ * The least time between two files handed to the browser: Chromium drops, without a word, whatever a page hands over
+ * beyond ten within a second. Firefox and WebKit take them at any pace.
+ */
+export const SAVES_APART_MS = 150;
+/**
+ * The most files downloaded at once: while Chromium asks whether a page may download several, it keeps 50 waiting and
+ * drops what comes after them without a word, also once that is allowed.
+ */
+export const DOWNLOADS_MAX = 50;
+
 /** An entry of a folder as it was shown. */
 export interface Marked {
   name: string;
   kind: FileKind;
 }
 
-/** What became of many things: how many it came to, which of them were not done, and why it ended early. */
+/**
+ * What became of many things: how many it came to, which of them were not done (`notSaved`: read, but this app could
+ * not save it), and why it ended early.
+ */
 export interface EachEnded {
   did: number;
-  stayed: readonly { name: string; why: FileRefusal }[];
+  stayed: readonly { name: string; why: FileRefusal | "notSaved" }[];
   /**
    * Null at its end. What comes after `did` was not begun, but the first of it may be half done; with `unread`, where the
    * box's answer did not come, more of it may be done.
@@ -206,6 +220,41 @@ export async function uploadEach(
     stayed.push({ name: file.name, why: ended.why });
   }
   return { did: files.length, stayed, early: null };
+}
+
+/**
+ * Downloads one file after the other and hands each to the browser with `save` once all of it is here, so what was
+ * saved before one that is refused, or before Cancel, stays.
+ */
+export async function downloadEach(
+  calls: Pick<TransferCalls, "read">,
+  names: readonly string[],
+  from: (name: string) => Entry,
+  save: (name: string, parts: readonly Uint8Array<ArrayBuffer>[]) => void,
+  going: (name: string, index: number) => Going,
+): Promise<EachEnded> {
+  const stayed: EachEnded["stayed"][number][] = [];
+  let apart = Promise.resolve();
+  for (const [did, name] of names.entries()) {
+    const mine = going(name, did);
+    const ended = await download(calls, from(name), mine).catch(() => null);
+    if (ended === null) return { did, stayed, early: "unread" };
+    if (!ended.ok) {
+      if (ended.why === "cancelled") return { did, stayed, early: "cancelled" };
+      stayed.push({ name, why: ended.why });
+      continue;
+    }
+    await apart;
+    if (mine.given()) return { did, stayed, early: "cancelled" };
+    try {
+      save(name, ended.value);
+    } catch {
+      stayed.push({ name, why: "notSaved" });
+      continue;
+    }
+    apart = new Promise((resolve) => setTimeout(resolve, SAVES_APART_MS));
+  }
+  return { did: names.length, stayed, early: null };
 }
 
 /** Has `ask` do something to all of `entries`, call after call, each from where the last one ended. */

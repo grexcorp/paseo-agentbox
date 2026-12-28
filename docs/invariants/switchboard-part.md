@@ -36,6 +36,7 @@ Its only write: a start with no stored secret (`SwitchboardKeys.open`) removes a
 left there without its secret, writes a new `switchboard/secret` and `switchboard/fingerprint` (replacing a fingerprint
 left there without its secret) and makes the data folder and `switchboard/` private (mode 0700), creating them, and the
 data folder's missing parents, when missing.
+Any start removes what a cut-off write left beside the keys (SK3).
 Nothing else in the data folder is written, removed or changed in mode.
 
 **Test:**
@@ -52,7 +53,7 @@ Nothing else in the data folder is written, removed or changed in mode.
 ### SC3
 
 Keys the part cannot open (see SK4) are logged once, with the error's code and no path, and nothing in the private
-folder is changed.
+folder is changed but what a cut-off write left beside the keys, which goes unless the folder itself is refused (SK3).
 As Switchboard without its store, messages and schedules set by agents stay off as long as the start runs (stage 1
 enables no agent schedule without the secret), while stage 1 still tidies up the runs of the schedules the owner
 enabled, unless the job is this plugin's (MT6) and the document names a listen target: then the part does none of the

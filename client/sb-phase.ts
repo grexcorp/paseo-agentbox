@@ -174,7 +174,7 @@ const TABLE: Record<Exclude<PhaseKey, "done">, Row> = {
   },
   starting: {
     note: T.starting,
-    tile: { tone: "pending", pill: "Not set up" },
+    tile: { tone: "pending", pill: "Busy" },
     locked: null,
     tokenLocked: T.tokenLater,
     away: null,

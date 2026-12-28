@@ -277,6 +277,7 @@ function Accounts({
           onTyped={(next) => setTyped((all) => ({ ...all, [row.name]: next }))}
           values={values}
           save={save}
+          status={status}
           theme={theme}
         />
       ),
@@ -475,6 +476,7 @@ function AccountEditor({
   onTyped,
   values,
   save,
+  status,
   theme,
 }: {
   account: ClaudeAccount;
@@ -483,6 +485,7 @@ function AccountEditor({
   onTyped(typed: Typed<"label" | "tokenCreated">): void;
   values: Shared["values"];
   save: Shared["save"];
+  status: ClaudeStatus | null;
   theme: Shared["theme"];
 }) {
   const { change, unsaved, problems } = accountEdit(account, typed);
@@ -537,7 +540,7 @@ function AccountEditor({
       />
       <RemoveRow
         label="This account stays on the gateway"
-        dialog={removeAccountDialog(values, account.name)}
+        dialog={removeAccountDialog(values, account.name, status)}
         write={() => save((v) => removeAccount(v, account.name))}
         theme={theme}
       />

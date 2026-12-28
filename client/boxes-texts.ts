@@ -21,7 +21,7 @@ import {
 } from "../shared/box-updates";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { count, listOf } from "./count";
-import { quoted, RAN_OUT, SUMMARY_TEXTS, titleCase } from "./ui-texts";
+import { headCount, quoted, RAN_OUT, SUMMARY_TEXTS, titleCase } from "./ui-texts";
 
 /*
  * Every text of the Boxes tab, in one place: the view model (`client/boxes-view.ts`) and the screen
@@ -48,6 +48,9 @@ const LOADS = {
 
 /** The boxes of an *Update All*, by how far they are. */
 type UpdateCount = "updated" | "total" | "waiting" | "failed" | "left";
+
+/** The button that opens the dialog with the command for the box's other devices; a failed copy sends back to it. */
+const OTHER_DEVICES = "Preview on Other Devices…";
 
 /** What an update takes away: the dialogs of Set Up Again, Update and Update All say it alike. */
 const GOES = { label: "Goes", value: "Programs you installed in the box" };
@@ -209,11 +212,24 @@ export const BOX_TEXTS = {
       `None on port ${port}, but on ${others}. Start yours on port ${port}, listening on 0.0.0.0.`,
     reading: "Checking…",
     unread: "Couldn't be checked",
-    /** On a host whose preview base is its name in a tailnet: copies what makes the addresses answer there. */
-    tailscale: "Copy for Tailscale",
-    tailscaleServe: (port: number) => `tailscale serve --bg --https=${port} http://127.0.0.1:${port}`,
-    copied: "Command copied. Run it in a terminal on the computer Paseo runs on.",
-    notCopied: "The command couldn't be copied.",
+    /** On a host whose preview base is its name in a tailnet: the dialog with what makes the addresses answer there. */
+    otherDevices: {
+      open: OTHER_DEVICES,
+      title: (title: string) => `Preview ${quoted(title)} on Other Devices`,
+      what: "This command lets your phone and your other computers open the box's preview over Tailscale. The plugin never runs it and can't tell whether it was run.",
+      command: "Command",
+      serve: (port: number) => `tailscale serve --bg --https=${port} http://127.0.0.1:${port}`,
+      facts: [
+        { label: "Where to run it", value: "In a terminal on the computer Paseo runs on" },
+        { label: "Who can open it", value: "Everyone who can reach that computer in your tailnet" },
+        { label: "Stays on", value: "Also after that computer restarts or the box is deleted" },
+      ],
+      end: "To end it",
+      off: (port: number) => `tailscale serve --https=${port} off`,
+      confirm: "Copy Command",
+      copied: "Command copied. Run it in a terminal on the computer Paseo runs on.",
+      notCopied: `The command couldn't be copied. Press ${OTHER_DEVICES} again and select it there.`,
+    },
   },
   /** The opened row's button for the box's preview `nth`, from the second on. */
   previewNth: (nth: number) => titleCase(`Preview ${nth}`),
@@ -545,7 +561,7 @@ export const BOX_TEXTS = {
   /** Own groups: they only sort this list. */
   other: "Other",
   /** A section's head: the group's name and how many rows it holds. */
-  groupHead: (name: string, n: number) => `${name} · ${n}`,
+  groupHead: headCount,
   groupsUnreadable: "The saved groups can't be read",
   groupsUnread: "The groups couldn't be read just now",
   groupsMissing: "The list shows no groups",
@@ -596,10 +612,16 @@ export const BOX_TEXTS = {
     checks: "Setup checks",
     /** The Overview's sentence while the checks are read. */
     reading: "Checking the setup",
+    /** The Overview's sentence while the checks can't be read. */
     failed: "The setup couldn't be checked",
-    /** The step while the app itself could not read the box list, and what `failed` adds when neither could be read. */
-    boxesFailed: "The boxes couldn't be read",
-    boxesFailedToo: "The boxes couldn't be read either",
+    /** The step while the app itself could not read the checks; `both` where it could not read the box list either. */
+    checkAgain: {
+      title: "Check the setup again",
+      why: "It couldn't be checked",
+      both: "It couldn't be checked, nor could the boxes be read",
+    },
+    /** The step while the app itself could not read the box list alone. */
+    readBoxes: { title: "Read the boxes again", why: "They couldn't be read" },
     /**
      * The last row: every check with nothing to do, opened its sentences; with steps left (`left`) it is the rest.
      * Where not each of them is fine (`fine`), what is not only hardens this computer further: what is needed is set up.

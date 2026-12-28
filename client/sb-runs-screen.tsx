@@ -147,6 +147,8 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
     openConnections: () => nav.openTab("connections"),
   };
 
+  // Without a schedule what to do is open by itself, and says there is none itself: one card, not two.
+  const steps = explained ?? view.empty !== null;
   const title = [RUNS_TEXTS.listTitle, ...(view.counts === null ? [] : [view.counts])].join(" · ");
   const rows = view.entries.map((entry) =>
     answered(entry.run === null ? goneRow(entry.look, shared) : runRow(entry, shared)),
@@ -173,9 +175,9 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
         action={readAgainHead(again)}
         info={{
           label: RUNS_TEXTS.steps.label,
-          open: explained ?? view.empty !== null,
-          onToggle: () => setExplained(!(explained ?? view.empty !== null)),
-          children: <Steps theme={theme} copy={copy} />,
+          open: steps,
+          onToggle: () => setExplained(!steps),
+          children: <Steps empty={view.empty} theme={theme} copy={copy} />,
         }}
         reading={view.reading ? GREY : null}
         theme={theme}
@@ -186,7 +188,7 @@ function ScheduledRuns({ theme, host }: PluginSurfaceProps) {
               <Notice text={notice.text} theme={theme} />
             </AttentionCard>
           ))}
-          {view.empty !== null ? (
+          {view.empty !== null && !steps ? (
             <AttentionCard theme={theme} lines="strong">
               <SettingsRow label={view.empty} />
             </AttentionCard>
@@ -338,10 +340,11 @@ function Sentence({ theme }: { theme: PluginTheme }) {
 }
 
 /** What the tab does, and the three steps of setting up a schedule: behind the info sign of the list's head. */
-function Steps({ theme, copy }: { theme: PluginTheme; copy(): void }) {
+function Steps({ empty, theme, copy }: { empty: string | null; theme: PluginTheme; copy(): void }) {
   const { steps } = RUNS_TEXTS;
   return (
     <AttentionCard theme={theme} lines="strong">
+      {empty === null ? null : <SettingsRow key="empty" label={empty} />}
       <Prose key="lead" lines={[RUNS_TEXTS.intro]} theme={theme} />
       <Prose key="step1" title={`1. ${steps.lines[0]}`} lines={[steps.silentNote]} theme={theme}>
         <Sentence theme={theme} />

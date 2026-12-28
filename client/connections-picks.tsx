@@ -8,7 +8,7 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { CORNERS } from "./edges";
 import { SPACE } from "./shapes";
 import type { ProjectRefs } from "./tab-projects";
-import { AccountMark, ProjectMark, ToneIcon, usePressHeight } from "./visuals";
+import { AccountMark, BoxDot, ProjectMark, ToneIcon, usePressHeight } from "./visuals";
 import { grow, Words } from "./words";
 
 /*
@@ -125,11 +125,13 @@ function PickLine({
         ) : pick.thing.kind === "service" ? (
           <Icon name="KeyRound" size={px(16)} color={quiet} />
         ) : (
-          <ProjectMark id={pick.thing.key} refs={refs} theme={theme} />
+          <BoxDot box={pick.box} on={pick.chosen ? theme.colors.surface2 : theme.colors.surface0} theme={theme}>
+            <ProjectMark id={pick.thing.key} refs={refs} theme={theme} />
+          </BoxDot>
         )
       }
       title={pick.title}
-      said={T.said(pick.title, pick.linked, pick.needsLook)}
+      said={T.said(pick.title, pick.box?.said ?? null, pick.linked, pick.needsLook)}
       chosen={pick.chosen}
       theme={theme}
       line={line}

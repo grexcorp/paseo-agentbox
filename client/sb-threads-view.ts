@@ -5,7 +5,7 @@ import type { Tone } from "./colors";
 import { PHASE_TEXTS, phaseView } from "./sb-phase";
 import type { Known } from "./known";
 import { agoText } from "./sb-runs-view";
-import type { PillWord } from "./ui-texts";
+import { headCount, type PillWord } from "./ui-texts";
 
 /*
  * What the threads screen (client/sb-threads-screen.tsx) and the Messages tab's row Threads show, without React:
@@ -25,7 +25,7 @@ export const THREADS_TEXTS = {
   finished: "Finished",
   /** The head while there is no thread to group: none read, or none in the last days. */
   recent: `Last ${THREAD_DAYS} days`,
-  section: (title: string, count: number) => (count === 0 ? title : `${title} · ${count}`),
+  section: headCount,
   reading: "Reading the threads…",
   unread: "The threads can't be read right now; the plugin log says why.",
   none: `No threads in the last ${THREAD_DAYS} days. One appears when an agent messages another project.`,

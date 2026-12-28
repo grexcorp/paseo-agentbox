@@ -75,7 +75,7 @@ function looks(
   const logs: string[] = [];
   const calls: string[][] = [];
   const cgroups = tempDir("av-cgroups-");
-  const now = { choice: first, listed: true, podman: true };
+  const now = { choice: first, listed: true, podman: true, skipped: 0 };
   const done = (stdout = ""): RunResult => ({ ok: true, code: 0, stdout, stderr: "" });
   const isRunning = ({ state = "running" }: Running) => state === "running";
   const command = {
@@ -113,7 +113,7 @@ function looks(
         imageCurrent: true,
         preview: null,
       })),
-      skipped: 0,
+      skipped: now.skipped,
       checkedAt: "",
       previewBase: DEFAULT_PREVIEW_BASE,
     }),
@@ -416,6 +416,40 @@ test("B44: what Linux swapped out of a box counts for whether a lower limit fits
   web.swapped = null;
   await w.pass(MEMORY_LOOK_MS);
   assert.deepEqual(w.updates(), [[...podmanMemoryArgv("web", 2)]]);
+});
+
+test("B44: asked for one box alone, its numbers are those the looks go by, the swapped memory with them, and nothing is changed or planned", async () => {
+  const boxes = {
+    web: { uses: GB, shared: GB, swapped: GB, limit: 4 * GB },
+    paused: { uses: GB, limit: 4 * GB, state: "paused" },
+  };
+  const { limits, updates, logs, pass } = looks(boxes, all(6));
+  assert.deepEqual(await limits.now("web"), { is: "running", has: 4 * GB, uses: 3 * GB });
+  assert.equal((await limits.now("paused")).is, "unknown", "it holds memory, and Podman does not say where it stands");
+  assert.deepEqual([updates(), logs], [[], []], "the limit chosen since is left to the next look");
+  await pass(MEMORY_LOOK_MS);
+  assert.equal(updates().length, 1);
+});
+
+test("B44: a box asked for alone is at rest only by a list read whole that says so; what can't be read is unknown", async () => {
+  const boxes = {
+    shop: { uses: GB, limit: 4 * GB, unread: true },
+    ...Object.fromEntries(
+      ["created", "configured", "initialized", "exited", "stopped"].map((state) => [
+        state,
+        { uses: 0, limit: GB, state },
+      ]),
+    ),
+  };
+  const { limits, now } = looks(boxes, all(6));
+  for (const name of [...Object.keys(boxes).slice(1), "none"])
+    assert.deepEqual(await limits.now(name), { is: "atRest" }, name);
+  assert.equal((await limits.now("shop")).is, "unknown", "it runs, without numbers");
+  now.skipped = 1;
+  assert.equal((await limits.now("none")).is, "unknown", "it may be the one the list left out");
+  assert.equal((await limits.now("exited")).is, "atRest");
+  now.listed = false;
+  assert.equal((await limits.now("exited")).is, "unknown", "no list");
 });
 
 test("B44: what Linux swapped out of a box and read back since counts once, though the kernel counts it in memory and in the swap", async () => {

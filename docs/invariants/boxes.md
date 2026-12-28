@@ -715,8 +715,11 @@ the project folder as working folder and the plugin's image; then one `exec` as 
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
 of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
 daemon user's history link, which is made only where nothing else is. Delete runs exactly
+`container exists paseo-agentbox-<name>.old`, then
 `rm --force --ignore paseo-agentbox-<name> paseo-agentbox-<name>.old` (the second one is put aside by B30; when Podman
-refuses it, B30's look at the box's containers comes after it, B33); with data also what is left of the snapshots' container and their volume (`volume rm paseo-agentbox-<name>.snapshots`, B46),
+refuses it, B30's look at the box's containers comes after it, B33). Where one lies aside, B30's look says first whose it
+is: the box's own goes too; one that is not, or that nothing tells of, stays, with a log line, and only
+`paseo-agentbox-<name>` goes; when Podman does not say what it mounts, the job ends with nothing removed. With data also what is left of the snapshots' container and their volume (`volume rm paseo-agentbox-<name>.snapshots`, B46),
 `unshare rm -rf -- <home>-removed`, where the home was renamed to first (B33), and removes every link in the
 daemon user's `~/.claude/projects` that points into that home (the project folder's and the worktrees'), the record and
 the folder; never the project folder. Exit 0 of every step is `done`; a step
@@ -1066,7 +1069,7 @@ for the next job or start of the plugin. A box without a container (deleted with
 `stop`, `rename` or `rm`.
 
 A swap that fails, whatever the step, ends the job with that step's reason after this, within a limit of its own (60 s):
-where the new container runs all the same it stays; else it is removed, the record's `worktrees` and the home are as
+where the new container runs all the same it stays, which the note says before the old one is removed; else it is removed, the record's `worktrees` and the home are as
 before the swap, the old container gets its name back and is started when it ran before; last the copy of the home goes,
 only the very folder the note names by its inode (the old home was never touched). One that does not start then is a stopped box, with a log line. Where no old container is there, or
 Podman does not give it its name back, the box is marked missing, its home and project folder as they are; in the second
@@ -1074,6 +1077,23 @@ case the note stays. A swap the daemon's end cut off is ended the same way from 
 (`BuiltInBoxes.settleSwaps`) or, if that comes first, by the box's next *Create Box*, start or *Set Up Again*: until
 then the mark, whose process is gone, keeps every start out of the box (B33), and no box is made while the old
 container can come back.
+A creation that has marked the box while the plugin's start ends the swap (a start right after Paseo's own) finds the
+note still there, saying that nothing is to be undone: so it knows that the box is there, makes none, and ends the mark,
+then the note.
+Podman may go on with a `rename` alone and put the old container aside only after the plugin has looked: then the box has
+only that one, and *Create Box* gives it its name back.
+
+A container put aside is given back its name or removed only when it is the box's own: the swap's note vouches for it, or
+`container inspect --format={{json .Mounts}} paseo-agentbox-<name>.old` names the project folder of the record and the
+box's home (`docs/classes/state-per-box-name.md`). Without a readable record the project folder is the working folder of
+the box's own container (`container inspect --format={{json .Config.WorkingDir}} paseo-agentbox-<name>`); without that
+container too, the one put aside stays. Another project's stays, with a log line, whatever ends or is cut off;
+a *Set Up Again* of a box with a container then ends `refused` at setting the old one aside, before the box is stopped,
+as the name is taken. When Podman does not say what it mounts, the job ends so, with nothing removed, and a deletion cut
+off keeps its note and the box's mark: the next start of the plugin, or the box's next job, tries again.
+
+A creation that finds the box's own container with neither the swap's note nor
+the note of a run (B33) ends as done: only what ended an earlier cut was cut off, and the box is there.
 
 **Test:**
 
@@ -1093,6 +1113,29 @@ container can come back.
   or stopped, and ends with the reason" (`test/built-in-boxes.test.ts`)
 - "B30 box mode: a Set Up Again cut off by the daemon's end after any of its steps leaves one usable box, by the plugin's next
   start or the next start in the box, and none makes a box beside it" (also outside box mode) (`test/built-in-boxes.test.ts`)
+- "B30 B33 B40 box mode: Set Up Again of a box that runs, cut off after any of its steps, leaves the project its home and
+  a box that runs or comes back with one try" (also outside box mode, and the same for *Create Box*, a stopped box's *Set Up Again*,
+  *Update All* and *Delete Box*): each action runs once and is cut after each
+  call of Podman and each change of a file it really makes, so a new step is covered by itself; on what each cut leaves
+  the plugin starts anew, and a start, one that comes before the plugin has ended the swap, one after Podman's call under
+  way went on without it, the same action again, *Set Up Again*, *Delete Box* with data and the other project of the name
+  each get a host of their own (`test/box-cut-off.test.ts`)
+- "B30 B33 B40 box mode: Set Up Again of a box that runs, cut off after any of its steps, and what ends that cut off
+  once more, leaves a box that comes back with one try" (also outside box mode, and for a stopped box and *Update All*):
+  the start that ends a cut, and the *Create Box* after a late `rename`, are cut after each of their steps too
+  (`test/box-cut-off.test.ts`)
+- "B29 B30 box mode: another project's container put aside under the box's name never becomes the box (Create Box)" (also
+  *Set Up Again*, and outside box mode), and "B30 box mode: a container put aside stays so while Podman does not say what
+  it mounts, and Create Box ends with that" (also outside box mode) (`test/box-cut-off.test.ts`)
+- "B29 B30 B33 box mode: Set Up Again and Delete Box leave another project's container put aside under the box's name,
+  also cut off after any of their steps", "B30 box mode: a swap whose note can't be read is ended without another
+  project's container put aside under the box's name", "B30 B33 box mode: the box's own container put aside goes with Set
+  Up Again and Delete Box, with Delete Box also when its project folder, its record or the container beside it is gone",
+  "B29 B30 B33 box mode: without a readable record, Delete Box leaves a container put aside unless it is of the project of
+  the box's own container", "B33 box mode: a Delete Box cut off stays one to end while Podman does not say what lies put
+  aside", "B30 B33 box mode: while Podman does not say what a container put aside mounts, Set Up Again and Delete Box
+  remove nothing and end with that"
+  (all also outside box mode) (`test/box-cut-off.test.ts`)
 - "B30 box mode: a swap cut off once the copied home is in place, before the new container runs, gives the home back
   too" (`test/built-in-boxes.test.ts`)
 - "B30: an old container that can't be brought back leaves the box missing with home and project, and the next start
@@ -1264,6 +1307,7 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
   missing just before another start's creation ended goes into that box and makes none, the shared box too; one of
   another project is refused"
   (`test/built-in-boxes.test.ts`)
+- After each of its steps: B30's tests in `test/box-cut-off.test.ts`.
 - A creation or a deletion cut off (`test/built-in-boxes.test.ts`): "B33: a creation cut off by the daemon's end in its
   podman run leaves a container the next start's creation removes, the shared box's too" (also in box mode), "B33: a
   creation the job's limit or the plugin's stop ends in its podman run leaves a container the next creation removes", "B33:
@@ -1734,7 +1778,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   (`late` only at the first). A folder that can't go whole is `partly`, as some of it may be gone; one that may not leave its own folder stays with all
   in it (`denied`). Uploads go one after the
   other, and a refused one holds up none after it. A call whose answer does not come ends them all and says that more may be done
-  (`unread`). An archive is made within one call or not at all (`tooMuch`).
+  (`unread`). Downloads of several files go the same way, except that one whose answer does not come is only not downloaded; each is handed
+  over for saving once all of it is there, at least `SAVES_APART_MS` after the one before, at most `DOWNLOADS_MAX` at once. An archive is made within one call or not at all (`tooMuch`).
 - **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
   not `.` or `..`, at most 255 bytes; at most `PATH_MAX` of them). The place's folder comes from the box's record. Anything
   else runs nothing, whether Paseo checked the input or not.
@@ -1798,9 +1843,14 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: the way up ends at the places, and a folder is called as its place or by its name"
   - "B43: an upload asks before it takes the place of a listed file, and Delete says what goes, each with every name"
   - "B43: what is marked goes only to another folder of its place, and never into itself"
+  - "B43: what is marked can be downloaded once it is only files; else the screen names both steps with Compress…, or says that a thing can't be downloaded, and an app that can't save offers nothing"
+  - "B43: at most 50 files are downloaded at once, as Chromium keeps no more waiting while it asks; with more the screen says so and names both steps with Compress…"
   - "B43: an archive is offered the name of its one entry or of the folder, and never one that can't be used"
   - "B43: many entries are asked for again and again until all are dealt with, and Cancel ends between two calls"
   - "B43: of several uploads a file that is refused holds up none after it, and Cancel and a lost answer end them all"
+  - "B43: of several downloads a file that is refused holds up none after it, and Cancel and a lost answer end them all but keep what was saved"
+  - "B43: of several downloads a file this app can't save holds up none after it, and is counted and named with words of its own"
+  - "B43: several downloads reach the browser so far apart that Chromium, which takes ten within a second, drops none"
   - "B43: what became of several things says how many were done, also after Cancel, and each reason why others were not"
   - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"
   - "B43: a file goes up and comes down part by part, unchanged, an empty one too"
@@ -1879,6 +1929,9 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
   for; opened it says how many and the way out" (`test/boxes.view.test.ts`)
 - "B246 with a real Podman, the host user's and its socket: a running box's memory is read and its limit changed up and
   down, its programs and other limits stay" (`test/box-mode/memory.test.ts`)
+- "B44: asked for one box alone, its numbers are those the looks go by, the swapped memory with them, and nothing is
+  changed or planned", "B44: a box asked for alone is at rest only by a list read whole that says so; what can't be read
+  is unknown" (`test/box-memory.test.ts`)
 
 ### B45
 
@@ -2132,7 +2185,8 @@ The opened row of a running box says for each preview address what listens at it
   The ports a preview can have come first, of all together at most 100 (`PORTS_MAX`). A port from 32768 on that only the box itself reaches is left out: Linux hands those out by itself.
   Whatever a box prints there, only the kernel's form counts, and what is no such list says nothing: *Couldn't be checked*. The log says why once for each box, until its list could be read again.
 - **Said.** *Listens on port …*, *Listens on localhost only …*, or *None on port … yet*. Where nothing listens at the first address, up to three other ports are named, those reached from outside first, as a server on another port is the usual reason.
-- **Tailscale.** Only where the preview base (B34) is `https://` and a name that ends in `.ts.net`, the row has *Copy for Tailscale*: `tailscale serve` for the box's own ports. The plugin never runs it.
+- **Tailscale.** Only where the preview base (B34) is `https://` and a name that ends in `.ts.net`, the row has *Preview on Other Devices…*.
+  Its dialog shows `tailscale serve` for the box's own ports and copies it, and says where to run it, who can open the preview then, that it lasts over a restart, and the command that ends it for each port, also when one of them was never served. The plugin never runs either, and never says that it is set up or not.
 
 **Test:**
 
@@ -2145,7 +2199,9 @@ The opened row of a running box says for each preview address what listens at it
   asks" (`test/boxes-interface.test.ts`)
 - "B49: under each preview address of a running box stands what listens at its port, and where nothing does at the first,
   on which ports something does", "B49: only where the preview base is a name in a tailnet does an opened row have a
-  button that copies the command for Tailscale, with the box's ports" (`test/boxes.view.test.ts`)
+  button for the box's other devices, which opens the dialog for the box's ports", "B49: the dialog for the box's other
+  devices says what its command is for, where it is run, who can open the preview then, how long that lasts and what
+  ends it, for each address, and never that it is set up or not" (`test/boxes.view.test.ts`)
 - "B32: only a box's first process and its sleep are nothing that runs in it" (`test/built-in-boxes.test.ts`)
 
 ### B50

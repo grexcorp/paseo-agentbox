@@ -48,9 +48,12 @@
 // its container there too, running; `stop`, `start`, `pause` and `unpause` change its `state` (without one it runs) and `rename` its name
 // (125 when there is none of the old name, or one of the new). `ps` with a filter on one box's label lists that box's
 // containers, by their names (125 when `ps` is a line of podman-fail). `container inspect` with the format
-// `{{json .Mounts}}` prints the volumes its `run` named (125 for no such container). `top` lists a running container's processes: those
+// `{{json .Mounts}}` prints the volumes its `run` named, and with `{{json .Config.WorkingDir}}` its `--workdir=` (125 for no such container). `top` lists a running container's processes: those
 // a box runs by itself, then the text of $XDG_RUNTIME_DIR/podman-top, and that of podman-top-once at the first look only; 125 for one that does not run. A `stop` that ends 0 writes the
 // file $XDG_RUNTIME_DIR/podman-stop-writes names, as a box's last write, 200 ms after it began.
+// With $XDG_RUNTIME_DIR/podman-strict, a `start`, `stop`, `pause`, `unpause` or `exec` also ends as Podman ends it for a
+// container that is not there or not in the state it needs, and a `run` or `start` for a mount whose source is gone, a
+// port another running box publishes, or (`run`) an image that is not there.
 // With $XDG_RUNTIME_DIR/podman-session-ms, for the own starter (server/own-starter.ts): its look at the box's routes gets
 // no answer (125), an `exec -i` is a session in the box for that long, and any other start but an `exec` takes a fifth of
 // it longer. A session in a box that does not run, and a
@@ -192,6 +195,7 @@ const mounts = () =>
     .filter((a) => a.startsWith("--volume="))
     .map((a) => a.slice("--volume=".length).split(":"))
     .map(([Source, Destination]) => ({ Type: "bind", Source, Destination }));
+const published = () => args.filter((a) => a.startsWith("--publish=")).map((a) => a.split(":")[1]);
 const made = (state = "created") => {
   const image = imageNamed(args.at(-1));
   keep((list) => [
@@ -203,6 +207,8 @@ const made = (state = "created") => {
       state,
       image,
       mounts: mounts(),
+      workdir: option("workdir"),
+      ports: published(),
     },
   ]);
 };
@@ -236,6 +242,35 @@ const refuses =
   (takenPort === undefined
     ? null
     : `Error: pasta failed with exit code 1:\nFailed to bind port ${takenPort} (Address already in use) for option (-t 127.0.0.1/${takenPort}-${takenPort}:${takenPort}-${takenPort})`);
+/**
+ * Why Podman refuses this start on the containers there are, with podman-strict: its exit code; null when it does not.
+ * A `run` whose port another box holds leaves its container, as one refused by pasta does.
+ */
+const strictly = () => {
+  const missing = (list) => list.some(({ Source }) => Source.startsWith("/") && !existsSync(Source));
+  const held = (ports) =>
+    containers().some((c) => c.state === "running" && c.ports?.some((port) => (ports ?? []).includes(port)));
+  if (args[0] === "run" && !args.includes("--rm") && !containers().some((c) => c.name === option("name"))) {
+    if (missing(mounts()) || imageNamed(args.at(-1)) === undefined) return 125;
+    if (!held(published())) return null;
+    made();
+    return 126;
+  }
+  if (!["start", "stop", "pause", "unpause", "exec"].includes(args[0])) return null;
+  const there = containers().find((c) => args.includes(c.name));
+  if (there === undefined) return 125;
+  if (args[0] === "start" && there.state !== "running" && (missing(there.mounts ?? []) || held(there.ports)))
+    return 126;
+  if (args[0] === "exec" && there.state !== "running") return 255;
+  if (args[0] === "stop" && there.state === "paused") return 125;
+  if (args[0] === "pause" && there.state !== "running") return 125;
+  if (args[0] === "unpause" && there.state !== "paused") return 125;
+  return null;
+};
+if (read("podman-strict") !== null) {
+  const code = strictly();
+  if (code !== null) process.exit(code);
+}
 const gated = args[0] === "stop" || args[0] === "exec" || (args[0] === "run" && !args.includes("--rm"));
 if (gated && read(`podman-${args[0]}-gate`) !== null)
   while (!existsSync(join(dir, `podman-${args[0]}-go`)))
@@ -343,6 +378,10 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   const there = containers().find((c) => c.name === args.at(-1));
   if (failing("container") || there === undefined) process.exitCode = 125;
   else process.stdout.write(`${JSON.stringify(there.mounts ?? [])}\n`);
+} else if (args[0] === "container" && args[1] === "inspect" && option("format") === "{{json .Config.WorkingDir}}") {
+  const there = containers().find((c) => c.name === args.at(-1));
+  if (failing("container") || there === undefined) process.exitCode = 125;
+  else process.stdout.write(`${JSON.stringify(there.workdir ?? "/")}\n`);
 } else if (args[0] === "build") {
   process.stdout.write(`${read("podman-build-prints") ?? ""}${MARKER}`);
   process.stderr.write(`${MARKER}\n`);

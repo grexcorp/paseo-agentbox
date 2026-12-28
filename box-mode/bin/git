@@ -23,7 +23,7 @@
 #   BOX_MODE_GIT_SELF    git's own copy in `git --exec-path` (the git it starts for its own subcommands)
 #   BOX_MODE_GIT_LOADER  the loader git names (empty for a git linked statically)
 #   BOX_MODE_GIT_LIBS    the libraries both load, one per line (empty for a git linked statically)
-#   BOX_MODE_GIT_FILTER  the seccomp filter git runs under (scripts/git-seccomp.mjs)
+#   BOX_MODE_GIT_FILTER  the seccomp filter git runs under (made by box-mode/git-seccomp.mjs, --check compares)
 #   BOX_MODE_GIT_ROOTS   the data roots, one per line
 # Without them it runs nothing. The filter holds what Landlock does not: no socket, no signal, no other process, no file
 # emptied, for git and all it starts, so code a repository gets to run here by whatever way does little the box could not

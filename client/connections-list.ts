@@ -1,8 +1,6 @@
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
-import { FIRST, focusView, type Thing } from "./connections-focus";
 import type { ConnectionsModel } from "./connections-model";
-import type { TabState } from "./connections-state";
 import { CONNECTION_TEXTS, leading } from "./connections-texts";
 import type { TabId } from "./nav";
 import { uncheckedBy } from "./sb-routes";
@@ -75,21 +73,4 @@ function messagesNotice(model: ConnectionsModel): { text: string; hint: string }
     return { text: CONNECTION_TEXTS.unchecked, hint: CONNECTION_TEXTS.saysWhy("messages") };
   if (model.applying) return { text: CONNECTION_TEXTS.applying, hint: CONNECTION_TEXTS.applyingHint };
   return null;
-}
-
-/**
- * All the page says of a model: its notices, and its view with each thing in the middle. For
- * `test/sb-messages-view.test.ts` alone, which still asks by the tiles of the tab the page replaced (`TabState`) and
- * for a map (`client/connections-map.ts`): with that test on the page itself, this, the map and the state go.
- */
-export function connectionsView(model: ConnectionsModel, _state: TabState) {
-  const things: Thing[] = [
-    ...model.projects.map((p) => ({ kind: "project" as const, key: p.id })),
-    ...(model.entries ?? []).map((e) => ({ kind: "service" as const, key: e.entry })),
-    ...model.accounts.map((a) => ({ kind: "account" as const, key: a.name })),
-  ];
-  return {
-    notices: noticesOf(model),
-    views: things.map((chosen) => focusView(model, { state: "reading" }, { ...FIRST, kind: chosen.kind, chosen })),
-  };
 }

@@ -229,12 +229,24 @@ test("a change of the default services keeps the settings valid: past the cap it
   );
 });
 
+const ACCOUNTS = [{ name: "work" }, { name: "home" }];
+
+test("a project never gets an account that is not in the list any more, as when it was removed in another window while this one saved: nothing changes, and why is said", () => {
+  const before: ClaudeSettings = claudeSettingsSchema.parse({ accounts: ACCOUNTS, projectAccounts: { p0: "work" } });
+  const { values, problem } = setProjectAccount(before, "p0", "studio");
+  assert.equal(values, before);
+  assert.equal(problem, "This account isn't in the list any more; choose another one");
+});
+
 test("a change of a project's account keeps the settings valid: past the cap it changes nothing and says why", () => {
   fc.assert(
     fc.property(
       sizeArb.chain((n) => fc.tuple(fc.constant(n), projectArb(n), fc.constantFrom(null, "work", "home"))),
       ([n, id, account]) => {
-        const before: ClaudeSettings = claudeSettingsSchema.parse({ projectAccounts: projects(n, "work") });
+        const before: ClaudeSettings = claudeSettingsSchema.parse({
+          accounts: ACCOUNTS,
+          projectAccounts: projects(n, "work"),
+        });
         const { values, problem } = setProjectAccount(before, id, account);
         assert.ok(claudeSettingsSchema.safeParse(values).success);
         if (account !== null && !has(before.projectAccounts, id) && n >= MAX_PROJECTS) {
@@ -300,7 +312,10 @@ test("at the cap, a project's own entry can still change or go, and then another
   assert.deepEqual(settings.assignments.new, ["npm"]);
   assert.equal(Object.keys(settings.assignments).length, MAX_PROJECTS);
 
-  let claude: ClaudeSettings = claudeSettingsSchema.parse({ projectAccounts: projects(MAX_PROJECTS, "work") });
+  let claude: ClaudeSettings = claudeSettingsSchema.parse({
+    accounts: ACCOUNTS,
+    projectAccounts: projects(MAX_PROJECTS, "work"),
+  });
   assert.equal(
     setProjectAccount(claude, "new", "home").problem,
     `At most ${MAX_PROJECTS} projects can have their own account; set another project back to the active account first`,

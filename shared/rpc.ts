@@ -260,6 +260,12 @@ export const credentialsStatusSchema = z.object({
   inUse: z.boolean(),
   /** The settings name other files, the user's own: they stay in use until the settings name the stored ones. */
   setByHand: z.boolean(),
+  /**
+   * Stored, but the settings lead to neither file, by whatever path: what a *Store* cut off before its settings were
+   * written leaves beside files of the user's own. False where that can't be known: the settings can't be read, or one
+   * of their paths can't be followed.
+   */
+  unused: z.boolean(),
 });
 
 export type CredentialsStatus = z.output<typeof credentialsStatusSchema>;
@@ -300,6 +306,16 @@ export const deleteCredentialsRpc = defineRpc({
   name: "agentbox.credentials.delete",
   input: z.object({}),
   output: z.object({ removed: z.boolean(), unrevoked: z.number().int().nonnegative().default(0) }),
+});
+
+/**
+ * Deletes the pair stored at `storedAt`, and only while the settings lead to neither of its files; else nothing is
+ * deleted and `removed` is false: they name it by now, it can't be known whether they do, or another pair was stored since.
+ */
+export const deleteUnusedCredentialsRpc = defineRpc({
+  name: "agentbox.credentials.delete-unused",
+  input: z.object({ storedAt: z.string().max(64) }),
+  output: z.object({ removed: z.boolean() }),
 });
 
 /** A preview base as `previewBase` takes it (`shared/preview-base.ts`). */

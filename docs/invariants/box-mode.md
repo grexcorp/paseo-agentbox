@@ -136,7 +136,9 @@ file outside its repository or make one writable for everyone; without the filte
 - "git wrapper: git runs only under setpriv, with execute, read and write fixed, hooks and signing off and no transport", "git
   wrapper: without Landlock at run time setpriv fails and git does not run", "git wrapper: without what the starter
   sets it runs nothing" in `test/box-mode-git-wrapper.test.ts`
-- "git seccomp: the filter files are what scripts/git-seccomp.mjs writes, one for each kind of computer", "git seccomp: no
+- "git seccomp: the filter files are what box-mode/git-seccomp.mjs writes, one for each kind of computer", "git
+  seccomp: whoever has only the npm package can make the filters again: --check compares, writes nothing and fails on
+  another byte", "git seccomp: no
   socket, no signal, no other process, no namespace; what git needs goes on", "git seccomp: a call by another table of
   numbers, or one newer than the table, gets no further", "git seccomp: a call refused for what it is asked: a namespace, a
   signal by a file, another process's limits, a file emptied or opened to others" in `test/box-mode-git-seccomp.test.ts`
@@ -1277,10 +1279,18 @@ that cannot be, or the copy may be in part, it refuses and removes nothing. For 
 on the disk before the step that relies on it. A box made, or started, after the old daemon runs again is never removed
 or stopped by a run after the cut.
 `on` has the same order: its state and the files `off` runs are on the disk before box mode's files take their place,
-Paseo's files from before the patch before their folder gets its name and the patch writes, the list of the boxes there are before it gets its name, and
+Paseo's files from before the patch and the sums of the patched ones before their folder gets its name and the patch writes, the list of the boxes there are before it gets its name, and
 the copy of `PASEO_HOME` before it gets the name of the whole one and before anything in `PASEO_HOME` changes.
+`on` cut off at any step leaves every chat in `PASEO_HOME`, and `PASEO_HOME` as it was there or as a whole copy in
+`LIB/state/home`. Run again, `on` goes through or refuses and names `off`, and `off` puts everything back as it was: also
+the old unit, running and turned on, its link and the boxes from before. The `off` it names can run: what an earlier `off`
+left in `LIB/box-mode` goes before `on` writes its state, and `on` refuses to run from there. Each of Paseo's files is as
+it was or patched at any moment, so `off` tells by the sums a Paseo installed or updated since, also after a cut in the
+patch: one that is not patched keeps its files, and with one patched for box mode `off` refuses and says so. While the
+network guard is on, `off` keeps its script in `LIB`, or puts it back before it removes `LIB/state`.
 *Rest window:* at its end `off` renames `LIB/state` away and removes it with box mode's files; cut off there, everything
-is back, and files of box mode may stay in `LIB`. A real power cut is not tested, only the order of the calls.
+is back, and files of box mode may stay in `LIB`, which the next `on` removes. `on` cut off while it replaces
+`LIB/box-mode` leaves the network guard without its script until `on` or `off` runs again. A real power cut is not tested, only the order of the calls.
 *Limits (the data stays whole in one of the folders):* a disk not connected whose empty mount point is the folder
 `PASEO_HOME` lies in is not noticed, and the copy goes there; an old daemon started by hand after a cut that came before
 `PASEO_HOME` went aside is not stopped; who moves `LIB/state/home.went` away without connecting the disk, as the refusal
@@ -1288,7 +1298,7 @@ offers, ends without a `PASEO_HOME`.
 
 **Test:**
 
-- "apply-patch: --backup has its folder under its name only once each file in it is on the disk, and that before the first of Paseo's is written" in
+- "apply-patch: --backup has its folder under its name only once each file in it and the sums of the patched ones are on the disk, and that before the first of Paseo's is written, each in one step" in
   `test/box-mode-apply-patch.test.ts`
 - "setup B189: on has what off puts PASEO_HOME back from on the disk before it changes PASEO_HOME", "setup B189: off cut
   off at any step and run again puts PASEO_HOME back whole and names the folder aside, with it on …
@@ -1299,6 +1309,12 @@ offers, ends without a `PASEO_HOME`.
   a PASEO_HOME made since aside", "setup B189: off run again removes no copy in LIB it did not put back itself, and
   refuses while PASEO_HOME is not the one put back",
   "setup B189: off run again once the old daemon runs stops none of its boxes" in `test/box-mode-off-cut.test.ts`
+- "setup B264: after on was cut off at any step, on run again goes through or names off, and off puts everything back as
+  it was, with no chat, setting or box from before lost", "setup B264: on killed at a step leaves what was kept of that
+  moment", "setup B264: box mode's files an off cut off at its end left never stand for those of an on cut off after it:
+  the off it names runs", "setup B264: the network guard's script on cut off had removed is back before off forgets box
+  mode", "setup B264: a Paseo installed by hand after on was cut off in the patch keeps its files when off runs" in
+  `test/box-mode-on-cut.test.ts`
 - "setup: after an off that was cut off, on and update name the way out, and off ends it" in
   `test/box-mode-way-back.test.ts`
 

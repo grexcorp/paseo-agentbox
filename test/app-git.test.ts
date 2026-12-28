@@ -16,6 +16,7 @@ import { holderOf } from "../server/lock-reader.mjs";
 import { OWN_STARTER_SENTENCES } from "../server/own-starter";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
 import { SharedRead } from "../server/shared-read";
+import { OWN_CLIENT_AFTER_MS } from "../server/stop";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
 import { sayConnected } from "../client/connected";
@@ -114,6 +115,7 @@ async function boxMode(
     auto = { end: {} } as Parameters<typeof runner>[0],
     real = false,
     netGuard = true,
+    ownClient = false,
   } = {},
 ) {
   const root = realpathSync(tempDir("av-git-"));
@@ -139,6 +141,7 @@ async function boxMode(
   h.projects.set("prj-a", { projectId: "prj-a", name: "Alpha", rootPath: project });
   h.projects.set("prj-b", { projectId: "prj-b", name: "Beta", rootPath: at("projects", "b") });
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: project }));
+  if (ownClient) h.giveOwnClient();
   const data = join(h.dir, "data");
   const setState = (now: string) =>
     writeFileSync(
@@ -347,6 +350,15 @@ test("the app's git: after a restart of the plugin, a click and the background f
   assert.equal(m.runs.length, 1, "the background fetch runs");
   assert.equal((await m.click()).code, 0);
   assert.equal(m.runs.length, 2);
+  await revoked();
+});
+
+test("the app's git: with a client of the plugin's own, a click runs a minute after a restart with no app connected", async (t) => {
+  const m = await boxMode(t, { seen: false, ownClient: true });
+  assert.deepEqual(await m.click(), said(APP_GIT_REFUSED.starting));
+  m.manual.advance(OWN_CLIENT_AFTER_MS);
+  assert.equal((await m.click()).code, 0);
+  assert.equal(m.runs.length, 1);
   await revoked();
 });
 

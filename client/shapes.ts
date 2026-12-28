@@ -14,7 +14,7 @@ import type { Grow } from "./words";
  */
 export const SPACE = { xs: 4, s: 8, m: 12, l: 16, xl: 24 } as const;
 
-/** The radius of every rectangular card, tile, notice, stat tile and map card. */
+/** The radius of every rectangular card and notice. */
 export const CARD_RADIUS = 8;
 
 /** The padding of a row in a card at each side, and the inset of a More panel under it (`Facts`): every tab's lists. */
@@ -26,9 +26,6 @@ export const ROW_PADDING = 16;
  * it grows with the text, the radio's dot, a meter's track (6 px high), a service chip, a text field of a dialog.
  */
 export const SMALL_RADIUS = { dot: 4, mark: 9, radio: 8, radioDot: 4, meter: 3, chip: 6, field: 8 } as const;
-
-/** The radius of a map node (`MAP.node`) at scale 1, half its least height, drawn at `px` of it as it grows with the text. */
-export const MAP_NODE_RADIUS = 18;
 
 /** The width of a More panel's label column at scale 1, where the panel's card has no columns of its own to line up with. */
 export const MORE_LABEL = 150;
@@ -144,8 +141,3 @@ export const PROJECT_MARK = { size: 16, gap: 8 } as const;
  * `size` (at scale 1, drawn at `px` of it), and the gap between it and the name.
  */
 export const ACCOUNT_MARK = { size: 18, gap: 6 } as const;
-
-/** The room an account's mark takes before its name at an Interface size: the mark and the gap after it. */
-export function accountMarkRoom(s: Grow): number {
-  return s.px(ACCOUNT_MARK.size) + ACCOUNT_MARK.gap;
-}

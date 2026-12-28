@@ -209,7 +209,13 @@ In box mode, pull, push and fetch from the app run in the project's box ([Securi
 - After a start of the plugin it knows Paseo's projects only once an app is connected or something has started: Paseo
   gives a plugin nothing to ask it with before that. A connected app says so by itself, also after a restart of the
   plugin, so a click works without opening a tab first. Until then a pull or push (one through Paseo's CLI, say) fails
-  with a sentence that says what to do, and nothing is fetched.
+  with a sentence that says what to do, and nothing is fetched. For two things a connected app alone is not enough:
+  agents that wait for a Claude account go on once something has started or the *Claude accounts* tab is read, and
+  messages between agents are refused (503, try again later) until an agent was opened or ended a turn, or the
+  *Messages* tab is read. A Paseo that gives the plugin a client of its own (the nightlies of 0.22.5 do, 0.22.4 does
+  not) needs no app for any of this: there it is ready a minute after its start at the latest. It waits that minute
+  because Paseo does not say when it knows the plugin's hooks, and an agent opened before would start without its box
+  and session. Should other plugins listed before it take longer than that to start, such an agent would still do so.
 - A remote over SSH gets no access: the project's session works over HTTP and HTTPS only, and the built-in box image has
   no `ssh`. A pull or push then says to give the remote its `https://` address.
 - What kept Git without access is said only for a failure Git itself puts down to the access: HTTP 401, 403 or 407, a
@@ -277,6 +283,12 @@ What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
 - **Files over 100 MB** go neither up nor down. A file goes in parts of 1 MB, each its own call, so a large one takes a while.
 - **Whole folders** can't be downloaded or uploaded as they are. For a download select the folder and press *Compress…*, then download
   the archive.
+- **More than 50 files** can't be downloaded at once: while Chromium asks whether Paseo's page may download several, it keeps
+  only 50 waiting and drops the rest, also after *Allow*. Press *Compress…*, then download the archive.
+- **Several downloads:** a browser may ask before it takes the second file from Paseo's page. Until you allow it, while it
+  still asks or because you blocked it, no later one arrives, nor does one from a file's own row. It tells the page nothing of
+  it, so the screen says only what it handed over for saving, and after a download from a file's own row nothing at all. If a
+  file is missing, allow several downloads for Paseo's page in the browser and press *Download* again.
 - **Much to compress:** an archive has to be done within about 12 seconds, else nothing of it is kept. Pack larger folders in a
   terminal of the box (`tar czf shop.tar.gz shop`). A file that changes meanwhile is packed as it was read.
 - **Moving** goes only within one of the box's folders: from the project to the home, download and upload, or use a terminal.

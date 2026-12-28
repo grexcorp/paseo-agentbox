@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -17,92 +16,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import {
-  executable,
-  libDir,
-  machine,
-  type Machine,
-  OLD_UNIT,
-  onArgs,
-  patchedTexts,
-  REFUSED,
-  setup,
-  SETUP,
-} from "./box-mode-machine";
+import { executable, libDir, type Machine, OLD_UNIT, onArgs, patchedTexts, REFUSED, setup } from "./box-mode-machine";
+import { contents, cuts, host, keptCopies, setupToCut } from "./box-mode-cut";
 import { tempDir } from "./temp-dir";
-
-/** The files below `folder` with their contents, by path. */
-function contents(folder: string): Record<string, string> {
-  const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
-  return Object.fromEntries(
-    files
-      .map((entry) => join(entry.parentPath, entry.name))
-      .sort()
-      .map((path) => [path.slice(folder.length + 1), readFileSync(path, "utf8")]),
-  );
-}
-
-/** A host with PASEO_HOME in a folder of its own, on another file system than LIB with `other`. */
-function host(other: boolean): Machine {
-  const m = machine();
-  const parent = other ? tempDir("paseo-off-cut-", "/dev/shm") : join(m.user, "data");
-  if (!other) mkdirSync(parent);
-  const home = join(parent, "paseo");
-  cpSync(m.paseoHome, home, { recursive: true });
-  m.paseoHome = home;
-  mkdirSync(join(home, "agents"));
-  for (let i = 0; i < 8; i++) writeFileSync(join(home, "agents", `chat-${i}.json`), `chat ${i}\n`);
-  assert.equal(statSync(home).dev !== statSync(m.user).dev, other);
-  return m;
-}
-
-/**
- * Stand-ins for cp, mv, rm and sync that count their calls and, at the call and moment the file `cut` names (`<call> before`,
- * `during` or `after`), kill setup.sh with all it started. During a copy or a removal half of the files are done.
- */
-function cutAt(m: Machine): (point: string | null) => void {
-  const [cut, count] = ["cut", "count"].map((name) => join(m.dir, name));
-  for (const program of ["cp", "mv", "rm", "sync"])
-    executable(
-      join(m.dir, "stand-ins", program),
-      `#!/bin/sh
-[ -e '${cut}' ] || exec /bin/${program} "$@"
-n=$(($(cat '${count}') + 1))
-echo "$n" >'${count}'
-read -r call moment <'${cut}'
-echo '${program}' "$@" >>'${count}.met'
-[ "$n" = "$call" ] || exec /bin/${program} "$@"
-if [ "$moment" = after ]; then /bin/${program} "$@"; fi
-if [ "$moment" = during ]; then
-  case '${program}' in
-    cp)
-      /bin/cp "$@"
-      for last; do :; done
-      find "$last" -type f | sort | awk 'NR % 2' | xargs -d '\\n' /bin/rm -f -- ;;
-    rm)
-      for path; do
-        case "$path" in /*) [ ! -d "$path" ] || find "$path" -type f | sort | awk 'NR % 2' | xargs -d '\\n' /bin/rm -f -- ;; esac
-      done ;;
-  esac
-fi
-kill -9 0
-`,
-    );
-  return (point) => {
-    rmSync(`${count}.met`, { force: true });
-    writeFileSync(count!, "0\n");
-    if (point === null) rmSync(cut!, { force: true });
-    else writeFileSync(cut!, `${point}\n`);
-  };
-}
-
-/** The copies of PASEO_HOME a run after a cut left in LIB. */
-function keptCopies(m: Machine): string[] {
-  const kept = join(libDir(m), "kept");
-  if (!existsSync(kept)) return [];
-  assert.equal(statSync(kept).mode & 0o077, 0, "the boxes' user reads no copy");
-  return readdirSync(kept).map((name) => join(kept, name));
-}
 
 /**
  * What a power cut leaves cannot be made here, so the order is held: a copy is on the disk before the only whole one
@@ -148,7 +64,7 @@ test("setup B189: on has what off puts PASEO_HOME back from on the disk before i
   const m = host(false);
   const config = readFileSync(join(m.paseoHome, "config.json"), "utf8");
   const met = join(m.dir, "count.met");
-  cutAt(m)("0 never");
+  cuts(m).at("0 never");
   // Each sync notes whether PASEO_HOME is still as it was.
   copyFileSync(join(m.paseoHome, "config.json"), join(m.dir, "config-before"));
   executable(
@@ -199,15 +115,15 @@ for (const other of [false, true])
     };
     copy(user, keptUser);
     if (other) copy(parent, kept);
-    const cut = cutAt(m);
+    const cut = cuts(m);
     const restore = () => {
       copy(keptUser, user);
       if (other) copy(kept, parent);
     };
     // One run that is not cut off names every call there is.
-    cut("0 never");
+    cut.at("0 never");
     assert.equal(setup(m, ["off"]).status, 0);
-    const calls = readFileSync(join(m.dir, "count.met"), "utf8").trim().split("\n");
+    const calls = cut.calls();
     assert.ok(calls.length > 10, calls.join("\n"));
     assertOnDiskFirst(m, calls, other);
     for (const [i, call] of calls.entries()) {
@@ -216,11 +132,10 @@ for (const other of [false, true])
       for (const moment of call.startsWith("mv ") ? ["before", "after"] : ["before", "during", "after"]) {
         const at = `${moment} ${call}`;
         restore();
-        cut(`${i + 1} ${moment}`);
-        // A group of its own, so the cut ends setup.sh and what it started, not the test.
-        const first = spawnSync("setsid", ["-w", SETUP, "off"], { encoding: "utf8", env: m.env, timeout: 60_000 });
+        cut.at(`${i + 1} ${moment}`);
+        const first = setupToCut(m, ["off"]);
         assert.notEqual(first.status, 0, `${at}: cut off`);
-        cut(null);
+        cut.at(null);
         const again = setup(m, ["off"]);
         assert.equal(again.status, 0, `${at}: ${again.stderr}`);
         const aside = readdirSync(parent).filter((name) => name !== basename(m.paseoHome) && name !== ".paseo");
@@ -280,7 +195,7 @@ function cutOff(m: Machine, program: string, pattern: string, first = ":") {
     standIn,
     `#!/bin/sh\ncase "$*" in ${pattern}) : >'${met}'; ${first}; kill -9 0 ;; esac\nexec /bin/${program} "$@"\n`,
   );
-  const off = spawnSync("setsid", ["-w", SETUP, "off"], { encoding: "utf8", env: m.env, timeout: 60_000 });
+  const off = setupToCut(m, ["off"]);
   assert.notEqual(off.status, 0);
   assert.ok(existsSync(met), `${program} ${pattern} was met`);
   rmSync(standIn);

@@ -1,17 +1,30 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import fsp from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { CredentialStore } from "../server/credential-store";
 import { DataFolder } from "../server/data-dir";
-import { createPlugin } from "../server/plugin";
+import { createPlugin, CREDENTIALS_LOOK_MS } from "../server/plugin";
 import { forgetRefusedLogins, InfisicalClient } from "../server/infisical";
 import type { Settings } from "../shared/settings";
 import { CLIENT_ID, CLIENT_SECRET, MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle, until, boundChecked, mockClient, builtInEnv } from "./harness";
 import { workspace } from "./fake-host";
+import { manualClock, stopOnManualClock } from "./manual-clock";
 import { messageOf } from "../shared/one-line";
 import { tempDir } from "./temp-dir";
 
@@ -287,6 +300,196 @@ test("backlog 33: a revocation refused with undefined counts as failed, is logge
   const before = revocations;
   await stop();
   assert.ok(revocations > before, "the session stayed queued and the stop tried again");
+});
+
+/** A host whose settings name the stored pair as `name` gives each file's path, with one session. */
+async function storedAndNamed(name: (h: ReturnType<typeof start>["h"], file: string) => string) {
+  mock.sessions = [];
+  const run = start();
+  const pair = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, infisicalUrl: mock.url, besideOwnFiles: true };
+  const save = () => run.h.rpc("agentbox.credentials.save", pair);
+  const { clientIdFile, clientSecretFile } = await save();
+  run.h.setSettings({ clientIdFile: name(run.h, clientIdFile), clientSecretFile: name(run.h, clientSecretFile) });
+  assert.ok((await run.open())?.AGENT_VAULT_PROXY);
+  assert.equal(mock.activeSessions().length, 1);
+  return { ...run, save, remove: () => run.h.rpc("agentbox.credentials.delete", {}) };
+}
+
+/** The ways the settings lead to the place of a stored file. */
+const WAYS: Record<string, Parameters<typeof storedAndNamed>[0]> = {
+  directly: (_h, file) => file,
+  "through a linked folder": (h, file) => {
+    const linked = join(h.dir, "linked");
+    if (!existsSync(linked)) symlinkSync(dirname(file), linked);
+    return join(linked, basename(file));
+  },
+  "through a link to each file": (h, file) => {
+    const linked = join(h.dir, `my-${basename(file)}`);
+    symlinkSync(file, linked);
+    return linked;
+  },
+  "one file directly, the other through a link": (h, file) => {
+    if (basename(file) === "client-id") return file;
+    symlinkSync(file, join(h.dir, "my-secret"));
+    return join(h.dir, "my-secret");
+  },
+};
+
+test("B278: a Store or a deletion over a pair the settings name through a link revokes its sessions, or says which it could not, as over one named directly", async (t) => {
+  for (const [way, name] of Object.entries(WAYS))
+    for (const act of ["save", "remove"] as const)
+      await t.test(`${act}, named ${way}`, async () => {
+        const up = await storedAndNamed(name);
+        assert.equal((await up[act]()).unrevoked, 0);
+        assert.deepEqual(mock.activeSessions(), [], "the old sessions are revoked");
+        const again = (await up.open())?.AGENT_VAULT_PROXY !== undefined;
+        assert.equal(again, act === "save", "what is stored now is what a start uses");
+        await up.stop();
+
+        const down = await storedAndNamed(name);
+        mock.failAll = 503;
+        const { unrevoked } = await down[act]();
+        mock.failAll = null;
+        assert.equal(unrevoked, 1, "the answer names the session that stays");
+        await down.stop();
+        assert.ok(![...up.logs, ...down.logs].join("\n").includes(CLIENT_SECRET));
+      });
+});
+
+test("B278: a Store over a pair the settings name through a link revokes its sessions also while the stored files are missing or links themselves, as over one named directly", async (t) => {
+  const byHand: Record<string, (dir: string, h: ReturnType<typeof start>["h"]) => void> = {
+    "the files deleted": (dir) => {
+      for (const name of ["client-id", "client-secret"]) rmSync(join(dir, name));
+    },
+    "the folder deleted": (dir) => rmSync(dir, { recursive: true }),
+    "the files moved away, links to them in their place": (dir, h) => {
+      mkdirSync(join(h.dir, "mine"));
+      for (const name of ["client-id", "client-secret"]) {
+        const mine = join(h.dir, "mine", `the-${name}`);
+        renameSync(join(dir, name), mine);
+        symlinkSync(mine, join(dir, name));
+      }
+    },
+  };
+  for (const [way, name] of Object.entries(WAYS))
+    for (const [what, change] of Object.entries(byHand))
+      await t.test(`named ${way}, ${what} by hand`, async () => {
+        const { h, stop, dataDir, open, save } = await storedAndNamed(name);
+        change(join(dataDir, "credentials"), h);
+        assert.equal((await save()).unrevoked, 0);
+        assert.deepEqual(mock.activeSessions(), [], "the old sessions are revoked");
+        assert.ok((await open())?.AGENT_VAULT_PROXY, "what is stored now is what a start uses");
+        await stop();
+      });
+});
+
+/** While `work` runs, every read below `folder` does what `instead` says, as on a mount whose server is gone. */
+async function withDeadMount(folder: string, instead: () => Promise<never>, work: () => Promise<void>): Promise<void> {
+  const calls = fsp as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const real = Object.fromEntries(
+    ["realpath", "stat", "lstat", "readlink", "open", "readFile"].map((call) => [call, calls[call]!]),
+  );
+  for (const [call, run] of Object.entries(real))
+    calls[call] = (...args) => (String(args[0]).startsWith(folder) ? instead() : run(...args));
+  syncBuiltinESMExports();
+  try {
+    await work();
+  } finally {
+    Object.assign(calls, real);
+    syncBuiltinESMExports();
+  }
+}
+
+test("B278: a Store beside own files on a mount that is gone ends, revokes the sessions as it can't know whether they change, and starts go on with the stored pair", async (t) => {
+  const estale = () => Promise.reject(Object.assign(new Error("ESTALE: stale file handle"), { code: "ESTALE" }));
+  for (const [what, instead, waits] of [
+    ["never answers", () => new Promise<never>(() => undefined), true],
+    ["answers with an error", estale, false],
+  ] as const)
+    await t.test(what, async () => {
+      mock.sessions = [];
+      const time = manualClock({ wall: Date.now() });
+      const { h, stop, open } = start({}, { time: time.clock });
+      const own = join(h.dir, "mount");
+      mkdirSync(own);
+      for (const name of ["client-id", "client-secret"]) copyFileSync(join(h.dir, name), join(own, name));
+      h.setSettings({ clientIdFile: join(own, "client-id"), clientSecretFile: join(own, "client-secret") });
+      assert.ok((await open())?.AGENT_VAULT_PROXY);
+      assert.equal(mock.activeSessions().length, 1);
+      await withDeadMount(own, instead, async () => {
+        const mark = time.mark();
+        const saving = h.rpc("agentbox.credentials.save", {
+          clientId: CLIENT_ID,
+          clientSecret: CLIENT_SECRET,
+          infisicalUrl: mock.url,
+          besideOwnFiles: true,
+        });
+        if (waits) {
+          await until(
+            () => time.setSince(mark).includes(CREDENTIALS_LOOK_MS),
+            "the look at the files has a time limit",
+          );
+          time.advance(CREDENTIALS_LOOK_MS);
+        }
+        const { unrevoked, clientIdFile, clientSecretFile } = await saving;
+        assert.equal(unrevoked, 0);
+        assert.deepEqual(mock.activeSessions(), [], "nothing stays active unsaid");
+        h.setSettings({ clientIdFile, clientSecretFile });
+        assert.ok((await open())?.AGENT_VAULT_PROXY, "a start uses the stored pair");
+      });
+      await stopOnManualClock(stop, time.advance);
+    });
+});
+
+test("B278: a stored pair beside own files on a mount that never answers is not taken back nor called unused, and starts go on", async () => {
+  const time = manualClock({ wall: Date.now() });
+  const { h, stop, open } = start({}, { time: time.clock });
+  const own = join(h.dir, "mount");
+  mkdirSync(own);
+  for (const name of ["client-id", "client-secret"]) copyFileSync(join(h.dir, name), join(own, name));
+  h.setSettings({ clientIdFile: join(own, "client-id"), clientSecretFile: join(own, "client-secret") });
+  assert.ok((await open())?.AGENT_VAULT_PROXY);
+  const { storedAt, clientIdFile, clientSecretFile } = await h.rpc("agentbox.credentials.save", {
+    clientId: CLIENT_ID,
+    clientSecret: CLIENT_SECRET,
+    infisicalUrl: mock.url,
+    besideOwnFiles: true,
+  });
+  const never = () => new Promise<never>(() => undefined);
+  await withDeadMount(own, never, async () => {
+    /** What `call` answers once its look at the files has run out of time. */
+    const outOfTime = async <Answer>(call: () => Promise<Answer>): Promise<Answer> => {
+      const mark = time.mark();
+      const answer = call();
+      await until(() => time.setSince(mark).includes(CREDENTIALS_LOOK_MS), "the look at the files has a time limit");
+      time.advance(CREDENTIALS_LOOK_MS);
+      return answer;
+    };
+    assert.equal((await outOfTime(() => h.rpc("agentbox.credentials", {}))).unused, false);
+    const taken = await outOfTime(() => h.rpc("agentbox.credentials.delete-unused", { storedAt }));
+    assert.deepEqual(taken, { removed: false });
+    assert.ok(existsSync(clientIdFile) && existsSync(clientSecretFile), "the pair stays");
+    h.setSettings({ clientIdFile, clientSecretFile });
+    assert.ok((await open())?.AGENT_VAULT_PROXY, "a start uses the stored pair");
+  });
+  await stopOnManualClock(stop, time.advance);
+});
+
+test("B278: a Store beside a pair the settings name by hard links, which keep it, revokes nothing", async () => {
+  const { h, stop, open, save } = await storedAndNamed((h, file) => {
+    const hard = join(h.dir, `hard-${basename(file)}`);
+    linkSync(file, hard);
+    return hard;
+  });
+  const [session] = mock.activeSessions();
+  assert.equal((await save()).unrevoked, 0);
+  assert.deepEqual(mock.activeSessions(), [session]);
+  assert.notEqual(
+    statSync(h.settings().clientIdFile as string).ino,
+    statSync(join(h.dir, "data/credentials/client-id")).ino,
+  );
+  assert.ok((await open())?.AGENT_VAULT_PROXY, "the pair in use goes on");
+  await stop();
 });
 
 test("final review: a refused save changes nothing, and revokes nothing", async () => {

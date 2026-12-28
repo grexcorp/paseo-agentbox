@@ -118,7 +118,8 @@ export interface Question {
 
 /**
  * The question about the route from the sheet's project to `asked` (the project itself: the route within it); null when
- * nothing is asked, or the route is set no more or has nothing left to lose.
+ * nothing is asked, or the route is set no more. It stays where what goes with the route is worked out anew and is
+ * nothing: a question that closes by itself takes the press from whoever is reading it.
  */
 export function askedAbout(
   view: Pick<SheetView, "ticks" | "within">,
@@ -128,11 +129,12 @@ export function askedAbout(
   if (asked === null) return null;
   const within = asked === projectId;
   const route = within ? view.within : view.ticks.find((tick) => tick.id === asked);
-  if (route === undefined || !route.on || route.lost.length === 0) return null;
+  if (route === undefined || !route.on) return null;
   const { lost } = route;
+  const alone = lost.length === 0;
   return "title" in route
-    ? { to: asked, title: T.askTitle(route.title), text: T.askText, lost }
-    : { to: asked, title: T.askWithin, text: T.askWithinText, lost };
+    ? { to: asked, title: T.askTitle(route.title), text: alone ? T.askTextAlone : T.askText, lost }
+    : { to: asked, title: T.askWithin, text: alone ? T.askWithinTextAlone : T.askWithinText, lost };
 }
 
 /** A route out behind Details: its agent and archive when done, editable while the route has one rule. */

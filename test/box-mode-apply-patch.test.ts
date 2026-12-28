@@ -497,7 +497,7 @@ test("apply-patch: --backup keeps each file as it was, so copying them back undo
   );
 });
 
-test("apply-patch: --backup has its folder under its name only once each file in it is on the disk, and that before the first of Paseo's is written", () => {
+test("apply-patch: --backup has its folder under its name only once each file in it and the sums of the patched ones are on the disk, and that before the first of Paseo's is written, each in one step", () => {
   const dir = server();
   const backup = join(tempDir("apply-patch-backup-"), "files");
   dirs.push(dirname(backup));
@@ -528,15 +528,34 @@ syncBuiltinESMExports();`;
     (file) => !calls.slice(0, named).includes(`disk ${join(`${backup}.new`, file)}`),
   );
   assert.deepEqual(missing, [], r.stdout);
-  const written = calls.findIndex((call) => call.startsWith("write "));
+  const written = calls.findIndex((call) => call.startsWith(`write ${dir}/`));
   assert.ok(calls.slice(named, written).includes(`disk ${dirname(backup)}`), r.stdout);
+  // The sums of the files as patched, by which `off` knows them and a newer Paseo's.
+  const sums = join(dirname(backup), "patched.sha256");
+  assert.ok(calls.slice(0, named).includes(`disk ${sums}`), r.stdout);
+  const checked = spawnSync("sha256sum", ["--strict", "-c", sums], {
+    cwd: join(dir, "dist", "server"),
+    encoding: "utf8",
+  });
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  assert.equal(checked.stdout.trim().split("\n").length, PATCHED_FILES.length);
+  // Each of Paseo's files is as it was or as patched at any moment: whole beside it, then renamed.
+  for (const file of PATCHED_FILES) {
+    const path = join(dir, "dist", "server", file);
+    assert.ok(!calls.includes(`write ${path}`), `${file} is not written in place`);
+    const whole = calls.indexOf(`disk ${path}.box-mode-new`);
+    assert.ok(whole > written && whole < calls.indexOf(`name ${path}`), `${file}\n${r.stdout}`);
+  }
 });
 
 test("apply-patch: a write that fails leaves the allocator unpatched, so the starter does not take a half-patched Paseo", () => {
   const dir = server();
   const before = readFileSync(join(dir, "dist", "server", PATCHED_FILES[0]!), "utf8");
-  chmodSync(join(dir, "dist", "server", "utils", "worktree.js"), 0o444);
+  const folder = join(dir, "dist", "server", "utils");
+  chmodSync(join(folder, "worktree.js"), 0o444);
+  chmodSync(folder, 0o555);
   const r = patch(dir);
+  chmodSync(folder, 0o755);
   assert.notEqual(r.status, 0, r.out);
   assert.equal(readFileSync(join(dir, "dist", "server", PATCHED_FILES[0]!), "utf8"), before);
 });

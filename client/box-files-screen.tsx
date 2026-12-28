@@ -14,7 +14,7 @@ import {
 } from "../shared/box-files";
 import {
   doEach,
-  download,
+  downloadEach,
   pickFiles,
   saveFile,
   uploadEach,
@@ -36,6 +36,7 @@ import {
   isSame,
   isWithin,
   markedAt,
+  markedDownload,
   nameRefusal,
   namesText,
   pathText,
@@ -195,20 +196,23 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
       return eachText("upload", picked, ended);
     });
   };
-  const downloadOne = ({ at: from }: Target) => {
-    const here: Pressed = { folder: above(from)!, on: from };
-    const name = from.path.at(-1)!;
-    const wrong = (why: string): Said => ({ tone: "danger", text: FILES_TEXTS.notDownloaded(shown(name), why) });
+  /** Downloads files of the folder `from`; `on`: the one whose row it was pressed in, which says what fails. */
+  const downloadAll = (from: At, files: readonly { name: string }[], on: At | null = null) => {
+    const here: Pressed = { folder: from, on };
+    const names = files.map(({ name }) => name);
+    const nth = (index: number) => (names.length === 1 ? null : FILES_TEXTS.nth(index + 1, names.length));
     void move(here, async () => {
-      try {
-        const now = FILES_TEXTS.downloading;
-        const ended = await download(calls, entryAt(from), going(here, `${now} ${shown(name)}`, now));
-        if (!ended.ok) return ended.why === "cancelled" ? null : wrong(REFUSAL_TEXTS[ended.why]);
-        saveFile(downloadName(name), ended.value);
-        return null;
-      } catch {
-        return wrong(FILES_TEXTS.unread);
-      }
+      const ended = await downloadEach(
+        calls,
+        names,
+        (name) => entryAt(into(from, name)),
+        (name, parts) => saveFile(downloadName(name), parts),
+        (name, index) => going(here, `${FILES_TEXTS.downloading} ${shown(name)}`, FILES_TEXTS.downloading, nth(index)),
+      );
+      const said = eachText("download", files, ended);
+      // The browser shows what is downloaded in a file's own row, unless it holds it back (docs/limits.md); Cancel was
+      // the reader's own.
+      return on !== null && said.tone !== "danger" ? null : said;
     });
   };
   const pick = async (to: At, entries: readonly EntryRow[]) => {
@@ -283,7 +287,11 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     const notes = outcome !== null && isSame(target.at, outcome.on) ? outcomeNotes : [];
     const row = { ...thing, line, action: mine === null ? null : cancel, notes };
     if (opens) return { ...row, go: () => goTo(target.at) };
-    const save: RowAction = { label: FILES_TEXTS.download, disabled: busy, onPress: () => downloadOne(target) };
+    const save: RowAction = {
+      label: FILES_TEXTS.download,
+      disabled: busy,
+      onPress: () => downloadAll(above(target.at)!, [{ name }], target.at),
+    };
     return {
       ...row,
       more: <RowMore actions={[...(downloads ? [save] : []), ...targetActions(target)]} theme={theme} />,
@@ -330,11 +338,12 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   const marksRow = (here: At, chosen: Marked[]): ListRow => {
     const none = busy || chosen.length === 0;
     const all = chosen.length === entries.length;
+    const saves = markedDownload(chosen, transfers);
     return {
       key: "marks",
       lead: { icon: "ListChecks" },
       title: FILES_TEXTS.marked(chosen.length),
-      line: { text: pathText(here) },
+      line: { text: saves?.why ?? pathText(here) },
       action: { label: FILES_TEXTS.done, onPress: () => setMarks(null) },
       notes: hereNotes,
       below: (
@@ -344,6 +353,15 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
               label: all ? FILES_TEXTS.selectNone : FILES_TEXTS.selectAll,
               onPress: () => setMarks(new Set(all ? [] : entries.map(({ target }) => target.at.path.at(-1)!))),
             },
+            ...(saves === null
+              ? []
+              : [
+                  {
+                    label: FILES_TEXTS.download,
+                    disabled: busy || !saves.ready,
+                    onPress: () => (setMarks(null), downloadAll(here, chosen)),
+                  } satisfies RowAction,
+                ]),
             {
               label: FILES_TEXTS.move,
               disabled: none,

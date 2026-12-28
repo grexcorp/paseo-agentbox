@@ -6,7 +6,10 @@ import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { Server as NetServer, connect } from "node:net";
 import { join } from "node:path";
+import { OWN_CLIENT_AFTER_MS } from "../server/stop";
+import { REAL_CLOCK, type Clock } from "../server/time";
 import { tokenStatusRpc } from "../shared/switchboard/rpc";
+import { createHost } from "./switchboard/harness";
 import { addRun, archivedAgents, turnAfter } from "./switchboard/runs";
 import {
   assertNoBind,
@@ -281,6 +284,22 @@ test("an RPC call hands the part the Paseo API too", async (t) => {
   const { host } = await start(t);
   const { listenPort: port } = await listenOnFreePort(host, at(), loggedBindStatus(host));
   await host.rpc(tokenStatusRpc.name, {});
+  assert.equal((await send(port)).status, 404);
+});
+
+test("with a client of the plugin's own the listener answers with no hook and no app, once that client counts", async (t) => {
+  const own = createHost();
+  own.giveOwnClient();
+  let counts = () => {};
+  const timer: Clock["timer"] = (ms, fire) => {
+    if (ms !== OWN_CLIENT_AFTER_MS) return REAL_CLOCK.timer(ms, fire);
+    counts = fire;
+    return () => undefined;
+  };
+  const { host } = await start(t, {}, {}, { host: own, time: { ...REAL_CLOCK, timer } });
+  const { listenPort: port } = await listenOnFreePort(host, at(), loggedBindStatus(host));
+  assert.equal((await send(port)).status, 503);
+  counts();
   assert.equal((await send(port)).status, 404);
 });
 

@@ -21,6 +21,8 @@ import {
   podmanMountsArgv,
   podmanProcessesArgv,
   podmanRenameArgv,
+  podmanWorkdirArgv,
+  workdirOf,
 } from "../../server/podman-boxes";
 import { previewPorts } from "../../shared/box-record";
 import { until } from "../harness";
@@ -130,6 +132,8 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
     return r.stdout;
   };
   assert.equal(mountsCa(remote(podmanMountsArgv(NAME))), false, "Set Up Again left it without the CA");
+  const { project } = JSON.parse(readFileSync(join(state, "box.json"), "utf8")) as { project: string };
+  assert.equal(workdirOf(remote(podmanWorkdirArgv(NAME))), project, "Podman says whose the box is");
   const listed = () => boxContainers(remote(podmanBoxContainersArgv(NAME)), NAME);
   remote(podmanRenameArgv(NAME, "aside"));
   assert.deepEqual(listed(), { box: null, aside: "exited" });

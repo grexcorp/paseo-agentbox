@@ -276,7 +276,13 @@ function inDaemon(cwd: string, script: string): ReturnType<BoxDaemon["asDaemon"]
   return daemon.asDaemon(`cd '${cwd}' && ${quoted.join(" ")}`);
 }
 
-/** Every marker file and every file the loader would make, anywhere under the projects. */
+/** A file of git's own object store: its name is a checksum, which begins like a name `ranAnything` looks for by chance. */
+const GIT_OBJECT = /\/objects\/[0-9a-f]{2}\/[0-9a-f]{38}$/;
+
+/**
+ * Every marker file and every file the loader would make, anywhere under the projects: `touch`, run with git's
+ * arguments, makes files named by a mode (`100644`) and by the checksum of no file (zeros) in the folder git runs in.
+ */
 function ranAnything(): string[] {
   assert.ok(layout, "no layout");
   return sh("podman", [
@@ -293,7 +299,7 @@ function ranAnything(): string[] {
     "00000*",
   ])
     .split("\n")
-    .filter((line) => line !== "");
+    .filter((line) => line !== "" && !GIT_OBJECT.test(line));
 }
 
 /** The daemon's log file in PASEO_HOME, as the box's uid may read it ("" while there is none). */

@@ -177,17 +177,20 @@ export interface HomeRow {
   back: string | null;
 }
 
-/** The line and the button of a project that was moved at a limit: where it is, since when, and back to its first account. */
+/**
+ * The line and the button of a project that was moved at a limit: where it is, since when, and back to its first account;
+ * no button while it has none.
+ */
 export function movedRow(
   settings: ClaudeSettings,
   { moved, order }: { moved: Place; order: AccountOrder },
   now: number,
 ): HomeRow {
-  const first = order.first === null ? "" : accountLabel(settings, order.first);
+  const first = order.first === null ? null : accountLabel(settings, order.first);
   return {
     line: {
       text: `On ${accountLabel(settings, moved.account)} since ${clock(moved.at, now)}, as ${accountLabel(settings, moved.from)} was full`,
     },
-    back: first === "" || first.length > BACK_NAME ? "Go Back" : `Back to ${asWritten(first)}`,
+    back: first === null ? null : first.length > BACK_NAME ? "Go Back" : `Back to ${asWritten(first)}`,
   };
 }
