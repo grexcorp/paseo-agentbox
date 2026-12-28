@@ -671,6 +671,12 @@ test("B43: an archive tar could not read all of, or of which it says what the pr
   assert.deepEqual(readdirSync(root), ["src"]);
   // What another program says beside a whole archive is no word of tar's.
   assert.deepEqual(await says("ld.so: a word of the image", 0), DONE);
+  // Neither is one without an entry that was marked itself and went before tar came to it.
+  const marked = tempDir("av-files-");
+  for (const name of ["a", "b"]) writeFileSync(join(marked, name), Buffer.alloc(100_000, "x"));
+  const goes = `--checkpoint-action=exec=[ "$TAR_CHECKPOINT" != 1 ] || rm b`;
+  assert.deepEqual(await packedWith(marked, ["a", "b"], ["--checkpoint=1", goes]), no("gone"));
+  assert.deepEqual(readdirSync(marked), ["a"]);
 });
 
 test("B43: an archive that takes too long is given up in time, without a rest", async () => {
