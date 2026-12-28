@@ -27,7 +27,7 @@ for round in $(seq "$first" $((first + rounds - 1))); do
     FC_SEED=$seed SEED_SWEEP_ROUND=$round npm test -- "$@" || status=1
   else
     out="tmp/seed-sweep-$seed.txt"
-    FC_SEED=$seed scripts/locked.sh npm test -- "$@" >"$out" 2>&1
+    FC_SEED=$seed scripts/locked.sh --alone npm test -- "$@" >"$out" 2>&1
     code=$?
     if [ "$code" = 0 ]; then
       echo "Round $round: FC_SEED=$seed passes"

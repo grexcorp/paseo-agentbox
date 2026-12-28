@@ -154,6 +154,8 @@ export interface FakeWorkspace {
   background?: boolean;
   /** What Paseo's descriptor says goes on in it, a subagent that outlives its chat's turn included; `done` unless set. */
   status?: "needs_input" | "failed" | "running" | "waiting" | "attention" | "done";
+  /** When something last happened in it, in milliseconds; 0 unless set. */
+  activeAt?: number;
 }
 
 /** A workspace of project `projectId` named `projectName` (the project's display name), not archived. */
@@ -870,20 +872,33 @@ export function createHost() {
       },
     },
     workspaces: {
-      /** The workspaces not archived, background ones only with `includeBackground`, in pages as Paseo's `fetch_workspaces_request` gives them: of one, so who reads only the first misses the second. */
-      async list(options?: { page?: { limit?: number; cursor?: string }; filter?: { includeBackground?: boolean } }) {
+      /**
+       * The workspaces not archived, background ones only with `includeBackground`, in pages as Paseo's
+       * `fetch_workspaces_request` gives them: of one, so who reads only the first misses the second. As Paseo 0.22.4
+       * (workspace-directory.ts `listFetchEntries`): without a sort the last active first, ties by ID; the cursor names
+       * the last one read by its place in that order.
+       */
+      async list(options: Parameters<PaseoCalls["workspaces"]["list"]>[0] = {}) {
         await take({ op: "workspaces.list" });
-        const hidden = options?.filter?.includeBackground !== true;
-        const open = [...workspaces.values()].filter((ws) => ws.archivedAt === null && !(hidden && ws.background));
-        const limit = Math.min(options?.page?.limit ?? 200, 1);
-        const offset = Number(options?.page?.cursor ?? 0);
-        const hasMore = open.length > offset + limit;
+        const { key, direction } = options.sort?.[0] ?? { key: "activity_at", direction: "desc" };
+        assert.ok(key === "activity_at" || key === "project_id", "the fake host sorts by activity or project only");
+        type Place = [number | string, string];
+        const place = (ws: FakeWorkspace): Place =>
+          key === "activity_at" ? [ws.activeAt ?? 0, ws.id] : [(ws.projectId ?? "").toLowerCase(), ws.id];
+        const order = ([x, xId]: Place, [y, yId]: Place) =>
+          x === y ? xId.localeCompare(yId) : x < y === (direction === "asc") ? -1 : 1;
+        const after = options.page?.cursor === undefined ? null : (JSON.parse(options.page.cursor) as Place);
+        const hidden = options.filter?.includeBackground !== true;
+        const rest = [...workspaces.values()]
+          .filter((ws) => ws.archivedAt === null && !(hidden && ws.background))
+          .filter((ws) => after === null || order(place(ws), after) > 0)
+          .sort((x, y) => order(place(x), place(y)));
+        const page = rest.slice(0, Math.min(options.page?.limit ?? 200, 1));
+        const hasMore = rest.length > page.length;
         return {
           requestId: "r",
-          entries: open
-            .slice(offset, offset + limit)
-            .map((ws) => ({ id: ws.id, projectId: ws.projectId, workspaceDirectory: ws.cwd })),
-          pageInfo: { nextCursor: hasMore ? String(offset + limit) : null, prevCursor: null, hasMore },
+          entries: page.map((ws) => ({ id: ws.id, projectId: ws.projectId, workspaceDirectory: ws.cwd })),
+          pageInfo: { nextCursor: hasMore ? JSON.stringify(place(page.at(-1)!)) : null, prevCursor: null, hasMore },
         };
       },
       ref(id: string) {

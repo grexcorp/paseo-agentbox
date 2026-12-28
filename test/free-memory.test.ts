@@ -5,12 +5,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { freeMemory } from "../scripts/free-memory.mjs";
+import { freeMemory, stillToTake } from "../scripts/free-memory.mjs";
 import { tempDir } from "./temp-dir";
 
 const GB = 2 ** 30;
 /** The page cache of the fixture, 1.2 GB in whole bytes as the kernel writes it. */
 const CACHE = Math.round(1.2 * GB);
+/** The machine's available memory, where nothing else limits it. */
 const FALLBACK = 123 * 2 ** 20;
 
 /** A cgroup folder holding `files` (name to content), removed after `fn`. */
@@ -33,7 +34,7 @@ test("with a cgroup limit, the free memory is the limit less the use plus the pa
       "memory.current": `${2.5 * GB}\n`,
       "memory.stat": stat(CACHE),
     },
-    (root) => freeMemory(root, () => FALLBACK),
+    (root) => freeMemory(root, () => 20 * GB),
   );
   assert.equal(free, 6 * GB - 2.5 * GB + CACHE);
 });
@@ -56,7 +57,29 @@ test("without a cgroup limit, or without the cgroup files, the free memory is th
   );
 });
 
-test("run as a command, it prints the free memory in whole MB", () => {
+test("the machine's available memory is the most there is, also when the cgroup's limit leaves more", () => {
+  const free = withCgroup(
+    { "memory.max": `${12 * GB}\n`, "memory.current": `${2 * GB}\n`, "memory.stat": stat(CACHE) },
+    (root) => freeMemory(root, () => 3 * GB),
+  );
+  assert.equal(free, 3 * GB);
+});
+
+test("a run under way still takes the need less what it and everything it started hold, one not known the whole need", () => {
+  const all = new Map([
+    [1, { parent: 0, rss: 9 * GB }],
+    [10, { parent: 1, rss: 0.25 * GB }],
+    [11, { parent: 10, rss: 0.25 * GB }],
+    [12, { parent: 11, rss: 0.5 * GB }],
+    [20, { parent: 1, rss: 3 * GB }],
+  ]);
+  assert.equal(stillToTake(1.5 * GB, [], all), 0);
+  assert.equal(stillToTake(1.5 * GB, [10], all), 0.5 * GB);
+  assert.equal(stillToTake(1.5 * GB, [20], all), 0, "a run above the need gives nothing back");
+  assert.equal(stillToTake(1.5 * GB, [10, 20, 0, 99], all), 0.5 * GB + 1.5 * GB + 1.5 * GB);
+});
+
+test("run as a command, it prints the free memory and what one run may take, in whole MB", () => {
   const { status, stdout } = spawnSync(
     process.execPath,
     [join(import.meta.dirname, "..", "scripts", "free-memory.mjs")],
@@ -65,5 +88,5 @@ test("run as a command, it prints the free memory in whole MB", () => {
     },
   );
   assert.equal(status, 0);
-  assert.match(stdout, /^\d+\n$/);
+  assert.match(stdout, /^\d+ \d+\n$/);
 });

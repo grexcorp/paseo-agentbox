@@ -15,7 +15,7 @@ import { GO_ON_CALL_MS, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
 import { WAITING_AGAIN_MS } from "../server/claude-store";
 import { OWN_CLIENT_AFTER_MS, RpcError } from "../server/stop";
 import { forgetRefusedLogins } from "../server/infisical";
-import { claudeStatusSchema } from "../shared/claude-rpc";
+import { claudeStatusSchema, type SwitchEvent } from "../shared/claude-rpc";
 import { UNTRUSTED_KEY } from "../shared/settings";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
@@ -3095,6 +3095,40 @@ test("C12: a reopening that fails once Paseo closed the agent is the resume's ow
   );
 });
 
+test("C12: a waiting agent written to while the move of its stopped try to go on is recorded waits no more, and the log does not say it does", async () => {
+  let recorded = false;
+  const run = start(
+    { autoSwitch: true },
+    {
+      awaited: async (step) => {
+        if (step !== "resume: record the outcome" || recorded) return;
+        recorded = true;
+        await run.h.runHook("agent.turn.before", { agent: hookAgent(), turnId: "turn-2" });
+      },
+    },
+  );
+  const { h } = run;
+  await leaveWaiting(h);
+  const ref = h.paseo.agents.ref;
+  h.paseo.agents.ref = (id: string) => ({
+    ...ref(id),
+    reload: async () => {
+      await changeSettings(run, { projectAccounts: { "prj-b": "b" } });
+      return ref(id).reload();
+    },
+  });
+  gateway.answers.b = usage(0.1, 0.1);
+  await h.rpc("agentbox.claude.check", {});
+  await until(() => recorded, "the move is recorded");
+  await run.stop();
+  assert.ok(!recordOf(run.dataDir, "agent-1").waiting, "the message ended its wait");
+  assert.ok(
+    run.logs.includes("agent agent-1 is not told to go on: the Claude accounts settings changed"),
+    `the log says it is not told, and why: ${run.logs.join(" | ")}`,
+  );
+  assert.ok(!run.logs.some((l) => /keeps waiting/.test(l)), `no log line says it waits: ${run.logs.join(" | ")}`);
+});
+
 test("C12: a waiting agent closed while it is opened again, which then succeeds, is not told to go on, and the log says it was closed", async () => {
   // Paseo 0.21.2 sends no agent.close.after for a reopening that succeeds (`reloadSession`): a close meanwhile is
   // someone's (the user's, or Paseo's cleanup of idle agents), and a close leaves the wait as it is.
@@ -3508,6 +3542,186 @@ test("C5: Recent switches never says that a waiting agent left an account it was
       how,
     );
   }
+});
+
+/** agent-1 stopped on a, at its limit as every account is, and waits; agent-2 moved their project to b before. */
+async function waitsBehindItsProject(run: ReturnType<typeof start>) {
+  const { h } = run;
+  gateway.answers = { a: usage(0.1, 0.1), b: usage(0.1, 0.1), c: usage(1, 0.6, 429, wallOf(run)) };
+  await h.rpc("agentbox.claude.check", {});
+  for (const id of ["agent-1", "agent-2"]) assert.equal(await opensOn(h, id), "a");
+  gateway.answers.a = usage(1, 0.7, 429, wallOf(run));
+  await h.runHook("agent.turn.after", failedTurn("agent-2"));
+  await moveRecorded(h);
+  gateway.answers.b = usage(1, 0.9, 429, wallOf(run));
+  await h.rpc("agentbox.claude.check", {});
+  await h.runHook("agent.turn.after", failedTurn());
+  assert.equal((await h.rpc("agentbox.claude.status", {})).waiting.length, 1, "it waits");
+  run.clock.advance(5 * MINUTE);
+}
+
+/** The lines of *Recent switches* about agent-1, the newest first, once `sent` messages went out and it waits no more. */
+async function linesOnceItWentOn(run: ReturnType<typeof start>, sent: number): Promise<SwitchEvent[]> {
+  const status = () => run.h.rpc("agentbox.claude.status", {});
+  await until(async () => run.h.sent.length === sent && (await status()).waiting.length === 0, "it goes on");
+  const { switches } = await status();
+  await run.stop();
+  return switches.filter((s: SwitchEvent) => s.agentId === "agent-1");
+}
+
+test("C5: Recent switches names the switch of a waiting agent that goes on where its project is already", async () => {
+  const run = start({ autoSwitch: true });
+  await waitsBehindItsProject(run);
+  const at = wallOf(run);
+  gateway.answers.b = usage(0.1, 0.1, 200, at);
+  await run.h.rpc("agentbox.claude.check", {});
+  assert.deepEqual(await linesOnceItWentOn(run, 2), [
+    { at, agentId: "agent-1", projectName: "Alpha", from: "a", to: "b", reason: "limit", continued: true },
+  ]);
+});
+
+test("C5: Recent switches names a waiting agent's switch once, also where a change of the settings stops its first try to go on", async () => {
+  const elsewhere = { projectAccounts: { "prj-b": "b" } };
+  for (const { how, follows, patch, refused } of [
+    { how: "it follows its project", follows: true, patch: elsewhere, refused: false },
+    {
+      how: "it follows its project, whose move the change ends, and Paseo refuses to open it",
+      follows: true,
+      patch: { projectAccounts: { "prj-a": "a" } },
+      refused: true,
+    },
+    { how: "it moves its project", follows: false, patch: elsewhere, refused: false },
+  ]) {
+    const run = start({ autoSwitch: true });
+    const { h } = run;
+    if (follows) await waitsBehindItsProject(run);
+    else {
+      gateway.answers = { a: usage(0.1, 0.1), b: usage(1, 0.9, 429, wallOf(run)) };
+      await h.rpc("agentbox.claude.check", {});
+      assert.equal(await opensOn(h), "a");
+      gateway.answers.a = usage(1, 0.7, 429, wallOf(run));
+      await h.runHook("agent.turn.after", failedTurn());
+    }
+    const sent = h.sent.length;
+    const agents = h.paseo.agents;
+    const ref = agents.ref;
+    let tries = 0;
+    agents.ref = (id: string) => ({
+      ...ref(id),
+      reload: async () => {
+        if (tries++ === 0) {
+          await changeSettings(run, patch);
+          if (refused) throw new Error("the agent can't be opened again");
+        }
+        return ref(id).reload();
+      },
+    });
+    gateway.answers.b = usage(0.1, 0.1, 200, wallOf(run));
+    await h.rpc("agentbox.claude.check", {});
+    const lines = await linesOnceItWentOn(run, sent + 1);
+    assert.equal(tries, 2, `${how}: the change stopped the first try`);
+    assert.deepEqual(
+      lines.map((s) => [s.from, s.to, s.reason]),
+      [["a", "b", "limit"]],
+      how,
+    );
+    // Where it moves its project, the line is the move's, written with the first try.
+    if (follows) assert.equal(lines[0]!.continued, true, how);
+  }
+});
+
+test("C5: Recent switches says that a waiting agent went on where its project is already, also where the plugin's stop came into its first try", async () => {
+  const first = start({ autoSwitch: true });
+  await waitsBehindItsProject(first);
+  const agents = first.h.paseo.agents;
+  const ref = agents.ref;
+  let stopped: Promise<void> | undefined;
+  agents.ref = (id: string) => ({
+    ...ref(id),
+    reload: async () => {
+      stopped ??= first.stop();
+      return ref(id).reload();
+    },
+  });
+  const sent = first.h.sent.length;
+  gateway.answers.b = usage(0.1, 0.1, 200, wallOf(first));
+  await first.h.rpc("agentbox.claude.check", {}).catch(() => {});
+  await until(() => stopped !== undefined, "the stop begins as the agent is opened again");
+  await stopped;
+  assert.equal(first.h.sent.length, sent, "not told to go on before the restart");
+
+  const second = start({ autoSwitch: true }, { dataDir: first.dataDir, wall: first.clock.clock.wall().getTime() });
+  second.h.agent("agent-1");
+  await second.h.rpc("agentbox.claude.check", {});
+  assert.deepEqual(
+    (await linesOnceItWentOn(second, 1)).map((s) => [s.from, s.to, s.reason, s.continued]),
+    [["a", "b", "limit", true]],
+  );
+});
+
+test("C5: a waiting agent Paseo refuses to open waits no more, also where a change or the plugin's stop comes as its switch is recorded", async () => {
+  for (const how of ["a change of the settings", "the plugin's stop"]) {
+    let stopped: Promise<void> | undefined;
+    let recorded = 0;
+    const run: ReturnType<typeof start> = start(
+      { autoSwitch: true },
+      {
+        awaited: async (step) => {
+          if (step !== "resume: record the outcome" || recorded++ > 0) return;
+          if (how === "the plugin's stop") stopped = run.stop();
+          else await changeSettings(run, { projectAccounts: { "prj-b": "b" } });
+        },
+      },
+    );
+    const { h } = run;
+    await waitsBehindItsProject(run);
+    const sent = h.sent.length;
+    const agents = h.paseo.agents;
+    const ref = agents.ref;
+    let tries = 0;
+    agents.ref = (id: string) => ({
+      ...ref(id),
+      reload: () => (tries++ === 0 ? Promise.reject(new Error("the agent can't be opened again")) : ref(id).reload()),
+    });
+    gateway.answers.b = usage(0.1, 0.1, 200, wallOf(run));
+    await h.rpc("agentbox.claude.check", {}).catch(() => {});
+    await until(() => recorded > 0, `${how}: the switch is recorded`);
+    await stopped;
+    // The same plugin looks at the waiting agents again, or the next start does.
+    const next = stopped
+      ? start({ autoSwitch: true }, { dataDir: run.dataDir, wall: run.clock.clock.wall().getTime() })
+      : run;
+    if (stopped) next.h.agent("agent-1");
+    await next.h.rpc("agentbox.claude.check", {});
+    const { waiting, switches } = await next.h.rpc("agentbox.claude.status", {});
+    await next.stop();
+    assert.deepEqual(waiting, [], how);
+    assert.equal(next.h.sent.length, stopped ? 0 : sent, `${how}: not told to go on after all`);
+    assert.deepEqual(
+      switches
+        .filter((s: SwitchEvent) => s.agentId === "agent-1")
+        .map((s: SwitchEvent) => [s.from, s.to, s.reason, s.continued]),
+      [["a", "b", "limit", false]],
+      how,
+    );
+  }
+});
+
+test("C5: Recent switches has no second line for a waiting agent that goes on with the account an open moved it to", async () => {
+  const run = start({ autoSwitch: true, accounts: THREE });
+  const { h } = run;
+  await waitsBehindItsProject(run);
+  // Paseo doesn't say how the agent is, so it goes on waiting while someone opens it.
+  h.fail["agent.refresh"] = true;
+  gateway.answers.c = usage(0.1, 0.1, 200, wallOf(run));
+  await h.rpc("agentbox.claude.check", {});
+  assert.equal(await opensOn(h), "c");
+  h.fail["agent.refresh"] = false;
+  await h.rpc("agentbox.claude.check", {});
+  assert.deepEqual(
+    (await linesOnceItWentOn(run, 2)).map((s) => [s.from, s.to, s.reason]),
+    [["b", "c", "open"]],
+  );
 });
 
 test("with switching off, an agent still on the account its project left is told to open again, not to choose an account", async () => {

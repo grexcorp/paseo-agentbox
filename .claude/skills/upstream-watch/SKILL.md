@@ -108,6 +108,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   daemon writes into `PASEO_HOME` at each start (`packages/server/src/server/local-credential.ts`): the plugin
   relies on both, since the CLI gets only `PATH`, `HOME` and `PASEO_HOME`. A new variable the CLI needs for these
   commands is a finding.
+- **Paseo, lists read in pages** (`server/paged-list.ts`: all open agents by `created_at`, all workspaces by
+  `project_id`, the agents since a time by `created_at` descending; invariants Q13, BM8, as of 0.22.4)
+  (premise `paged-list-order`: `packages/server/src/server/workspace-directory.ts`,
+  `packages/server/src/server/agent/directory.ts`, `packages/server/src/server/pagination/sortable-pager.ts`): without
+  a `sort` both lists go by the last activity, so an entry moves while they are read; with one, ties go by ID and the
+  cursor names the place of the last entry read (`compareWithCursor`). A sort key taken away
+  (`FETCH_AGENTS_SORT_KEYS`, `FETCH_WORKSPACES_SORT_KEYS`), or a cursor that counts entries instead, is a finding.
 - **Paseo CLI, its home folder** (`server/paseo-cli.ts`, invariant PC2, as of 0.22.4) (premise `cli-home`:
   `packages/client/src/node/transport.ts`): the CLI asks for the home folder (`homedir()`) whenever it reaches the
   daemon over a Unix socket, so without `HOME` it fails for a uid without a passwd entry; in box mode `HOME` is

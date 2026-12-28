@@ -11,7 +11,8 @@ import { paseoTime } from "../../shared/paseo-values";
 import type { Lists } from "../../shared/switchboard/rpc";
 import type { Settings, settingsDefinition } from "../../shared/switchboard/settings";
 import type { Deadline } from "../deadline";
-import { AGENT_PAGES, AGENTS_A_PAGE, openAgents, type AgentEntry } from "../open-agents";
+import { openAgents, type AgentEntry } from "../open-agents";
+import { pagedList } from "../paged-list";
 import { SCHEDULE_ID, scheduleListArgv, type CliFailure, type PaseoCli } from "../paseo-cli";
 import type { PaseoCalls } from "../stop";
 import type { ListedSchedule } from "./agent-schedules";
@@ -201,24 +202,21 @@ export function createReads(deps: ReadsDeps): ReadsModule {
 
       recentAgents: (since) =>
         read(async () => {
-          const entries: AgentEntry[] = [];
           // An agent whose creation time cannot be read counts as older than `since`, so the read stops at it.
           const after = (e: AgentEntry) => (paseoTime(e.agent.createdAt) ?? -Infinity) >= since.getTime();
-          let cursor: string | undefined;
-          for (let page = 0; page < AGENT_PAGES; page++) {
-            const result = await paseoCall(time, () =>
-              paseo.agents.list({
-                filter: { includeArchived: true },
-                sort: [{ key: "created_at", direction: "desc" }],
-                page: cursor ? { limit: AGENTS_A_PAGE, cursor } : { limit: AGENTS_A_PAGE },
-              }),
-            );
-            entries.push(...result.entries.filter(after));
-            if (!result.pageInfo.hasMore || result.entries.some((e) => !after(e))) return entries;
-            if (!result.pageInfo.nextCursor) throw agentListError.incomplete();
-            cursor = result.pageInfo.nextCursor;
-          }
-          throw agentListError.incomplete();
+          const entries = await pagedList(
+            (page) =>
+              paseoCall(time, () =>
+                paseo.agents.list({
+                  filter: { includeArchived: true },
+                  sort: [{ key: "created_at", direction: "desc" }],
+                  page,
+                }),
+              ),
+            (page) => !page.every(after),
+          );
+          if (entries === null) throw agentListError.incomplete();
+          return entries.filter(after);
         }),
 
       projects: () => read(async () => (await paseoCall(time, () => paseo.projects.list())).projects),

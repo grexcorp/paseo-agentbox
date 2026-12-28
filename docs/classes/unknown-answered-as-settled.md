@@ -30,6 +30,9 @@ Projects Paseo didn't say are `projectUnknown`, never "nothing in the way" or "o
 `server/queue/status.ts`, `tryAgain` in `server/queue/planner.ts`, Q19).
 What Paseo did not say about a start in time is `unclear`, never "no chat" (`server/queue/start.ts`, Q10 and Q11).
 
+A git command of the app whose workspace could not be looked up gets `unknown` (`workspaceAt` in `server/app-git.ts`,
+BM8), never the null of a folder without a workspace: both run without a session, each with a sentence of its own.
+
 **Covered by:**
 
 - LW2: "B238: while Podman does not answer in time every start is refused, also after a good check, and hears that Podman
@@ -47,6 +50,8 @@ What Paseo did not say about a start in time is `unclear`, never "no chat" (`ser
   document" (`test/sb-messages-view.test.ts`)
 - "Check Again never passes the list from before off as new: it waits for its own read past the 10 s of a tab's read, and
   says so when that gets no answer" (`test/plugin.test.ts`)
+- BM8: "the app's git: a list of workspaces that doesn't end or can't be read gives no session, and the answer says so"
+  (`test/app-git.test.ts`)
 - Q1 and Q5 (`test/queue-store.test.ts`, `test/queue-rules.test.ts`, `test/queue-store.properties.test.ts`)
 - Q19 (`test/queue-status.test.ts`, `test/queue-planner.test.ts`)
 - Q10 and Q11 (`test/queue-start.test.ts`, `test/queue-start.properties.test.ts`)

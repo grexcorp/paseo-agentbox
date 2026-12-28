@@ -662,7 +662,7 @@ holds the files and programs, the filter the rest:
   - Each call has a session of its own, revoked as soon as git ends, the app gives up or 110 seconds are over. While
     Infisical does not answer it does not start; where Agent Vault is not set up, git runs in the box without a session. A
     folder of or inside an untrusted workspace, of whatever
-    project, and one Paseo lists no workspace for get no session.
+    project, one Paseo lists no workspace for and one whose workspace could not be looked up get no session.
   - The token is in the plugin's memory and in the environment of the starter and of git in the box: never in the
     wrapper, an argument, the log or an answer.
 - A connected app holds a subscription to the plugin open (`client/connected.ts`). It carries no data and only gives the

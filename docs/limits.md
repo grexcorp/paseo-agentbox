@@ -228,7 +228,8 @@ In box mode, pull, push and fetch from the app run in the project's box ([Securi
 - The app's ahead and behind can be about 18 minutes old. *Refresh* does not fetch: Paseo only reads the local state
   again. A pull or push runs at once.
 - For a folder Paseo lists no workspace for, Git runs without a session: public repositories work, others fail with a
-  sentence.
+  sentence. The same when Paseo's list of workspaces cannot be read or has more than 10,000; the sentence then says that
+  the workspace could not be looked up.
 - After a start of the plugin it knows Paseo's projects only once an app is connected or something has started: Paseo
   gives a plugin nothing to ask it with before that. A connected app says so by itself, also after a restart of the
   plugin, so a click works without opening a tab first. Until then a pull or push (one through Paseo's CLI, say) fails
