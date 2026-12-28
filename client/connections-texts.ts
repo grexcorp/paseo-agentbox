@@ -154,6 +154,8 @@ export const CONNECTION_TEXTS = {
     split: (bundles: string) => `The rest of ${bundles} is picked one by one now`,
     ownList: "It has a list of its own now, not the defaults",
     orderGone: "Its own order at a limit is gone",
+    /** Another window saved first, and more would go with it now than was said or asked. */
+    elsewhere: "Nothing taken away: it was changed elsewhere just now",
     /** Undo, where something changed what the change had left. */
     since: "Nothing undone: it was changed again since",
     undo: titleCase("Undo"),
@@ -172,8 +174,9 @@ export const CONNECTION_TEXTS = {
     taking: titleCase("Taking Away…"),
     /** The question before a route goes with settings of its own. */
     askRoute: titleCase("Remove This Route?"),
-    askRouteText: (says: string) =>
-      `${says}. Set again later, the route starts the usual agent. Undo brings these settings back.`,
+    askRouteText: (says: string) => `${says}. Set again later, the route starts the usual agent.`,
+    back: "To go back",
+    backBy: "Undo brings the route back as it is now",
     /** The projects a service or an account may be given to, or that may message a project. */
     chooseUse: (service: string) => `Choose Who Uses ${quoted(service)}`,
     chooseAccount: (account: string) => `Choose Who Runs With ${quoted(account)}`,

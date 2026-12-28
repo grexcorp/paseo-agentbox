@@ -9,6 +9,7 @@ import {
 } from "../shared/assignment";
 import { accountLabel, accountOrder, setProjectAccount, type ClaudeSettings } from "../shared/claude-settings";
 import type { CatalogService } from "../shared/rpc";
+import { sameData } from "../shared/same-data";
 import { assignedServices, canAddProject, type Changed, type Settings as VaultSettings } from "../shared/settings";
 import type { Lists } from "../shared/switchboard/rpc";
 import {
@@ -116,8 +117,11 @@ export interface Deciding {
   bundlesFor(project: string, service: string): string[];
   /** The question before a change that takes more than it says (`working`: how many agents are at work, null: not known). */
   question(c: Connection, what: Pick<Making, "says" | "loses" | "lost">, working: number | null): Question;
-  /** The services agents at work lose once `write` is made on the settings as read (`stillAssigned`, as the plugin decides it). */
-  losing(write: Write): string[];
+  /**
+   * An Undo tried on the settings as read: why it is refused, and the services agents at work lose by it (`stillAssigned`,
+   * as the plugin decides it).
+   */
+  trying(undo: Write): { problem: string | null; loses: string[] };
 }
 
 /** Everything the page may change of its connections, decided from the documents and lists as read. Pure; make it once per state of them. */
@@ -235,6 +239,37 @@ export function deciding(inputs: ChangeInputs): Deciding {
       make: on ? (doc) => setRoute(doc, project, to, terms!.newAgent!) : (doc) => removeRoute(doc, project, to),
     };
   };
+  /**
+   * `write`, refused where another window saved first and more would go with it now than this decision says and is asked
+   * by: a route's settings that are not those of before (`lost`), a service that is not among `loses`. What the other
+   * window took away itself needs no question.
+   */
+  const asDecided = (write: Write, c: Connection, on: boolean, loses: readonly string[]): Write => {
+    if (on || write.part === "account") return write;
+    const refused = <Doc>(doc: Doc) => ({ values: doc, problem: T.elsewhere });
+    const { project } = write;
+    if (write.part === "services")
+      return {
+        part: "services",
+        project,
+        make: (doc) => {
+          const made = write.make(doc);
+          const lost = lostBy(assignedServices(doc, project), assignedServices(made.values, project));
+          return lost.every((service) => loses.includes(service)) ? made : refused(doc);
+        },
+      };
+    const { to } = c as Connection & { kind: "message" };
+    const rules = terms!.rulesOf(project, to);
+    return {
+      part: "messages",
+      project,
+      make: (doc) => {
+        const made = write.make(doc);
+        const now = doc.pairs.filter((rule) => rule.fromProject === project && rule.toProject === to);
+        return made.problem !== null || now.length === 0 || sameData(now, rules) ? made : refused(doc);
+      },
+    };
+  };
 
   /**
    * The documents as read, cut to what a change of one project looks at, so trying one costs the same however many
@@ -260,10 +295,8 @@ export function deciding(inputs: ChangeInputs): Deciding {
     const doc = { ...messages!, pairs: [...terms!.rulesOf(project, to!)], allowSameProject: within(project) };
     return { problem: wordedRefusal(write.make(doc).problem, messages!, inputs.jobStatus), entries: null };
   };
-  /** The services of a project that its agents at work lose once its list is `after`. */
-  const lostBy = (project: string, after: readonly string[] | null): string[] => {
-    if (after === null) return [];
-    const before = entriesOf(project);
+  /** The services that agents at work lose once their project's list is `after`. */
+  const lostBy = (before: readonly string[], after: readonly string[]): string[] => {
     // Without the list of services nobody can say what the entries reach: what the list loses by name.
     if (index === null) return before.filter((entry) => !after.includes(entry)).map(entryLabel);
     const keeps = stillAssigned(after, runOf(after, index));
@@ -320,14 +353,15 @@ export function deciding(inputs: ChangeInputs): Deciding {
     // The write itself, tried on the document as read, so whatever it would refuse is said before it is pressed.
     const { problem, entries } = tried(write, c.kind === "message" ? c.to : null);
     if (problem !== null) return { no: problem };
+    const loses = entries === null ? [] : lostBy(entriesOf(c.project), entries);
     return {
       no: null,
       does: worded(T.does, c, on),
       says: says(c, on),
       note: noteOf(c, on),
-      loses: lostBy(c.project, entries),
+      loses,
       lost: c.kind === "message" && !on ? terms!.lostOf(c.project, c.to) : [],
-      write,
+      write: asDecided(write, c, on, loses),
     };
   };
 
@@ -346,10 +380,24 @@ export function deciding(inputs: ChangeInputs): Deciding {
           confirm: T.confirm,
         };
       // Both names stand in the text: a phone cuts a long title.
-      return { title: T.askRoute, text: T.askRouteText(says), facts: lost, confirm: CONNECTION_TEXTS.sheet.askRemove };
+      return {
+        title: T.askRoute,
+        text: T.askRouteText(says),
+        facts: [...lost, { label: T.back, value: T.backBy }],
+        confirm: CONNECTION_TEXTS.sheet.askRemove,
+      };
     },
-    losing: (write) =>
-      write.part === "services" && vault !== null ? lostBy(write.project, tried(write, null).entries) : [],
+    // On the whole documents, so what it says is what the write will say; one that is not read is the write's to refuse.
+    trying: (undo) => {
+      if (undo.part === "services" && vault !== null) {
+        const { values, problem } = undo.make(vault);
+        return { problem, loses: lostBy(entriesOf(undo.project), assignedServices(values, undo.project)) };
+      }
+      if (undo.part === "account" && claude !== null) return { problem: undo.make(claude).problem, loses: [] };
+      if (undo.part === "messages" && messages !== null)
+        return { problem: wordedRefusal(undo.make(messages).problem, messages, inputs.jobStatus), loses: [] };
+      return { problem: null, loses: [] };
+    },
     decide: (c, on) => {
       const key = `${on} ${connectionKey(c)}`;
       let decision = made.get(key);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
@@ -37,8 +37,9 @@ import { Dialog, DialogButtons, DialogDone, DialogFacts, DialogText } from "./vi
  * Changing a connection on the Connections page itself: the cross beside a row takes it away, the choice of projects
  * gives and takes. Every change is one that `deciding` allows, with its write, saved at once through `projectWrite` on
  * the document as saved by then, one at a time. What became of it stands in one line of the page, with *Undo*, until the
- * next change or until it is dismissed. It asks first where agents at work lose a service or a route has settings of its
- * own. This is the one place of the page that writes (N7).
+ * next change is made or until it is dismissed; what is under way or failed stands in its place meanwhile. It asks first
+ * where agents at work lose a service or a route has settings of its own. This is the one place of the page that writes
+ * (N7).
  */
 
 const T = CONNECTION_TEXTS.change;
@@ -51,22 +52,33 @@ interface Step extends Pick<Making, "does" | "says" | "note" | "loses" | "lost" 
   connection: Connection;
   /** Null for Undo, which is made as it was kept. */
   on: boolean | null;
-  /** Made in the choice of projects, whose rows stay: the page moves no focus for it. */
-  inChoice: boolean;
 }
 
-/** What became of the last change, or what is under way. */
-type Said = { title: string } & (
-  | { state: "busy"; word: string }
-  | { state: "saved"; text: string | null; undo: Step | null }
-  | { state: "failed"; text: string; undo: Step | null }
+/** What the last change that was made did. */
+type Saved = { state: "saved"; title: string; text: string | null; undo: Step | null };
+/** What is under way, or why it was not made. */
+type Passing = { title: string } & (
+  { state: "busy"; word: string } | { state: "failed"; text: string; undo: Step | null }
 );
+
+/** The question that is open. */
+interface Asked {
+  step: Step;
+  /** How many agents are at work there; null: not known, or not asked for. */
+  working: number | null;
+  /** It was confirmed and is on its way or made, so the question closes by itself, without a word. */
+  sent: boolean;
+  /** Why it was not saved, once it was confirmed. */
+  failed: string | null;
+}
 
 export interface Changing {
   /** The cross that takes a connection away; null where it can't be, and the choice of projects says why. */
   crossOf(c: Connection): RowCross | null;
   /** Opens the choice of the projects connected to what is in the middle. */
   choose(to: Thing): void;
+  /** What opened the choice; the keyboard's focus goes back to it, which a phone's dialog doesn't do itself. */
+  opener: RefObject<View | null>;
   /** The last connection changed beside the middle, or asked about and kept: the focus goes to its row. */
   landed: { connection: Connection; n: number } | null;
   /** What became of the last change, for the page's end; it is drawn also while there is nothing to say. */
@@ -105,23 +117,28 @@ export function useChanging({
   const getStatus = useRpc(statusRpc);
   const { writing } = useBoxKept(hostId);
   const by = deciding(inputs);
-  // What an answer that comes later is decided by: the settings as last drawn, not those of the press.
-  const now = useRef({ by, jobStatus: inputs.jobStatus });
-  now.current = { by, jobStatus: inputs.jobStatus };
-  // `confirmed`: the change that was asked about is on its way or made, so its question closes by itself, without a word.
-  const run = useRef({ busy: false, confirmed: false, shown: true, done: 0 });
+  const [choosing, setChoosing] = useState<Thing | null>(null);
+  const view = choosing === null ? null : choiceView(choosing, model, by);
+  // What an answer that comes later is decided by: the settings and the choice as last drawn, not those of the press.
+  const now = useRef({ by, jobStatus: inputs.jobStatus, inChoice: view !== null });
+  now.current = { by, jobStatus: inputs.jobStatus, inChoice: view !== null };
+  const run = useRef({ busy: false, shown: true, done: 0 });
   useEffect(() => {
     run.current.shown = true;
     return () => {
       run.current.shown = false;
     };
   }, []);
-  const [said, setSaid] = useState<Said | null>(null);
-  const [asked, setAsked] = useState<{ step: Step; working: number | null } | null>(null);
-  const [choosing, setChoosing] = useState<Thing | null>(null);
+  const [saved, setSaved] = useState<Saved | null>(null);
+  const [passing, setPassing] = useState<Passing | null>(null);
+  const said = passing ?? saved;
+  const busy = passing?.state === "busy";
+  const [asked, setAsked] = useState<Asked | null>(null);
   const [landed, setLanded] = useState<Changing["landed"]>(null);
-  const land = ({ connection, inChoice }: Step) =>
-    inChoice ? undefined : setLanded((last) => ({ connection, n: (last?.n ?? 0) + 1 }));
+  const opener = useRef<View>(null);
+  // The rows of the choice stay, and hold the focus: none behind it takes it.
+  const land = ({ connection }: Step) =>
+    now.current.inChoice ? undefined : setLanded((last) => ({ connection, n: (last?.n ?? 0) + 1 }));
 
   const save = (write: Write): Promise<string | null> =>
     projectWrite(hostId, write.part, write.project, () => {
@@ -136,29 +153,34 @@ export function useChanging({
     });
   /** The step as the settings are now, or why it can't be made any more. */
   const still = (step: Step, decide: Deciding): Step | string => {
-    if (step.on === null) return { ...step, loses: decide.losing(step.write) };
+    if (step.on === null) {
+      const { problem, loses } = decide.trying(step.write);
+      return problem ?? { ...step, loses };
+    }
     const decision = decide.decide(step.connection, step.on);
     return decision.no === null ? { ...step, ...decision } : decision.no;
+  };
+  /** Says why the step was not made. What wasn't saved for a reason that may pass can be undone again, nothing else. */
+  const refuse = (step: Step, text: string) => {
+    const undo = step.on === null && text === SETTINGS_TEXTS.notSaved ? step : null;
+    setPassing({ state: "failed", title: step.does, text, undo });
+    // The line of before offered this very Undo, which can't be made any more.
+    if (step.on === null && undo === null) setSaved(null);
   };
   /** Saves the step and says what became of it; answers whether it was saved. */
   const make = async (step: Step): Promise<boolean> => {
     if (run.current.busy) return false;
     run.current.busy = true;
-    setSaid({ state: "busy", title: step.does, word: T.saving });
+    setPassing({ state: "busy", title: step.does, word: T.saving });
     const { connection, on } = step;
     const kept = tracked(step.write, connection.kind === "message" ? connection.to : null);
     const why = await save(kept.write);
-    run.current = { ...run.current, busy: false, done: Date.now() };
+    Object.assign(run.current, { busy: false, done: Date.now() });
     // Gone by now, the project's row in Boxes says it (`projectWrite`).
     if (!run.current.shown) return why === null;
     if (why !== null) {
-      // What wasn't saved for a reason that may pass can be tried again; what was changed since can't be undone.
-      setSaid({
-        state: "failed",
-        title: step.does,
-        text: why,
-        undo: on === null && why === SETTINGS_TEXTS.notSaved ? step : null,
-      });
+      refuse(step, why);
+      setAsked((open) => open && { ...open, sent: false, failed: why });
       return false;
     }
     const back = on === null ? null : kept.undo();
@@ -174,7 +196,8 @@ export function useChanging({
             lost: [],
             write: back,
           };
-    setSaid({ state: "saved", title: step.says, text: step.note, undo });
+    setPassing(null);
+    setSaved({ state: "saved", title: step.says, text: step.note, undo });
     land(step);
     return true;
   };
@@ -182,14 +205,11 @@ export function useChanging({
   const start = async (pressed: Step): Promise<void> => {
     if (run.current.busy) return;
     const step = still(pressed, now.current.by);
-    if (typeof step === "string") return setSaid({ state: "failed", title: pressed.does, text: step, undo: null });
-    if (step.lost.length > 0) {
-      setSaid(null);
-      return setAsked({ step, working: null });
-    }
+    if (typeof step === "string") return refuse(pressed, step);
+    if (step.lost.length > 0) return setAsked({ step, working: null, sent: false, failed: null });
     if (step.loses.length === 0) return void (await make(step));
     run.current.busy = true;
-    setSaid({ state: "busy", title: step.does, word: T.counting });
+    setPassing({ state: "busy", title: step.does, word: T.counting });
     const working = await inTime(() => getStatus({ projectId: step.connection.project, countAgents: true })).then(
       (status) => status.working,
       () => null,
@@ -197,54 +217,62 @@ export function useChanging({
     run.current.busy = false;
     if (!run.current.shown) return;
     const next = still(step, now.current.by);
-    if (typeof next === "string") return setSaid({ state: "failed", title: step.does, text: next, undo: null });
+    if (typeof next === "string") return refuse(step, next);
     if (working === 0 || next.loses.length === 0) return void (await make(next));
-    setSaid(null);
-    setAsked({ step: next, working });
+    setPassing(null);
+    setAsked({ step: next, working, sent: false, failed: null });
   };
-  const change = (connection: Connection, on: boolean, inChoice: boolean) => {
+  const change = (connection: Connection, on: boolean) => {
     const decision = by.decide(connection, on);
-    if (decision.no === null) void start({ ...decision, connection, on, inChoice });
+    if (decision.no === null) void start({ ...decision, connection, on });
   };
 
-  const question = asked === null ? null : still(asked.step, by);
-  // What it asks about went or was changed elsewhere: there is nothing left to ask.
-  const over = asked !== null && typeof question === "string" ? question : null;
+  const standing = asked === null ? null : asked.sent ? asked.step : still(asked.step, by);
+  // What it asks about went or was changed elsewhere, or takes nothing from anyone any more: there is nothing to ask.
+  const gone = typeof standing === "string" ? standing : null;
+  const step = standing === null || typeof standing === "string" ? null : standing;
+  const nothing = asked !== null && step !== null && asked.step.loses.length > 0 && step.loses.length === 0;
   useEffect(() => {
-    if (over === null || asked === null || run.current.confirmed) return;
+    if (asked === null || (gone === null && !nothing)) return;
     setAsked(null);
-    setSaid({ state: "failed", title: asked.step.does, text: over, undo: null });
-  }, [over]);
+    if (gone !== null) refuse(asked.step, gone);
+  }, [gone, nothing]);
 
-  const line = <ChangeLine said={said} onUndo={(step) => void start(step)} close={() => setSaid(null)} theme={theme} />;
-  const view = choosing === null ? null : choiceView(choosing, model, by);
+  const line = (
+    <ChangeLine
+      said={said}
+      onUndo={(step) => void start(step)}
+      close={() => (passing === null ? setSaved(null) : setPassing(null))}
+      theme={theme}
+    />
+  );
   const inChoice = view !== null;
+  const closeChoice = () => {
+    setChoosing(null);
+    // Once the dialog is gone, which holds the focus until then.
+    setTimeout(() => opener.current?.focus(), 0);
+  };
   const dialog =
-    asked !== null ? (
+    asked !== null && step !== null ? (
       <Ask
-        question={by.question(
-          asked.step.connection,
-          typeof question === "string" ? asked.step : question!,
-          asked.working,
-        )}
-        failed={said?.state === "failed" ? said.text : null}
-        onConfirm={async () => {
-          run.current.confirmed = true;
-          return (run.current.confirmed = await make(typeof question === "string" ? asked.step : question!));
+        question={by.question(step.connection, step, asked.working)}
+        failed={asked.failed}
+        onConfirm={() => {
+          setAsked({ ...asked, step, sent: true, failed: null });
+          return make(step);
         }}
         close={() => {
-          run.current.confirmed = false;
           setAsked(null);
           land(asked.step);
         }}
         theme={theme}
       />
     ) : view !== null ? (
-      <Dialog title={view.title} close={() => setChoosing(null)}>
+      <Dialog title={view.title} close={closeChoice}>
         {view.above === null ? null : <DialogText text={view.above} tone="quiet" theme={theme} />}
         <List
           rows={view.rows.map(({ project, title, at, line: under, locked, says, connection }): ListRow => {
-            const held = locked || writing.has(`${partOf(connection)}:${project}`);
+            const held = locked || busy || writing.has(`${partOf(connection)}:${project}`);
             return {
               key: project,
               lead: { project, refs },
@@ -255,7 +283,7 @@ export function useChanging({
                     action: {
                       label: T.remove,
                       disabled: held,
-                      onPress: () => change(connection, false, true),
+                      onPress: () => change(connection, false),
                     },
                   }
                 : {
@@ -263,7 +291,7 @@ export function useChanging({
                       on: at === "on",
                       label: says,
                       disabled: held,
-                      onChange: (on) => change(connection, on, true),
+                      onChange: (on) => change(connection, on),
                     },
                   }),
             };
@@ -272,7 +300,7 @@ export function useChanging({
           theme={theme}
         />
         {line}
-        <DialogDone says={T.saves} close={() => setChoosing(null)} theme={theme} />
+        <DialogDone says={T.saves} close={closeChoice} theme={theme} />
       </Dialog>
     ) : null;
   return {
@@ -281,16 +309,14 @@ export function useChanging({
       if (decision.no !== null) return null;
       return {
         label: decision.does,
-        busy: said?.state === "busy" || writing.has(`${partOf(connection)}:${connection.project}`),
+        busy: busy || writing.has(`${partOf(connection)}:${connection.project}`),
         onPress: () => {
-          if (Date.now() - run.current.done >= TAKEN_AFTER) change(connection, false, false);
+          if (Date.now() - run.current.done >= TAKEN_AFTER) change(connection, false);
         },
       };
     },
-    choose: (to) => {
-      setSaid(null);
-      setChoosing(to);
-    },
+    choose: setChoosing,
+    opener,
     landed,
     line: inChoice ? null : line,
     said: said !== null && !inChoice,
@@ -305,7 +331,7 @@ function ChangeLine({
   close,
   theme,
 }: {
-  said: Said | null;
+  said: Saved | Passing | null;
   onUndo(step: Step): void;
   close(): void;
   theme: PluginTheme;

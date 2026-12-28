@@ -53,7 +53,15 @@ interface Line {
 /** The page's change of connections on a host of its own, with settings that are saved unless the test says else. */
 function page(hostId: string) {
   let writes = 0;
-  const state = { fails: false, gone: false, now: 10_000, working: (): Promise<number | null> => Promise.resolve(0) };
+  const state = {
+    fails: false,
+    /** The next save is stored, and its answer is lost. */
+    lost: false,
+    /** What another window saves right before the next save, which is refused for it. */
+    first: null as (() => void) | null,
+    now: 10_000,
+    working: (): Promise<number | null> => Promise.resolve(0),
+  };
   const asked: unknown[] = [];
   const doc = <Values>(values: Values): Doc<Values> => {
     const one: Doc<Values> = {
@@ -61,10 +69,13 @@ function page(hostId: string) {
       values,
       revision: "0",
       save: async (next, revision) => {
+        const { first, lost } = state;
+        Object.assign(state, { first: null, lost: false });
+        first?.();
         if (state.fails || revision !== one.revision) return false;
         writes++;
         Object.assign(one, { values: next, revision: String(Number(one.revision) + 1) });
-        return true;
+        return !lost;
       },
       // Another window wrote: a new revision.
       reload: async () => void Object.assign(one, { revision: `${Number(one.revision) + 1}` }),
@@ -110,6 +121,8 @@ function page(hostId: string) {
     useBoxKept: () => keptOn(hostId),
     inTime: (ask: () => Promise<unknown>) => ask(),
     Date: { now: () => state.now },
+    // Once the dialog is gone: when the test says so.
+    setTimeout: (later: () => void) => void ends.push(later),
   });
   const catalog = read([
     service("github", ["observability"]),
@@ -149,9 +162,22 @@ function page(hostId: string) {
     },
     said: () => drawn(draw().line ?? drawn(draw().dialog, "ChangeLine"), "ChangeLine")!.props.said as Line | null,
     undo: async () => {
-      const { said, onUndo } = drawn(draw().line, "ChangeLine")!.props as { said: Line; onUndo(step: object): void };
+      const all = draw();
+      const { said, onUndo } = drawn(all.line ?? drawn(all.dialog, "ChangeLine"), "ChangeLine")!.props as {
+        said: Line;
+        onUndo(step: object): void;
+      };
       onUndo(said.undo!);
       await settled();
+    },
+    /** Closes the line that says what became of the last change. */
+    dismiss: () => (drawn(draw().line, "ChangeLine")!.props.close as () => void)(),
+    /** Another window saves `list` as the services of `project`; null: it follows the defaults again. */
+    elsewhere: (project: string, list: string[] | null) => {
+      const { [project]: _was, ...rest } = vault.values.assignments;
+      const assignments = list === null ? rest : { ...rest, [project]: list };
+      const revision = String(Number(vault.revision) + 1);
+      Object.assign(vault, { values: { ...vault.values, assignments }, revision });
     },
     ask: () =>
       drawn(draw().dialog, "Ask")?.props as
@@ -162,6 +188,7 @@ function page(hostId: string) {
             close(): void;
           }
         | undefined,
+    closeChoice: () => (drawn(draw().dialog, "Dialog")!.props.close as () => void)(),
     choice: () => {
       const dialog = drawn(draw().dialog, "Dialog");
       return dialog && { title: dialog.props.title, rows: drawn(dialog, "List")!.props.rows as ListRow[] };
@@ -235,13 +262,15 @@ test("a route with an agent of its own or archiving asks first and names them; k
     [question.title, question.text],
     [
       "Remove This Route?",
-      "web-shop can't message research-notes any more. Set again later, the route starts the usual agent. Undo brings these settings back.",
+      "web-shop can't message research-notes any more. Set again later, the route starts the usual agent.",
     ],
   );
+  // What goes, then how to go back, as facts under the two sentences.
   assert.deepEqual(
     question.facts.map(({ label }) => label),
-    [CONNECTION_TEXTS.sheet.agent, CONNECTION_TEXTS.sheet.archive],
+    [CONNECTION_TEXTS.sheet.agent, CONNECTION_TEXTS.sheet.archive, "To go back"],
   );
+  assert.equal(question.facts.at(-1)!.value, "Undo brings the route back as it is now");
   close();
   assert.equal(one.ask(), undefined);
   assert.deepEqual(one.draw().landed!.connection, ROUTE);
@@ -364,4 +393,227 @@ test("the choice gives and takes by one switch a project and says there what bec
   one.ask()!.close();
   assert.equal(one.choice()!.title, "Choose Who Uses “stripe”");
   assert.equal(row("web-shop").toggle!.on, true);
+});
+
+test("what another window gave right before the save is never taken without the question: nothing is written, the page says so, and the next press asks", async () => {
+  const one = page("host-first");
+  one.state.working = () => Promise.resolve(2);
+  const rules = (more: object, within: boolean) => () => {
+    const pairs = one.messages.values.pairs.map((rule) =>
+      rule.fromProject === "p-notes" && (rule.toProject === "p-notes") === within ? { ...rule, ...more } : rule,
+    );
+    const revision = String(Number(one.messages.revision) + 1);
+    Object.assign(one.messages, { values: { ...one.messages.values, pairs }, revision });
+  };
+  one.messages.values = {
+    ...one.messages.values,
+    allowSameProject: { "p-notes": true },
+    pairs: [...one.messages.values.pairs, pair("p-notes", "p-notes")],
+  };
+  const cases: Array<[Connection, () => void, string[]]> = [
+    [
+      { kind: "message", project: "p-notes", to: "p-shop" },
+      rules({ model: "opus", archiveWhenDone: true }, false),
+      [CONNECTION_TEXTS.sheet.agent, CONNECTION_TEXTS.sheet.archive, "To go back"],
+    ],
+    [
+      { kind: "message", project: "p-notes", to: "p-notes" },
+      rules({ archiveWhenDone: true }, true),
+      [CONNECTION_TEXTS.sheet.archive, "To go back"],
+    ],
+  ];
+  for (const [c, first, facts] of cases) {
+    one.state.first = first;
+    await one.cut(c);
+    assert.equal(one.writes(), 0, JSON.stringify(c));
+    assert.deepEqual([one.said()!.state, one.said()!.text, one.said()!.undo], ["failed", T.elsewhere, null]);
+    assert.ok(one.cross(c), "it is still there");
+    await one.cut(c);
+    assert.deepEqual(
+      one.ask()!.question.facts.map(({ label }) => label),
+      facts,
+    );
+    one.ask()!.close();
+  }
+  assert.equal(one.writes(), 0);
+  // What it was asked about is taken whatever else was saved first, and what went already needs no write.
+  one.state.first = () => one.elsewhere("p-shop", ["bundle:observability", "messages"]);
+  await one.cut({ kind: "use", project: "p-shop", entry: "bundle:observability" });
+  assert.equal(await one.ask()!.onConfirm(), true);
+  one.ask()?.close();
+  assert.deepEqual(one.vault.values.assignments["p-shop"], ["messages"]);
+  one.state.first = () => {
+    const pairs = one.messages.values.pairs.filter((rule) => rule.toProject !== "p-shop");
+    Object.assign(one.messages, { values: { ...one.messages.values, pairs }, revision: "20" });
+  };
+  await one.cut({ kind: "message", project: "p-notes", to: "p-shop" });
+  assert.equal(await one.ask()!.onConfirm(), true);
+  one.ask()?.close();
+  assert.deepEqual([one.said()!.state, one.said()!.undo, one.writes()], ["saved", null, 1]);
+});
+
+test("what the last change did stays said, with its Undo, until the next change is made or it is closed: not when a choice opens, a question is asked and kept, or a change fails", async () => {
+  const one = page("host-stays");
+  const before = one.docs();
+  await one.cut(STRIPE);
+  const line = one.said()!;
+  assert.ok(line.undo);
+  one.draw().choose({ kind: "service", key: "github" });
+  assert.deepEqual(one.said(), line, "in the choice too");
+  one.closeChoice();
+  assert.deepEqual(one.said(), line);
+  // Asked without a count, and after one.
+  await one.cut(ROUTE);
+  assert.equal(one.ask()!.failed, null);
+  one.ask()!.close();
+  assert.deepEqual(one.said(), line);
+  one.state.working = () => Promise.resolve(2);
+  await one.cut({ kind: "use", project: "p-shop", entry: "bundle:observability" });
+  assert.ok(one.ask());
+  one.ask()!.close();
+  assert.deepEqual(one.said(), line);
+  // One that fails says so; closed, the line of before stands there again.
+  one.state.fails = true;
+  await one.cut({ kind: "message", project: "p-notes", to: "p-shop" });
+  assert.equal(one.said()!.state, "failed");
+  // The reason of that one is not the reason of the next question.
+  await one.cut(ROUTE);
+  assert.equal(one.ask()!.failed, null);
+  one.ask()!.close();
+  one.dismiss();
+  assert.deepEqual(one.said(), line);
+  one.state.fails = false;
+  await one.undo();
+  assert.deepEqual(one.docs(), before);
+  one.dismiss();
+  assert.equal(one.said(), null);
+  // An Undo that can't be made any more is not offered again.
+  await one.cut({ kind: "message", project: "p-notes", to: "p-shop" });
+  one.messages.values = { ...one.messages.values, pairs: [pair("p-notes", "p-shop", { model: "opus" })] };
+  await one.undo();
+  assert.equal(one.said()!.text, T.since);
+  one.dismiss();
+  assert.equal(one.said(), null);
+});
+
+test("a choice opened while a change is under way says so and takes no press until it is over", async () => {
+  const one = page("host-busy");
+  let answer = (_: number) => {};
+  one.state.working = () => new Promise((resolve) => (answer = resolve));
+  await one.cut(STRIPE);
+  one.draw().choose({ kind: "service", key: "github" });
+  assert.deepEqual([one.said()!.state, one.said()!.word], ["busy", T.counting]);
+  assert.equal(one.cross(ROUTE)!.busy, true);
+  const locked = () => one.choice()!.rows.map((row) => row.toggle!.disabled);
+  assert.deepEqual(locked(), [true, true, true, true]);
+  answer(0);
+  await one.settled();
+  assert.equal(one.said()!.title, "web-shop can't use stripe any more");
+  assert.deepEqual(locked(), [false, false, false, false]);
+  assert.equal(one.draw().landed, null, "no row behind the choice takes its focus");
+  // Undone there no row behind it takes the focus either; made in a choice and undone on the page, one does.
+  await one.undo();
+  assert.equal(one.draw().landed, null);
+  one.state.working = () => Promise.resolve(0);
+  one
+    .choice()!
+    .rows.find((row) => row.title === "research-notes")!
+    .toggle!.onChange(true);
+  await one.settled();
+  one.closeChoice();
+  await one.undo();
+  assert.deepEqual(one.draw().landed!.connection, { kind: "use", project: "p-notes", entry: "github" });
+});
+
+test("a question whose change was not saved still closes by itself once another window took the connection away", async () => {
+  const one = page("host-again");
+  one.state.working = () => Promise.resolve(2);
+  await one.cut(STRIPE);
+  one.state.fails = true;
+  assert.equal(await one.ask()!.onConfirm(), false);
+  assert.equal(one.ask()!.failed, SETTINGS_TEXTS.notSaved);
+  one.elsewhere("p-shop", null);
+  assert.equal(one.ask(), undefined);
+  assert.equal(one.said()!.text, "web-shop doesn't use stripe");
+  // Gone while the save was under way and failing: it closes once that is over.
+  one.elsewhere("p-shop", ["stripe"]);
+  await one.cut(STRIPE);
+  const { save } = one.vault;
+  one.vault.save = async (values, revision) => {
+    one.elsewhere("p-shop", null);
+    return save(values, revision);
+  };
+  // Every try of the save meets another window's, the connection back in between.
+  one.vault.reload = async () => one.elsewhere("p-shop", ["stripe"]);
+  const { onConfirm } = one.ask()!;
+  const confirmed = onConfirm();
+  one.draw();
+  assert.equal(await confirmed, false);
+  one.elsewhere("p-shop", null);
+  assert.equal(one.ask(), undefined);
+});
+
+test("the question before an Undo closes by itself where the Undo can't be made any more, or takes nothing any more", async () => {
+  const one = page("host-undo-asks");
+  const given = async () => {
+    one.state.now += 1000;
+    one.draw().choose({ kind: "service", key: "stripe" });
+    one
+      .choice()!
+      .rows.find((row) => row.title === "blog")!
+      .toggle!.onChange(true);
+    await one.settled();
+    one.closeChoice();
+    one.state.working = () => Promise.resolve(2);
+    await one.undo();
+    assert.deepEqual(one.ask()!.question.facts, [{ label: T.goes, value: "stripe" }]);
+  };
+  await given();
+  one.elsewhere("p-blog", ["github"]);
+  assert.equal(one.ask(), undefined);
+  assert.deepEqual([one.said()!.state, one.said()!.text, one.said()!.undo], ["failed", T.since, null]);
+  // An Undo that was not saved and is then asked about and kept is still offered.
+  one.elsewhere("p-blog", null);
+  await given();
+  one.state.fails = true;
+  assert.equal(await one.ask()!.onConfirm(), false);
+  one.ask()!.close();
+  one.state.fails = false;
+  assert.equal(one.said()!.text, SETTINGS_TEXTS.notSaved);
+  await one.undo();
+  one.ask()!.close();
+  assert.equal(one.said()!.title, "blog can use stripe");
+  assert.ok(one.said()!.undo);
+  // Taken back by the other window exactly as Undo would: nothing left to ask, and Undo says it is so.
+  one.elsewhere("p-blog", null);
+  await given();
+  const writes = one.writes();
+  one.elsewhere("p-blog", null);
+  assert.equal(one.ask(), undefined);
+  assert.equal(one.said()!.title, "blog can use stripe");
+  await one.undo();
+  assert.match(one.said()!.title, /^Undone: blog/);
+  assert.equal(one.writes(), writes);
+});
+
+test("an Undo that was saved while its answer was lost says it is undone", async () => {
+  const one = page("host-lost");
+  const before = one.docs();
+  await one.cut(STRIPE);
+  one.state.lost = true;
+  await one.undo();
+  assert.deepEqual(one.docs(), before);
+  assert.match(one.said()!.title, /^Undone: /);
+  assert.equal(keptOn("host-lost").tab.unsaved.size, 0);
+});
+
+test("closing the choice gives the focus back to the Change… that opened it", async () => {
+  const one = page("host-focus");
+  let focused = 0;
+  one.draw().choose({ kind: "service", key: "stripe" });
+  (one.draw().opener as { current: unknown }).current = { focus: () => focused++ };
+  one.closeChoice();
+  assert.equal(focused, 0, "the dialog still holds it");
+  one.ends.splice(0).forEach((later) => later());
+  assert.equal(focused, 1);
 });

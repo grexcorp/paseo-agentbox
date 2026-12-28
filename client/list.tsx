@@ -167,6 +167,8 @@ export interface HeadAction {
   icon: string;
   /** While it is under way a spinner stands in the icon's place, and it cannot be pressed. */
   busy?: boolean;
+  /** What takes the keyboard's focus back once what it opened is closed. */
+  held?: Ref<View>;
   onPress(): void;
 }
 
@@ -323,6 +325,7 @@ function HeadPress({
   const busy = action.busy === true;
   return (
     <Pressable
+      ref={action.held}
       accessibilityRole="button"
       accessibilityLabel={action.said === undefined ? action.label : `${action.label}. ${action.said}`}
       accessibilityState={{ disabled: busy, busy }}

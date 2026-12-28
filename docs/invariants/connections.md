@@ -651,19 +651,25 @@ a switch in the choice of projects, *Undo*. It gives what the change does and di
 work lose (`stillAssigned`, as the plugin decides it) and its write, or the one sentence why it can't be made: found by
 trying the write itself, so nothing is offered that the write then refuses. The writes are the sheet's own
 (`changeProjectServices`, `setProjectAccount`, `setRoute`, `removeRoute`, `setSameProject`), applied to the document as
-saved by then; a bundle falls apart only where one of its services is taken away.
+saved by then; a bundle falls apart only where one of its services is taken away. Where another window saved first, what
+is taken away is taken only if no more goes with it than was said and asked by: a route whose rules are others by then, or
+a service that was not named, is refused in one sentence, nothing is written, and the next press asks.
 
 *Undo* (`tracked` in `client/connections-undo.ts`) puts the one part the change wrote back exactly as it was on the
 document that was saved: the list as stored or that there was none, the account with its order, every rule of the route
 with its agent, its archiving and its place. It writes only where that part is still as the change left it, what it
 falls back to (the defaults, the active account) is the same and the accounts it names are still listed; otherwise it
-says so and writes nothing.
+says so and writes nothing. Where the part is back already, as after a save whose answer was lost, it is undone and
+nothing is written.
 
 `useChanging` (`client/connections-changing.tsx`) makes one change at a time, at once, and says in one line of the page
-what became of it, with *Undo*, until the next change or until it is dismissed. It asks first where agents at work would
+what became of it, with *Undo*, until the next change is made or until it is dismissed: a choice that opens, a question
+that is kept or a change that fails leaves it, and only what is under way or failed stands in its place meanwhile. While
+a change is under way no cross and no switch takes a press. It asks first where agents at work would
 lose a service, also when how many work can't be found, and where a route has an agent of its own, archives or was made
 within a project with either; *Undo* asks by the same rule. What an answer comes late for is decided anew by the settings
-as they are then. A write that fails leaves the page as it was, with the reason in that line; one that fails after the
+as they are then: a question, also one before *Undo* or after a save that failed, closes by itself once its change can't be
+made any more or takes nothing from anyone. A write that fails leaves the page as it was, with the reason in that line; one that fails after the
 page is gone is said at the project's row in Boxes (B51).
 
 **Tests:**
@@ -673,7 +679,8 @@ page is gone is said at the project's row in Boxes (B51).
   single services, accounts with their order, and routes with their own agent and archive", "N18: Undo after changes
   elsewhere keeps them, and where the same part was changed again it writes nothing and says so", "N18: Undo says so and
   writes nothing where what it would fall back to is another by now", "Undo puts back what stood right before the write
-  that was saved: another window's change in between stays", "the choice shows each project once, its switch on exactly
+  that was saved: another window's change in between stays", "a bundle taken away never takes a service that was not
+  named: where another window gave one first, it is refused", "the choice shows each project once, its switch on exactly
   where the connection is, and says why one is locked", "N2 for a change: its sentences and its choice name projects,
   services and accounts only, never an address or a path", "the choice of projects grows as they do: 100 and 1000
   projects, each with a list of its own"
@@ -685,9 +692,17 @@ page is gone is said at the project's row in Boxes (B51).
   can be pressed again", "Undo writes nothing where another window changed the same since, and says so", "one change at a
   time, and a double click never takes the row that comes under it", "what went or changed elsewhere while the agents
   were counted, or while the question stood, is decided anew", "the choice gives and takes by one switch a project and
-  says there what became of it; its question stands in its place and gives way to it again"
+  says there what became of it; its question stands in its place and gives way to it again", "what another window gave
+  right before the save is never taken without the question: nothing is written, the page says so, and the next press
+  asks", "what the last change did stays said, with its Undo, until the next change is made or it is closed: not when a
+  choice opens, a question is asked and kept, or a change fails", "a choice opened while a change is under way says so and
+  takes no press until it is over", "a question whose change was not saved still closes by itself once another window took
+  the connection away", "the question before an Undo closes by itself where the Undo can't be made any more, or takes
+  nothing any more", "an Undo that was saved while its answer was lost says it is undone", "closing the choice gives the
+  focus back to the Change… that opened it"
 - in `test/connections-page.test.ts`: "after a change the focus goes to the row of its connection, else to the row that
-  took the place of the cut one, else to the card"
+  took the place of the cut one, else to the card", "the Change… that opens the choice of projects is what the focus goes
+  back to, never one that opens a sheet"
 
 What the page draws (`client/connections-page.tsx`, `client/connections-picks.tsx`, `client/connections-picture.tsx`)
 has no automated test beyond source checks: N5, N7, N12, a line of its list and the route reads with their pace. That

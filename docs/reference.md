@@ -652,7 +652,9 @@ kept on the device or the host.
   with a switch. The page asks first where agents that work now would lose a service, or where a route has an agent of its
   own or archives. What happened stands in one row at the foot of the page, or of the choice, with *Undo*: it puts back
   exactly what was there, or says why it can't, such as after a change from another window. That row stays until the next
-  change or until it is closed, and is gone once the page is.
+  change is made or until it is closed, and is gone once the page is; a change that fails says why in its place. Where
+  another window changed a route right before it was taken away, nothing is taken: the page says so, and the next press
+  asks.
 - **What needs a look.** The head says how many things do not work (*8 need a look*), and a press opens them, each with
   its reason and leading to its project: a box that does not work, a service or bundle Agent Vault no longer has (said only
   once its list was read), and a route that does not work. Without any, the head says how many projects there are. At its

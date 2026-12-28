@@ -153,6 +153,22 @@ test("a service that shares a host with one in use is refused by the names, neve
   assert.equal(by.at(use("p-shop", "sentry")), "off");
 });
 
+test("a bundle taken away never takes a service that was not named: where another window gave one first, it is refused", () => {
+  // sentry shares its host with stripe, so the bundle doesn't give it while stripe is picked.
+  const vault = settingsSchema.parse({ assignments: { "p-shop": ["bundle:observability", "stripe"] } });
+  const off = makes(example({ vault: read(vault) }), use("p-shop", "bundle:observability"), false);
+  assert.deepEqual([...off.loses].sort(), ["github", "grafana"]);
+  assert.equal(off.write.part, "services");
+  const { make } = off.write as Write & { part: "services" };
+  const theirs = settingsSchema.parse({ assignments: { "p-shop": ["bundle:observability"] } });
+  const refused = make(theirs);
+  assert.equal(refused.values, theirs);
+  assert.equal(refused.problem, T.elsewhere);
+  // Any other change of theirs stays, and the bundle goes.
+  const more = settingsSchema.parse({ assignments: { "p-shop": ["bundle:observability", "messages", "stripe"] } });
+  assert.deepEqual(make(more).values.assignments["p-shop"], ["messages", "stripe"]);
+});
+
 test("what Agent Vault no longer has can be taken away, not given", () => {
   const by = example({}, { catalog: read(CATALOG.filter((s) => s.name !== "stripe")) });
   assert.equal(by.at(use("p-billing", "stripe")), "set");

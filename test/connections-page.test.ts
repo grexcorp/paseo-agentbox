@@ -14,7 +14,7 @@ import type { useKeptInSight } from "../client/connections-spots";
 import { listedServices } from "../client/connection-state";
 import { askedAbout } from "../client/connections-sheet-view";
 import { CONNECTION_TEXTS, leading } from "../client/connections-texts";
-import type { ListRow } from "../client/list";
+import type { HeadAction, ListRow } from "../client/list";
 import { CORNERS } from "../client/edges";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import { accountOptions } from "../client/claude-view";
@@ -585,6 +585,12 @@ function connectionProblems(changing: string, change: string): string[] {
     "(doc) => on || (Object.hasOwn(doc.projectAccounts, project) && doc.projectAccounts[project] === account) ? setProjectAccount(doc, project, on ? account : null) : { values: doc, problem: T.not.account(nameOf(project), accountLabel(doc, account)) }",
     "(doc) => setSameProject(doc, project, on, terms!.newAgent)",
     "on ? (doc) => setRoute(doc, project, to, terms!.newAgent!) : (doc) => removeRoute(doc, project, to)",
+    // `asDecided`: one of those made, or the document as it came, where more would go than the page said.
+    "(doc) => { const made = write.make(doc); const lost = lostBy(assignedServices(doc, project), assignedServices(made.values, project)); return lost.every((service) => loses.includes(service)) ? made : refused(doc); }",
+    "(doc) => { const made = write.make(doc); const now = doc.pairs.filter((rule) => rule.fromProject === project && rule.toProject === to); return made.problem !== null || now.length === 0 || sameData(now, rules) ? made : refused(doc); }",
+  ]);
+  same("a refused write gives", initializers(parseSource(CHANGE, change), "refused").map(printed), [
+    "<Doc>(doc: Doc) => ({ values: doc, problem: T.elsewhere })",
   ]);
   return problems;
 }
@@ -602,6 +608,9 @@ test("N7: the page changes a connection by its one writer, with the sheet's own 
     ["setProjectAccount(doc, project,", "setProjectAccount(doc, other,"],
     ["removeRoute(doc, project, to)", "withoutProject(doc, project)"],
     ["setRoute(doc, project, to,", "setRoute(doc, to, project,"],
+    ["loses.includes(service)) ? made", "loses.includes(service)) || other ? made"],
+    ["sameData(now, rules) ? made", "sameData(now, rules) ? removeRoute(doc, other, to)"],
+    ["=> ({ values: doc, problem: T.elsewhere })", "=> ({ values: other, problem: null })"],
   ];
   for (const [from, to] of planted) {
     assert.ok(changing.includes(from) || change.includes(from), from);
@@ -1203,7 +1212,7 @@ test("after a change the focus goes to the row of its connection, else to the ro
     });
     asked = 0;
     const crossOf = (c: Connection) => ({ label: "Cut", busy: false, onPress: () => void cut.push(c) });
-    const changing = { crossOf, choose: assert.fail, landed };
+    const changing = { crossOf, choose: assert.fail, opener: { current: null }, landed };
     const all = draw({
       ...{ middle, place: { curves: false }, theme: {}, changing, onPick: () => undefined },
       card: () => undefined,
@@ -1233,6 +1242,32 @@ test("after a change the focus goes to the row of its connection, else to the ro
   back[2]!.cross!.onPress();
   drawn(["alpha", "beta"], landedOn(3));
   assert.deepEqual(focused.splice(0), ["beta"]);
+});
+
+test("the Change… that opens the choice of projects is what the focus goes back to, never one that opens a sheet", () => {
+  const opener = { current: null };
+  const draw = mounted<[object], Drawn>(PICTURE, "Picture", {
+    ...{ T: CONNECTION_TEXTS.page, SHOWN: 5, CARD: "card", openEdge: () => ({}), accountLineColor: () => "" },
+    connectionKey,
+    useSpots: () => ({ frame: null, spots: {}, mark: () => null }),
+    leadOf: () => undefined,
+    cardRows: () => [],
+  });
+  const heldBy = (chosen: Thing) => {
+    const { middle } = focusView(connectionsModel(inputs(ROUTES)), UNLISTED, { ...FIRST, chosen });
+    const changing = { crossOf: () => null, choose: () => undefined, opener, landed: null };
+    const all = draw({
+      ...{ middle, place: { curves: false }, theme: {}, changing, onPick: () => undefined },
+      card: () => undefined,
+    });
+    return drawnIn(all, "Section").flatMap(({ props }) => {
+      const action = props.action as HeadAction | null | undefined;
+      return action ? [action.held === undefined ? null : (action.held as unknown)] : [];
+    });
+  };
+  assert.deepEqual(heldBy({ kind: "service", key: "stripe" }), [opener]);
+  assert.equal(heldBy({ kind: "project", key: "p-shop" }).filter((held) => held === opener).length, 1);
+  assert.ok(heldBy({ kind: "project", key: "p-shop" }).includes(null));
 });
 
 test("N11: what a row beside the middle is measured by fills the row itself, so its curve ends at the row's middle", () => {

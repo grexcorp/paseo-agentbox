@@ -39,7 +39,7 @@ interface PictureProps {
   /** What stands at the end of the card's head: how old the picture is, where nothing above it says so (a phone). */
   action: HeadAction | null;
   /** What changes a connection here: the cross of a row, and the choice of projects. */
-  changing: Pick<Changing, "crossOf" | "choose" | "landed">;
+  changing: Pick<Changing, "crossOf" | "choose" | "opener" | "landed">;
   onPick(thing: Thing): void;
   onChange(what: Change): void;
   onJump(tab: TabId): void;
@@ -134,6 +134,7 @@ export function Picture({
                 label: T.changeSaid(group.title, middle.title),
                 said: T.change,
                 icon: "Pencil",
+                ...(change === "projects" ? { held: changing.opener } : {}),
                 onPress: () => (change === "projects" ? changing.choose(middle.thing) : onChange(change)),
               }
         }
