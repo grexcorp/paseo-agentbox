@@ -490,6 +490,27 @@ A run's answer is the agent's own text, which nothing else bounds. The part read
 `ANSWER_MAX` code units and reads the answer protocol at a cost linear in it, so a long answer cannot hold the daemon
 or the next turn handler (invariant SR9, which says how much that is).
 
+## Queue of tasks
+
+The plugin can start chats for a list of tasks by itself (`server/queue/`). A chat it starts runs a text nobody reads
+again at that moment, with the rights of a chat its owner starts by hand. So:
+
+- **No way in yet.** No RPC, no hook and no listener puts a task into the queue or changes one. The messages listener,
+  which agents reach, has no way to it.
+- **Off from the start**, and only in box mode. The setup's lines that close starts close the queue's too, Paseo's agent
+  tools being on and a missing network guard among them. The mode a chat runs in has no default: without one chosen nothing
+  starts.
+- **The same start as any other.** The chat is made through Paseo and passes the plugin's launch hooks: box, session, Claude
+  account. The queue gives it nothing beyond that.
+- **Its state is out of agents' reach**: one file in the plugin's data folder (mode 0600, read only as a plain file of the
+  daemon's user that is closed to others), which no box mounts. The label `agentbox=queue` on a chat and its metadata, which
+  an agent can write, decide nothing. What a chat shows moves its own entry alone, and never closes one or lets another start
+  (invariant Q7).
+- **A task goes to Paseo and its chat alone.** Titles and texts stand in no log line and no push, which name the project and
+  the entry's number (invariant Q22), and not in the settings document, which Paseo sends to every app.
+- **At most one chat for each entry**, whatever is cut off or left unanswered, and never one by itself after a start that
+  failed (invariants Q6, Q10 and Q17): a fault here can't start chats without end.
+
 ## Messages listener
 
 Once the job is this plugin's (MT6) and messages between projects are on, the Switchboard part listens on the one

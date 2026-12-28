@@ -49,6 +49,7 @@ file; `grep -rn '^### SR8$' docs/invariants/` finds it. `test/doc-test-names.tes
 - [Across stages 2 and 3](invariants/across-stages.md)
 - [Queue of tasks](invariants/queue.md)
 - [Room for a chat of the queue](invariants/queue-room.md)
+- [The queue's planner](invariants/queue-planner.md)
 
 ## Other seeds and replaying a failure
 

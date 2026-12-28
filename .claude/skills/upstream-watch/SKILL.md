@@ -430,6 +430,13 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   have and for one in a workspace without a project, and the chat's timeline then fails with exactly
   `Agent not found: <id>` (`handleFetchAgent`, `loadAgentHistory`), the only error taken for "no such chat".
   Receipts Paseo forgets are a finding: how long it keeps them decides what *Try Again* may do.
+- **Paseo, how a turn ended** (the chats of the queue: `server/queue/watch.ts`, Q18, as of 0.22.4): a turn that came to its
+  end has `turnMetrics` on an entry of its timeline page (`wholeTurns`), taken from the provider's `turn_completed`; a
+  failed or stopped one has none, and a failed
+  one leaves `lastError` with the agent until its next turn (premise `turn-metrics-mark-the-end`:
+  `packages/server/src/server/agent/agent-manager.ts`, `packages/server/src/server/agent/timeline-projection.ts`,
+  `packages/server/src/server/agent/providers/claude/agent.ts`). A Claude turn that ends without them would read as
+  interrupted or stopped, one that failed with them as done: either is a finding.
 - **Paseo, scheduled runs** (the Switchboard part's stage 1: `server/switchboard/run-decision.ts`, `stage1.ts`,
   `writes.ts`; its reads in `reads.ts`): `agent.turn.after` with the agent's `background`, `parentAgentId` and
   `metadata`, the `turnId` and `outcome.kind` (anything but `completed` keeps a run); the labels Paseo gives a

@@ -4,7 +4,7 @@ Code: `server/queue/room.ts` (`QueueRoom`: the chats, the box's memory, the host
 `roomForStart` in `server/claude-accounts.ts` (the Claude account, C17), `server/open-agents.ts` (Paseo's list of agents)
 
 What the [queue of tasks](queue.md) asks before each start, beside itself.
-In `test/queue-room.test.ts`; nothing of the plugin uses it yet.
+In `test/queue-room.test.ts`; asked by the [planner](queue-planner.md).
 Each question has three answers: room, none with its reason, unknown with why.
 Whatever fails, comes late or makes no sense is unknown, which starts nothing (Q5).
 Asking itself moves, starts and tells nothing.

@@ -615,6 +615,8 @@ account by the general check alone.
 At its limit the answer says when the first account the chat may get is free.
 Asking moves nothing, notes no agent, logs no switch and tells nobody, and ends within `OPEN_ACCOUNT_MS`.
 A check it makes is one like any other: it is kept, and an agent that waited for that account goes on by it.
+Which agents this part sees to after a failed turn (`seesTo`) is told from the moment the turn's end is told until the
+agent is moved on or left alone, so nobody takes one that will go on by itself for a failed one.
 
 **Test:**
 
@@ -626,4 +628,6 @@ A check it makes is one like any other: it is kept, and an agent that waited for
   made with is unknown, never room; the general check's own needs no second one", "C17: without the settings, an account
   or a gateway address it is unknown, and says which", "C17: a check younger than a round's counts, so asking every
   minute asks the gateway only once in a round", "C17: asked is the account the open right after gets, and asking leaves
-  nothing behind, over random settings, limits and moves"
+  nothing behind, over random settings, limits and moves", "C17: an agent whose turn failed is seen to while its account is
+  checked and while it waits for one, and no longer once it is left alone", "C17: whether a gateway is set is not known
+  before the settings were read, and no address is none"

@@ -92,6 +92,27 @@
   message, or when Paseo refuses to archive it (the log says so). Whether it can still reply, its thread record
   decides (invariant SX7); archive it by hand.
 
+## Queue of tasks
+
+The plugin can start chats for a list of tasks one after another. There is no screen for it yet, so nothing can be put
+into the list or turned on in the app; what follows holds once there is.
+
+- It runs in box mode alone, and only on a Paseo that gives the plugin a client of its own: 0.22.4 gives none, so there the
+  queue does nothing.
+- It starts Claude chats only, as the plugin knows no limits of another provider.
+- It holds starts back; it ends nothing. Room is what is free at the moment of a start: chats at work may need more memory
+  together later, and one started by hand between the count and the start makes one more than the limit.
+- What isn't known starts nothing. Where the Claude gateway's answers leave out the numbers of a limit, or no check can be
+  made with the chosen model (an alias such as `opus`), the account's room is never known, so the queue never starts
+  anything.
+- A chat that is done and one that asks its question in the text look the same to Paseo. So an entry keeps its place until
+  its owner closes it, and with as many of them as the limit of chats nothing more starts.
+- A restart of the daemon ends what a chat had running in the background, such as its wait for a CI run. Nothing but the
+  owner tells such a chat to go on.
+- One process of the plugin has the queue at a time. After a reload the new one takes it over once the old one has ended,
+  at its next look: up to a minute later.
+- A push is sent once or not at all: one lost on the way is not sent again.
+
 ## Boxes: what Paseo runs on the host
 
 Checked in the code of Paseo 0.21.1 (`@getpaseo/server`). A box only covers what Paseo starts through a hook with a

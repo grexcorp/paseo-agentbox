@@ -1,5 +1,5 @@
 // Which process of the plugin has the queue's file: one alone, also while a reload starts the new process before the
-// old one has ended (docs/invariants/queue-planner.md). Each writes a file of its own into `<data dir>/queue-holders/`
+// old one has ended (invariant Q17). Each writes a file of its own into `<data dir>/queue-holders/`
 // that names its process as the lock files of the boxes do (`lock-reader.mjs`: pid and start time), and only then
 // reads the others. So of two at the same time at least one sees the other, and who sees a live one gives way: it
 // takes its own file back and tries again later. A process that was killed holds nothing, whatever it left there.

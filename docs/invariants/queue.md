@@ -5,7 +5,8 @@ Code: `server/queue/format.ts` (what the file may hold), `server/queue/rules.ts`
 asks Paseo: a start, *Try Again*, the look after a cut, *Skip*)
 
 The owner's list of tasks, each to start a chat of its own once it is its turn and there is room.
-Nothing of the plugin uses them yet.
+What uses them is the [planner](queue-planner.md), which also sees to a write that fails or never answers and to a
+second process of the plugin (Q16, Q17, Q21).
 The store and the rules (Q1 to Q8) are in `test/queue-rules.test.ts` and `test/queue-store.test.ts`;
 `test/queue-store.properties.test.ts` checks Q1 to Q7 together over random presses, starts, sights of the chats, failed
 writes, ends of the process before or after any write, restarts and unreadable files.
@@ -14,15 +15,11 @@ starts, looks, presses, cuts and restarts, against the fake Paseo host.
 That the fake refuses and knows again what Paseo does is checked case by case against the classes of the pinned
 `@getpaseo/server` themselves, in `test/paseo-receipts.test.ts`.
 
-Not covered: a write of the queue's file that never answers holds a start up for good.
-Paseo itself may deliver a task twice when its daemon dies while handing it over and can't read the chat's history at
+Not covered: Paseo itself may deliver a task twice when its daemon dies while handing it over and can't read the chat's history at
 its next start.
 Paseo 0.22.4 never forgets a creation or a message it took (premise `creates-and-messages-known-again`); should a later
 one forget the creation of a chat that is still there without its task, it refuses that chat's create, and *Skip* is the
 only way out of that entry.
-After a failed write of the queue's file the store starts nothing until another write lands; nothing here makes that
-write.
-Two processes of the plugin on one queue's file at once can make two chats: each has a line and a queue of its own.
 A send without an answer may still reach its chat after *Skip*: one chat with one task then, which the queue no longer
 follows.
 A create still under way at the *Skip* may leave an empty chat behind.
@@ -150,12 +147,14 @@ Each step is taken in the states it is meant for and refused in every other.
 What is seen of a chat moves its own entry between working, needing the owner and resting; it never closes one, never
 changes a task or a start, and never frees an entry that waits for another.
 What was seen already writes nothing.
+What the owner was told of an entry is kept with its state and gone with it.
 
 **Test:**
 
 - "Q7: each step is taken in its states alone, and refused in every other", "Q7: nothing seen of a chat closes its
   entry, changes its task or its start, or frees one that waits for another", "Q7: what was seen already changes
-  nothing, so a look at an unchanged chat takes no press its queue" in `test/queue-rules.test.ts`
+  nothing, so a look at an unchanged chat takes no press its queue", "Q7: what the owner was told of an entry stays with
+  its state: once each, kept while nothing changed, gone with it" in `test/queue-rules.test.ts`
 - "Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: …" in
   `test/queue-store.properties.test.ts`
 
