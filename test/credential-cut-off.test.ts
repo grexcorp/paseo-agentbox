@@ -233,6 +233,34 @@ test("B270: a stored pair the settings name by any path to one of its files, or 
   await stop();
 });
 
+test("B270: a path with $CREDENTIALS_DIRECTORY leads to no stored file while the daemon has none, and to the one it names else", async (t) => {
+  const outside = process.env.CREDENTIALS_DIRECTORY;
+  const set = (value: string | undefined) => {
+    if (value === undefined) delete process.env.CREDENTIALS_DIRECTORY;
+    else process.env.CREDENTIALS_DIRECTORY = value;
+  };
+  t.after(() => set(outside));
+  const { h, stop, dir } = start(tempDir("agentbox-cut-"), "own");
+  const { storedAt } = await h.rpc("agentbox.credentials.save", {
+    ...OLD,
+    infisicalUrl: mock.url,
+    besideOwnFiles: true,
+  });
+  h.setSettings({
+    clientIdFile: "$CREDENTIALS_DIRECTORY/client-id",
+    clientSecretFile: "${CREDENTIALS_DIRECTORY}/client-secret",
+  });
+  set(dir);
+  assert.equal((await h.rpc("agentbox.credentials", {})).unused, false);
+  assert.deepEqual(await h.rpc("agentbox.credentials.delete-unused", { storedAt }), { removed: false });
+  assert.deepEqual(readdirSync(dir).sort(), FILES);
+  set(undefined);
+  assert.equal((await h.rpc("agentbox.credentials", {})).unused, true);
+  assert.deepEqual(await h.rpc("agentbox.credentials.delete-unused", { storedAt }), { removed: true });
+  assert.deepEqual(readdirSync(dir), []);
+  await stop();
+});
+
 test("B270: a stored pair stays where the settings can't be read", async () => {
   const read = { fails: false };
   const { h, stop, dir } = start(tempDir("agentbox-cut-"), "own", read);

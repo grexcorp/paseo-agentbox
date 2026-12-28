@@ -262,7 +262,8 @@ export const credentialsStatusSchema = z.object({
   setByHand: z.boolean(),
   /**
    * Stored, but the settings lead to neither file, by whatever path: what a *Store* cut off before its settings were
-   * written leaves beside files of the user's own. False where the settings can't be read.
+   * written leaves beside files of the user's own. False where that can't be known: the settings can't be read, or one
+   * of their paths can't be followed.
    */
   unused: z.boolean(),
 });
@@ -309,7 +310,7 @@ export const deleteCredentialsRpc = defineRpc({
 
 /**
  * Deletes the pair stored at `storedAt`, and only while the settings lead to neither of its files; else nothing is
- * deleted and `removed` is false: they name it by now, they can't be read, or another pair was stored since.
+ * deleted and `removed` is false: they name it by now, it can't be known whether they do, or another pair was stored since.
  */
 export const deleteUnusedCredentialsRpc = defineRpc({
   name: "agentbox.credentials.delete-unused",

@@ -160,8 +160,14 @@ export class CredentialStore {
 
   /** By the file itself, not its path: a link, a hard link or a mount leads to it too. */
   private async mayLeadHere(path: string): Promise<boolean> {
+    let expanded: string;
     try {
-      const file = await stat(expandPath(path), { bigint: true });
+      expanded = expandPath(path);
+    } catch {
+      return false; // `$CREDENTIALS_DIRECTORY` is not set for the daemon: a login refuses such a path too.
+    }
+    try {
+      const file = await stat(expanded, { bigint: true });
       for (const own of [this.clientIdFile, this.clientSecretFile]) {
         const stored = await stat(own, { bigint: true });
         if (stored.dev === file.dev && stored.ino === file.ino) return true;
