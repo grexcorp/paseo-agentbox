@@ -18,6 +18,7 @@ import {
   pickFiles,
   saveFile,
   uploadEach,
+  type EachEnded,
   type Marked,
   type PickedFile,
   type TransferCalls,
@@ -240,6 +241,13 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     setMarks(null);
     setAt(to);
   };
+  /** Those of `entries` that are in the folder `from` no more, with what was told of folders in them. */
+  const goneFrom = (from: At, entries: readonly Marked[], ended: EachEnded) => {
+    const stayed = new Set(ended.stayed.map(({ name }) => name));
+    const gone = entries.slice(0, ended.did).filter(({ name }) => !stayed.has(name));
+    setOutcomes((now) => now.filter(({ folder }) => !gone.some(({ name }) => isWithin(folder, into(from, name)))));
+    return gone;
+  };
   const removeAll = (from: At, entries: readonly Marked[]) => {
     const alone = entries.length === 1 ? into(from, entries[0]!.name) : null;
     const here: Pressed =
@@ -254,8 +262,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
         going(here, doingText("remove", entries), FILES_TEXTS.deleting),
       );
       setMarks(null);
-      const stayed = new Set(ended.stayed.map(({ name }) => name));
-      const gone = entries.slice(0, ended.did).filter(({ name }) => !stayed.has(name));
+      const gone = goneFrom(from, entries, ended);
       if (gone.some(({ name }) => isWithin(standing.current, into(from, name)))) setAt(from);
       // What is gone has no row to say it in.
       return { ...eachText("remove", entries, ended), ...(gone.length > 0 ? { folder: from, on: null } : {}) };
@@ -271,6 +278,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
         going(here, doingText("move", entries), ""),
       );
       setCarried(null);
+      goneFrom(from, entries, ended);
       return eachText("move", entries, ended);
     });
   };

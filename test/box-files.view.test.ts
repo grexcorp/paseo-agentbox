@@ -554,6 +554,17 @@ function filesScreen() {
       press(name, "Delete…");
       dialog<{ remove(): void }>("RemoveModal").remove();
     },
+    /** Marks the entry `name` in the folder shown and presses `label`. */
+    marked(name: string, label: string) {
+      press("This folder", "Select");
+      // Not the row of a folder something is told of, which may have the same title.
+      rows()
+        .find((one) => one.title === name && one.tick)!
+        .tick!.onToggle();
+      press("1 selected", label);
+    },
+    removeMarked: () => dialog<{ remove(): void }>("RemoveModal").remove(),
+    moveHere: () => row("Move “src”").action!.onPress!(),
     async answer(which: keyof typeof waiting, answer: object) {
       waiting[which].shift()!(answer);
       await turn();
@@ -603,6 +614,42 @@ test("B43: what an archive lacks and what became of another action stand side by
   assert.deepEqual(screen.told(), [["Project folder", text("c.tar.gz"), text("d.tar.gz")]]);
   const keys = screen.rows().map(({ key }) => key);
   assert.equal(new Set(keys).size, keys.length);
+});
+
+test("B43: what an archive lacks is told no more once its folder is deleted or moved away", async () => {
+  const lacks = { ok: true, notWhole: [{ why: "socket", names: ["a.sock"], more: 0 }] };
+  for (const from of ["inside", "its parent"]) {
+    const screen = filesScreen();
+    screen.go("Project folder");
+    screen.go("src");
+    screen.pack("a.tar.gz");
+    await screen.answer("change", lacks);
+    const said = packText("a.tar.gz", lacks.notWhole as NotWhole[])!.text;
+    assert.deepEqual(screen.told(), [["This folder", said]]);
+    if (from === "its parent") {
+      // Its answer comes once the reader left, so it stands in the folder's row.
+      screen.pack("b.tar.gz");
+      screen.go("Up to Project folder");
+      await screen.answer("change", lacks);
+      screen.marked("src", "Delete…");
+      screen.removeMarked();
+    } else screen.remove("This folder");
+    await screen.answer("changeEach", { ok: true, did: 1, stayed: [] });
+    const { text } = eachText("remove", [{ name: "src" }], { did: 1, stayed: [], early: null });
+    assert.deepEqual(screen.told(), [["This folder", text]], from);
+  }
+  const screen = filesScreen();
+  for (const to of ["Project folder", "src", "src"]) screen.go(to);
+  screen.pack("a.tar.gz");
+  screen.go("Up to src");
+  await screen.answer("change", lacks);
+  assert.equal(screen.told().length, 1);
+  screen.marked("src", "Move");
+  screen.go("Up to Project folder");
+  screen.moveHere();
+  await screen.answer("changeEach", { ok: true, did: 1, stayed: [] });
+  const { text } = eachText("move", [{ name: "src" }], { did: 1, stayed: [], early: null });
+  assert.deepEqual(screen.told(), [["This folder", text]]);
 });
 
 test("B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it", () => {
