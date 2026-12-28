@@ -128,8 +128,8 @@ export const TICKET_ENV = "AGENTBOX_START_TICKET";
 const ASK_MS = 35_000;
 
 /**
- * The longest an agent's start takes up to the plugin's answer. Paseo gives up on the message after two minutes with an error that
- * names no reason, while the start goes on; ended before, the chat says why. A creation the start waited for comes on
+ * The longest an agent's start takes up to the plugin's answer. Paseo gives up on the message two
+ * minutes after it has read the conversation, with an error that names no reason, while the start goes on; ended before, the chat says why. A creation the start waited for comes on
  * top: it may take many minutes, and the message then still arrives.
  */
 export const AGENT_START_MS = 100_000;

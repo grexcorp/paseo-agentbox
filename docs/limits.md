@@ -18,6 +18,11 @@
   before it answers. With Paseo 0.22.4 and Claude we measured 1 second for 40 MB, 3 for 120 MB, and 18 to 57 for 420 MB,
   more on a busy computer; the CLI gives up after 60 seconds, while the reload goes on. So the plugin never reloads a
   Claude chat by itself to give it another session ([How an agent changes over](reference.md#what-it-does)).
+- <a id="huge-old-chats"></a>A message to a closed chat makes Paseo read the whole conversation before it answers, and
+  Claude Code then reads it once more. With a huge one the app may show *No response to send_agent_message_request after
+  150000ms*. The message arrives all the same and the chat answers later: don't send it again, or the chat gets it twice.
+  We measured Paseo 0.23.0 alone at 10 seconds for 400 MB in 62,000 entries and 55 in 395,000, more on a busy computer.
+  Paseo reads an archived chat twice, and compacting a chat doesn't shorten the read. A new chat for the next task does.
 - The starts of an agent's process ask the plugin over a socket in its data folder. Linux takes no socket path over 107
   bytes, and the plugin needs 9 of them for a moment: with a path of that folder longer than 86 bytes chats keep the session they were opened with, the log says so, and Paseo's
   reload gives them another.
