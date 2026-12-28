@@ -488,16 +488,44 @@ const SCENARIOS: Scenario[] = [false, true].flatMap((boxMode): Scenario[] => {
     },
   ];
 });
-/** The home the box had outside box mode is in its state folder, and its container mounts it. */
-SCENARIOS.push({
-  name: "Set Up Again that takes over the home from outside box mode",
-  boxMode: true,
-  before: made(false),
-  action: (p) => p.act({ action: "renew" }),
-  chats: "stay",
-  state: "running",
-  podman: ["stop", "rename", "run", "rm"],
-});
+/** The history links of the box's project folder and of a worktree in the daemon user's Claude projects folder in box mode. */
+const historyNames = (w: World) => [transcriptsSlug(w.folder(OWN)), "-a-worktree"];
+const historyOf = (w: World, name: string) => join(w.root, "paseo", ".claude", "projects", name);
+/** Those links into the home the box had outside box mode, which is in its state folder. */
+function linkOldHome(w: World): void {
+  fs.mkdirSync(historyOf(w, ""), { recursive: true });
+  for (const name of historyNames(w))
+    fs.symlinkSync(join(w.boxHome(false), ".claude", "projects", name), historyOf(w, name));
+}
+/** The home the box had outside box mode is taken over: its container mounts it, or it was deleted. */
+const TAKES_OVER: Scenario[] = [
+  {
+    name: "Set Up Again that takes over the home from outside box mode",
+    boxMode: true,
+    before: async (w) => {
+      await made(false)(w);
+      linkOldHome(w);
+    },
+    action: (p) => p.act({ action: "renew" }),
+    chats: "stay",
+    state: "running",
+    podman: ["stop", "rename", "run", "rm"],
+  },
+  {
+    name: "Create Box that takes over the home from outside box mode",
+    boxMode: true,
+    before: async (w) => {
+      await deleted(false)(w);
+      linkOldHome(w);
+    },
+    action: newBox,
+    creates: true,
+    chats: "stay",
+    state: "running",
+    podman: ["run"],
+  },
+];
+SCENARIOS.push(...TAKES_OVER);
 for (const home of ["takeOver", "setAside"] as const)
   SCENARIOS.push({
     name: `Create Box where a home without a record lies, ${home}`,
@@ -751,6 +779,30 @@ for (const s of SCENARIOS.filter(({ state, creates }) => state !== null && creat
       }
     assert.deepEqual(failures, [], `${seen.size} second cuts`);
     assert.deepEqual([...reached].sort(), Object.keys(ENDS).sort(), "what was cut a second time");
+  });
+
+for (const s of TAKES_OVER)
+  test(`B166 box mode: ${s.name}, cut off after any of its steps, leaves no moment without a history link, and the next start leads each to the home of the box`, async () => {
+    const w = world();
+    const failures: string[] = [];
+    const history = (home: string) => historyNames(w).map((name) => join(home, ".claude", "projects", name));
+    const links = () => historyNames(w).map((name) => fs.readlinkSync(historyOf(w, name)));
+    for (const cut of await cutsOf(w, s)) {
+      putBack(w.root, cut.host);
+      const p = w.start(true);
+      try {
+        links();
+        await p.begin();
+        await p.quiet();
+        assert.ok(await p.enters(OWN), "the start is refused");
+        assert.deepEqual(links(), history(theBox(w, "running")));
+      } catch (error) {
+        failures.push(`cut after ${cut.after}: ${(error as Error).message}\n${p.logs.join("\n")}`);
+      }
+      p.end();
+      await p.boxes.settled();
+    }
+    assert.deepEqual(failures, []);
   });
 
 for (const boxMode of [false, true])

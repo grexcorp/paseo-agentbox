@@ -214,6 +214,21 @@ export class DataFolder {
     });
   }
 
+  /**
+   * Makes the link `path` to `from` one to `to`, in one step: written beside it, then renamed over it, so no moment is
+   * without a link. Anything else at `path` stays.
+   */
+  relink(from: string, to: string, path: string): Promise<void> {
+    return this.landing.land(async () => {
+      if ((await readlink(path).catch(() => null)) !== from) return;
+      // One name for every try, so what a cut left goes with the next.
+      const beside = `${path}.agentbox-new`;
+      await rm(beside, { force: true });
+      await symlink(to, beside);
+      await rename(beside, path);
+    });
+  }
+
   /** Removes the link `path` when it is a link to `target`; anything else at `path` stays. */
   unlink(target: string, path: string): Promise<void> {
     return this.landing.land(async () => {

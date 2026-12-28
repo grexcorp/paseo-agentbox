@@ -792,12 +792,21 @@ export class BuiltInBoxes {
     const { data, log } = this.options;
     try {
       for (const link of await this.historyLinksInto(this.oldHomePath(name))) {
-        await data.unlink(link.target, link.path);
-        await data.link(join(this.homePath(name), link.below), link.path);
+        await data.relink(link.target, join(this.homePath(name), link.below), link.path);
       }
     } catch (error) {
       log(logLine`box ${outside(name)}: its history links to its old home stay (${outside(errorCode(error))})`);
     }
+  }
+
+  /**
+   * Before a start in the box `name`, in box mode: the history links a *Set Up Again* or *Create Box* cut off before
+   * `renewHistoryLinks` left pointing into the box's old home lead to its home now; not while a swap may still give the
+   * box its old home back. Never throws.
+   */
+  async mendHistoryLinks(name: string): Promise<void> {
+    if (!this.boxMode || !(await exists(this.oldHomePath(name))) || !(await exists(this.homePath(name)))) return;
+    if ((await this.swap(name))?.done !== false) await this.renewHistoryLinks(name);
   }
 
   /** Whether the box `name` has a record (a box made, also one deleted without its data). */
