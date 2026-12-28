@@ -90,7 +90,7 @@ export interface QueueSettingsHandle {
 export interface PlannerDeps {
   /** Whether the daemon runs in box mode. */
   boxMode: boolean;
-  host: Pick<PluginHost, "whenOwnPaseo" | "ownPaseoComes" | "notify">;
+  host: Pick<PluginHost, "whenOwnPaseo" | "notify">;
   lifetime: Lifetime;
   data: DataFolder;
   settings: QueueSettingsHandle;
@@ -319,8 +319,7 @@ export class QueuePlanner {
   // ---- The look ----
 
   get #here(): Here {
-    if (!this.#deps.boxMode) return "boxMode";
-    return this.#deps.host.ownPaseoComes ? "here" : "paseo";
+    return this.#deps.boxMode ? "here" : "boxMode";
   }
 
   get #queue(): Queue | null {

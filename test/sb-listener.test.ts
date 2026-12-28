@@ -287,9 +287,8 @@ test("an RPC call hands the part the Paseo API too", async (t) => {
   assert.equal((await send(port)).status, 404);
 });
 
-test("with a client of the plugin's own the listener answers with no hook and no app, once that client counts", async (t) => {
+test("the listener answers with no hook and no app once the plugin's own client counts", async (t) => {
   const own = createHost();
-  own.giveOwnClient();
   let counts = () => {};
   const timer: Clock["timer"] = (ms, fire) => {
     if (ms !== OWN_CLIENT_AFTER_MS) return REAL_CLOCK.timer(ms, fire);

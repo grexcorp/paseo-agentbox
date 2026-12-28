@@ -10,8 +10,8 @@ import { START_TEXTS } from "./start";
 import type { Held } from "./store";
 import type { Doing } from "./watch";
 
-/** Whether there can be a queue on this host at all, or what it lacks: box mode, or a Paseo that gives the plugin a client. */
-export type Here = "here" | "boxMode" | "paseo";
+/** Whether there can be a queue on this host at all, or what it lacks: box mode. */
+export type Here = "here" | "boxMode";
 
 /** The settings as read last; `unread`: not yet, or Paseo gave none. */
 export type SettingsNow = { is: "read"; values: QueueSettings } | { is: "unread" } | { is: "invalid" };
@@ -79,7 +79,7 @@ export type Cause =
   | { why: "notStarted" | "startUnclear" | "unclear"; number: number };
 
 /** What is to be done elsewhere before the queue can start anything. */
-export type FirstStep = "boxMode" | "paseo" | "setup" | "gateway";
+export type FirstStep = "boxMode" | "setup" | "gateway";
 
 /** Why an entry that waits doesn't start: the first that holds, in the order they are told. */
 export type WaitReason =
@@ -89,7 +89,7 @@ export type WaitReason =
   | { why: "notFirst"; number: number }
   | { why: "off" | "paused" }
   | { why: "stopped"; cause: Cause }
-  | { why: "boxMode" | "paseo" }
+  | { why: "boxMode" }
   /** Another entry's chat is on its way. */
   | { why: "starting"; number: number }
   /** Paseo doesn't say how the chat of the entry `number` is. */

@@ -75,10 +75,9 @@ function newWorld() {
   };
 }
 
-/** What the daemon of a process is like: in box mode, on a Paseo that gives the plugin a client of its own. */
+/** What the daemon of a process is like: in box mode. */
 interface Daemon {
   boxMode?: boolean;
-  own?: boolean;
 }
 
 export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}) {
@@ -107,7 +106,7 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
   let opened = 0;
 
   function open() {
-    const { boxMode = true, own = true } = daemon;
+    const { boxMode = true } = daemon;
     const main = manualClock();
     const file = manualClock();
     const began = wall;
@@ -174,8 +173,7 @@ export function stage(settings: Partial<QueueSettings> = ON, daemon: Daemon = {}
     const planner = new QueuePlanner({
       boxMode,
       host: {
-        ownPaseoComes: own,
-        whenOwnPaseo: (told) => own && told(calls_),
+        whenOwnPaseo: (told) => told(calls_),
         notify: (input) =>
           wired("notify", async () => {
             pushes.push(input.title);

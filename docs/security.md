@@ -58,20 +58,39 @@ Every connected app can change the Infisical URL and the paths of credential fil
   the proxy URL hands its agent the new address together with its session token, so the server there sees the token and
   the agent's requests. The token reaches the project's assigned services until it expires or is revoked.
 
+## Who may call the plugin
+
+From 0.23.0 on Paseo knows accounts, each with permissions of its own. The plugin grants nobody anything there: it
+declares no permission on any of its calls, so Paseo asks for `daemon.manage` for each (invariant P8), and so it does
+for the plugin's settings.
+
+| Who | What he gets of the plugin |
+| --- | --- |
+| An account with `daemon.manage` (the owner's app has it) | All of it: every tab, every setting and every call. |
+| An account without it, a guest's or a script's | Nothing. Paseo refuses the call before the plugin hears of it (`access_denied`), so its tabs and settings can read and change nothing. What such an account starts in a project (an agent, a terminal, a service) runs in the box with a session like any other start there: the plugin's hooks look at the start, not at who asked for it. |
+| Paseo itself, for a hook | The hook's answer. The plugin hears the account and the agent behind it where Paseo names them (invariant P7). |
+| An agent over the Messages listener | What its badge allows ([Messages listener](#messages-listener)); Paseo's accounts play no part there. |
+
+Every handler works through the plugin's own client of Paseo (`server.paseo`, the service account `plugin:agentbox`),
+never through the one Paseo hands it for the call, which has the caller's permissions and ends with the call (invariant
+P6). This holds for all of them alike: the sessions, the boxes and their files, the Claude accounts, the messages and
+their settings. Each reads or changes what is the host's, not one project's, or starts work that goes on after the
+call. So an account with `daemon.manage` that Paseo limits to some projects reaches the others through the plugin. It
+gains nothing by that: with `daemon.manage` it may install a plugin of its own.
+
 ## Settings that name an address or a file
 
-Every connected app can change every setting. So one that names an address or a file of the host leads to nothing the app
+Every connected app of an account with `daemon.manage` can change every setting. So one that names an address or a file of the host leads to nothing the app
 could not get without it (invariant S14). The plugin sends the client ID and secret stored in the app to no address but
 the one they were entered for, and of a file a setting names nothing but what the table says. What else goes to an address
 is what every connected app reaches anyway: it can open a terminal in a project, which gets a session, read the project's
 chats and write to its agents. So a changed address counts at once and needs no confirmation on the host.
 
-Paseo itself gives a connected app more than any setting here. To Paseo every app that got in is the daemon's owner (as of
-0.22.4): its file requests read each file the daemon's user can read but a few of Paseo's own, so also the files that hold
-the stored client ID and secret. The plugin can't close that. Give the daemon's password only to devices you would give
-the daemon's user, and set the identity's [trusted IPs](hardening.md#simple-host-identity).
-The plugin's own calls to Paseo have the plugin's rights, whichever app's click began them; a later Paseo that knows
-accounts with fewer rights lets only those with `daemon.manage` call the plugin (the nightlies of 0.22.5 do).
+Paseo itself gives an owner's app more than any setting here (as of 0.23.0). The file requests of an account with
+`daemon.manage` and `access.manage` read each file the daemon's user can read but a few of Paseo's own, so also the files
+that hold the stored client ID and secret; every other account's reach nothing in Paseo's home but its uploads, plans and
+worktrees. The plugin can't close that. The daemon's password makes a device the owner: give it only to devices you would
+give the daemon's user, and set the identity's [trusted IPs](hardening.md#simple-host-identity).
 
 A changed address stays after the app that changed it is gone. When an app should no longer have had access, look at the
 addresses in the *Agent Vault*, *Claude accounts* and *Messages* tabs too, revoke the sessions, and replace the client

@@ -198,7 +198,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     log,
   });
 
-  // With a client of the plugin's own the listener decides after a restart without a hook or an app.
+  // So the listener decides after a restart without a hook or an app.
   host.whenOwnPaseo(stage2.keepPaseo);
 
   /**

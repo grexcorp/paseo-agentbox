@@ -27,9 +27,9 @@ import { afterTurn, REAL_CLOCK, type Clock } from "./time";
 export const PASEO_REQUEST_BUDGET_MS = 25_000;
 
 /**
- * How long after the start the plugin's own client (`ownClient`) waits for a first call of Paseo's before it counts
+ * How long after the start the plugin's own client (`server.paseo`) waits for a first call of Paseo's before it counts
  * without one. Paseo gives it before it knows the plugin's hooks: it takes them in only once every plugin listed before
- * this one has started or failed, and tells the plugin nothing (`publishPlugin` in `plugins/runtime.ts`). An agent the
+ * this one has started or failed, and tells the plugin nothing (`publishPlugin` in `plugins/runtime.ts`, 0.23.0). An agent the
  * plugin created or opened until then would start without its session and its box. A call of Paseo's shows that it
  * knows them. Without one there is only the time: Paseo gives each plugin 30 s to start.
  */
@@ -293,18 +293,15 @@ export type AddHook = <Name extends keyof PluginHooks>(
 export interface PluginHost {
   handle: RpcHandle;
   /**
-   * Serves `contract`, which every connected app holds open: it keeps Paseo's calls as the app brings them, or, where
-   * the plugin has its own client, lets that one count (`PluginStop.lastPaseo`). It sends no event.
+   * Serves `contract`, which every connected app holds open: it lets the plugin's own client count
+   * (`PluginStop.ownPaseo`). It sends no event.
    */
   seeApps(contract: PluginSubscriptionContract): void;
   /**
-   * Calls `told` once, as soon as the plugin's own client counts (`PluginStop.lastPaseo`): what a part needs to go on
-   * after a start with no app connected. Never on a Paseo that gives the plugin no client: there a part gets Paseo's
-   * calls from its hooks and RPCs alone.
+   * Calls `told` once, as soon as the plugin's own client counts (`PluginStop.ownPaseo`): what a part needs to go on
+   * after a start with no app connected.
    */
   whenOwnPaseo(told: (paseo: PaseoCalls) => void): void;
-  /** Whether the plugin has such a client on this Paseo, counting already or not: known from the start on. */
-  readonly ownPaseoComes: boolean;
   addHook: AddHook;
   registerSettings: PluginServerContext["registerSettings"];
   /** Registers a usage source; what its `discover` or `fetch` throws reaches Paseo as an RPC's error does (`RpcHandle`). */
@@ -338,14 +335,6 @@ export function answerWithin(
       }
     });
   });
-}
-
-/**
- * The client Paseo gives the plugin for as long as it runs, or null where it gives none (0.22.4, whose SDK types do not
- * have it). The one place that asks. Paseo closes it only at the plugin's stop, after which it calls no handler.
- */
-function ownClient(server: PluginServerContext): PaseoApi | null {
-  return (server as { paseo?: PaseoApi }).paseo ?? null;
 }
 
 /** Counts `promise` in `set` until it settles. */
@@ -385,12 +374,9 @@ export class PluginStop implements Landing {
   private readonly removers: Array<() => void> = [];
   /**
    * Paseo's calls for work that no call of Paseo's brings (the app's git commands, server/app-git.ts): through the
-   * plugin's own client once that counts (`ownCounts`), and where Paseo gives none, as the last hook, RPC or connected
-   * app (`PluginHost.seeApps`) brought them. Null until then after a start.
+   * client Paseo gives the plugin for as long as it runs, once that counts (`ownCounts`). Null until then after a start.
    */
-  protected lastPaseo: PaseoCalls | null = null;
-  /** Paseo's calls through the plugin's own client (`ownClient`), or null where Paseo gives none. */
-  private ownPaseo: PaseoCalls | null = null;
+  protected ownPaseo: PaseoCalls | null = null;
   /** Who hears that the own client counts (`PluginHost.whenOwnPaseo`), until it does. */
   private readonly toTell: Array<(paseo: PaseoCalls) => void> = [];
   /** The shares of the request budget given to each hook's handlers so far, together. */
@@ -427,21 +413,23 @@ export class PluginStop implements Landing {
     const late = () => Promise.reject(new PluginLateError());
     const lateLaunch = () => Promise.reject(new PluginLateLaunchError());
     const nothing = () => Promise.resolve(undefined);
-    const own = ownClient(server);
-    if (own !== null) {
-      this.ownPaseo = this.paseoCalls(own);
-      this.removers.push(this.clock.timer(OWN_CLIENT_AFTER_MS, () => this.ownCounts()));
-    }
+    // The one client every handler and all work after it use, whoever calls. The `context.paseo` of an app's call acts
+    // with that app's rights and closes as the call ends, while the plugin's work may go on. So a call acts with the
+    // plugin's rights, not the app's: Paseo asks for `daemon.manage` before it calls an RPC (docs/security.md, "Who may
+    // call the plugin").
+    const own = this.paseoCalls(server.paseo);
+    /** `own` for a handler Paseo calls just now, which shows that it knows the plugin's hooks. */
+    const called = () => {
+      this.ownCounts(own);
+      return own;
+    };
+    this.removers.push(this.clock.timer(OWN_CLIENT_AFTER_MS, () => this.ownCounts(own)));
     return {
       handle: (contract, handler) =>
         server.handle(contract, (input, context) =>
           this.run(
             () =>
-              this.answered(
-                contract.name,
-                () => handler(input, { paseo: this.paseo(context.paseo), ...callerOf(context) }),
-                RPC_FAILED,
-              ),
+              this.answered(contract.name, () => handler(input, { paseo: called(), ...callerOf(context) }), RPC_FAILED),
             stopped,
             PASEO_REQUEST_BUDGET_MS,
             late,
@@ -449,14 +437,13 @@ export class PluginStop implements Landing {
         ),
       // Answers nothing at once, which keeps the subscription open, so Paseo makes it anew after a reconnect.
       seeApps: (contract) =>
-        server.handle(contract, (_input, context) => {
-          this.paseo(context.paseo);
+        server.handle(contract, () => {
+          called();
         }),
       whenOwnPaseo: (told) => {
-        if (this.ownPaseo !== null && this.lastPaseo !== null) told(this.ownPaseo);
+        if (this.ownPaseo !== null) told(this.ownPaseo);
         else this.toTell.push(told);
       },
-      ownPaseoComes: own !== null,
       addHook: (name, handler, share) => {
         const given = this.hookShares.get(name) ?? 0;
         // Checked here too: a caller the typecheck does not reach may leave it out.
@@ -494,7 +481,7 @@ export class PluginStop implements Landing {
                     this.clock,
                     deadline,
                     handler(payload, {
-                      paseo: this.paseo(context.paseo),
+                      paseo: called(),
                       ...callerOf(context),
                       signal: context.signal,
                       deadline,
@@ -674,23 +661,11 @@ export class PluginStop implements Landing {
     return Promise.race([result, ranOut]).finally(() => cancel());
   }
 
-  /**
-   * The one place that decides which of Paseo's clients counts, for a handler Paseo calls with `api` and for the work
-   * after it: the plugin's own where Paseo gives one, and only otherwise `api`. A Paseo that gives one closes the `api`
-   * of an app's call as the call ends, while the plugin's work may go on. So an app's call acts with the plugin's
-   * rights, as with every `api` of 0.22.4, not with the app's: Paseo asks for `daemon.manage` before it calls an RPC.
-   */
-  private paseo(api: PaseoApi): PaseoCalls {
-    if (this.ownPaseo === null) return (this.lastPaseo = this.paseoCalls(api));
-    this.ownCounts();
-    return this.ownPaseo;
-  }
-
-  /** From now on the own client counts, as Paseo knows the plugin's hooks (`OWN_CLIENT_AFTER_MS`); not once stopping. */
-  private ownCounts(): void {
-    if (this.ownPaseo === null || this.lastPaseo !== null || this.begun) return;
-    this.lastPaseo = this.ownPaseo;
-    for (const told of this.toTell.splice(0)) told(this.ownPaseo);
+  /** From now on `own` counts, as Paseo knows the plugin's hooks (`OWN_CLIENT_AFTER_MS`); not once stopping. */
+  private ownCounts(own: PaseoCalls): void {
+    if (this.ownPaseo !== null || this.begun) return;
+    this.ownPaseo = own;
+    for (const told of this.toTell.splice(0)) told(own);
   }
 
   /**

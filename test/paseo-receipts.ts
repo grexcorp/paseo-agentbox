@@ -1,6 +1,6 @@
 // What Paseo keeps of the creations and the messages it was asked for, so that it makes and delivers none twice: the
 // part of the fake host (`fake-host.ts`) behind `agents.create` with an `idempotencyKey` and `agent.send` with a
-// `messageId`. Read in Paseo 0.22.4 (paths under `packages/server/src/server/`): `CreationService` in
+// `messageId`. Read in Paseo 0.23.0 (paths under `packages/server/src/server/`): `CreationService` in
 // `creation/index.ts`, `MessageReceipts` in `message-receipts/index.ts` and `createAgentMessageDelivery` in
 // `agent/agent-messages/delivery.ts`. `test/paseo-receipts.test.ts` runs the same cases against those classes
 // themselves, as the package ships them, so a Paseo that decides otherwise fails there.
@@ -109,10 +109,11 @@ export function creations(exists: (agentId: string) => boolean) {
         error: null,
       };
       record = { request: structuredClone(request), inFlight: false, snapshot };
-      records.set(key, record);
     }
     const owner = claims.get(agentId);
     if (owner !== undefined ? owner !== key : exists(agentId)) throw new Error("agent_id_conflict");
+    // Kept with its claim or not at all.
+    records.set(key, record);
     claims.set(agentId, key);
     if (record.snapshot.phase === "failed")
       publish({ phase: "accepted", error: null, failedStage: undefined, outcomeUnknown: undefined });
@@ -133,7 +134,7 @@ export function creations(exists: (agentId: string) => boolean) {
       daemon++;
       running.clear();
     },
-    /** Paseo forgets the creations that ended (0.22.4 never does; a later one does after 14 days). */
+    /** Paseo forgets the creations that ended 14 days after they ended (`RECEIPT_RETENTION_MS`, receipt-lifecycle.js). */
     forget(): void {
       for (const [key, { inFlight, snapshot }] of records)
         if (!inFlight && !snapshot.outcomeUnknown) {
@@ -254,7 +255,7 @@ export function messages(delivery: Delivery) {
         }
       }
     },
-    /** Paseo forgets its receipts (0.22.4 never does; a later one does after 14 days). */
+    /** Paseo forgets its receipts 14 days after the delivery (`RECEIPT_RETENTION_MS`, receipt-lifecycle.js). */
     forget(): void {
       receipts.clear();
     },

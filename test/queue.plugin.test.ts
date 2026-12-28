@@ -63,9 +63,9 @@ type Outside = {
   chat: FakeAgent;
 };
 
-/** The plugin with a queue in its file, on a daemon that is in box mode or not and gives a client or not. */
+/** The plugin with a queue in its file, on a daemon that is in box mode or not. */
 async function plugin(t: TestContext, options: Options = {}) {
-  const { settings = ON, boxMode = true, own = true, made: how = [add("a")], first = () => {} } = options;
+  const { settings = ON, boxMode = true, made: how = [add("a")], first = () => {} } = options;
   const root = realpathSync(tempDir("av-queue-"));
   const project = join(root, "projects", "a");
   for (const dir of [project, join(root, "homes")]) mkdirSync(dir, { recursive: true });
@@ -81,7 +81,6 @@ async function plugin(t: TestContext, options: Options = {}) {
   h.projects.set("prj-a", { projectId: "prj-a", name: "Alpha", rootPath: project });
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha", { cwd: project }));
   h.setQueueSettings(queueSettingsSchema.parse(settings));
-  if (own) h.giveOwnClient();
   /** How often the plugin has read the queue's settings. */
   let reads = 0;
   const register = h.server.registerSettings.bind(h.server);
@@ -284,11 +283,10 @@ test("Q19: in the whole plugin an entry starts by itself, and a turn's end, a qu
   await until(() => state() === "yourTurn archived", "the archived chat is seen");
 });
 
-test("Q19: turned off, outside box mode or without a client of its own the whole plugin leaves the queue's file, Paseo and its questions alone", async (t) => {
+test("Q19: turned off or outside box mode the whole plugin leaves the queue's file, Paseo and its questions alone", async (t) => {
   for (const [what, options, reads, here] of [
     ["off", { settings: { ...ON, on: false } }, 1, true],
     ["outside box mode", { boxMode: false }, 0, false],
-    ["without a client of its own", { own: false }, 0, false],
   ] as const) {
     const s = await plugin(t, options);
     await s.h.rpc("agentbox.boxes", {});
