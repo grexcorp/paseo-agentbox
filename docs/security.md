@@ -47,7 +47,7 @@ settings. What it gets by that:
 - **The pair stored in the app: nothing.** It counts only for the Infisical it was entered for (scheme, host and port).
   With another address set, no login and no test sends it; the app asks to enter both again. Changed back, it works again.
   A pair stored by an earlier version is bound to the address set at the first start after the update; when the settings
-  can't be read at that start, or don't use the pair, you enter it again.
+  can't be read at that start, don't use the pair, or name files on a mount that doesn't answer then, you enter it again.
 - **Files you manage yourself: a client ID and secret in them.** The plugin sends a file's content only when it has the
   form of an Infisical client ID or client secret and at most 1 KiB, and never one from its own data folder or
   another Paseo home's. A backup of that folder somewhere else counts as a file of yours. It cannot

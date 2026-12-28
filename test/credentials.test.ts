@@ -475,6 +475,63 @@ test("B278: a stored pair beside own files on a mount that never answers is not 
   await stopOnManualClock(stop, time.advance);
 });
 
+test("B278: a daemon start while own files lie on a mount that never answers applies the settings, and a Store beside them and the starts go on", async (t) => {
+  for (const [what, earlier] of [
+    ["nothing stored", false],
+    ["beside a pair of an earlier version", true],
+  ] as const)
+    await t.test(what, async () => {
+      const { h, stop: stopFirst, dataDir, open } = start({ onFailure: "block" });
+      const pair = { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, infisicalUrl: mock.url, besideOwnFiles: true };
+      const own = join(h.dir, "mount");
+      mkdirSync(own);
+      for (const name of ["client-id", "client-secret"]) copyFileSync(join(h.dir, name), join(own, name));
+      h.setSettings({ clientIdFile: join(own, "client-id"), clientSecretFile: join(own, "client-secret") });
+      const fingerprint = join(dataDir, "credentials", "fingerprint");
+      const line = (n: number) => readFileSync(fingerprint, "utf8").split("\n")[n];
+      if (earlier) {
+        await h.rpc("agentbox.credentials.save", pair);
+        writeFileSync(fingerprint, line(0) + "\n");
+      }
+      await stopFirst();
+      const time = manualClock({ wall: Date.now() });
+      const looks = () => time.setSince(0).filter((ms) => ms === CREDENTIALS_LOOK_MS).length;
+      const hookBudgetMs = 2_345;
+      const never = () => new Promise<never>(() => undefined);
+      await withDeadMount(own, never, async () => {
+        const stop = createPlugin(h.server, {
+          hostId: "testhost-1234",
+          daemonEnv: builtInEnv(),
+          log: boundChecked(() => {}),
+          pruneIntervalMs: 60_000,
+          dataDir,
+          hookBudgetMs,
+          time: time.clock,
+        });
+        if (earlier) {
+          await until(() => looks() === 1, "the start's look at the files has a time limit");
+          time.advance(CREDENTIALS_LOOK_MS);
+          await until(() => line(1) === "none", "whether the pair was used is not known, so it gets no address");
+        }
+        const before = looks();
+        const saving = h.rpc("agentbox.credentials.save", pair);
+        await until(() => looks() > before, "the Store has its turn");
+        assert.equal(looks(), earlier ? 2 : 1, "a start looks at the own files only for a pair of an earlier version");
+        time.advance(CREDENTIALS_LOOK_MS);
+        const { clientIdFile, clientSecretFile } = await saving;
+
+        const mark = time.mark();
+        const refused = assert.rejects(open(), "a start keeps to the settings, which block it without a session");
+        await until(() => time.setSince(mark).includes(hookBudgetMs), "the start has its time limit");
+        time.advance(hookBudgetMs);
+        await refused;
+        h.setSettings({ clientIdFile, clientSecretFile });
+        assert.ok((await open())?.AGENT_VAULT_PROXY, "a start uses the stored pair");
+        await stopOnManualClock(stop, time.advance);
+      });
+    });
+});
+
 test("B278: a Store beside a pair the settings name by hard links, which keep it, revokes nothing", async () => {
   const { h, stop, open, save } = await storedAndNamed((h, file) => {
     const hard = join(h.dir, `hard-${basename(file)}`);

@@ -126,8 +126,9 @@ const CA_WAIT_MS = 2_000;
 /** How often the check for sessions an earlier run left behind is tried again after it failed. */
 const LEFTOVER_RETRY_MS = 5 * 60_000;
 /**
- * How long a credential change looks whether the files the settings name lead to the stored ones: a few calls on the
- * disk, but it holds up every start, and files of the user's own may lie on a mount that never answers.
+ * How long a credential change, or the first read of the settings after an update, looks whether the files the settings
+ * name lead to the stored ones: a few calls on the disk, but it holds up every start, and files of the user's own may lie
+ * on a mount that never answers.
  */
 export const CREDENTIALS_LOOK_MS = 3_000;
 
@@ -795,7 +796,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   let applyQueued: Promise<void> | null = null;
   const bindPair = (settings: Settings | null) =>
     credentials
-      .bindOnce(settings)
+      .bindOnce(settings, (look) => stop.within(CREDENTIALS_LOOK_MS, look, { resolve: false }))
       .catch((error: unknown) => log(logLine`could not note the address of the stored credentials: ${failure(error)}`));
 
   /**

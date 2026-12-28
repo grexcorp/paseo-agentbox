@@ -222,14 +222,24 @@ export class CredentialStore {
    * the update: until then the pair went there. Where that read failed (null) or the settings do not use the pair, its
    * address is not known, and it gets none for good; else a later change of the settings could choose it. Called with
    * every read of the settings, but only the first one decides; the later ones write what could not be written then.
+   * The paths in `settings` are followed only for such a pair, or where the record can't be read and so may be one's:
+   * they may lie on a mount that never answers. `inTime` ends that look, with false when its time ran out.
    */
-  async bindOnce(settings: Settings | null): Promise<void> {
+  async bindOnce(settings: Settings | null, inTime: (look: Promise<boolean>) => Promise<boolean>): Promise<void> {
+    const reading = this.record();
     if (this.first === null) {
+      const unbound = await reading.then(
+        (record) => record !== null && record.address === null,
+        () => true,
+      );
       const known =
-        settings !== null && infisicalUrlProblem(settings.infisicalUrl) === null && (await this.named(settings));
+        unbound &&
+        settings !== null &&
+        infisicalUrlProblem(settings.infisicalUrl) === null &&
+        (await inTime(this.named(settings)));
       this.first = known ? addressOf(settings.infisicalUrl) : NO_ADDRESS;
     }
-    const record = await this.record();
+    const record = await reading;
     if (record === null || record.address !== null) return;
     await this.folder.write(this.fingerprintFile, `${record.pair}\n${this.first}\n`, 0o600);
   }

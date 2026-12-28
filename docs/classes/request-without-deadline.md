@@ -70,9 +70,20 @@ program told to end is not waited for: `spawnSync` with a `timeout` waits until 
 A timer may fire up to a millisecond before the clock says so, so what ended a step is told by the timer that fired, not by
 another look at the clock.
 
+The turns of settings and credential changes (`changes` in `server/plugin.ts`) are no request either, but one that never
+ends holds up every later one, and with them the starts.
+The look whether the files the settings name lead to the stored pair once had no deadline in the first turn after a daemon
+start, so own files on a mount that never answered kept all settings from being applied.
+Each such look now goes through `Lifetime.within` with `CREDENTIALS_LOOK_MS`, and one that runs out counts as not known; the
+first turn looks only for a pair of an earlier version.
+Each is bounded where it is called: a new look at a path from the settings in a turn needs its own.
+
 **Covered by:**
 
 - S13's bound of an agent's start (`test/own-starter.test.ts`)
+- S8's looks at the user's own credential files: "B278: a daemon start while own files lie on a mount that never answers
+  applies the settings, and a Store beside them and the starts go on" and the two B278 tests before it
+  (`test/credentials.test.ts`)
 - RB1-RB4 (`test/call-budget.test.ts`, with "RB2: a hook handler still running past its own bound is measured: the
   stop logs one line that names the hook, and none for a handler that keeps it"), SR8 (`test/sb-time-limits.test.ts`,
   the fast reads and slow writes and their random durations, and the two RPCs that wait past their limit), "RB2: an

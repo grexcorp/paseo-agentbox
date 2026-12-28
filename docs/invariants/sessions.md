@@ -340,6 +340,8 @@ mount of its folder, also while the stored file is missing or a link itself. A p
 so a *Store* beside it revokes nothing. Paths that can't be followed for another reason than that nothing is there, or
 not within `CREDENTIALS_LOOK_MS`, may lead to the stored files, so they count as ones that do: files on a mount that
 stopped answering never hold up the change, nor the starts that wait for it.
+Nor do they hold up the settings after a daemon start: its first read follows the paths in the settings only for a pair of
+an earlier version (S9), and then not past `CREDENTIALS_LOOK_MS`.
 A retry never undoes a saved change: a read of it that a change came after counts as one that failed, whichever of its
 reads it is, and applies nothing. The stop ends the retries.
 *Rest window:* a read that never answers is not ended by a time limit, so nothing is read again after it.
@@ -360,7 +362,9 @@ reads it is, and applies nothing. The stop ends the retries.
   through a link revokes its sessions also while the stored files are missing or links themselves, as over one named
   directly", "B278: a Store beside own files on a mount that is gone ends, revokes the sessions as it can't know whether
   they change, and starts go on with the stored pair", "B278: a stored pair
-  beside own files on a mount that never answers is not taken back nor called unused, and starts go on", "B278: a Store beside a pair the settings name by hard links, which
+  beside own files on a mount that never answers is not taken back nor called unused, and starts go on", "B278: a daemon
+  start while own files lie on a mount that never answers applies the settings, and a Store beside them and the starts go
+  on", "B278: a Store beside a pair the settings name by hard links, which
   keep it, revokes nothing"
 
 ### S9
@@ -369,7 +373,7 @@ The pair stored in the app is sent only to the Infisical it was entered for (sch
 connection test to another, whatever a connected app writes into the settings; the refusal says to enter both again.
 A login follows no redirect, so no pair goes to where the answer points; nor does the request for the proxy's CA.
 A pair of an earlier version is bound once, by the first read of the settings after the update: to their address when they
-use the pair, else, also when that read failed, to none.
+use the pair, else, also when that read failed or whether they use it can't be known within `CREDENTIALS_LOOK_MS`, to none.
 What that read decided holds for the whole run, also while it cannot be written; each later read tries to write it again.
 Of a file of the user's own only content of the form of a client ID or client secret is sent, at most 1 KiB, and none
 from a data folder of the plugin's, by whatever path, also one that changes meanwhile; a refusal does not repeat the content.
@@ -392,7 +396,8 @@ The user's own files belong to no address known, so a pair in them goes to the o
   folder that is a link only while the files in it are opened leads to nothing of the plugin's", "the stored
   pair named by another path to its files works at its own address and at no other, also one of an earlier version", "a
   pair of an earlier version whose address could not be written keeps the one of the first read, and a later settings
-  change writes it", "a pair of an earlier version is bound to no address when the first read of the settings fails: a
+  change writes it", "a pair of an earlier version whose fingerprint file could not be read keeps the address of the first
+  read of the settings", "a pair of an earlier version is bound to no address when the first read of the settings fails: a
   later one may be another's", "a connection test right after the update waits until the pair is bound", "the pair goes
   nowhere else when the Infisical it is for answers the login with a redirect (…)"
 - In `test/proxy-ca.test.ts`: "a proxy that sends the request for its CA elsewhere hands out none"

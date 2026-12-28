@@ -421,6 +421,26 @@ test("a pair of an earlier version whose address could not be written keeps the 
   assert.deepEqual(sent, []);
 });
 
+test("a pair of an earlier version whose fingerprint file could not be read keeps the address of the first read of the settings", async (t) => {
+  const { h, stop, dir } = await connected(t);
+  await stop();
+  asBefore(dir);
+  const fingerprint = join(dir, "fingerprint");
+  renameSync(fingerprint, join(h.dir, "aside"));
+  mkdirSync(fingerprint);
+  const { logs } = plugin(t, h);
+  await until(
+    () => logs.some((line) => /could not note the address of the stored credentials/.test(line)),
+    "the first settings read have been offered to the pair",
+  );
+  rmSync(fingerprint, { recursive: true });
+  renameSync(join(h.dir, "aside"), fingerprint);
+  h.setSettings({ infisicalUrl: otherUrl });
+  await reads(h, ENTER_AGAIN);
+  assert.equal(readFileSync(fingerprint, "utf8").split("\n")[1], mock.url);
+  assert.deepEqual(sent, []);
+});
+
 test("a pair of an earlier version is bound to no address when the first read of the settings fails: a later one may be another's", async (t) => {
   const { h, stop, dir } = await connected(t);
   await stop();
