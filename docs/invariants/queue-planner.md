@@ -197,6 +197,7 @@ over, not when one look can't say, and another cause that comes before that is n
 That is kept in memory alone, as the file may be what fails, so a new process of the plugin tells it once more.
 A queue its owner paused starts nothing anyway: while it is paused he is not told that it stands still, neither for such a
 reason nor for an entry, and what still stops it once it goes on is told then.
+While the queue can't be read, or another process has it, nobody knows whether it is paused, so that is told all the same.
 Settings that can't be read or are not valid are told only by a process that had read the queue before and last knew it
 to be on, as nobody else knows that it was; nothing else is told meanwhile, nor while the queue is off.
 A push that can't be sent is logged and not tried again.

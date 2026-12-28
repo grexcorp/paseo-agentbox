@@ -4,6 +4,7 @@
 // test/queue-planner.properties.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { chmodSync } from "node:fs";
 import { BEAT_MS, REST_MS, SETTLES_MS, UNREAD_MS } from "../server/queue/planner";
 import { WRITE_LIMIT_MS } from "../server/queue/store";
 import { CONTINUE_PROMPT } from "../shared/claude-texts";
@@ -532,7 +533,6 @@ test("Q21: a write that never answers in the middle of a start leaves no task se
 });
 
 test("Q21: a file that can't be read is left as it is, told, read again with each look, and the queue goes on with it", async () => {
-  const { chmodSync } = await import("node:fs");
   const on = await withEntries("a", "b");
   await on.press({ do: "edit", number: 2, waits: "none" });
   const text = on.on.text();
@@ -801,6 +801,22 @@ test("Q22: a queue its owner paused isn't told to stand still; what still stops 
   await failed.press({ do: "pause", paused: false });
   await failed.passes(BEAT_MS);
   assert.deepEqual(failed.pushes, ["Alpha: the queue has stopped at entry 1"]);
+
+  // A new process that can't read the queue doesn't know that it is paused.
+  for (const why of ["unreadable", "elsewhere"] as const) {
+    const unknown = stage();
+    await unknown.quiet();
+    await unknown.press({ do: "pause", paused: true });
+    await unknown.add("a");
+    if (why === "elsewhere") unknown.beside();
+    else {
+      chmodSync(unknown.on.path, 0o644);
+      unknown.restart();
+    }
+    await unknown.passes(3 * BEAT_MS);
+    assert.equal((await unknown.status()).cause?.why, why);
+    assert.deepEqual(unknown.pushes, ["Alpha: the queue has stopped"], why);
+  }
 });
 
 test("Q22: a push that can't be sent is logged and not tried again, and neither a push nor a log line holds a title or a text", async () => {
