@@ -1074,6 +1074,10 @@ case the note stays. A swap the daemon's end cut off is ended the same way from 
 (`BuiltInBoxes.settleSwaps`) or, if that comes first, by the box's next *Create Box*, start or *Set Up Again*: until
 then the mark, whose process is gone, keeps every start out of the box (B33), and no box is made while the old
 container can come back.
+A creation that has marked the box while the plugin's start ends the swap (a start right after Paseo's own) finds the
+note still there, saying that nothing is to be undone: so it knows that the box is there, makes none, and removes the note.
+Podman may go on with a `rename` alone and put the old container aside only after the plugin has looked: then the box has
+only that one, and *Create Box* gives it its name back.
 
 **Test:**
 
@@ -1093,6 +1097,13 @@ container can come back.
   or stopped, and ends with the reason" (`test/built-in-boxes.test.ts`)
 - "B30 box mode: a Set Up Again cut off by the daemon's end after any of its steps leaves one usable box, by the plugin's next
   start or the next start in the box, and none makes a box beside it" (also outside box mode) (`test/built-in-boxes.test.ts`)
+- "B30 B33 B40 box mode: Set Up Again of a box that runs, cut off after any of its steps, leaves the project its home and
+  a box that runs or comes back with one try" (also outside box mode, and the same for *Create Box*, a stopped box's *Set Up Again*,
+  *Update All* and *Delete Box*): each action runs once and is cut after each
+  call of Podman and each change of a file it really makes, so a new step is covered by itself; on what each cut leaves
+  the plugin starts anew, and a start, one that comes before the plugin has ended the swap, one after Podman's call under
+  way went on without it, the same action again, *Set Up Again*, *Delete Box* with data and the other project of the name
+  each get a host of their own (`test/box-cut-off.test.ts`)
 - "B30 box mode: a swap cut off once the copied home is in place, before the new container runs, gives the home back
   too" (`test/built-in-boxes.test.ts`)
 - "B30: an old container that can't be brought back leaves the box missing with home and project, and the next start
@@ -1264,6 +1275,7 @@ and no history link; its record keeps the project as null. *Set Up Again* makes 
   missing just before another start's creation ended goes into that box and makes none, the shared box too; one of
   another project is refused"
   (`test/built-in-boxes.test.ts`)
+- After each of its steps: B30's tests in `test/box-cut-off.test.ts`.
 - A creation or a deletion cut off (`test/built-in-boxes.test.ts`): "B33: a creation cut off by the daemon's end in its
   podman run leaves a container the next start's creation removes, the shared box's too" (also in box mode), "B33: a
   creation the job's limit or the plugin's stop ends in its podman run leaves a container the next creation removes", "B33:

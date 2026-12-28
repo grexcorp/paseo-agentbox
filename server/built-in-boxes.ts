@@ -417,8 +417,6 @@ const portIsTaken = (ran: BoxOutcome | null): ran is Failed => ran?.kind === "fa
 /** Whether no container of the box with this record ever ran, so nobody knows its preview address yet. */
 const neverMade = (record: BoxRecord | null) => record === null || record.made === false;
 
-/** How a swap ended: the box has a container of its own (the new one, or the old one again), or none. */
-type Swapped = "there" | "gone";
 /** The proxy's CA for a box that is made now (`BuiltInBoxes.caSource`). */
 type CaSource =
   | { kind: "none" }
@@ -431,8 +429,11 @@ interface Thaw {
   goesOn: boolean;
 }
 
-/** The same as `oneContainer` leaves it: `withOld` with the new container there and the old one not yet removed. */
-type Left = Swapped | "withOld";
+/**
+ * How a swap ended: the box has a container of its own (the new one, or the old one again), or none; `withOld` with the
+ * new container there and the old one not yet removed.
+ */
+type Left = "there" | "gone" | "withOld";
 
 export class BuiltInBoxes {
   /**
@@ -443,7 +444,7 @@ export class BuiltInBoxes {
   /** The boxes whose container a *Set Up Again* of this plugin swaps now: `settle` leaves their note to it. */
   private readonly swapping = new Set<string>();
   /** The `settle` under way of each box, joined by whoever comes next. */
-  private readonly settling = new Map<string, Promise<Swapped | BoxOutcome | null>>();
+  private readonly settling = new Map<string, Promise<Left | BoxOutcome | null>>();
   /** The boxes whose removed homes the plugin's start removes the rest of (`clearRemoved`). */
   private readonly clearing = new Map<string, Promise<void>>();
 
@@ -910,6 +911,7 @@ export class BuiltInBoxes {
     choice: HomeChoice | null,
     lease: BoxLease,
   ): Promise<BoxOutcome> {
+    const { data } = this.options;
     const homesProblem = await this.boxHomesProblem();
     if (homesProblem !== null) return homesProblem;
     let project: string | null = null;
@@ -940,8 +942,11 @@ export class BuiltInBoxes {
     }
     // A *Set Up Again* cut off comes to its end first: no new box while the old one can come back (B30).
     const settled = own.record === null ? null : await this.settle(name, left);
-    if (settled === "there") return done();
+    if (settled === "there" || settled === "gone") await data.remove(this.swapPath(name)).catch(() => undefined);
+    if (settled === "there" || settled === "withOld") return done();
     if (settled !== null && settled !== "gone") return settled;
+    const back = neverMade(own.record) ? null : await this.broughtBack(name, left);
+    if (back !== null) return back;
     // A dialog from before the home became this project's: its box would not begin empty.
     if (this.boxMode && choice === "setAside" && own.record !== null && (await exists(this.homePath(name))))
       return {
@@ -969,6 +974,18 @@ export class BuiltInBoxes {
     } finally {
       rest.release();
     }
+  }
+
+  /**
+   * Gives the box `name` its one container back that lies put aside with no swap to end: Podman went on with that alone
+   * and did it only after the plugin's next start had looked. It may run and hold the box's ports, and the box list has
+   * no box then. Null when there is none so; else how the creation ends, done with the box there.
+   */
+  private async broughtBack(name: string, left: Deadline): Promise<BoxOutcome | null> {
+    const now = await this.containers(name, left);
+    if ("kind" in now) return now;
+    if (now.box !== null || now.aside === null) return null;
+    return (await this.step("bringBack", podmanRenameArgv(name, "back"), left)) ?? done();
   }
 
   /**
@@ -1819,7 +1836,7 @@ export class BuiltInBoxes {
    * Up Again* of this plugin has it in hand. The box's mark changes with it, unless a creation has marked the box, which
    * ends the mark itself. Never throws.
    */
-  private settle(name: string, left: Deadline): Promise<Swapped | BoxOutcome | null> {
+  private settle(name: string, left: Deadline): Promise<Left | BoxOutcome | null> {
     const underWay = this.settling.get(name);
     if (underWay !== undefined) return underWay;
     if (this.swapping.has(name)) return Promise.resolve(null);
@@ -1834,7 +1851,8 @@ export class BuiltInBoxes {
   /**
    * Ends the swap `swap` of the box `name` (`oneContainer`), says so in its note (`keepNow`), then ends its mark
    * (`missing` where no container is left, or none could be brought back) and then removes the note, which stays when
-   * Podman did not do its part. `own`: the mark is this swap's; else one of a live process is a creation's and stays.
+   * Podman did not do its part. `own`: the mark is this swap's; else one of a live process is a creation's and stays,
+   * and so does the note, which that creation removes (`make`).
    * Never throws.
    */
   private async endSwap(
@@ -1843,7 +1861,7 @@ export class BuiltInBoxes {
     left: Deadline,
     own: boolean,
     missing: MissingMark = CREATE_MISSING,
-  ): Promise<Swapped | BoxOutcome> {
+  ): Promise<Left | BoxOutcome> {
     const state = boxStateFolder(this.options.data, name);
     let ended = await this.oneContainer(name, swap, left).catch((error: unknown): Failed => ({
       kind: "failed",
@@ -1853,15 +1871,17 @@ export class BuiltInBoxes {
     // The container that is back may be one a refused run left, which never ran; a new one did.
     if (typeof ended === "string" && ended !== "gone" && (swap.done || !swap.there)) await this.keepsPort(name);
     if (typeof ended === "string" && !swap.done) ended = (await this.keepNow(name, swap)) ?? ended;
-    if (own || (await creationMark(state)) !== "running") {
+    const creates = !own && (await creationMark(state)) === "running";
+    if (!creates) {
       if (ended === "there" || ended === "withOld") await boxRuns(state);
       // Once the new container ran, a failure only leaves the old one lying there.
       else if (ended === "gone" || !swap.done) await markMissing(state, missing);
     }
-    // A note that stays says that nothing is to be undone (`keepNow`): the next start only looks again.
-    if (ended === "there" || ended === "gone")
+    // A note that stays says that nothing is to be undone (`keepNow`): the next start only looks again. The creation that
+    // has the box marked may not have come to its look yet, and without the note it would take the box for a missing one.
+    if (!creates && (ended === "there" || ended === "gone"))
       await this.options.data.remove(this.swapPath(name)).catch(() => undefined);
-    return ended === "withOld" ? "there" : ended;
+    return ended;
   }
 
   /**
