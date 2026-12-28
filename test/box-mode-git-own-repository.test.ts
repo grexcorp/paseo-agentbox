@@ -17,10 +17,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { worktreesHash } from "../server/worktrees-hash.mjs";
 import { tempDir } from "./temp-dir";
 
 const WRAPPER = join(import.meta.dirname, "..", "box-mode", "bin", "git");
+const PASEO = join(import.meta.dirname, "..", "node_modules", "@getpaseo", "server", "dist", "server");
 /** The pairs Paseo puts before each command. */
 const PAIRS = ["core.quotepath=false", "core.fsmonitor=false", "safe.bareRepository=explicit"].flatMap((p) => [
   "-c",
@@ -82,24 +84,24 @@ exec "$@"
     box(folder, "commit", "-qm", `first of ${name}`);
     return folder;
   };
+  const daemonEnv = {
+    PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+    HOME: home,
+    TMPDIR: tmp,
+    BOX_MODE_SETPRIV: setpriv,
+    BOX_MODE_GIT: "/usr/bin/git",
+    BOX_MODE_GIT_SELF: "/usr/lib/git-core/git",
+    BOX_MODE_GIT_LOADER: "",
+    BOX_MODE_GIT_FILTER: "/box-mode/git-seccomp.bpf",
+    BOX_MODE_GIT_ROOTS: `${projects}\n${worktrees}\n`,
+  };
   /** One git command as Paseo runs it: the wrapper as `git`, in `cwd`. */
   const paseo = (cwd: string, args: string[], env: Record<string, string> = {}): Ran => {
     rmSync(rules, { force: true });
     const r = spawnSync(WRAPPER, [...PAIRS, ...args], {
       cwd,
       encoding: "utf8",
-      env: {
-        PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
-        HOME: home,
-        TMPDIR: tmp,
-        BOX_MODE_SETPRIV: setpriv,
-        BOX_MODE_GIT: "/usr/bin/git",
-        BOX_MODE_GIT_SELF: "/usr/lib/git-core/git",
-        BOX_MODE_GIT_LOADER: "",
-        BOX_MODE_GIT_FILTER: "/box-mode/git-seccomp.bpf",
-        BOX_MODE_GIT_ROOTS: `${projects}\n${worktrees}\n`,
-        ...env,
-      },
+      env: { ...daemonEnv, ...env },
     });
     const allowed = existsSync(rules) ? readFileSync(rules, "utf8").split("\n") : null;
     if (existsSync(config))
@@ -130,7 +132,7 @@ exec "$@"
     mkdirSync(at, { recursive: true });
     return at;
   };
-  return { base, projects, worktrees, home, tmp, box, repository, paseo, kept };
+  return { base, projects, worktrees, home, tmp, daemonEnv, box, repository, paseo, kept };
 }
 type World = ReturnType<typeof world>;
 
@@ -588,4 +590,40 @@ test("BM43: a worktree a box lists in its repository never names another reposit
   assert.ok(!made.writes.some((path) => path.startsWith(`worktrees/${worktreesHash(b)}`)), made.writes.join(" "));
   w.box(a, "worktree", "prune");
   assert.deepEqual(stateOf(w, b), before);
+});
+
+test("BM43: Paseo counts the unpushed commits of a worktree's submodules, also of one whose folder is gone, before it removes the worktree", () => {
+  const w = world();
+  const [a, lib] = [w.repository("a"), w.repository("lib")];
+  w.box(a, "submodule", "add", "-q", lib, "lib");
+  w.box(a, "commit", "-qm", "add lib");
+  const tree = join(w.kept(a), "tree");
+  w.box(a, "worktree", "add", "-q", tree, "-b", "work");
+  w.box(tree, "submodule", "update", "-q", "--init");
+  const script = `const { readWorktreeRisks } = await import(process.argv[1]);
+const { statuses, unpushedSubmoduleCommits } = await readWorktreeRisks(process.argv[2], { includeNestedWorktrees: true });
+console.log(JSON.stringify([statuses.map((s) => s.status), unpushedSubmoduleCommits]));`;
+  /** What Paseo's own look before a removal finds, with the wrapper as its git. */
+  const risks = () => {
+    const module = pathToFileURL(join(PASEO, "utils", "worktree.js")).href;
+    const r = spawnSync(process.execPath, ["--input-type=module", "-e", script, module, tree], {
+      encoding: "utf8",
+      env: { ...w.daemonEnv, PATH: `${dirname(WRAPPER)}:${w.daemonEnv.PATH}` },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout) as unknown;
+  };
+  assert.deepEqual(risks(), [[""], 0]);
+  w.box(join(tree, "lib"), "commit", "-q", "--allow-empty", "-m", "made here");
+  w.box(tree, "commit", "-qam", "take it");
+  assert.deepEqual(risks(), [[""], 1]);
+  w.box(tree, "rm", "-q", "lib");
+  w.box(tree, "commit", "-qm", "drop lib");
+  assert.deepEqual(risks(), [[""], 1]);
+  // One added in place keeps its git folder in its own.
+  w.box(tree, "clone", "-q", lib, "inside");
+  w.box(join(tree, "inside"), "commit", "-q", "--allow-empty", "-m", "made here too");
+  w.box(tree, "add", "inside");
+  w.box(tree, "commit", "-qm", "add inside");
+  assert.deepEqual(risks(), [[""], 2]);
 });

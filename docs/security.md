@@ -685,7 +685,8 @@ holds the files and programs, the filter the rest:
 - **Pull, push and fetch** never run here. The wrapper hands them, with their folder and arguments, to the plugin
   (`server/app-git.ts`) over a Unix socket in the daemon's own `TMPDIR` (mode 700), which no box mounts, and the plugin
   runs them in the project's box through its own starter:
-  - Only the forms Paseo uses run (`server/app-git-form.ts`), their arguments built anew; anything else is refused.
+  - Only the forms Paseo uses run (`server/app-git-form.ts`), their arguments built anew; anything else is refused. A
+    force push is one of them only with a lease on the branch it pushes, so it replaces nothing but what the app saw.
   - The project is the one whose folder, or whose worktrees folder, holds the working folder with its links resolved.
     What `.git` says never counts, so a `gitdir:` into another project reaches neither its box nor its session.
   - Hooks, credential helpers and `core.sshCommand` of the repository run in the box, as they do for an agent there.
@@ -698,8 +699,8 @@ holds the files and programs, the filter the rest:
 - A connected app holds a subscription to the plugin open (`client/connected.ts`). It carries no data and only gives the
   plugin Paseo's calls after a restart; which workspace gets a session is decided for each call as before.
 - **Paseo's background fetch** (every 3 minutes, `fetch --dry-run --porcelain`, which no setting turns off) goes the same
-  way, but the plugin really fetches at most every 15 minutes per repository, only while the box runs and only with a
-  remote `origin`; after failures the pause doubles, up to an hour; a fetch the box refuses because it is being set up
+  way, but the plugin really fetches each remote of a repository at most every 15 minutes, only while the box runs and only
+  a remote the repository has; after failures the pause doubles, up to an hour; a fetch the box refuses because it is being set up
   again, restarted, stopped or deleted counts as no failure. Paseo always hears "nothing new", also when
   the fetch failed (the log says so once), so no text from a box reaches Paseo's plan of refs. The app's ahead and
   behind are therefore up to about 18 minutes old. The starter refuses Git older than 2.41, whose fetch Paseo runs in
@@ -875,8 +876,8 @@ What it does not close:
   daemon, as the boxes' user, may write, and Paseo takes it while it runs: a command without the guard runs on the
   host again for a draft list until the next start refuses it. A box itself does not see the file, nor the neutral
   start file in the plugin's data folder.
-- Paseo's usage sources for OpenCode Go and omp, which call `opencode` and `omp` by name on the daemon's `PATH`
-  whatever the provider's switch ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
+- Paseo's usage sources for OpenCode Go, omp and Codex, which call `opencode`, `omp` and `codex` by name on the daemon's
+  `PATH` whatever the provider's switch ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
 - A Paseo version that runs a `portScript`, a terminal or a worktree command from a place that does not name it as
   such. The patch fits only when its anchors fit exactly; the box mode tests run it against the devDependency's Paseo,
   and the upstream watch reads each new version's changes to those files.

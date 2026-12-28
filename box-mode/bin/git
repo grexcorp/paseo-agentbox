@@ -258,6 +258,24 @@ common=
 bare=
 cwd=$(pwd -P)
 case "$cwd" in *"$nl"*) refuse "the folder it runs in has a line break in its path; nothing was run." ;; esac
+# Before Paseo removes a worktree it counts the commits of each submodule in the submodule's git folder, which it names
+# as options (`countUnpushedCommits`, utils/worktree.js). Git would take the variables below beside them, so the refs of
+# the repository around it: they become the variables of a git folder Paseo runs in, and the submodule's own folder,
+# which may be gone, is none git asks for.
+here=0
+for arg; do
+  case "$arg" in "--git-dir=$cwd" | "--work-tree=$cwd") here=$((here + 1)) ;; esac
+done
+if [ "$here" = 2 ]; then
+  for arg; do
+    shift
+    case "$arg" in
+      "--git-dir=$cwd" | "--work-tree=$cwd") ;;
+      *) set -- "$@" "$arg" ;;
+    esac
+  done
+  export GIT_DIR=. GIT_WORK_TREE="$cwd"
+fi
 root_of "$cwd"
 base=$in_root
 case "${GIT_DIR:-}" in
@@ -277,7 +295,7 @@ case "${GIT_DIR:-}" in
   . | "$cwd")
     dir=$cwd
     common=$cwd
-    [ "${cwd##*/}" != .git ] || top=${cwd%/.git}
+    [ "$here" = 2 ] || [ "${cwd##*/}" != .git ] || top=${cwd%/.git}
     ;;
   *) refuse "GIT_DIR names another folder than the one it runs in; nothing was run." ;;
 esac
@@ -341,6 +359,8 @@ elif [ -n "$top" ] && [ -z "$bare" ]; then
 else
   # A bare one, or a git folder Paseo watches. With GIT_COMMON_DIR git would not read that it is bare.
   [ -z "$bare" ] || export GIT_DIR="$dir"
+  # By `.` git takes no folder for its git folder that is also its work tree, and `HEAD` for a file in it.
+  [ "$here" != 2 ] || export GIT_DIR="$dir"
   # Its config may name a folder by the time git reads it, and git would then work with the files in it. So here run only
   # commands that need no folder and take no file's content from one; to every other, and to a question for the folder, the
   # answer is what git says in a bare repository.

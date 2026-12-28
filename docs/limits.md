@@ -138,9 +138,11 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   `fs: false`). Box mode runs only Claude and Codex (invariant BM33): its setup turns every other provider off in
   Paseo's config, also one the config names itself, and the starter refuses to start while one is on, by Paseo's
   default too, or while claude or codex is on without the guard. Three limits stay:
-  1. Paseo's usage sources for OpenCode Go and omp (built-in plugins `opencode-go-usage-source` and
-     `omp-usage-source`) call `opencode --version`, `opencode auth export --standalone` and `omp usage --json` by name on the
-     daemon's `PATH`, without a hook and whatever the provider's switch. Only `daemon.usage.enabled: false` stops
+  1. Paseo's usage sources for OpenCode Go, omp and Codex (built-in plugins `opencode-go-usage-source`,
+     `omp-usage-source` and `codex-usage-source`) call `opencode --version`, `opencode auth export --standalone`,
+     `omp usage --json` and `codex app-server` by name on the daemon's `PATH`, without a hook and whatever the provider's
+     switch and guard; Codex only where the daemon's own Codex folder is there without an `auth.json`, to ask for a login
+     in the keyring. Only `daemon.usage.enabled: false` stops
      them, which also hides the usage of Claude and Codex, so box mode keeps the usage on. Such a program runs as the
      boxes' user in the daemon, so it must be one the host user installed: no folder of the daemon's `PATH` is one a
      box could put a program into (setup and the starter refuse such a folder, and the plugin's program check every
@@ -224,7 +226,7 @@ GitHub CLI (`gh`) with access on the host for both. The push before a new pull r
 In box mode, pull, push and fetch from the app run in the project's box ([Security: Box mode: Paseo's own Git](security.md#box-mode-paseos-own-git)):
 
 - The app's ahead and behind can be about 18 minutes old. *Refresh* does not fetch: Paseo only reads the local state
-  again. A pull or push runs at once.
+  again. *Fetch*, *Sync*, a pull or a push runs at once.
 - For a folder Paseo lists no workspace for, Git runs without a session: public repositories work, others fail with a
   sentence. The same when Paseo's list of workspaces cannot be read or has more than 10,000; the sentence then says that
   the workspace could not be looked up.
@@ -239,7 +241,7 @@ In box mode, pull, push and fetch from the app run in the project's box ([Securi
 - What kept Git without access is said only for a failure Git itself puts down to the access: HTTP 401, 403 or 407, a
   login it cannot ask for, or SSH's refusal. A repository the server calls "not found" (404) counts as Git's own error,
   as a typing error in the address looks the same.
-- A pull or push ends after 110 seconds, the wait for another one of the same project included. A large one runs in
+- A pull, push or fetch ends after 110 seconds, the wait for another one of the same project included. A large one runs in
   a terminal of the project.
 
 Paseo's update button works in box mode only through box mode's updater ([Setup: Box mode: Paseo's update button](setup.md#box-mode-paseos-update-button)); without it the button shows npm's error, as the daemon cannot change the Paseo install. With it:
