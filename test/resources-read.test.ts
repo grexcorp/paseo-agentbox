@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { ANSWER_MS } from "../client/hosts";
 import { oldestRead, readFailed } from "../client/read-again";
-import { hostQuery, hostRead, hostsTried, keepTries, keptTries, type Tries } from "../client/resources-read";
+import { hostQuery, hostRead, hostsTried, keepTries, keptTries, triesLeft, type Tries } from "../client/resources-read";
 import { type AppHost, firstRead, hostLine, hostsView, type ShownHost } from "../client/resources-view";
 import type { Resources } from "../shared/resources";
 import { until } from "./harness";
@@ -99,16 +99,20 @@ test("B50: a host the app lost is asked nothing and holds no numbers that would 
 
 /**
  * What the screen says of a host whose state the app gives at these times (in seconds), and in how many ms it looks again
- * by itself. Nothing but the tries goes from one look to the next.
+ * by itself. Nothing but the tries goes from one look to the next; at `closed` the screen is closed until the next look.
  */
-function looks(steps: readonly (readonly [at: number, status: AppHost["status"]])[]) {
+function looks(steps: readonly (readonly [at: number, status: AppHost["status"] | "closed"])[]) {
   let tries: Tries = new Map();
-  return steps.map(([at, status]) => {
+  return steps.flatMap(([at, status]) => {
+    if (status === "closed") {
+      tries = triesLeft(tries);
+      return [];
+    }
     const known = [{ serverId: "srv-2", label: "server-b", status }];
     const tried = hostsTried(known, tries, 1_000_000 + Math.round(at * 1_000));
     tries = tried.tries;
     const { link } = hostsView(tried.hosts, { id: "srv-1", label: "server-a" }, "srv-2").shown[0]!;
-    return [link, tried.left];
+    return [[link, tried.left]];
   });
 }
 
@@ -183,6 +187,26 @@ test("B50: each host has a time of its own, the screen looks again at the first 
   const later = hostsTried([host("a"), host("b")], both.tries, 11_000);
   assert.deepEqual([later.hosts.map(({ status }) => status), later.left], [["offline", "connecting"], 4_000]);
   assert.deepEqual([...hostsTried([host("b")], later.tries, 12_000).tries.keys()], ["b"]);
+});
+
+test("B50: a host that was being tried when the screen was closed is not connected when it is opened again, until it is", () => {
+  // The try fails and the next begins while nobody looks.
+  assert.deepEqual(
+    looks([
+      [0, "connecting"],
+      [1, "closed"],
+      [5, "connecting"],
+      [6, "online"],
+      [7, "closed"],
+      [60, "connecting"],
+    ]),
+    [
+      ["coming", 10_000],
+      ["off", null],
+      ["on", null],
+      ["coming", 10_000],
+    ],
+  );
 });
 
 test("B50: a host given up on the Resources screen of one host is so on another's, whose plugin the app runs apart", async (t) => {

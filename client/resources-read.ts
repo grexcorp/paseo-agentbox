@@ -38,6 +38,9 @@ export function hostsTried(
   return { hosts, tries, left };
 }
 
+/** The tries once the screen is closed: nobody sees then whether one under way fails, so none is taken for the first again. */
+export const triesLeft = (tries: Tries): Tries => new Map([...tries.keys()].map((id) => [id, null]));
+
 // The app runs the plugin once for each connected host: one place of the realm for all, as in `client/hosts.ts`.
 const PLACE = Symbol.for("paseo-agentbox.tries");
 const realm = globalThis as { [PLACE]?: unknown };
@@ -58,6 +61,7 @@ export function useHostsTried(known: readonly AppHost[], seen: boolean): readonl
   const [, setLooked] = useState(0);
   const { hosts, tries, left } = hostsTried(known, keptTries(), Date.now());
   useEffect(() => keepTries(tries));
+  useEffect(() => () => keepTries(triesLeft(keptTries())), []);
   // Set anew each time the screen is drawn, for what is left then.
   useEffect(() => {
     if (!seen || left === null) return;
