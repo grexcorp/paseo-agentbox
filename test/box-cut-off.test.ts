@@ -9,6 +9,7 @@ import fsPromises from "node:fs/promises";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
 import { compileFunction } from "node:vm";
+import { ATTACHMENT_FOLDERS } from "../server/attachment-folders";
 import { ProgramAnswer, type RunResult } from "../server/box-command";
 import { BOX_IMAGE } from "../server/box-image";
 import { creationMark, JOB_FILE } from "../server/box-lock";
@@ -78,6 +79,9 @@ function emptyFolder(folder: string): void {
   }
 }
 
+/** A folder's inode in what the plugin notes of a box: by its key, as any other number can be some folder's inode too. */
+const INODE = new RegExp(`(?<="(?:inode|${ATTACHMENT_FOLDERS.join("|")})":"?)\\d+`, "g");
+
 /**
  * Puts the host `entries` back at `root`, its daemon gone: no lock file names a live process. What the plugin noted of a
  * folder by its inode names that folder's new one.
@@ -96,7 +100,7 @@ function putBack(root: string, entries: readonly Entry[]): void {
   for (const entry of entries)
     if (entry.kind === "file" && entry.path.startsWith(join("data", "boxes"))) {
       const text = entry.content.toString("utf8");
-      const now = text.replaceAll(own, GONE).replace(/(?<=:"?)\d+(?="?[,}])/g, (inode) => inodes.get(inode) ?? inode);
+      const now = text.replaceAll(own, GONE).replace(INODE, (inode) => inodes.get(inode) ?? inode);
       if (now !== text) fs.writeFileSync(join(root, entry.path), now);
     }
   // Last and from the deepest on, as a folder without its rights takes no entry.
@@ -650,3 +654,29 @@ for (const s of SCENARIOS)
       }
     assert.deepEqual(failures, [], `${cuts.length} cuts`);
   });
+
+test("a host put back keeps a number that is some folder's old inode but notes none", () => {
+  const root = tempDir("av-box-cut-");
+  const state = join("data", "boxes", BOX);
+  const file = (name: string, text: string): Entry => ({
+    path: join(state, name),
+    mode: 0o600,
+    inode: "1",
+    kind: "file",
+    content: Buffer.from(text),
+  });
+  const folderAt = (where: string, inode: string): Entry => ({ path: where, mode: 0o700, inode, kind: "folder" });
+  putBack(root, [
+    folderAt("data", "2"),
+    folderAt(join("data", "boxes"), "3"),
+    folderAt(state, "27500"),
+    file("box.json", '{"port":27500,"project":null}'),
+    file("swap.json", '{"home":{"path":"/h","inode":27500},"done":false}'),
+    file("attachments.json", '{"uploads":"27500","paseo-attachments":null}'),
+  ]);
+  const now = String(fs.lstatSync(join(root, state)).ino);
+  const read = (name: string) => fs.readFileSync(join(root, state, name), "utf8");
+  assert.equal(read("box.json"), '{"port":27500,"project":null}');
+  assert.equal(read("swap.json"), `{"home":{"path":"/h","inode":${now}},"done":false}`);
+  assert.equal(read("attachments.json"), `{"uploads":"${now}","paseo-attachments":null}`);
+});
