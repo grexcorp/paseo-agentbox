@@ -127,12 +127,15 @@ account's name without its mark; so does a row's quiet line, which is text alone
 On a page narrower than `PHONE_MAX` (600 px) a More line of the plugin's panel puts the text across the width,
 then the pill at the left and the action at the right (a jump line's chevron stays
 at the line's right end); no pill of these stands at a line's right end.
+In a card of a dialog, which Paseo draws outside the page, the window's width says it (`DialogPage`), as in a project's
+sheet.
 The row of a list has its pill at the right at every width, before its button and its chevron (L26).
 Pills inside Paseo's own settings rows (`SettingsRow`) are left to Paseo, which lays them out.
 
 **Test:**
 
 - "L5: on a phone a More line puts the pill at the left, under the text and before the action, never at the right end"
+- "L5: the rows of a project's sheet take a phone's lines where the window is a phone's, as no page around a dialog says so"
 
 ### L6
 

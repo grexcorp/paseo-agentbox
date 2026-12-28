@@ -89,6 +89,15 @@ export function Page({ compact, children }: { compact: boolean; children: ReactN
   );
 }
 
+/**
+ * What stands in a card of a dialog: Paseo draws a dialog outside the page, and on a phone as wide as the window, so the
+ * window tells the pieces in it whether they stand on a phone.
+ */
+export function DialogPage({ children }: { children: ReactNode }) {
+  const { width } = useWindowDimensions();
+  return <PhoneContext.Provider value={width < PHONE_MAX}>{children}</PhoneContext.Provider>;
+}
+
 /** Whether the page this is drawn in is a phone's (`Page`). */
 export function usePhone(): boolean {
   return useContext(PhoneContext);

@@ -1529,6 +1529,20 @@ test("L4: an account's name stands with its mark: as a row's mark on the Claude 
   );
 });
 
+test("L5: the rows of a project's sheet take a phone's lines where the window is a phone's, as no page around a dialog says so", () => {
+  const page = functionIn("client/visuals.tsx", "DialogPage");
+  assert.deepEqual(
+    jsxIn(page, "PhoneContext.Provider").map((p) => p.attributes.get("value")),
+    ["width < PHONE_MAX"],
+  );
+  assert.match(printed(page), /const \{ width \} = useWindowDimensions\(\)/);
+  const pages = jsxIn(functionIn("client/project-sheet.tsx", "Sheet"), "DialogPage");
+  assert.deepEqual(
+    pages.map((p) => jsxIn(p.node, "List").length),
+    [1],
+  );
+});
+
 test("L5: on a phone a More line puts the pill at the left, under the text and before the action, never at the right end", () => {
   const facts = component("Facts", "visuals.tsx");
   const stacked = facts.slice(facts.indexOf("if (stacked)"), facts.search(/\n {8}return \(/));

@@ -36,7 +36,7 @@ import {
 import { useServices } from "./services";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
-import { AccountPiece, Dialog, DialogDone, Facts, Meter, Notice, ProjectMark, type Fact } from "./visuals";
+import { AccountPiece, Dialog, DialogDone, DialogPage, Facts, Meter, Notice, ProjectMark, type Fact } from "./visuals";
 import { asWritten } from "./ui-texts";
 
 /*
@@ -340,7 +340,9 @@ function Sheet({
       open={open}
       close={sheet.close}
     >
-      <List rows={rows.filter((one) => one !== null)} lines={lines} theme={theme} />
+      <DialogPage>
+        <List rows={rows.filter((one) => one !== null)} lines={lines} theme={theme} />
+      </DialogPage>
       <DialogDone says="Changes save right away" close={sheet.close} theme={theme} />
     </Dialog>
   );

@@ -53,7 +53,7 @@ export function boxSays(line: RowLine, working: number | null): RowLine {
 /** Said over Stop and Restart while agents run in the box. */
 export function boxNote(buttons: BoxShare["buttons"], working: number | null): string | null {
   return working !== null && working > 0 && buttons.some((button) => button.label === BOX_TEXTS.stop)
-    ? "Agents run in the box: Stop and Restart end none without asking again"
+    ? "Stop and Restart ask again before they end the agents at work"
     : null;
 }
 

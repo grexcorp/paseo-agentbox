@@ -1,5 +1,5 @@
 // The status answer's number of a project's agents that work, for the project's sheet: only as Paseo lists them, never a
-// guess (docs/invariants/sessions.md, S15).
+// guess (S15).
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";

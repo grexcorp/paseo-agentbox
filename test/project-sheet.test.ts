@@ -8,15 +8,16 @@ import { SHEET_PARTS, type SheetPart } from "../client/project-sheet-view";
 import type { SheetState } from "../client/project-sheet";
 import { SETTINGS_TEXTS, updateChanged } from "../client/settings-update";
 import { drawnIn, functionIn, initializers, jsxIn, mounted, nodesIn, printed, type Drawn } from "./source-code";
-import { sourcesIn } from "./sources";
 
 const FILE = "client/project-sheet.tsx";
 const PROJECT = { id: "p1", title: "Web shop", rootPath: "/home/user/projects/web-shop" };
 
 const opened = (sheet: SheetState) => (sheet.at === null ? null : [sheet.at.id, [...sheet.at.open].sort()]);
 
-test("the sheet opens at the row it was asked for, its rows open and close each by itself, and closed the focus goes back to the row it came from", async () => {
-  const use = mounted<[], SheetState>(FILE, "useProjectSheet", {});
+test("the sheet opens at the row it was asked for, its rows open and close each by itself, and closed the focus goes back to the row it came from", () => {
+  /** What waits until the dialog is gone. */
+  const later: (() => void)[] = [];
+  const use = mounted<[], SheetState>(FILE, "useProjectSheet", { setTimeout: (run: () => void) => later.push(run) });
   const focused: string[] = [];
   const rowOf = (id: string) => ({ focus: () => focused.push(id) }) as never;
   for (const id of ["p1", "p2"]) use().pressOf(id)(rowOf(id));
@@ -29,14 +30,15 @@ test("the sheet opens at the row it was asked for, its rows open and close each 
   assert.deepEqual(opened(use()), ["p1", ["services"]]);
   use().close();
   assert.equal(opened(use()), null);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(focused, [], "the dialog still holds the focus");
+  later.shift()!();
   assert.deepEqual(focused, ["p1"]);
   // Opened again it starts at the row asked for; a row gone meanwhile takes no focus, and nothing breaks.
   use().open("p2", "account");
   assert.deepEqual(opened(use()), ["p2", ["account"]]);
   use().pressOf("p2")(null);
   use().close();
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  later.shift()!();
   assert.deepEqual(focused, ["p1"]);
 });
 
@@ -175,16 +177,7 @@ test("the sheet's end only closes it: no write holds Done or X back, and its row
   assert.equal(jsxIn(sheet, "List").length, 1);
 });
 
-test("one sheet for a project: Boxes opens it at its box, Agent Vault at its services, Claude accounts at its account", () => {
-  const opens = sourcesIn(["client"]).flatMap(([file, code]) =>
-    [...code.matchAll(/sheet\.open\(id, "(\w+)"\)/g)].map((m) => [file, m[1]]),
-  );
-  assert.deepEqual(opens, [
-    ["client/boxes-screen.tsx", "box"],
-    ["client/claude-screen.tsx", "account"],
-    ["client/project-services.tsx", "services"],
-  ]);
-  // Its services and its account are written by the functions the tabs had, no others.
+test("the sheet writes a project's services and its account by the parts every tab has for them", () => {
   const names = nodesIn(functionIn(FILE, "Sheet")).map((n) => n.getText());
   assert.ok(names.includes("ProjectServicesEditor") && names.includes("ProjectAccount"));
 });

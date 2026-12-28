@@ -1685,7 +1685,7 @@ test("the sheet's row Box says how many of the project's agents run, and what St
   assert.deepEqual(boxSays({ ...line, text: "Waiting to update" }, 1).text, "1 agent running · Waiting to update");
   for (const unknown of [null, 0]) assert.equal(boxSays(line, unknown), line);
   const stop: RowButton = { label: BOX_TEXTS.stop, act: null };
-  assert.match(boxNote([stop], 1) ?? "", /Stop and Restart end none without asking again/);
+  assert.match(boxNote([stop], 1) ?? "", /^Stop and Restart ask again before they end the agents at work$/);
   assert.deepEqual([boxNote([stop], 0), boxNote([stop], null), boxNote([], 2)], [null, null, null]);
 });
 
