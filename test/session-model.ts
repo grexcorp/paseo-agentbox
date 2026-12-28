@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { mock } from "node:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type fc from "fast-check";
@@ -6,7 +7,7 @@ import { createPlugin, type TimeLimitPurpose } from "../server/plugin";
 import type { Registration } from "../server/lifetime";
 import { forgetRefusedLogins, InfisicalClient, toCatalogService } from "../server/infisical";
 import { buildEnv, SERVICES_ENV } from "../server/env";
-import { sameList } from "../server/sessions";
+import { sameList, SessionManager } from "../server/sessions";
 import { TICKET_ENV } from "../server/own-starter";
 import { expandEntries, stillAssigned } from "../shared/assignment";
 import { hostKeys } from "../shared/hosts";
@@ -394,6 +395,11 @@ export class World {
   readonly pending = new Set<Promise<unknown>>();
   /** Each service list that reached the plugin: when, through which connection, what it held. */
   readonly catalogLists: Array<{ tick: number; api: number; services: CatalogEntry[] }> = [];
+  /** Each change of a project's entries the plugin applied, once the project's turn for it has run (`watchChanges`). */
+  private readonly changesTaken: Array<{ tick: number; project: string }> = [];
+  /** The settings the plugin applied last, on its connection in use. */
+  private applied: Settings | null = null;
+  private readonly endWatch: () => void;
   /** The model's clock, in milliseconds, and when it moved. */
   clock = Date.now();
   readonly clockLog: Array<{ tick: number; clock: number }> = [];
@@ -443,6 +449,7 @@ export class World {
     readonly config: ModelConfig,
   ) {
     this.conn = config.conn;
+    this.endWatch = this.watchChanges();
     for (const m of Object.values(mocks)) {
       m.sessions = [];
       m.calls = [];
@@ -563,6 +570,35 @@ export class World {
     return controller.signal;
   }
 
+  /**
+   * Notes when the plugin takes each change of a project's entries: in the project's turn, where it fixes what the next
+   * launch waits for. Which projects a change touches comes from the settings it applies, not from what the plugin makes
+   * of them. Returns what ends the watch.
+   */
+  private watchChanges(): () => void {
+    const real = SessionManager.prototype.revokeChanged;
+    const note = (manager: SessionManager) => {
+      const before = this.applied;
+      const next = manager["connection"]()?.settings;
+      if (!before || !next) return;
+      this.applied = next;
+      for (const [project, { queue }] of manager["projects"]) {
+        if (sameList(assignedServices(before, project), assignedServices(next, project))) continue;
+        void queue.idle().then(() => this.changesTaken.push({ tick: this.tick(), project }));
+      }
+    };
+    const watched = mock.method(
+      SessionManager.prototype,
+      "revokeChanged",
+      function (this: SessionManager, ...args: Parameters<typeof real>) {
+        const changed = real.apply(this, args);
+        note(this);
+        return changed;
+      },
+    );
+    return () => watched.mock.restore();
+  }
+
   /** Moves the clock and runs the plugin's upkeep, as its timer would. */
   advance(minutes: number): void {
     this.clock += minutes * 60_000;
@@ -589,6 +625,7 @@ export class World {
   }
 
   dispose(): void {
+    this.endWatch();
     rmSync(this.h.dir, { recursive: true, force: true });
   }
 
@@ -630,6 +667,7 @@ export class World {
       retired: null,
     };
     this.apis.push(rec);
+    this.applied = s;
     // A new connection is a connection change: every session of the ones before it must end. The
     // change began when the plugin retired the connection before it. The first connection after a
     // restart changes nothing: the stop ended the sessions before it.
@@ -1352,8 +1390,9 @@ export class World {
 
   /**
    * Launches that started once everything had settled get the settings as last saved, and every service assigned in
-   * them. A service granted, alone or in a whole bundle, only since the session was asked for may come with a later
-   * launch; so may one taken away since and granted again only after the project's assignment last changed.
+   * them that was granted when the plugin took the last change of the project's assignment (`changesTaken`), or without
+   * a change since, when the session was asked for. One granted, alone or in a whole bundle, only after that may come
+   * with a later launch.
    */
   checkLatest(probes: LaunchRec[]): Violation[] {
     const out: Violation[] = [];
@@ -1376,20 +1415,14 @@ export class World {
           message: `launch #${l.n} after everything settled got variables of older settings (${shownEnv(l.env!)})`,
         });
       }
-      const reads = this.catalogLists.filter((r) => r.api === s.conn);
-      const reach = (list: CatalogEntry[] = []) =>
-        new Set(expandEntries(assignedServices(latest, l.project), list).services);
-      const readAt = (tick: number) => reads.filter((r) => r.tick <= tick).at(-1)?.services;
-      const then = [reach(readAt(s.asked))];
-      // The plugin waits for what the last change of the assignment reached, by its list when the change took effect:
-      // the one it had when the change was saved, or a later one.
-      const changed = this.assignedAt(l.project);
-      if (changed > s.asked) {
-        then.push(reach(readAt(changed)), ...reads.filter((r) => r.tick > changed).map((r) => reach(r.services)));
-      }
-      const lacks = [...reach(reads.at(-1)?.services)].filter(
-        (n) => then.every((t) => t.has(n)) && !s.services.includes(n),
-      );
+      const lists = this.catalogLists.filter((r) => r.api === s.conn);
+      const reachAt = (tick: number) =>
+        expandEntries(assignedServices(latest, l.project), lists.filter((r) => r.tick <= tick).at(-1)?.services ?? [])
+          .services;
+      const taken = this.changesTaken.filter((c) => c.project === l.project).at(-1)?.tick ?? 0;
+      const due = new Set(reachAt(Math.max(s.asked, taken)));
+      // By the list it had when it started, or the one a session fetched for it was asked for with.
+      const lacks = reachAt(Math.max(s.asked, l.start)).filter((n) => due.has(n) && !s.services.includes(n));
       if (lacks.length > 0) {
         out.push({
           inv: "S2-latest",
@@ -1398,12 +1431,6 @@ export class World {
       }
     }
     return out;
-  }
-
-  /** When the settings with the last change of the project's entries were saved. */
-  private assignedAt(project: string): number {
-    const entries = this.history.map((h) => assignedServices(h.values, project));
-    return this.history.filter((_, i) => i === 0 || !sameList(entries[i]!, entries[i - 1]!)).at(-1)!.tick;
   }
 
   checkS3(which: Set<Invariant>): Violation[] {

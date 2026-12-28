@@ -1,6 +1,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fc from "fast-check";
+import { SessionManager } from "../server/sessions";
 import { MockInfisical } from "./mock-infisical";
 import {
   ALL_INVARIANTS,
@@ -591,13 +592,119 @@ test("example: a service granted again only after the assignment changed may com
     }
   });
   assert.deepEqual(found, []);
-  const services = (project: string) =>
-    w.launches
-      .filter((l) => l.project === project)
-      .slice(0, 3)
-      .map((l) => w.sessions.find((s) => l.env!.AGENT_VAULT_PROXY?.includes(s.token))?.services.join(" "));
-  assert.deepEqual(services("prj-a"), ["svc-api svc-git", "svc-api svc-git", "svc-api svc-git svc-mail"]);
-  assert.deepEqual(services("prj-b"), ["svc-api", "svc-api", "svc-api svc-mail"]);
+  assert.deepEqual(gotServices(w, "prj-a", 3), ["svc-api svc-git", "svc-api svc-git", "svc-api svc-git svc-mail"]);
+  assert.deepEqual(gotServices(w, "prj-b", 3), ["svc-api", "svc-api", "svc-api svc-mail"]);
+});
+
+/** What the first launches of the project got: the services of each one's session. */
+function gotServices(w: World, project: string, launches: number): Array<string | undefined> {
+  return w.launches
+    .filter((l) => l.project === project)
+    .slice(0, launches)
+    .map((l) => w.sessions.find((s) => l.env!.AGENT_VAULT_PROXY?.includes(s.token))?.services.join(" "));
+}
+
+/** svc-mail in bundle extra, where it starts, taken away or granted again; the plugin reads the list after it. */
+const TOGGLE_MAIL: ModelEvent = { t: "catalog", service: "svc-mail", bundle: "extra", refresh: true };
+const ONLY_API: ModelEvent = { t: "assign", project: "prj-a", entries: ["svc-api"] };
+const API_AND_MAIL: ModelEvent = { t: "assign", project: "prj-a", entries: ["svc-api", "svc-mail"] };
+const LAUNCH_A: ModelEvent = { t: "launch", kind: "agent", ws: "wsA1" };
+
+/** Runs the events one after another, each once the one before has settled. */
+async function oneByOne(w: World, steps: ModelEvent[]): Promise<void> {
+  for (const [i, step] of steps.entries()) {
+    w.run(step, i);
+    await settleManual(w);
+  }
+}
+
+for (const { what, steps } of [
+  { what: "granted since the session was asked for", steps: [API_AND_MAIL] },
+  { what: "taken away and granted again since", steps: [API_AND_MAIL, TOGGLE_MAIL, TOGGLE_MAIL] },
+]) {
+  const before = [ONLY_API, TOGGLE_MAIL, LAUNCH_A, TOGGLE_MAIL];
+
+  test(`example: a service granted when it was assigned comes with the next launch, ${what}`, async () => {
+    let w!: World;
+    const found = await example(["S2-latest"], async (world) => {
+      w = world;
+      await oneByOne(w, [...before, ...steps]);
+    });
+    assert.deepEqual(found, []);
+    assert.deepEqual(gotServices(w, "prj-a", 2), ["svc-api", "svc-api svc-mail"]);
+  });
+
+  test(`example: S2-latest reports a plugin that forgets a service granted when it was assigned, ${what}`, async (t) => {
+    const real = SessionManager.prototype.revokeChanged;
+    t.mock.method(
+      SessionManager.prototype,
+      "revokeChanged",
+      function (this: SessionManager, ...args: Parameters<typeof real>) {
+        const changed = real.apply(this, args);
+        for (const state of this["projects"].values()) void state.queue.run(() => void (state.due = []));
+        return changed;
+      },
+    );
+    const found = await example(["S2-latest"], (w) => oneByOne(w, [...before, ...steps]));
+    assert.deepEqual(
+      found.map((v) => v.message),
+      ["launch #2 after everything settled got session #1 without svc-mail, assigned in the settings"],
+    );
+  });
+}
+
+test("example: a service switched off and on again before the plugin read the settings is no change of the assignment", async () => {
+  // svc-mail is assigned while it is taken away, then granted again; the saves without and with it are read as one, so
+  // the plugin sees no change and the next launch does not wait. S2-latest failed here while it judged by the last save.
+  let w!: World;
+  const found = await example(["S2-latest", "S5-renew"], async (world) => {
+    w = world;
+    await oneByOne(w, [ONLY_API, LAUNCH_A, TOGGLE_MAIL, API_AND_MAIL, TOGGLE_MAIL]);
+    w.run(ONLY_API, 5);
+    w.run(API_AND_MAIL, 6);
+  });
+  assert.deepEqual(found, []);
+  assert.deepEqual(gotServices(w, "prj-a", 3), ["svc-api", "svc-api", "svc-api svc-mail"]);
+});
+
+test("example: an assignment saved while a session is prepared counts from the project's turn after it", async () => {
+  // A launch waits for the service list; svc-mail is assigned; the session is asked for with what was assigned before.
+  // svc-mail is taken away before that session arrives, and granted again after the change had its turn. S2-latest
+  // failed here while it took the change as in the session, which was asked for after the save.
+  let w!: World;
+  const found = await example(["S2-latest", "S5-renew"], async (world, pacer) => {
+    w = world;
+    w.run(ONLY_API, 0);
+    pacer.hold(CATALOG_ANSWER);
+    await w.quiet();
+    w.run(LAUNCH_A, 1);
+    await waitUntil(w, () => pacer.waiting(CATALOG_ANSWER) > 0);
+    w.run(API_AND_MAIL, 2);
+    await w.quiet();
+    pacer.hold(CREATE_ANSWER);
+    pacer.release(CATALOG_ANSWER);
+    await waitUntil(w, () => pacer.waiting(CREATE_ANSWER) > 0);
+    w.run(TOGGLE_MAIL, 3);
+    await waitUntil(w, () => w.refreshes.at(-1)!.end !== null);
+    pacer.release(CREATE_ANSWER);
+    await settleManual(w);
+    await oneByOne(w, [TOGGLE_MAIL]);
+  });
+  assert.deepEqual(found, []);
+  assert.deepEqual(gotServices(w, "prj-a", 3), ["svc-api", "svc-api", "svc-api svc-mail"]);
+});
+
+test("example: a service list read only after a launch says nothing about that launch", async () => {
+  // svc-mail is assigned while granted, taken away, and granted again without a read of the list. The launch in prj-a
+  // gets the session it can have; the one in prj-b reads the list, by then older than a minute.
+  const found = await example(["S2-latest"], async (w) => {
+    await oneByOne(w, [ONLY_API, LAUNCH_A, API_AND_MAIL, TOGGLE_MAIL]);
+    await oneByOne(w, [
+      { t: "catalog", service: "svc-mail", bundle: "extra", refresh: false },
+      { t: "time", minutes: 6 },
+    ]);
+  });
+  assert.deepEqual(found, []);
 });
 
 test("example: a stop that runs out of time says so", async () => {
