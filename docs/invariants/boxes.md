@@ -1797,7 +1797,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
 - **An archive says what it lacks.** `tar` ends well (exit 0 or 1) also without a socket, without what went below a marked folder before it came to it, and
   with a file or folder that changed while it was read. The answer names each (`notWhole`: `socket`, `gone`, `changed`), at most
   `PACK_NAMED_MAX` names a reason, each at most `PACK_NAME_CHARS` of its end, and counts the rest; the screen says it under the
-  folder's row, beside what became of any other action, until it is dismissed or the folder left, deleted or moved away. A marked entry that itself went before `tar` came
+  folder's row, beside what became of any other action, until it is dismissed or the folder left, deleted or moved away. Once a folder is
+  renamed, what is told of it or a folder in it, what is on its way out of it and the screen itself have its new name (`renamedIn`). A marked entry that itself went before `tar` came
   to it (`gone`), what `tar` can't read, a word of it the program doesn't know, and sockets alone are a refusal, without an archive. A pipe and a
   device are in the archive as such. One that holds everything has the plain answer.
 - **The request names** a place (`project`, `worktrees`, `home`) and single names below it (`isEntryName`: no `/`, no NUL,
@@ -1879,6 +1880,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: an archive that lacks something says so with its name, what is not in it and why; one that holds everything says nothing"
   - "B43: what an archive lacks and what became of another action stand side by side, whichever ends first, until each is dismissed"
   - "B43: what an archive lacks is told no more once its folder is deleted or moved away"
+  - "B43: once a folder is renamed, what is told of it or a folder in it and what is on its way out of it go along, and so does the screen"
+  - "B43: what is on its way to another folder has its new name there once it is renamed; a refused rename changes nothing"
   - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"
   - "B43: a file goes up and comes down part by part, unchanged, an empty one too"
   - "B43: an upload that is refused, given up or fails leaves nothing of it in the box; a refused name or size is never sent"

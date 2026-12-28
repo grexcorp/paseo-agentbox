@@ -565,8 +565,16 @@ function filesScreen() {
     },
     removeMarked: () => dialog<{ remove(): void }>("RemoveModal").remove(),
     moveHere: () => row("Move “src”").action!.onPress!(),
-    async answer(which: keyof typeof waiting, answer: object) {
-      waiting[which].shift()!(answer);
+    /** *Rename…* of `title`'s row to `to`, its dialog closed by Cancel while it goes on. */
+    rename(title: string, to: string) {
+      press(title, "Rename…");
+      const { send, close } = dialog<{ send(to: string): Promise<unknown>; close(): void }>("NameModal");
+      void send(to);
+      close();
+    },
+    /** Answers what has waited longest, or what came `after` so many others. */
+    async answer(which: keyof typeof waiting, answer: object, after = 0) {
+      waiting[which].splice(after, 1)[0]!(answer);
       await turn();
     },
   };
@@ -650,6 +658,59 @@ test("B43: what an archive lacks is told no more once its folder is deleted or m
   await screen.answer("changeEach", { ok: true, did: 1, stayed: [] });
   const { text } = eachText("move", [{ name: "src" }], { did: 1, stayed: [], early: null });
   assert.deepEqual(screen.told(), [["This folder", text]]);
+});
+
+test("B43: once a folder is renamed, what is told of it or a folder in it and what is on its way out of it go along, and so does the screen", async () => {
+  const lacks = { ok: true, notWhole: [{ why: "socket", names: ["a.sock"], more: 0 }] };
+  const text = (as: string) => packText(as, lacks.notWhole as NotWhole[])!.text;
+  const stayed: EachEnded["stayed"] = [{ name: "old", why: "denied" }];
+  const denied = eachText("remove", [{ name: "old" }], { did: 1, stayed, early: null }).text;
+  const screen = filesScreen();
+  const lineOf = (title: string) => screen.rows().find((row) => row.title === title)?.line?.text;
+  for (const to of ["Project folder", "src", "src"]) screen.go(to);
+  screen.marked("old", "Move");
+  screen.pack("a.tar.gz");
+  screen.pack("b.tar.gz");
+  screen.go("Up to src");
+  await screen.answer("change", lacks);
+  screen.remove("old");
+  await screen.answer("changeEach", { ok: true, did: 1, stayed });
+  // The second archive's answer comes only after the new name.
+  screen.rename("This folder", "lib");
+  await screen.answer("change", { ok: true }, 1);
+  assert.equal(lineOf("This folder"), "Project folder / lib");
+  assert.equal(lineOf("Move “old”"), "From Project folder / lib / src");
+  await screen.answer("change", lacks);
+  assert.deepEqual(screen.told(), [
+    ["src", text("a.tar.gz"), text("b.tar.gz")],
+    ["old", denied],
+  ]);
+  assert.equal(lineOf("src"), "Project folder / lib / src");
+  screen.go("src");
+  assert.equal(lineOf("This folder"), "Project folder / lib / src");
+  // One made anew says itself what it lacks, also of a folder that was called otherwise.
+  screen.go("Up to lib");
+  screen.pack("c.tar.gz");
+  await screen.answer("change", lacks);
+  screen.rename("This folder", "src");
+  await screen.answer("change", { ok: true });
+  assert.deepEqual(screen.told()[0], ["This folder", text("c.tar.gz")]);
+  screen.pack("c.tar.gz");
+  await screen.answer("change", { ok: true });
+  assert.ok(!screen.told().some(([title]) => title === "This folder"));
+});
+
+test("B43: what is on its way to another folder has its new name there once it is renamed; a refused rename changes nothing", async () => {
+  const screen = filesScreen();
+  const carried = () => screen.rows().find(({ key }) => key === "carried")!;
+  screen.go("Project folder");
+  screen.marked("old", "Move");
+  screen.rename("old", "new");
+  await screen.answer("change", { ok: false, why: "exists" });
+  assert.equal(carried().title, "Move “old”");
+  screen.rename("old", "new");
+  await screen.answer("change", { ok: true });
+  assert.deepEqual([carried().title, carried().line?.text], ["Move “new”", FILES_TEXTS.carriedTo.open]);
 });
 
 test("B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it", () => {

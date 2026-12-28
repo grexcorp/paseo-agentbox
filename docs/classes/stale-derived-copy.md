@@ -29,6 +29,8 @@ Paseo keeps the variables a chat was opened with and starts its process again wi
 with each start; the own starter asks the plugin for them at every start instead (S13, `server/agent-starts.ts`).
 A move to another Claude account holds only while the newest check finds the account left at its limit
 (`overrideHolds` in `shared/claude-model.ts`).
+The Files screen holds paths of the box (where it stands, what was told of a folder, what is on its way to another): once an
+entry is renamed all of them get its new name in one place (`renamed` in `client/box-files-screen.tsx`).
 
 **Covered by:**
 
@@ -53,4 +55,6 @@ A move to another Claude account holds only while the newest check finds the acc
 - "a group change the groups saved by then make pointless says so in one sentence; one the shown groups make pointless
   writes nothing" and "a group change of several steps is made all or none: a step the groups saved by then refuse
   leaves them as they are, and says so" in `test/boxes.view.test.ts`
+- "B43: once a folder is renamed, what is told of it or a folder in it and what is on its way out of it go along, and
+  so does the screen" in `test/box-files.view.test.ts`
 - The client side of the picker (the toast) has no automated test

@@ -26,6 +26,7 @@ import {
 import {
   above,
   archiveName,
+  carriedRenamed,
   carriedTo,
   doingText,
   downloadName,
@@ -40,11 +41,13 @@ import {
   markedDownload,
   nameRefusal,
   namesText,
+  outcomeKey,
   packText,
   pathText,
   placesView,
   REFUSAL_TEXTS,
   removeText,
+  renamedIn,
   replaced,
   shown,
   type At,
@@ -106,8 +109,11 @@ interface Moving extends Pressed {
 }
 
 type Said = Pick<RowNote, "tone" | "text">;
-/** What became of a press, until it is dismissed or the next of its `key` says something. */
-type Outcome = Pressed & Said & { key: string };
+/**
+ * What became of a press, until it is dismissed or the next of its kind says something: an archive's names it, as its
+ * answer may come while one of those that run one at a time does, whose outcome has null.
+ */
+type Outcome = Pressed & Said & { archive: At | null };
 
 type FilesDialog =
   | { kind: "newFolder"; at: At }
@@ -126,11 +132,14 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   standing.current = at;
   const [dialog, setDialog] = useState<FilesDialog | null>(null);
   const [moving, setMoving] = useState<Moving | null>(null);
-  // An archive has a key of its own, as its answer may come while one of those that run one at a time does.
-  const MOVED = "moved";
   const [outcomes, setOutcomes] = useState<readonly Outcome[]>([]);
-  const setOutcome = (key: string, said: (Pressed & Said) | null) =>
-    setOutcomes((now) => [...now.filter((one) => one.key !== key), ...(said === null ? [] : [{ ...said, key }])]);
+  const setOutcome = (archive: At | null, said: (Pressed & Said) | null) =>
+    setOutcomes((now) => [
+      ...now.filter((one) => outcomeKey(one.archive) !== outcomeKey(archive)),
+      ...(said === null ? [] : [{ ...said, archive }]),
+    ]);
+  // Where each rename led what it renamed, for an archive's answer that comes after it.
+  const renames = useRef<((at: At) => At)[]>([]);
   // The names marked in the folder shown, null while nothing is to be marked; and what is on its way to another folder.
   const [marks, setMarks] = useState<ReadonlySet<string> | null>(null);
   const [carried, setCarried] = useState<Carried | null>(null);
@@ -178,7 +187,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     if (runs.current) return;
     runs.current = true;
     given.current = false;
-    setOutcome(MOVED, null);
+    setOutcome(null, null);
     let said: Awaited<ReturnType<typeof run>>;
     try {
       said = await run();
@@ -187,7 +196,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     }
     runs.current = false;
     setMoving(null);
-    setOutcome(MOVED, said === null ? null : { ...pressed, ...said });
+    setOutcome(null, said === null ? null : { ...pressed, ...said });
     void readFiles();
   };
   const uploadAll = (to: At, picked: readonly PickedFile[], replacing: readonly string[]) => {
@@ -249,6 +258,21 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     setOutcomes((now) => now.filter(({ folder }) => !gone.some(({ name }) => isWithin(folder, into(from, name)))));
     return gone;
   };
+  /** The entry `of` is called `name` now: where the screen stands, what was told and what is carried go along. */
+  const renamed = (of: At, name: string) => {
+    const now = (was: At) => renamedIn(was, of, name);
+    renames.current.push(now);
+    setOutcomes((all) =>
+      all.map(({ folder, on, archive, ...said }) => ({
+        ...said,
+        folder: now(folder),
+        on: on && now(on),
+        archive: archive && now(archive),
+      })),
+    );
+    setCarried((what) => what && carriedRenamed(what, of, name));
+    setAt((was) => was && now(was));
+  };
   const removeAll = (from: At, entries: readonly Marked[]) => {
     const alone = entries.length === 1 ? into(from, entries[0]!.name) : null;
     const here: Pressed =
@@ -290,7 +314,12 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   };
   const cancel: RowAction = { label: FILES_TEXTS.cancel, onPress: () => (given.current = true) };
   const notesOf = (told: readonly Outcome[]): RowNote[] =>
-    told.map(({ key, tone, text }) => ({ key, tone, text, onDismiss: () => setOutcome(key, null) }));
+    told.map(({ archive, tone, text }) => ({
+      key: outcomeKey(archive),
+      tone,
+      text,
+      onDismiss: () => setOutcome(archive, null),
+    }));
   const entryRow = ({ key, icon, title, text, target, opens, downloads }: EntryRow): ListRow => {
     const name = target.at.path.at(-1)!;
     const thing = { key, lead: { icon }, title };
@@ -477,13 +506,14 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     return null;
   };
   /** Packs `entries` of the folder `at`; what the archive lacks stands under that folder's row. */
-  const pack = (at: At, entries: Marked[], as: string) =>
-    send({ does: "pack", ...entryAt(at), entries, as }, ({ notWhole }) => {
+  const pack = (at: At, entries: Marked[], as: string) => {
+    const before = renames.current.length;
+    return send({ does: "pack", ...entryAt(at), entries, as }, ({ notWhole }) => {
       const said = packText(as, notWhole);
-      setOutcome(`packed:${JSON.stringify(into(at, as))}`, said === null ? null : { folder: at, on: null, ...said });
+      const now = (was: At) => renames.current.slice(before).reduce((one, rename) => rename(one), was);
+      setOutcome(now(into(at, as)), said === null ? null : { folder: now(at), on: null, ...said });
     });
-  /** Whether the screen stands in what `target` names, so it has to follow it. */
-  const inside = (target: Target) => at !== null && at.path.length === target.at.path.length;
+  };
 
   return (
     <View style={{ marginBottom: SPACE.xl }}>
@@ -529,8 +559,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
           renames
           theme={theme}
           close={close}
-          send={(to) => send({ does: "rename", ...entryAt(dialog.target.at), to })}
-          then={(name) => (inside(dialog.target) ? goTo(into(above(dialog.target.at)!, name)) : undefined)}
+          send={(to) => send({ does: "rename", ...entryAt(dialog.target.at), to }, () => renamed(dialog.target.at, to))}
         />
       ) : null}
       {dialog?.kind === "remove" ? (

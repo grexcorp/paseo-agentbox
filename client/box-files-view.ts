@@ -369,6 +369,10 @@ export function packText(as: string, notWhole: readonly NotWhole[] = []): { tone
   return { tone: "warning", text: [FILES_TEXTS.packed(as), ...lacks].join(" ") };
 }
 
+/** What tells one outcome from another: one for each archive, and one (null) for all that run one at a time. */
+export const outcomeKey = (archive: At | null): string =>
+  archive === null ? "moved" : `packed:${JSON.stringify(archive)}`;
+
 const ARCHIVE = ".tar.gz";
 /** The name an archive of `entries` is offered: the one entry's, else the folder's. */
 export function archiveName(entries: readonly Marked[], at: At): string {
@@ -383,11 +387,21 @@ export const isWithin = (at: At | null, of: At): boolean =>
 export const isSame = (at: At | null, of: At | null): boolean =>
   of !== null && isWithin(at, of) && at!.path.length === of.path.length;
 
+/** Where `at` leads once the entry `of` is called `name`: elsewhere only when it is that entry or lies below it. */
+export const renamedIn = (at: At, of: At, name: string): At =>
+  isWithin(at, of) ? { ...at, path: at.path.map((part, i) => (i === of.path.length - 1 ? name : part)) } : at;
+
 /** Entries on their way to another folder of their place. */
 export interface Carried {
   from: At;
   entries: readonly Marked[];
 }
+
+/** What is carried once the entry `of` is called `name` (`renamedIn`). */
+export const carriedRenamed = ({ from, entries }: Carried, of: At, name: string): Carried => ({
+  from: renamedIn(from, of, name),
+  entries: entries.map((entry) => ({ ...entry, name: renamedIn(into(from, entry.name), of, name).path.at(-1)! })),
+});
 
 /** Whether what is carried can be put where the screen stands, and what to do or why not; null text: it can. */
 export function carriedTo({ from, entries }: Carried, at: At | null): string | null {
