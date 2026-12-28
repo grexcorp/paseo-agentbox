@@ -275,6 +275,21 @@ export function mountSources(stdout: string): Map<string, string> | null {
   return list === null ? null : sources;
 }
 
+/** Prints the working folder of the box's container, also a stopped one's, as JSON (`workdirOf`). Pure. */
+export function podmanWorkdirArgv(name: string): PodmanArgv {
+  return podman(["container", "inspect", "--format={{json .Config.WorkingDir}}", containerName(name)]);
+}
+
+/** The folder in the output of `podmanWorkdirArgv`: the box's project folder (`podmanRunArgv`); null when it is none. Pure. */
+export function workdirOf(stdout: string): string | null {
+  try {
+    const folder: unknown = JSON.parse(stdout);
+    return typeof folder === "string" && posix.isAbsolute(folder) ? folder : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Whether the output of `podmanMountsArgv` names the proxy's CA: a mount of the file the plugin fetched, or of a copy it
  * made (`CA_FILES`), wherever the box has it. Null when it is no such list. Pure.

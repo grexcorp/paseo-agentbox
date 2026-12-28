@@ -832,11 +832,9 @@ for (const boxMode of [false, true]) {
         await q.begin();
         await q.quiet();
         assert.deepEqual(whose(w).at(-1), another, `${what}, cut after ${cut.after}`);
-        // Deleting it stays possible.
-        if (fs.existsSync(join(w.state, "box.json"))) {
-          assert.equal((await q.act({ action: "rm", data: true })).state, "done", q.logs.join("\n"));
-          assert.deepEqual(whose(w), [another], `${what}, cut after ${cut.after}, then deleted`);
-        }
+        // Deleting it stays possible, also once its record is gone.
+        assert.equal((await q.act({ action: "rm", data: true })).state, "done", q.logs.join("\n"));
+        assert.deepEqual(whose(w), [another], `${what}, cut after ${cut.after}, then deleted`);
         q.end();
         await q.boxes.settled();
       }
@@ -875,6 +873,60 @@ for (const boxMode of [false, true]) {
         const p = w.start(boxMode);
         assert.equal((await p.act(request)).state, "done", `${what}\n${p.logs.join("\n")}`);
         assert.deepEqual(whose(w), request.action === "rm" ? [] : [[containerName(BOX), OWN]], what);
+        p.end();
+      }
+  });
+
+  test(`B29 B30 B33${mode}: without a readable record, Delete Box leaves a container put aside unless it is of the project of the box's own container`, async () => {
+    const record = (w: World) => join(w.state, "box.json");
+    const another = async (w: World) => (await besideAnother(w, boxMode)).end();
+    for (const [what, before, left, why] of [
+      [
+        "another project's, the record is gone",
+        async (w: World) => {
+          await another(w);
+          fs.rmSync(record(w));
+        },
+        [[asideName(BOX), OWN]],
+        /put aside .* stays, as it mounts another project folder or home/,
+      ],
+      [
+        "another project's, the record is broken",
+        async (w: World) => {
+          await another(w);
+          fs.writeFileSync(record(w), "{");
+        },
+        [[asideName(BOX), OWN]],
+        /put aside .* stays, as it mounts another project folder or home/,
+      ],
+      [
+        "another project's, the box is deleted already",
+        async (w: World) => {
+          await another(w);
+          const p = w.start(boxMode);
+          assert.equal((await p.act({ action: "rm", data: true })).state, "done", p.logs.join("\n"));
+          p.end();
+        },
+        [[asideName(BOX), OWN]],
+        /put aside .* stays, as neither a record nor a container of the box says which project it is of/,
+      ],
+      [
+        "nothing says whose it is",
+        async (w: World) => {
+          (await putAside(w, boxMode)).end();
+          fs.rmSync(record(w));
+        },
+        [[asideName(BOX), OWN]],
+        /put aside .* stays, as neither a record nor a container of the box says which project it is of/,
+      ],
+    ] as const)
+      for (const data of [false, true]) {
+        const w = world();
+        await before(w);
+        const p = w.start(boxMode);
+        assert.equal((await p.act({ action: "rm", data })).state, "done", `${what}\n${p.logs.join("\n")}`);
+        assert.deepEqual(whose(w), left, what);
+        assert.match(p.logs.join("\n"), why, what);
         p.end();
       }
   });

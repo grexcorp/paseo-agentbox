@@ -48,7 +48,7 @@
 // its container there too, running; `stop`, `start`, `pause` and `unpause` change its `state` (without one it runs) and `rename` its name
 // (125 when there is none of the old name, or one of the new). `ps` with a filter on one box's label lists that box's
 // containers, by their names (125 when `ps` is a line of podman-fail). `container inspect` with the format
-// `{{json .Mounts}}` prints the volumes its `run` named (125 for no such container). `top` lists a running container's processes: those
+// `{{json .Mounts}}` prints the volumes its `run` named, and with `{{json .Config.WorkingDir}}` its `--workdir=` (125 for no such container). `top` lists a running container's processes: those
 // a box runs by itself, then the text of $XDG_RUNTIME_DIR/podman-top, and that of podman-top-once at the first look only; 125 for one that does not run. A `stop` that ends 0 writes the
 // file $XDG_RUNTIME_DIR/podman-stop-writes names, as a box's last write, 200 ms after it began.
 // With $XDG_RUNTIME_DIR/podman-strict, a `start`, `stop`, `pause`, `unpause` or `exec` also ends as Podman ends it for a
@@ -207,6 +207,7 @@ const made = (state = "created") => {
       state,
       image,
       mounts: mounts(),
+      workdir: option("workdir"),
       ports: published(),
     },
   ]);
@@ -377,6 +378,10 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   const there = containers().find((c) => c.name === args.at(-1));
   if (failing("container") || there === undefined) process.exitCode = 125;
   else process.stdout.write(`${JSON.stringify(there.mounts ?? [])}\n`);
+} else if (args[0] === "container" && args[1] === "inspect" && option("format") === "{{json .Config.WorkingDir}}") {
+  const there = containers().find((c) => c.name === args.at(-1));
+  if (failing("container") || there === undefined) process.exitCode = 125;
+  else process.stdout.write(`${JSON.stringify(there.workdir ?? "/")}\n`);
 } else if (args[0] === "build") {
   process.stdout.write(`${read("podman-build-prints") ?? ""}${MARKER}`);
   process.stderr.write(`${MARKER}\n`);

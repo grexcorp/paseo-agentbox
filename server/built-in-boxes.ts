@@ -98,6 +98,8 @@ import {
   PROGRAMS_END_MS,
   podmanContainerExistsArgv,
   podmanMountsArgv,
+  podmanWorkdirArgv,
+  workdirOf,
   podmanGitIdentityArgv,
   podmanImageExistsArgv,
   podmanRemoveHomeArgv,
@@ -1022,18 +1024,40 @@ export class BuiltInBoxes {
   /**
    * Whether the container put aside under the name of the box `name` is that box's own: asked right before a job removes
    * that container or gives it the box's name back, as no list shows it and nobody chose it; but for a swap that just put
-   * it there. The note `swap` vouches for it (`vouches`), else `isOwn` says it by the box's record; without a readable one
-   * no project is known, so the home alone counts and a box without a record can still be deleted whole. Another
-   * project's stays where it is, with a log line. Else how the job ends, with that container as it is.
+   * it there. The note `swap` vouches for it (`vouches`), else `isOwn` says it by the box's record, or without a readable
+   * one by what the box's own container is of (`madeFor`). The home alone never says it: its path comes from the box's
+   * name, so another project's box of that name mounted the same. One that is not the box's, or that nothing tells of,
+   * stays where it is, with a log line. Else how the job ends, with that container as it is.
    */
   private async ownAside(name: string, swap: BoxSwap | null, left: Deadline): Promise<boolean | BoxOutcome> {
     if (vouches(swap)) return true;
-    const own = await this.isOwn("aside", (await this.record(name)) ?? { project: null }, name, left);
-    if (own === false)
+    const of = (await this.record(name)) ?? (await this.madeFor(name, left));
+    if (of !== null && "kind" in of) return of;
+    const own = of !== null && (await this.isOwn("aside", of, name, left));
+    if (own === false) {
+      const why =
+        of === null
+          ? logLine`neither a record nor a container of the box says which project it is of`
+          : logLine`it mounts another project folder or home`;
       this.options.log(
-        logLine`box ${outside(name)}: the container put aside under its name stays, as it mounts another project folder or home`,
+        logLine`box ${outside(name)}: the container put aside under its name stays, as ${why}: ${outside(asideName(name))}`,
       );
+    }
     return own;
+  }
+
+  /**
+   * The project folder of the box `name`'s own container, for a box without a readable record: its working folder, which
+   * every version set so. Null when there is no such container; else how a job ends that has to know.
+   */
+  private async madeFor(name: string, left: Deadline): Promise<Pick<BoxRecord, "project"> | BoxOutcome | null> {
+    const now = await this.containers(name, left);
+    if ("kind" in now) return now;
+    if (now.box === null) return null;
+    const printed = await this.inspected(podmanWorkdirArgv(name), left);
+    if (typeof printed !== "string") return printed;
+    const project = workdirOf(printed);
+    return project === null ? mountsNotRead : { project };
   }
 
   /**
@@ -1048,7 +1072,7 @@ export class BuiltInBoxes {
     name: string,
     left: Deadline,
   ): Promise<boolean | BoxOutcome> {
-    const printed = await this.mounts(which, name, left);
+    const printed = await this.inspected(podmanMountsArgv(name, which), left);
     if (typeof printed !== "string") return printed;
     const mounts = mountSources(printed);
     if (mounts === null) return mountsNotRead;
@@ -1058,11 +1082,11 @@ export class BuiltInBoxes {
     return project === null || sameFolder(mounts.get(project) ?? null, project);
   }
 
-  /** What Podman prints of the mounts of the box `name`'s container, or the one put aside; else how a job ends that has to know. */
-  private async mounts(which: "box" | "aside", name: string, left: Deadline): Promise<string | BoxOutcome> {
+  /** What Podman prints for `argv`, a look at one container; else how a job ends that has to know. */
+  private async inspected(argv: PodmanArgv, left: Deadline): Promise<string | BoxOutcome> {
     if (left.passed) return timedOut(left);
     const limits = { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) };
-    const printed = await this.options.command.podman(podmanMountsArgv(name, which), limits);
+    const printed = await this.options.command.podman(argv, limits);
     if (!printed.ok) return failedRun(printed);
     return printed.code === 0 ? printed.stdout : refused("look", printed);
   }
@@ -2733,7 +2757,7 @@ export class BuiltInBoxes {
 
   /** `noCa` when the box `name`'s container has the proxy's CA, null when it has none; else why that is not known. */
   private async keepsCa(name: string, left: Deadline): Promise<BoxOutcome | null> {
-    const printed = await this.mounts("box", name, left);
+    const printed = await this.inspected(podmanMountsArgv(name), left);
     if (typeof printed !== "string") return printed;
     const has = mountsCa(printed);
     if (has === null) return mountsNotRead;
