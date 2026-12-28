@@ -232,28 +232,35 @@ export function connectionsModel(inputs: Inputs): ConnectionsModel {
 
 /**
  * Every route of the messages document once, as the route module gives it (two rules for one route are one route,
- * which does not work), sorted by the titles of its projects, each also put in its projects' lists (`ProjectRoutes`, which `list`
- * starts empty), there sorted by the partner's title. A rule without a project at one end is no route. One pass over
- * the rules and the projects, and a sort.
+ * which does not work), sorted by the titles of its projects. A rule without a project at one end is no route. One pass
+ * over the rules and the projects, and a sort. What the page and a project's sheet both show routes by.
  */
-function routesOf(list: readonly ModelProject[], messages: MessagesSettings, inputs: Inputs): ModelRoute[] {
-  const byId = new Map(list.map((p) => [p.id, p]));
-  const end = (id: string): RouteEnd => {
-    const p = byId.get(id);
-    return { id, title: p?.title ?? id, listed: p !== undefined };
-  };
-  const { jobStatus, listener, notes, vault } = inputs;
-  const nameOf = (id: string) => end(id).title;
-  const routes: ModelRoute[] = routesWithStates({ messages, jobStatus, listener, notes, vault, nameOf }).map(
-    ({ key, rule, state }) => ({
+export function modelRoutes(
+  projects: readonly { id: string; title: string }[],
+  messages: MessagesSettings,
+  { jobStatus, listener, notes, vault }: Pick<Inputs, "jobStatus" | "listener" | "notes" | "vault">,
+): ModelRoute[] {
+  const titles = new Map(projects.map((p) => [p.id, p.title]));
+  const nameOf = (id: string) => titles.get(id) ?? id;
+  const end = (id: string): RouteEnd => ({ id, title: nameOf(id), listed: titles.has(id) });
+  return routesWithStates({ messages, jobStatus, listener, notes, vault, nameOf })
+    .map(({ key, rule, state }) => ({
       key,
       from: end(rule.fromProject),
       to: end(rule.toProject),
       within: rule.fromProject === rule.toProject,
       state,
-    }),
-  );
-  routes.sort((a, b) => byTitle(a.from, b.from) || byTitle(a.to, b.to));
+    }))
+    .sort((a, b) => byTitle(a.from, b.from) || byTitle(a.to, b.to));
+}
+
+/**
+ * The routes (`modelRoutes`), each also put in its projects' lists (`ProjectRoutes`, which `list` starts empty), there
+ * sorted by the partner's title.
+ */
+function routesOf(list: readonly ModelProject[], messages: MessagesSettings, inputs: Inputs): ModelRoute[] {
+  const byId = new Map(list.map((p) => [p.id, p]));
+  const routes = modelRoutes(list, messages, inputs);
   for (const route of routes) {
     const from = byId.get(route.from.id)?.routes;
     const to = byId.get(route.to.id)?.routes;

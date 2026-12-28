@@ -139,6 +139,14 @@ export const CONNECTION_TEXTS = {
     agentSchedulesOn: (cap: number, minutes: number, days: number) =>
       `At most ${cap} at a time, runs at least ${minutes} minutes apart, ending within ${days} days. Each new one sends you a push.`,
     agentSchedulesOff: "Off: agents here can't set up schedules.",
+    /** What the closed rows of the project's sheet say. */
+    noneSet: "No other project",
+    schedulesSay: {
+      off: "Off",
+      held: "Off while messages between projects are off",
+      on: (cap: number) => `On, at most ${cap} at a time`,
+      nothingApproved: "Nothing approved yet",
+    },
     details: DISCLOSURE_TEXTS.details,
     routeTo: (title: string) => `Route to ${title}`,
     agent: "Agent started there",

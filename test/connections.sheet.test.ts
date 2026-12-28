@@ -14,10 +14,12 @@ import {
   defaultAgent,
   leftOf,
   limitValue,
+  messagesSays,
   removedLines,
   removedProjects,
   withoutAddresses,
   removeWaits,
+  schedulesSays,
   sheetView,
   tickPress,
   type AgentSchedulesAnswer,
@@ -26,6 +28,7 @@ import {
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { dayClock } from "../client/clock";
 import { PHASE_TEXTS } from "../client/sb-phase";
+import { ROUTE_TEXTS } from "../client/sb-routes";
 import { loaded, type Known } from "../client/known";
 import { INSTRUCTIONS_NONE, type AgentScheduleRow, type Lists } from "../shared/switchboard/rpc";
 import {
@@ -33,6 +36,7 @@ import {
   agentScheduleRules,
   MAX_APPROVED,
   MAX_LIST,
+  pairRule,
   ROUTE_WRITE_TEXTS,
   removeRoute,
   setAgentScheduleRules,
@@ -75,6 +79,7 @@ import {
   type Drawn,
 } from "./source-code";
 import { instructionsAnswer } from "../server/switchboard/instructions";
+import { startRoot } from "../server/switchboard/targets";
 import type { PaseoProject } from "../server/switchboard/reads";
 
 /*
@@ -194,6 +199,91 @@ test("the projects a project may message: every other project with a root path, 
     sheet("p-billing").ticks.find((t) => t.id === "p-notes")!.hint,
     "This route has more than one rule, so none applies; remove one.",
   );
+});
+
+/** The projects a rule may name here: three Paseo lists and one it doesn't. */
+const RULE_ENDS = ["p-shop", "p-notes", "p-billing", "p-gone"] as const;
+
+test("N14: a route's switch is on exactly where the settings allow the route and an agent can be started there, as the daemon decides it; a route it always refuses has the reason and Remove instead", () => {
+  const anyRules = fc.array(
+    fc.record({
+      fromProject: fc.constantFrom(...RULE_ENDS),
+      toProject: fc.constantFrom(...RULE_ENDS),
+      provider: fc.constantFrom("claude", "claude", "claude", "", "a/b"),
+      model: fc.constantFrom("sonnet", "sonnet", "opus", ""),
+      mode: fc.constantFrom("plan", "plan", ""),
+      archiveWhenDone: fc.boolean(),
+    }),
+    { maxLength: 6 },
+  );
+  fc.assert(
+    fc.property(
+      anyRules,
+      fc.dictionary(fc.constantFrom(...RULE_ENDS), fc.boolean()),
+      fc.subarray([...RULE_ENDS]),
+      fc.boolean(),
+      (pairs, allowSameProject, rootless, messagesOn) => {
+        const messages = messagesSchema.parse({
+          ...messagesOf(given()),
+          stage2Enabled: messagesOn,
+          pairs,
+          allowSameProject,
+        });
+        const projects = given().projects.map((p) => (rootless.includes(p.id as never) ? { ...p, rootPath: "" } : p));
+        const view = sheet("p-shop", { messages: read(messages), projects });
+        const rows = [...view.ticks, view.own];
+        for (const to of RULE_ENDS) {
+          const target = projects.find((p) => p.id === to);
+          const allowed =
+            pairRule(messages, "p-shop", to) !== null && target !== undefined && startRoot(target.rootPath) !== null;
+          const row = rows.find((one) => one.id === to);
+          // No row: nothing is set, and nothing can be.
+          const shownOn = row !== undefined && row.on && !view.refused.has(to);
+          assert.equal(shownOn, allowed, `to ${to}`);
+          if (row?.on && !allowed) assert.ok((view.refused.get(to) ?? "") !== "", `the reason for ${to}`);
+          if (!row?.on) assert.ok(!view.refused.has(to));
+        }
+      },
+    ),
+    params,
+  );
+  // Each reason, in the words of its row.
+  const refusedFor = (pairs: object[], projects = given().projects) =>
+    sheet("p-shop", { messages: read(messagesSchema.parse({ ...messagesOf(given()), pairs })), projects }).refused;
+  assert.deepEqual([...refusedFor([pair("p-shop", "p-gone")])], [["p-gone", T.notListed]]);
+  assert.deepEqual([...refusedFor([pair("p-shop", "p-notes"), pair("p-shop", "p-notes")])], [["p-notes", T.twoRules]]);
+  assert.deepEqual([...refusedFor([pair("p-shop", "p-notes", { model: "" })])], [["p-notes", ROUTE_TEXTS.incomplete]]);
+});
+
+test("the closed rows of the project's sheet say whom its agents may message and what doesn't work, and what schedules they may set up: never that something is on while the daemon refuses it all", () => {
+  const says = (patch: object) => {
+    const view = sheet("p-shop", { messages: read(messagesSchema.parse({ ...messagesOf(given()), ...patch })) });
+    return [messagesSays(view), schedulesSays(view)];
+  };
+  const within = { allowSameProject: { "p-shop": true } };
+  const to = (...ids: string[]) => ({ pairs: ids.map((id) => pair("p-shop", id)), allowSameProject: {} });
+  assert.deepEqual(says(to())[0], { look: null, text: "No other project" });
+  assert.deepEqual(says(to("p-notes"))[0], { look: null, text: "research-notes" });
+  assert.deepEqual(says({ ...to("p-notes", "p-shop"), ...within })[0], {
+    look: null,
+    text: "research-notes, within this project",
+  });
+  assert.deepEqual(says({ ...to("p-shop"), ...within })[0], { look: null, text: "Within this project" });
+  assert.deepEqual(says(to("p-notes", "p-gone"))[0], { look: "1 doesn't work", text: "research-notes, p-gone" });
+  assert.deepEqual(says(to("p-gone", "p-billing", "p-billing"))[0]!.look, "2 don't work");
+  const rules = { ...AGENT_SCHEDULE_DEFAULTS, enabled: true };
+  const allowed = [{ provider: "claude/opus", mode: "plan" }];
+  const schedules = (own: object) => ({ agentSchedules: { "p-shop": own } });
+  assert.deepEqual(says({})[1], { look: null, text: "Off" });
+  assert.deepEqual(says(schedules({ ...rules, allowed }))[1], { look: null, text: "On, at most 3 at a time" });
+  // Without a complete approval no schedule can be set up.
+  for (const none of [[], [{ provider: "claude", mode: "plan" }]])
+    assert.deepEqual(says(schedules({ ...rules, allowed: none }))[1]!.look, "Nothing approved yet");
+  for (const off of [{ stage2Enabled: false }, { activeIn: "not-here" }]) {
+    const [messages, agents] = says({ ...to("p-notes"), ...schedules({ ...rules, allowed }), ...off });
+    assert.deepEqual(messages, { look: null, text: CONNECTION_TEXTS.messagesOff });
+    assert.deepEqual(agents, { look: null, text: "Off while messages between projects are off" });
+  }
 });
 
 test("N14: unticking a route asks first and names what goes with it when ticking it again would not bring it back: its own agent, archive when done, a second rule", () => {
