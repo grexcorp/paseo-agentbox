@@ -530,6 +530,50 @@ test("the app's git: an untrusted workspace, or a folder without one, gets no se
   });
 });
 
+test("the app's git: a workspace where something happens between two pages of Paseo's list is found all the same", async (t) => {
+  /** Between the first page and the second, something happens in the workspace `id`. */
+  const active = (m: Awaited<ReturnType<typeof boxMode>>, id: string) => {
+    let pages = 0;
+    m.h.paced.by = async ({ op }) => {
+      if (op === "workspaces.list" && ++pages === 2) m.h.workspaces.get(id)!.activeAt = 3;
+    };
+    return () => assert.ok(pages >= 2, "the list came in pages");
+  };
+  await t.test("an untrusted one: no session", async (t) => {
+    const m = await boxMode(t, { auto: { end: { code: 1, stderr: `${NO_ACCESS[0]}\n` } } });
+    m.h.workspaces.get("ws-a")!.activeAt = 2;
+    const metadata = { [UNTRUSTED_KEY]: true };
+    m.h.workspaces.set("ws-u", workspace("ws-u", "prj-a", "Alpha", { cwd: m.project, metadata, activeAt: 1 }));
+    const inPages = active(m, "ws-u");
+    assert.match((await m.click()).stderr, new RegExp(`^Agentbox: ${APP_GIT_REFUSED.untrusted}\n`));
+    assert.equal(mock.sessions.length, 0);
+    inPages();
+  });
+  await t.test("the project's own: a session", async (t) => {
+    const m = await boxMode(t);
+    m.h.workspaces.get("ws-a")!.activeAt = 1;
+    const cwd = m.at("projects", "b");
+    // Before the project's own in either order.
+    m.h.workspaces.set("ws-0", workspace("ws-0", "prj-0", "Other", { cwd, activeAt: 2 }));
+    const inPages = active(m, "ws-a");
+    assert.equal((await m.click()).code, 0);
+    assert.equal(mock.sessions.length, 1);
+    inPages();
+  });
+});
+
+test("the app's git: a list of workspaces that says there is more without saying where gives no session", async (t) => {
+  const m = await boxMode(t, { auto: { end: { code: 1, stderr: `${NO_ACCESS[0]}\n` } } });
+  const { workspaces } = m.h.paseo;
+  const list = workspaces.list.bind(workspaces);
+  workspaces.list = async (options) => {
+    const answer = await list(options);
+    return { ...answer, pageInfo: { ...answer.pageInfo, hasMore: true, nextCursor: null } };
+  };
+  assert.match((await m.click()).stderr, new RegExp(`^Agentbox: ${APP_GIT_REFUSED.noWorkspace}\n`));
+  assert.equal(mock.sessions.length, 0, "an untrusted workspace may be on the rest");
+});
+
 test("the app's git: a folder outside, a link out and a gitdir: into another project never reach that project's box", async (t) => {
   const m = await boxMode(t);
   // Of project b, without a box, and of no project: each names project a, by its .git, or is a link out of a.

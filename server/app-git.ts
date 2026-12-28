@@ -9,6 +9,7 @@ import type { AppGitReady, Launches, LaunchWorkspace } from "./launches";
 import { anySignal, type Registrar, type Registration } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { OWN_STARTER_SENTENCES } from "./own-starter";
+import { pagedList } from "./paged-list";
 import { SharedRead } from "./shared-read";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
 import { serveAt } from "./unix-socket";
@@ -39,7 +40,6 @@ const LINE_MAX = 64 * 1024;
 const OUTPUT_MAX = 1024 * 1024;
 /** How long a box action waits for the end of a background fetch, which takes a moment. */
 const END_MS = 5_000;
-const PAGE = 200;
 /** Each sentence the own starter ends with instead of starting git. */
 const STARTER_REFUSALS: ReadonlySet<string> = new Set(
   Object.values(OWN_STARTER_SENTENCES).map((sentence) => `Agentbox: ${sentence}`),
@@ -401,26 +401,29 @@ export class AppGit {
 
   /**
    * The workspace of `projectId` whose folder is `real` or the nearest one around it; an untrusted one when any
-   * workspace, of whatever project, has such a folder: what lies there may be a stranger's. Null when Paseo lists none or does
-   * not answer: the call then gets no session.
+   * workspace, of whatever project, has such a folder: what lies there may be a stranger's. Null when Paseo lists none,
+   * does not answer or its list has no end: the call then gets no session.
    */
   private async workspaceAt(paseo: PaseoCalls, real: string, projectId: string): Promise<LaunchWorkspace | null> {
     try {
-      const around: { id: string; own: boolean; depth: number }[] = [];
-      let cursor: string | undefined;
-      do {
-        const { entries, pageInfo } = await paseo.workspaces.list({
-          page: { limit: PAGE, ...(cursor === undefined ? {} : { cursor }) },
+      const listed = await pagedList((page) =>
+        paseo.workspaces.list({
+          page,
           filter: { includeBackground: true },
-        });
-        for (const entry of entries) {
-          if (!entry.workspaceDirectory) continue;
-          const folder = await realpath(entry.workspaceDirectory).catch(() => null);
-          if (folder === null || (real !== folder && !real.startsWith(`${folder}/`))) continue;
-          around.push({ id: entry.id, own: entry.projectId === projectId, depth: folder.length });
-        }
-        cursor = pageInfo.nextCursor ?? undefined;
-      } while (cursor !== undefined);
+          sort: [{ key: "project_id", direction: "asc" }],
+        }),
+      );
+      if (listed === null) {
+        this.options.log(logLine`the workspace of a git command of the app is not known: Paseo's list has no end`);
+        return null;
+      }
+      const around: { id: string; own: boolean; depth: number }[] = [];
+      for (const entry of listed) {
+        if (!entry.workspaceDirectory) continue;
+        const folder = await realpath(entry.workspaceDirectory).catch(() => null);
+        if (folder === null || (real !== folder && !real.startsWith(`${folder}/`))) continue;
+        around.push({ id: entry.id, own: entry.projectId === projectId, depth: folder.length });
+      }
       around.sort((a, b) => b.depth - a.depth);
       const found = await Promise.all(
         around.map(async ({ id, own }) => ({ own, workspace: await this.options.workspace(paseo, id) })),
