@@ -1175,7 +1175,8 @@ function folderWrites(folder: DataFolder, path: string): Record<string, () => Pr
     newFolder: () => folder.newFolder(join(dirname(path), "made")),
     removeFolder: () => folder.removeFolder(join(dirname(path), "made")),
     link: () => folder.link(path, join(dirname(path), "linked")),
-    unlink: () => folder.unlink(path, join(dirname(path), "linked")),
+    relink: () => folder.relink(path, `${path}.moved`, join(dirname(path), "linked")),
+    unlink: () => folder.unlink(`${path}.moved`, join(dirname(path), "linked")),
     newFolderOutside: () => folder.newFolderOutside(join(dirname(path), "outside")),
     copyTree: () =>
       folder.copyTree(
