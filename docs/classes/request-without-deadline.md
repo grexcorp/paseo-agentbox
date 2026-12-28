@@ -75,7 +75,7 @@ ends holds up every later one, and with them the starts.
 The look whether the files the settings name lead to the stored pair once had no deadline in the first turn after a daemon
 start, so own files on a mount that never answered kept all settings from being applied.
 Each such look now goes through `Lifetime.within` with `CREDENTIALS_LOOK_MS`, and one that runs out counts as not known; the
-first turn looks only for a pair of an earlier version.
+first turn looks only for a pair of an earlier version, or while the plugin can't read whether the stored pair is one.
 Each is bounded where it is called: a new look at a path from the settings in a turn needs its own.
 
 **Covered by:**

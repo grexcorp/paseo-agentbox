@@ -341,7 +341,8 @@ so a *Store* beside it revokes nothing. Paths that can't be followed for another
 not within `CREDENTIALS_LOOK_MS`, may lead to the stored files, so they count as ones that do: files on a mount that
 stopped answering never hold up the change, nor the starts that wait for it.
 Nor do they hold up the settings after a daemon start: its first read follows the paths in the settings only for a pair of
-an earlier version (S9), and then not past `CREDENTIALS_LOOK_MS`.
+an earlier version (S9), or while the plugin can't read whether the stored pair is one, and then not past
+`CREDENTIALS_LOOK_MS`.
 A retry never undoes a saved change: a read of it that a change came after counts as one that failed, whichever of its
 reads it is, and applies nothing. The stop ends the retries.
 *Rest window:* a read that never answers is not ended by a time limit, so nothing is read again after it.
