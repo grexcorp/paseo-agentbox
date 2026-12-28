@@ -293,8 +293,8 @@ export type AddHook = <Name extends keyof PluginHooks>(
 export interface PluginHost {
   handle: RpcHandle;
   /**
-   * Serves `contract`, which every connected app holds open: it keeps Paseo's calls as the app brings them
-   * (`PluginStop.lastPaseo`), does nothing else and sends no event.
+   * Serves `contract`, which every connected app holds open: it keeps Paseo's calls as the app brings them, or, where
+   * the plugin has its own client, lets that one count (`PluginStop.lastPaseo`). It sends no event.
    */
   seeApps(contract: PluginSubscriptionContract): void;
   /**
