@@ -169,7 +169,7 @@ test("paseo cli: with PASEO_HOST set it refuses, as the CLI refuses PASEO_HOST n
   assert.equal(r.status, REFUSED);
   assert.match(
     r.stderr,
-    /^paseo \(box mode\): PASEO_HOST is set, and the wrapper is only for the local daemon: run NODE_DISABLE_COMPILE_CACHE=1 paseo itself; nothing was run\.$/m,
+    /^paseo \(box mode\): PASEO_HOST is set, and the wrapper is only for the local daemon: run paseo by its own path, with NODE_DISABLE_COMPILE_CACHE=1; nothing was run\.$/m,
   );
   assert.equal(r.saw, undefined);
 });

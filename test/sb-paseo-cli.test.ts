@@ -301,6 +301,7 @@ test("PC2: the CLI's environment holds only the allowed variables, and only thos
         SWITCHBOARD_BADGE: "b",
         LANG: "C.UTF-8",
         NODE_OPTIONS: "--require /tmp/x.js",
+        NODE_DISABLE_COMPILE_CACHE: "1",
       },
       hostProfile({}),
     ),
