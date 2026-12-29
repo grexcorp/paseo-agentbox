@@ -823,7 +823,8 @@ fixed `HOME` that does not exist, so its search holds nothing of `PASEO_HOME` (i
 0.23.1-nightly.20261228.2 on, Paseo keeps its compiled code in `PASEO_HOME/cache/compile` and runs it from there at the
 next start, where the boxes' user could put other code. The starter, the host user's `paseo` and the plugin's runs of
 the CLI set `NODE_DISABLE_COMPILE_CACHE=1`, so Node neither reads nor writes any (invariant BM37); a start takes a
-little longer for it. Paseo copies its terminal worker with
+little longer for it. A `paseo` you start past the wrapper (by its own path, from a cron job, for another daemon) is not
+covered: give it the variable yourself, or it runs that code as you, outside your namespace. Paseo copies its terminal worker with
 node-pty into `PASEO_HOME/terminal-worker/` and runs it from there, so that a worker outlives an update of the install;
 there the boxes' user could change the worker's files and the `node_modules` folders above them. In box mode the
 starter makes that copy as you, with Paseo's own copy function (`box-mode/worker-copy.mjs`), in

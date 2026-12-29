@@ -39,7 +39,7 @@ done
 
 # Next to PASEO_HOME, Paseo's CLI refuses PASEO_HOST; the wrapper always sets PASEO_HOME.
 [ -z "${PASEO_HOST:-}" ] ||
-  refuse "paseo (box mode): PASEO_HOST is set, and the wrapper is only for the local daemon: run paseo itself; nothing was run."
+  refuse "paseo (box mode): PASEO_HOST is set, and the wrapper is only for the local daemon: run NODE_DISABLE_COMPILE_CACHE=1 paseo itself; nothing was run."
 
 # PASEO_HOME as Paseo's CLI reads it: unset or empty means ~/.paseo, a leading ~/ is the home folder; then without
 # `.`, `..`, doubled or trailing slashes, as Paseo's path.resolve gives it (links are not resolved here).

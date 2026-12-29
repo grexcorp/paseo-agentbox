@@ -403,7 +403,7 @@ test("PC2: a process runner put in its place gets the program paseo, the argv, t
     assert.deepEqual(rest, {
       program: "paseo",
       argv: scheduleListArgv(),
-      allowedEnv: ["PATH", "HOME", "PASEO_HOME"],
+      allowedEnv: ["PATH", "HOME", "PASEO_HOME", "NODE_DISABLE_COMPILE_CACHE"],
       stderr: true,
       maxBytes: CLI_LIMITS.cliMaxBufferBytes,
       whenOver: "fail",

@@ -1142,7 +1142,8 @@ gets no `NODE_OPTIONS` and in box mode `HOME=/nonexistent` (PC2), so its search 
 Nor does any of them run compiled code from `PASEO_HOME/cache/compile`, where Paseo keeps it as of
 0.23.1-nightly.20261228.2 (premise `compile-cache`: `packages/server/src/server/compile-cache.ts`): the starter gives
 the daemon `NODE_DISABLE_COMPILE_CACHE=1`, which its processes inherit, and so do the host user's `paseo` (BM5) and the
-plugin's runs of the CLI in box mode (PC2). The
+plugin's runs of the CLI in box mode (PC2). A `paseo` the host user starts past the wrapper is not covered; the
+wrapper's refusal of `PASEO_HOST` names the variable. The
 terminal worker, which Paseo copies with node-pty into `PASEO_HOME/terminal-worker/` and runs from there, runs from no
 folder the boxes' user can change: the starter makes the copy as the host user with Paseo's own copy function
 (`box-mode/worker-copy.mjs`) in the folder `--worker-copies` names, which it refuses unless it is the host user's and

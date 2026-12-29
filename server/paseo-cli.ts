@@ -39,6 +39,9 @@ const ALLOWED_ENV = ["PATH", "HOME", "PASEO_HOME"] as const;
  */
 const BOX_MODE_ENV = { HOME: "/nonexistent", NODE_DISABLE_COMPILE_CACHE: "1" } as const;
 
+/** Every variable a run lets through of what `paseoCliEnv` makes. */
+const RUN_ENV = [...ALLOWED_ENV, "NODE_DISABLE_COMPILE_CACHE"] as const;
+
 /**
  * The CLI's environment: of the daemon's variables only `ALLOWED_ENV`, those that are set, nothing else; on every
  * profile but the host's, with `BOX_MODE_ENV`.
@@ -218,14 +221,13 @@ export class PaseoCli {
       const over = new Promise<void>((settle) => (ended = settle));
       const deadline = this.lifetime.deadline(limits.cliMs);
       // A run of server/child-run.ts (in `/`), whose group is killed however it ends (PC3), with only the
-      // environment `paseoCliEnv` makes (the run takes it again, by the same names). Its deadline is the
+      // environment `paseoCliEnv` makes (the run filters it again, by `RUN_ENV`). Its deadline is the
       // run's one limit: the runner waits on it below too.
-      const env = paseoCliEnv(this.options.env, this.options.profile);
       const spec: GroupRunSpec = {
         program: PASEO_PROGRAM,
         argv,
-        daemonEnv: env,
-        allowedEnv: [...new Set([...ALLOWED_ENV, ...Object.keys(env)])],
+        daemonEnv: paseoCliEnv(this.options.env, this.options.profile),
+        allowedEnv: RUN_ENV,
         stderr: true,
         deadline,
         maxBytes: limits.cliMaxBufferBytes,

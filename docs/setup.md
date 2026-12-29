@@ -759,7 +759,9 @@ It prints one sentence, exits 78 and runs nothing when:
 
 - its folder, `paseo-cli-ns.sh` or `checks.sh` (the checks it shares with box mode's starter) is not yours, or group or
   others may write it;
-- `PASEO_HOST` is set (Paseo's CLI refuses it next to `PASEO_HOME`; for another daemon run `paseo` itself);
+- `PASEO_HOST` is set (Paseo's CLI refuses it next to `PASEO_HOME`; for another daemon run
+  `NODE_DISABLE_COMPILE_CACHE=1 paseo` itself: without the variable a newer Paseo runs compiled code from `PASEO_HOME` as
+  you, [Security](security.md#box-mode-the-daemons-module-search));
 - the command starts the daemon (`start`, `onboard`, `daemon start`, `daemon run`, and `paseo` alone or with a first
   `--relay` or `--no-relay`, which Paseo runs as `onboard`): in box mode the daemon starts
   only through box mode's own service, with its mounts;
