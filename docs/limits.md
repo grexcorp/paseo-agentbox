@@ -308,8 +308,13 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
 What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
 
 - **Files over 100 MB** go neither up nor down. A file goes in parts of 1 MB, each its own call, so a large one takes a while.
-- **Whole folders** can't be downloaded or uploaded as they are. For a download select the folder and press *Compress…*, then download
-  the archive.
+- **Whole folders** can't be downloaded as they are: select the folder and press *Compress…*, then download the archive.
+- **What a browser leaves out of an uploaded folder:** links always, and with *Upload Folder…* folders with nothing in them; it tells
+  the page nothing of either. A dropped folder brings its empty folders along. No browser tells which files are programs, so a new
+  file isn't executable (`chmod +x` in a terminal of the box); one that replaces another keeps that one's rights. Its date is that of the upload.
+- **One folder per dialog:** a browser's folder dialog takes one. Drag several onto the screen instead.
+- **Many files:** up to 500 small files, together 1 MB, go in one call. Thousands still take a while; for a whole
+  repository `git clone` in a terminal of the box is faster.
 - **More than 50 files** can't be downloaded at once: while Chromium asks whether Paseo's page may download several, it keeps
   only 50 waiting and drops the rest, also after *Allow*. Press *Compress…*, then download the archive.
 - **Several downloads:** a browser may ask before it takes the second file from Paseo's page. Until you allow it, while it

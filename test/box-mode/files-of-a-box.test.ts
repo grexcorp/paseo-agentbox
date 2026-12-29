@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BoxFiles } from "../../server/box-files";
 import { ownImageName } from "../../server/box-image";
@@ -86,6 +86,23 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
   for (const link of ["host", "own"])
     assert.deepEqual(await files.read({ ...at, path: [link], offset: 0, stamp: null }), no("otherKind"));
   assert.equal((await files.read({ ...at, path: ["way", "secret"], offset: 0, stamp: null })).ok, false);
+  // Folders with what is in them, in one call; what would go through a link stays out, and the host's file as it was.
+  const small = { kind: "file" as const, size: 3, replace: true };
+  const things = [
+    { kind: "folder" as const, path: ["tree"] },
+    ...[["tree", "a b"], ["way", "secret"], ["host"]].map((path) => ({ ...small, path })),
+  ];
+  const put = await files.put({ ...at, path: [], things, data: Buffer.from("oneTWOsix").toString("base64") });
+  assert.ok(put.ok, said());
+  assert.deepEqual([put.did, put.stayed.map(({ nth }) => nth)], [4, [2, 3]]);
+  assert.equal(
+    inBox(`cd '${project}/tree' && stat -c '%u %a' 'a b' && cat 'a b' && cd .. && rm -r tree`),
+    "1000 644\none",
+  );
+  assert.equal(readFileSync(secret, "utf8"), "the host's");
+  assert.deepEqual(await files.there({ ...at, path: [], paths: [["host"], ["tree"]] }), {
+    ...{ ok: true, did: 2, stayed: [{ nth: 1, why: "gone" }], found: [{ nth: 0, kind: "link" }] },
+  });
   const all = (did: number) => ({ ok: true, did, stayed: [] });
   // Packed by the image's own tar, a link as a link: the host's file is not in it.
   const both = [

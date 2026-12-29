@@ -543,7 +543,7 @@ What each action runs in Podman is in [Setup](setup.md#built-in-boxes).
 without a record have only the home. A press on a folder opens it, *Up to …* leads back. Folders stand first, then by name, each file with
 its size and date.
 
-- **Above the list:** *Upload…* (one file or several), and in the opened row *New Folder…*, *Select*, and *Rename…* and
+- **Above the list:** *Upload…* (one file or several), and in the opened row *Upload Folder…*, *New Folder…*, *Select*, and *Rename…* and
   *Delete…* for the folder you are in. A press on a file opens its row with *Download*, *Rename…* and *Delete…*. *Delete…*
   asks first, a folder goes with everything in it, and nothing brings it back.
 - **Several at once.** After *Select* a press on a row marks it, *Select All* marks all that are listed. *Move* takes the marked
@@ -558,6 +558,11 @@ its size and date.
   move or deletion runs at a time. A row says how far it is, with *Cancel*: that of the file or folder it was started from, or one
   of its own above the list. What became of it stands there too, until you dismiss it, leave that
   folder or start the next one. Leaving the screen ends it as well.
+- **Folders.** *Upload Folder…* takes one folder with all in it. For several, or folders and files together, drag them onto the
+  screen: they go into the folder that is open. A folder that is there already is filled, and what else is in it stays; files with the names of files
+  already there are replaced only after the dialog that names them. Where a `node_modules` or `.git` is in what you upload, a dialog
+  names it first: *Leave Out* or *Upload All*. Afterwards the screen says how many files were uploaded, which weren't and why. What was uploaded
+  before *Cancel* stays. What a browser leaves out: [Limits](limits.md#files-of-a-box).
 - **Rights.** Everything happens as the box's user: what that user can't read or change, the screen can't either. A new
   file belongs to the box's user, and a replaced one keeps its rights.
 - **Links** are listed, and can be renamed, moved, packed and deleted themselves. They are never followed.
@@ -570,7 +575,8 @@ way: [Security](security.md#box-files).
 
 The calls behind it take the box's name, `place` (`project`, `worktrees` or `home`) and `path`, the list of names below it, and
 answer `{ ok: true, … }` or `{ ok: false, why }` with one of `FILE_REFUSALS`: `agentbox.files.places` (only the box),
-`agentbox.files.list`, `agentbox.files.read` and `agentbox.files.write` (one part of a file each), `agentbox.files.entries`
+`agentbox.files.list`, `agentbox.files.read` and `agentbox.files.write` (one part of a file each), `agentbox.files.there` (which of many paths are there) and
+`agentbox.files.put` (puts folders and whole small files there; both answer how many they came to in their time, each by its place in the request), `agentbox.files.entries`
 (deletes or moves entries of one folder; answers how many it came to in its time and which stayed) and `agentbox.files.change`
 (a new folder, a rename, an archive, or the end of an upload given up; for an archive that lacks something also `notWhole`). Every field: `shared/box-files.ts`.
 

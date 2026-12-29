@@ -375,7 +375,7 @@ deletes files of a running box (invariant B43). What keeps to the separation the
   trustworthy as the box it comes from.
 - **Nothing gets lost by a slip.** *Delete* always asks and says what goes, for several entries with their names. A new name, a
   move and an archive never replace anything that was there when they began ([one short moment](limits.md#files-of-a-box) is left
-  for some files). An upload replaces a file only after a dialog that names it, and shows under its name only once all of it is
+  for some files). An upload replaces a file only after a dialog that names it, also in an uploaded folder, and shows under its name only once all of it is
   there; until then only the box's user can read what is to replace a file.
 - **The log** says that files were uploaded, renamed, moved, compressed or deleted, how many, and in which box and place, also
   when the box refused it, and why. It never holds a name or a content.
