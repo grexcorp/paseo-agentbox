@@ -168,6 +168,17 @@ const SCENES: Scene[] = [
     writes: 2,
   },
   {
+    name: "Try Again with new IDs after a no for good from Paseo",
+    before: async (on) => {
+      on.host.creating.before = () => Promise.reject(new Error("not now"));
+      assert.equal(outcomeOf(await start(on)), "spent");
+      on.host.creating.before = () => Promise.resolve();
+    },
+    event: tryAgain,
+    calls: ["refresh", "history", "create", "refresh", "history", "send"],
+    writes: 3,
+  },
+  {
     name: "the look after the process ended in its create",
     before: async (on) => {
       on.fates.push("cutAfter");

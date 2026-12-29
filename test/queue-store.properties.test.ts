@@ -271,7 +271,7 @@ test("Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: at
       let store = on.open();
       /** The queue in the file after the last event. */
       let known: Queue = EMPTY;
-      /** The chats handed out for a first start, and for each entry how many it had, less those no chat could come of. */
+      /** The chats handed out so far, and for each entry the one handed out of the IDs it has now, if they were. */
       const first = new Set<string>();
       const live = new Map<number, string>();
 
@@ -362,7 +362,8 @@ test("Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: at
             assert.equal(more, step.do === "again");
             const before = live.get(entry.number);
             const spent = stuck?.state === "notStarted" && stuck.outcome === "spent";
-            if (more && !spent) assert.equal(agentId, before ?? agentId, "the same chat once more");
+            if (more && !spent) assert.equal(agentId, stuck?.start.agentId, "the chat the file holds once more");
+            if (more && !spent && before !== undefined) assert.equal(agentId, before, "the same chat once more");
             else {
               assert.ok(!first.has(agentId), "a reservation is handed out once");
               assert.ok(before === undefined || (more && spent), "an entry has one chat");
@@ -386,6 +387,9 @@ test("Q1 to Q7 over random presses, starts, failed writes, cuts and restarts: at
             if (i === 1) explained(from, to, step);
             else if (JSON.stringify(to) !== JSON.stringify(seen)) explained(seen, to, other!.step);
           }
+          // New IDs that a cut or a failed write left in the file, handed to nobody: the entry's chat is none of before.
+          const left = now.entries.find((e) => e.number === step.number);
+          if (left && "start" in left && left.start.agentId !== live.get(left.number)) live.delete(left.number);
           known = now;
         }
         const held = await store.read();
