@@ -617,6 +617,28 @@ test("B43: a request for many entries begins with none of them once its time is 
   assert.deepEqual(readdirSync(root), ["c", "d"]);
 });
 
+test("B43: a request for many entries that has only a little time left begins with none it may not end", async () => {
+  const root = tempDir("av-files-");
+  const names = Array.from({ length: 20 }, (_, i) => `f${10 + i}`);
+  const things = names.map((name) => ({ kind: "file", path: [name], size: 1, replace: false }));
+  // Podman was long to start the program: 3 s are left, and each look at the clock is 0.4 s after the last one.
+  let clock = 0;
+  const line = await new Promise<string>((end) =>
+    filesInBox({
+      limitMs: 15_000,
+      input: [framed({ root, home: false, does: "put", path: [], things, until: 3_400 }, Buffer.alloc(20))],
+      end,
+      after: () => undefined,
+      now: () => (clock += 400),
+      start: () => assert.fail("nothing is started"),
+      umask: 0o022,
+    }),
+  );
+  const { did } = JSON.parse(line) as { did: number };
+  assert.ok(did >= 1 && clock <= 2_800, `${did} done, ended at ${clock} ms`);
+  assert.deepEqual(readdirSync(root), names.slice(0, did));
+});
+
 test("B43: marked entries go into one archive, links as links, which shows only once it is whole and never over what is there", async () => {
   const root = tempDir("av-files-");
   const outer = tempDir("av-files-outer-");
@@ -1118,7 +1140,7 @@ test("B43: a request that is not one of the form runs nothing, whether Paseo che
 test("B43: a large file goes both ways in full parts; one over the limit the boxes' settings set goes neither way, and one under way goes on by the limit it began with", async () => {
   const project = tempDir("av-files-");
   let limit: FileLimitMb | null = null;
-  const { files } = boxHere(recordOf(project), "running", async () => limit);
+  const { files, logs } = boxHere(recordOf(project), "running", async () => limit);
   const at = { box: "web-shop", place: "project" as const };
   const whole = Buffer.alloc(2 * FILE_PART_BYTES + 5, "0123456789");
   for (let offset = 0; offset < whole.length; offset += FILE_PART_BYTES) {
@@ -1155,6 +1177,7 @@ test("B43: a large file goes both ways in full parts; one over the limit the box
       ["tooBig", "tooBig"],
     ],
   );
+  assert.equal(logs.at(-1), "box files: web-shop: uploaded a file in the project folder: refused (tooBig)");
   limit = 1024;
   assert.deepEqual(
     [await goes(chosen), await goes(chosen + 1)],

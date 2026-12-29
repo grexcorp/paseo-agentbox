@@ -1787,7 +1787,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   that were begun still happen when the program ends. Each call is a run of its own, so a
   long transfer holds the box for no more than one part at a time (B32).
 - **Many entries go in calls of a set time.** A call deletes or moves entries of one folder in turn (`agentbox.files.entries`),
-  begins with none after `SPELL_MS`, and says how many it came to and which of them stayed and why; the app asks again for
+  begins with none after `SPELL_MS`, or a third of the time it has left if that is less, and says how many it came to and which of them stayed and why; the app asks again for
   the rest, and *Cancel* ends between two calls. A call whose time (`PROGRAM_MS`) ends at one entry answers with those before it
   (`late` only at the first). A folder that can't go whole is `partly`, as some of it may be gone; one that may not leave its own folder stays with all
   in it (`denied`). Uploads go one after the
@@ -1799,7 +1799,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   place on, so no link on the way is followed. A folder that is there is as good as made; each file goes the way of an upload, over
   a plain file only with its own `replace`. What is refused is told by its place in the request and holds up nothing else; what lies in a
   folder that was refused has that folder's reason. What `replace` is set for was looked up before (`agentbox.files.there`)
-  and named in the dialog; a file that came to be there since stays (`exists`). A `node_modules` or `.git` (`LARGE_FOLDERS`) below a picked or
+  and named in the dialog; a file that came to be there since stays (`exists`), and so does the first of two that go up under one name.
+  What is picked while another action runs goes up after it; nothing goes up once the screen is left. A `node_modules` or `.git` (`LARGE_FOLDERS`) below a picked or
   dropped folder goes only after a dialog that names it.
 - **An archive says what it lacks.** `tar` ends well (exit 0 or 1) also without a socket, without what went below a marked folder before it came to it, and
   with a file or folder that changed while it was read. The answer names each (`notWhole`: `socket`, `gone`, `changed`), at most
@@ -1831,7 +1832,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
 - **The answer is the box's word:** at most 4 MiB, read by a strict schema (`fileAnswer`), else the call fails and nothing of
   it is kept. Names show on one line (`shown`), and a download is saved as `application/octet-stream` under a name of
   `downloadName`; no client file but `client/box-files-transfer.ts` reaches for the page to pick or save one, or to take one that is
-  dropped. Files dragged over the screen where they can't go do nothing, so the browser doesn't open them in Paseo's place.
+  dropped. While the screen is open, files dragged where nothing takes them, also over a dialog, do nothing, so the browser doesn't open them.
 - **The log** has one line for each finished or refused change (what, box, place, and why it was refused) and one when Podman failed,
   never a name of a file.
 
@@ -1859,6 +1860,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: a request that reaches the box when its time is over does nothing, and one that is late has only what is left"
   - "B43: a request for many entries that takes too long at one of them says how far it came, so the next begins with that one"
   - "B43: a request for many entries begins with none of them once its time is over, and says how far it came"
+  - "B43: a request for many entries that has only a little time left begins with none it may not end"
   - "B43: marked entries go into one archive, links as links, which shows only once it is whole and never over what is there"
   - "B43: a socket, which tar leaves out, is named as not in the archive, by its path and only so many, the rest counted; a pipe is in it"
   - "B43: what goes or changes while tar packs it is named as not in the archive or perhaps not whole in it"
@@ -1908,6 +1910,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: each upload has a number of its own, in the form the box takes"
   - "B43: folders go up with all in them, many small files in one call, a large one part by part, each unchanged"
   - "B43: of folders that go up, what is refused holds up nothing else, and a refused folder gives its reason to all in it"
+  - "B43: of two files that go up under one name the second is told as there already, never put over the first"
+  - "B43: what is picked while something else runs goes up once that ended, and nothing goes up once the screen is left"
   - "B43: Cancel and a lost answer end an upload of folders, and what was put there before stays and is counted"
   - "B43: before folders go up, only files that would take another's place are named, and nothing in a new folder is asked for"
   - "B43: what is dropped is read folder by folder, several at once; node_modules and .git below one wait for an answer"

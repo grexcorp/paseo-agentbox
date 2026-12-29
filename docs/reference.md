@@ -563,8 +563,9 @@ its size and date.
   folder or start the next one. Leaving the screen ends it as well.
 - **Folders.** *Upload Folder…* takes one folder with all in it. For several, or folders and files together, drag them onto the
   screen: they go into the folder that is open. A folder that is there already is filled, and what else is in it stays; files with the names of files
-  already there are replaced only after the dialog that names them. Where a `node_modules` or `.git` is in what you upload, a dialog
-  names it first: *Leave Out* or *Upload All*. Afterwards the screen says how many files were uploaded, which weren't and why. What was uploaded
+  already there are replaced only after the dialog that names them. Where a `node_modules` or `.git` lies in a folder you upload, a dialog
+  names it first: *Leave Out* or *Upload All*. One you chose itself goes along unasked. Of two files with the same name and place, as
+  a list of search results can hold them, only the first is uploaded, and the screen says so. Afterwards the screen says how many files were uploaded, which weren't and why. What was uploaded
   before *Cancel* stays. What a browser leaves out: [Limits](limits.md#files-of-a-box).
 - **Rights.** Everything happens as the box's user: what that user can't read or change, the screen can't either. A new
   file belongs to the box's user, and a replaced one keeps its rights.
@@ -573,7 +574,7 @@ its size and date.
   logins and chats are among them; a line says so where there are some. Entries whose name is no readable text are only
   counted.
 
-What the screen can't do (large files, whole folders, Paseo's phone app): [Limits](limits.md#files-of-a-box). Why it is built this
+What the screen can't do (very large files, downloading whole folders, Paseo's phone app): [Limits](limits.md#files-of-a-box). Why it is built this
 way: [Security](security.md#box-files).
 
 The calls behind it take the box's name, `place` (`project`, `worktrees` or `home`) and `path`, the list of names below it, and

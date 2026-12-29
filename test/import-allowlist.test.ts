@@ -944,6 +944,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "downloadEach",
       "dropZone",
       "joined",
+      "keyOf",
       "leavesOf",
       "pickFiles",
       "pickFolder",

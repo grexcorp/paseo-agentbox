@@ -10,7 +10,8 @@ import { SNAPSHOT_LIMITS_GB } from "./box-snapshots";
  * What the owner chooses for the built-in boxes: a settings document of its own, which the Boxes tab writes and the
  * daemon reads each time it makes a box's container (*Create Box*, *Set Up Again*, a missing box's next start),
  * before each weekly update and each snapshot, and at each look at the running boxes' memory (`server/box-memory.ts`) or
- * at the boxes nothing runs in (`server/box-idle.ts`), and where a large file is uploaded or downloaded. Paseo's daemon checks it with this schema, whatever an app sends.
+ * at the boxes nothing runs in (`server/box-idle.ts`), and where a large file is uploaded or downloaded. Paseo's daemon
+ * checks it with this schema, whatever an app sends.
  */
 
 export const boxSettingsSchema = z.object({

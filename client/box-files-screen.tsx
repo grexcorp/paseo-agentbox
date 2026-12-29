@@ -20,6 +20,7 @@ import {
   downloadEach,
   dropZone,
   joined,
+  keyOf,
   pickFiles,
   pickFolder,
   readDropped,
@@ -170,12 +171,15 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
   const [carried, setCarried] = useState<Carried | null>(null);
   // Given up by Cancel, and once the screen is gone, as nothing could say what became of it then.
   const given = useRef(false);
-  // Whether one runs, as told at once: a file dialog that was open meanwhile still knows the screen from before it.
-  const runs = useRef(false);
+  const left = useRef(false);
+  // What runs, as told at once, until it ended: a file dialog that was open meanwhile still knows the screen from before it.
+  const runs = useRef<Promise<void> | null>(null);
   useEffect(() => {
     given.current = false;
+    left.current = false;
     return () => {
       given.current = true;
+      left.current = true;
     };
   }, []);
 
@@ -213,7 +217,7 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
       now: Lead,
     ) => Promise<(Said & Partial<Pressed>) | null>,
   ) => {
-    if (runs.current) return;
+    if (runs.current !== null || left.current) return;
     const now = sinceNow();
     const going = (title: string, doing: string, nth: string | null = null, begun: number | null = 0): Going => {
       const progress = (share: number | null) =>
@@ -224,7 +228,8 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
       progress(begun);
       return { given: () => given.current, progress };
     };
-    runs.current = true;
+    let ended = () => {};
+    runs.current = new Promise((done) => (ended = done));
     given.current = false;
     setOutcome(null, null);
     let said: Awaited<ReturnType<typeof run>>;
@@ -233,10 +238,15 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
     } catch {
       said = { tone: "danger", text: REFUSAL_TEXTS.failed };
     }
-    runs.current = false;
+    runs.current = null;
+    ended();
     setMoving(null);
     setOutcome(null, said && { ...said, ...led({ ...pressed, ...said }, now) });
     void readFiles();
+  };
+  /** Once nothing runs any more: what was picked while something else began goes up after that. */
+  const free = async () => {
+    while (runs.current !== null) await runs.current;
   };
   const uploadAll = (to: At, picked: readonly PickedFile[], replacing: readonly string[]) => {
     const here: Pressed = { folder: to, on: null };
@@ -274,6 +284,7 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
     const now = sinceNow();
     const picked = await pickFiles();
     if (picked.length === 0) return;
+    await free();
     const names = replaced(picked, entries);
     if (names.length === 0) return uploadAll(now(to), picked, []);
     setDialog({ kind: "replace", at: now(to), names, upload: (to) => uploadAll(to, picked, names) });
@@ -299,6 +310,7 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
   const pickTree = async (to: At) => {
     const now = sinceNow();
     const tree = await pickFolder();
+    await free();
     askLarge(now(to), tree);
   };
   const readLarge = (to: At, tree: Tree) =>
@@ -721,7 +733,7 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
       ) : null}
       {dialog?.kind === "large" ? (
         <LargeModal
-          names={dialog.tree.large.map(({ path }) => path.join("/"))}
+          names={dialog.tree.large.map(({ path }) => keyOf(path))}
           theme={theme}
           close={close}
           leave={() => void lookUp(dialog.at, dialog.tree)}

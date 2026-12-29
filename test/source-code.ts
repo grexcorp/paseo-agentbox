@@ -408,13 +408,13 @@ export const drawnIn = (drawn: Drawn, tag: string): Drawn[] => [
  * The component or hook `name` of `file`, run as the function it is although Paseo's parts load only in Paseo: its code,
  * compiled, with `around` for every name it takes from outside. The tags it draws are not run, each stands for itself
  * (`Drawn`). Its state, refs and effects are kept from one call to the next, by the order they are asked for in, as React
- * keeps them; a state set by an effect calls it again.
+ * keeps them; a state set by an effect calls it again. `leave` ends its effects, as when the component goes.
  */
 export function mounted<Given extends unknown[], Result>(
   file: string,
   name: string,
   around: Readonly<Record<string, unknown>>,
-): (...given: Given) => Result {
+): ((...given: Given) => Result) & { leave(): void } {
   const fn = functionIn(file, name);
   const js = ts.transpile(
     fn.getText().replace(/^export /, ""),
@@ -430,6 +430,8 @@ export function mounted<Given extends unknown[], Result>(
   const held: unknown[] = [];
   let at = 0;
   let effects: Array<() => void> = [];
+  /** What each effect left to be done before it runs again, and once the component goes (`leave`). */
+  const ends = new Map<object, () => void>();
   let changed = false;
   /** What this call of a hook keeps, made the first time. */
   const slot = <T>(make: () => T): { value: T } => {
@@ -455,11 +457,17 @@ export function mounted<Given extends unknown[], Result>(
       return [state.value, set];
     },
     useRef: (first: unknown) => slot(() => ({ current: first })).value,
-    useEffect: (effect: () => void, reads?: unknown[]) => {
+    useEffect: (effect: () => unknown, reads?: unknown[]) => {
       const before = slot((): unknown[] | null => null);
       // One that names nothing it reads runs after every call.
       const same = before.value !== null && reads?.every((read, i) => Object.is(read, before.value![i])) === true;
-      if (!same) effects.push(effect);
+      const run = () => {
+        ends.get(before)?.();
+        ends.delete(before);
+        const end = effect();
+        if (typeof end === "function") ends.set(before, end as () => void);
+      };
+      if (!same) effects.push(run);
       before.value = reads ?? null;
     },
     ...around,
@@ -467,7 +475,7 @@ export function mounted<Given extends unknown[], Result>(
   const run = (
     runInThisContext(`(({ ${Object.keys(scope).join(", ")} }) => (${js.trim()}))`) as (s: object) => unknown
   )(scope) as (...given: Given) => Result;
-  return (...given) => {
+  const draw = (...given: Given): Result => {
     for (let calls = 0; calls < 10; calls++) {
       [at, effects, changed] = [0, [], false];
       const result = run(...given);
@@ -476,4 +484,9 @@ export function mounted<Given extends unknown[], Result>(
     }
     assert.fail(`${name} sets its state in every call`);
   };
+  const leave = () => {
+    for (const end of ends.values()) end();
+    ends.clear();
+  };
+  return Object.assign(draw, { leave });
 }

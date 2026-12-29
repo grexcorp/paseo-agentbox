@@ -13,8 +13,12 @@ const KEPT = /^\.(?:claude|codex)/;
 /** An upload under way, beside its place; one older than a day was cut off. */
 const UPLOAD = /^\.agentbox-upload-[0-9a-f]{16}$/;
 const CUT_OFF_MS = 86_400_000;
-/** How long a request for many entries begins with one more; the app asks again for the rest. */
+/**
+ * How long a request for many entries begins with one more, and of what time it has left: the app asks again for the
+ * rest, and the last one begun can end in time.
+ */
 const SPELL_MS = 5_000;
+const SPELL_SHARE = 1 / 3;
 /** How many calls a deleted folder has under way at once: what was begun still happens after the program's answer. */
 const AT_ONCE = 8;
 /** What `tar` leaves of the program's time, to take away what it did not finish. */
@@ -226,12 +230,12 @@ async function renameTo({ folder, file, to }) {
 }
 
 /**
- * Does `one` to each entry in turn, but begins with none once `SPELL_MS` are over. `far` holds how many it came to, from
+ * Does `one` to each entry in turn, but begins with none once its spell is over (`SPELL_MS`). `far` holds how many it came to, from
  * the first on, and which of them were not done and why, each as `told` names it; it is the answer too when the program's
  * time ends at a later one.
  */
-async function each(entries, { now, far }, one, told = ({ name }) => ({ name })) {
-  const end = now() + SPELL_MS;
+async function each(entries, { now, far, limitMs }, one, told = ({ name }) => ({ name })) {
+  const end = now() + Math.min(SPELL_MS, limitMs * SPELL_SHARE);
   for (const entry of entries) {
     if (far.did > 0 && now() > end) break;
     await one(entry).catch((error) => far.stayed.push({ ...told(entry), why: whyOf(error) }));

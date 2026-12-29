@@ -116,9 +116,8 @@ export class BoxFiles {
     const asked = fileReadRpc.input.safeParse(input);
     if (!asked.success) return NOT_ONE;
     const { box, place, ...rest } = asked.data;
-    const answer = await this.run(box, place, "part", {
-      ...{ does: "read", ...rest, max: FILE_MAX_BYTES, part: FILE_PART_BYTES },
-    });
+    const request = { does: "read", ...rest, max: FILE_MAX_BYTES, part: FILE_PART_BYTES };
+    const answer = await this.run(box, place, "part", request);
     return answer.ok && rest.offset === 0 && (await this.tooBig(answer.size)) ? refused("tooBig") : answer;
   }
 
@@ -130,8 +129,8 @@ export class BoxFiles {
     const end = rest.offset + data.length;
     // Every part full but the last: what an upload costs follows from the file's size alone.
     if (end > rest.size || (end < rest.size && data.length !== FILE_PART_BYTES)) return NOT_ONE;
-    if (rest.offset === 0 && (await this.tooBig(rest.size))) return refused("tooBig");
-    const answer = await this.run(box, place, "done", { does: "write", ...rest }, data);
+    const over = rest.offset === 0 && (await this.tooBig(rest.size));
+    const answer = over ? refused("tooBig") : await this.run(box, place, "done", { does: "write", ...rest }, data);
     if (!answer.ok || end === rest.size) this.note(box, place, "write", answer);
     return answer;
   }

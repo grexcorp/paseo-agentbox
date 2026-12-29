@@ -39,6 +39,8 @@ export interface DroppedEntry {
 
 interface DragEvent {
   preventDefault(): void;
+  /** Whether what heard it before took it. */
+  defaultPrevented?: boolean;
   /** Where the pointer goes to, at `dragleave`; null outside the page. */
   relatedTarget: object | null;
   dataTransfer: {
@@ -47,10 +49,14 @@ interface DragEvent {
     items: Iterable<{ webkitGetAsEntry(): DroppedEntry | null }>;
   } | null;
 }
-interface DropTarget {
-  contains(other: object | null): boolean;
+interface Hears {
   addEventListener(event: string, then: (event: DragEvent) => void): void;
   removeEventListener(event: string, then: (event: DragEvent) => void): void;
+}
+interface DropTarget extends Hears {
+  /** The whole page, also what lies beside the screen, as Paseo's dialogs do. */
+  ownerDocument: Hears;
+  contains(other: object | null): boolean;
 }
 
 /** What is used of the page; the client is built without the browser's types, as it runs in the phone app too. */
@@ -86,13 +92,17 @@ function pick(folder: boolean): Promise<FileInFolder[]> {
 }
 
 export const pickFiles = (): Promise<PickedFile[]> => pick(false);
-/** One folder with all in it, as the dialog takes no more at once; the browser names no empty folder and no link. */
+/**
+ * One folder with all in it, as the dialog takes no more at once; the browser names no empty folder and no link. One that
+ * knows no such dialog, as on some phones, opens that for files and names no folder: then those go up.
+ */
 export const pickFolder = async (): Promise<Tree> =>
-  treeOf((await pick(true)).map((file) => ({ path: file.webkitRelativePath.split("/"), file })));
+  treeOf((await pick(true)).map((file) => ({ path: (file.webkitRelativePath || file.name).split("/"), file })));
 
 /**
- * Takes what is dropped on `target`, a view of the screen in a browser; answers how to stop. While `takes` says no, a
- * drop does nothing: without this the browser would leave Paseo and open the file.
+ * Takes what is dropped on `target`, a view of the screen in a browser; answers how to stop. While `takes` says no, or
+ * anywhere else on the page that takes no files itself, a drop does nothing: without this the browser would open the file,
+ * in Paseo's place or beside it.
  */
 export function dropZone(
   target: unknown,
@@ -121,9 +131,18 @@ export function dropZone(
       if (takes()) drop([...from.items].map((item) => item.webkitGetAsEntry()).filter((entry) => entry !== null));
     }),
   };
+  // Heard last, once every part of the page had its say.
+  const refuse = (event: DragEvent) => {
+    if (event.defaultPrevented === true) return;
+    withFiles((_, from) => void (from.dropEffect = "none"))(event);
+  };
+  const beside = { dragover: refuse, drop: refuse };
+  const page = node.ownerDocument;
   for (const [event, then] of Object.entries(heard)) node.addEventListener(event, then);
+  for (const [event, then] of Object.entries(beside)) page.addEventListener(event, then);
   return () => {
     for (const [event, then] of Object.entries(heard)) node.removeEventListener(event, then);
+    for (const [event, then] of Object.entries(beside)) page.removeEventListener(event, then);
   };
 }
 
@@ -151,7 +170,7 @@ export interface Reading {
 /** Folders that often hold thousands of small files. One that was itself picked or dropped goes without a question. */
 export const LARGE_FOLDERS: ReadonlySet<string> = new Set(["node_modules", ".git"]);
 /** One text for a path, as no name holds a slash. */
-const keyOf = (path: readonly string[]): string => path.join("/");
+export const keyOf = (path: readonly string[]): string => path.join("/");
 
 /** Two or more read on their own, as one; a folder more than one of them has is there once. */
 export function joined(trees: readonly Tree[]): Tree {
@@ -167,7 +186,7 @@ export function joined(trees: readonly Tree[]): Tree {
 /** The folders behind a picked folder's files, those in a large one apart unless `whole`. */
 function treeOf(files: readonly TreeFile[], whole = false): Tree {
   const folders = new Map<string, string[]>();
-  const large = new Map<string, TreeFile[]>();
+  const large = new Map<string, { path: string[]; inIt: TreeFile[] }>();
   const here: TreeFile[] = [];
   for (const one of files) {
     const at = whole
@@ -182,17 +201,28 @@ function treeOf(files: readonly TreeFile[], whole = false): Tree {
       here.push(one);
       continue;
     }
-    const key = keyOf(one.path.slice(0, at + 1));
-    const same = large.get(key);
-    if (same === undefined) large.set(key, [one]);
-    else same.push(one);
+    const path = one.path.slice(0, at + 1);
+    const same = large.get(keyOf(path));
+    if (same === undefined) large.set(keyOf(path), { path, inIt: [one] });
+    else same.inIt.push(one);
   }
   return {
     folders: [...folders.values()],
     files: here,
     unread: [],
-    large: [...large].map(([key, inIt]) => ({ path: key.split("/"), read: async () => treeOf(inIt, true) })),
+    large: [...large.values()].map(({ path, inIt }) => ({ path, read: async () => treeOf(inIt, true) })),
   };
+}
+
+/** How often a reading that waits for this device looks whether it was given up. */
+const GIVEN_LOOK_MS = 200;
+/** What `work` answers, or null once it was given up: a device that gives no answer holds up nothing after that. */
+function orGiven<T>(work: Promise<T>, { given }: Pick<Going, "given">): Promise<T | null> {
+  let look: ReturnType<typeof setInterval> | undefined;
+  const over = new Promise<null>((done) => {
+    look = setInterval(() => given() && done(null), GIVEN_LOOK_MS);
+  });
+  return Promise.race([work, over]).finally(() => clearInterval(look));
 }
 
 /** Reads what was dropped, folder by folder; a large folder is left for later unless `whole`. */
@@ -205,7 +235,7 @@ export async function readDropped(
   const tree: Tree = { folders: [], files: [], unread: [], large: [] };
   const next: { path: string[]; entry: DroppedEntry }[] = [];
   const take = async (entries: readonly DroppedEntry[], above: readonly string[]) => {
-    await Promise.all(
+    const all = Promise.all(
       entries.map(async (entry) => {
         const path = [...above, entry.name];
         if (entry.isDirectory) return void next.push({ path, entry });
@@ -216,7 +246,7 @@ export async function readDropped(
         }
       }),
     );
-    going.found(tree.files.length);
+    if ((await orGiven(all, going)) !== null) going.found(tree.files.length);
   };
   await take(dropped, within);
   while (next.length > 0 && !going.given()) {
@@ -231,8 +261,9 @@ export async function readDropped(
     const reader = entry.createReader();
     try {
       for (;;) {
-        const some = await new Promise<DroppedEntry[]>((done, failed) => reader.readEntries(done, failed));
-        if (some.length === 0 || going.given()) break;
+        const read = new Promise<DroppedEntry[]>((done, failed) => reader.readEntries(done, failed));
+        const some = await orGiven(read, going);
+        if (some === null || some.length === 0 || going.given()) break;
         await take(some, path);
       }
     } catch {
@@ -419,7 +450,10 @@ export interface EachEnded {
   early: FileRefusal | "cancelled" | "unread" | null;
 }
 
-/** Uploads one file after the other; one the box refuses holds up none after it. */
+/**
+ * Uploads one file after the other; one the box refuses holds up none after it. Of two that go to one place, as files of
+ * several folders can be picked or dropped together, only the first goes: `replace` was asked for what was there before.
+ */
 export async function uploadEach(
   calls: TransferCalls,
   files: readonly PickedFile[],
@@ -428,7 +462,13 @@ export async function uploadEach(
   going: (file: PickedFile, index: number) => Going,
 ): Promise<EachEnded> {
   const stayed: EachEnded["stayed"][number][] = [];
+  const names = new Set<string>();
   for (const [did, file] of files.entries()) {
+    if (names.has(file.name)) {
+      stayed.push({ name: file.name, why: "exists" });
+      continue;
+    }
+    names.add(file.name);
     const { entry, replace } = to(file);
     const ended = await upload(calls, entry, file, replace, going(file, did)).catch(() => null);
     if (ended === null) return { did, stayed, early: "unread" };
@@ -447,7 +487,8 @@ export async function alreadyThere(
   going: Going,
 ): Promise<{ ok: true; value: string[] } | { ok: false; why: FileRefusal | "cancelled" | "unread" }> {
   const { path: open } = to();
-  const paths = tree.files.map(({ path }) => path).filter((path) => canBeBelow(open, path));
+  const files = new Map(tree.files.map(({ path }) => [keyOf(path), path]));
+  const paths = [...files.values()].filter((path) => canBeBelow(open, path));
   const kinds = new Map<string, FileKind>();
   const look = async (paths: readonly string[][]): Promise<FileRefusal | "cancelled" | "unread" | null> => {
     for (let did = 0; did < paths.length;) {
@@ -514,9 +555,17 @@ export async function uploadTree(
     did++;
     if (why !== null) stayed.push({ name, why });
   };
-  const wrong = ({ path, file }: Thing): FileRefusal | null =>
-    above(path) ??
-    (!canBeBelow(open, path) ? "badName" : file !== null && file.size > FILE_MAX_BYTES ? "tooBig" : null);
+  // Of two files for one place only the first goes, as in `uploadEach`.
+  const places = new Map<string, PickedFile>();
+  for (const { path, file } of tree.files) if (!places.has(keyOf(path))) places.set(keyOf(path), file);
+  const wrong = ({ path, file }: Thing): FileRefusal | null => {
+    const why = above(path);
+    if (why !== null) return why;
+    if (!canBeBelow(open, path)) return "badName";
+    if (file === null) return null;
+    if (places.get(keyOf(path)) !== file) return "exists";
+    return file.size > FILE_MAX_BYTES ? "tooBig" : null;
+  };
 
   for (let next = 0; next < things.length;) {
     if (going.given()) return { did, stayed, early: "cancelled" };

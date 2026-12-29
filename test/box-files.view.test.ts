@@ -628,6 +628,9 @@ function filesScreen(...more: string[]) {
     },
     /** What is dragged over the screen now, and dropped there. */
     zone: () => (shows(), zone!),
+    leave: () => draw.leave(),
+    /** How many calls wait for an answer. */
+    waits: () => Object.values(waiting).reduce((sum, calls) => sum + calls.length, 0),
     dialogs: () => ["LargeModal", "ReplaceModal"].filter((tag) => drawnIn(shows(), tag).length > 0),
     dialog,
     press,
@@ -1251,6 +1254,30 @@ test("B43: of folders that go up, what is refused holds up nothing else, and a r
   assert.match(said, /“shop\/no\/empty” and 2 more: The box's own user isn't allowed/);
 });
 
+test("B43: of two files that go up under one name the second is told as there already, never put over the first", async () => {
+  const twice = (text: string) => ({ path: ["shop", "x"], file: picked("x", bytesOf(text)) });
+  const tree: Tree = { ...treeOf({}), folders: [["shop"]], files: [twice("one"), twice("two")] };
+  const { box, has } = treeBox();
+  has.set("open/shop", null);
+  has.set("open/shop/x", bytesOf("old"));
+  const looked = await alreadyThere(box, tree, OPEN, going());
+  assert.deepEqual(looked, { ok: true, value: ["shop/x"] });
+  const ended = await uploadTree(box, tree, OPEN, new Set(["shop/x"]), going());
+  assert.deepEqual(ended, { did: 2, stayed: [{ name: "shop/x", why: "exists" }], early: null });
+  assert.equal(Buffer.from(has.get("open/shop/x")!).toString(), "one");
+  // The same for files picked one by one, as from a list of what a search found.
+  const single = boxOf();
+  const files = [picked("x", some(1)), picked("x", some(2))];
+  const each = await uploadEach(
+    single.calls,
+    files,
+    () => ({ entry: TO, replace: true }),
+    () => going(),
+  );
+  assert.deepEqual(each, { did: 2, stayed: [{ name: "x", why: "exists" }], early: null });
+  assert.deepEqual(single.made, ["write 0 of 1 over"]);
+});
+
 test("B43: Cancel and a lost answer end an upload of folders, and what was put there before stays and is counted", async () => {
   const files = Object.fromEntries(["a", "b", "c", "d"].map((name) => [`shop/${name}`, some(600_000)]));
   const tree = treeOf(files);
@@ -1338,6 +1365,10 @@ test("B43: what is dropped is read folder by folder, several at once; node_modul
   assert.deepEqual(more.large, []);
   // One that was itself dropped goes without a question.
   assert.deepEqual(pathsOf(await readDropped([dropped(".git", { HEAD: "" })], reading)).files, [".git/HEAD"]);
+  // A device that gives no answer holds up neither Cancel nor what is started next.
+  const silent = { ...dropped("silent", {}), createReader: () => ({ readEntries: () => undefined }) };
+  const from = Date.now();
+  await readDropped([silent], { ...reading, given: () => Date.now() - from > 20 });
   // A folder that leads into itself ends at the depth the box takes.
   const loop: Dropped = {};
   loop["again"] = loop;
@@ -1360,6 +1391,9 @@ test("B43: a picked folder comes with its folders, each before what is in it, an
   assert.deepEqual(tree.folders, [["shop"], ["shop", "src"], ["shop", "src", "deep"]]);
   assert.deepEqual(pathsOf(tree).files, ["shop/b", "shop/src/deep/a"]);
   assert.deepEqual(pathsOf(tree).large, ["shop/.git", "shop/src/node_modules"]);
+  // A browser that knows no folder dialog picks files instead, and names no folder.
+  input.files = [{ ...picked("photo.jpg", some(1)), webkitRelativePath: "" }];
+  assert.deepEqual(pathsOf(await pickFolder()), { folders: [], files: ["photo.jpg"], unread: [], large: [] });
   const reading = { given: () => false, found: () => undefined };
   const all = joined([tree, ...(await Promise.all(tree.large.map(({ read }) => read(reading))))]);
   assert.deepEqual(pathsOf(all).files, [...paths].sort());
@@ -1369,7 +1403,13 @@ test("B43: a picked folder comes with its folders, each before what is in it, an
 test("B43: files dragged over the screen are taken only where they can go, and never open in Paseo's place", () => {
   const heard = new Map<string, (event: object) => void>();
   const inside = {};
+  /** What hears the event once the screen's view, or a dialog beside it, let it by. */
+  const page = new Map<string, (event: object) => void>();
   const node = {
+    ownerDocument: {
+      addEventListener: (event: string, then: (event: object) => void) => void page.set(event, then),
+      removeEventListener: (event: string) => void page.delete(event),
+    },
     contains: (other: object | null) => other === inside,
     addEventListener: (event: string, then: (event: object) => void) => void heard.set(event, then),
     removeEventListener: (event: string) => void heard.delete(event),
@@ -1381,11 +1421,11 @@ test("B43: files dragged over the screen are taken only where they can go, and n
     over: (is) => void said.push(is),
     drop: (entries) => void said.push(entries.map(({ name }) => name)),
   });
-  const fire = (type: string, more: object = {}, types = ["Files"]) => {
+  const fire = (type: string, more: object = {}, types = ["Files"], where = heard) => {
     let stopped = false;
     const items = ["shop", null, "a"].map((name) => ({ webkitGetAsEntry: () => name && dropped(name, "") }));
     const dataTransfer = { types, items, dropEffect: "" };
-    heard.get(type)!({ preventDefault: () => (stopped = true), relatedTarget: null, dataTransfer, ...more });
+    where.get(type)!({ preventDefault: () => (stopped = true), relatedTarget: null, dataTransfer, ...more });
     return [stopped, dataTransfer.dropEffect];
   };
   assert.deepEqual(fire("dragover"), [true, "copy"]);
@@ -1398,8 +1438,18 @@ test("B43: files dragged over the screen are taken only where they can go, and n
   assert.deepEqual(said.splice(0), [false, false]);
   // Text dragged in a field is the field's own.
   assert.deepEqual(fire("drop", {}, ["text/plain"])[0], false);
+  // Beside the screen, as over an open dialog, nothing is taken and the browser opens nothing; but where another part of
+  // Paseo took it already, it goes on as that part said.
+  takes = true;
+  assert.deepEqual(
+    [fire("dragover", {}, ["Files"], page), fire("drop", {}, ["Files"], page)[0]],
+    [[true, "none"], true],
+  );
+  assert.deepEqual(fire("dragover", { defaultPrevented: true }, ["Files"], page), [false, ""]);
+  assert.deepEqual(fire("drop", {}, ["text/plain"], page)[0], false);
+  assert.deepEqual(said, []);
   stop();
-  assert.equal(heard.size, 0);
+  assert.deepEqual([heard.size, page.size], [0, 0]);
   // The phone app's views hear no such events.
   dropZone(null, { takes: () => true, over: () => undefined, drop: () => undefined })();
 });
@@ -1458,4 +1508,36 @@ test("B43: folders go up only once large ones in them and files they replace wer
   await screen.answer("there", { ok: false, why: "notRunning" });
   assert.deepEqual(screen.told(), [["This folder", REFUSAL_TEXTS.notRunning]]);
   assert.equal(screen.zone().takes(), true);
+});
+
+test("B43: what is picked while something else runs goes up once that ended, and nothing goes up once the screen is left", async () => {
+  const one = treeOf({ a: bytesOf("a") });
+  for (const which of ["folder", "files"] as const) {
+    const start = (screen: ReturnType<typeof filesScreen>) => {
+      if (which === "folder") {
+        const { pick } = screen.uploadFolder();
+        return () => pick(one);
+      }
+      const { pick } = screen.upload();
+      return () => pick(picked("a", some(1)));
+    };
+    const screen = filesScreen();
+    screen.go("Project folder");
+    const pick = start(screen);
+    screen.remove("old");
+    await pick();
+    assert.equal(screen.waits(), 1, "only the deletion runs");
+    await screen.answer("changeEach", { ok: true, did: 1, stayed: [] });
+    if (which === "folder") {
+      await screen.answer("there", { ok: true, did: 1, stayed: [], found: [] });
+      await screen.answer("put", { ok: true, did: 1, stayed: [] });
+    } else await screen.answer("write", { ok: true });
+    assert.deepEqual(screen.told(), [["This folder", "Uploaded “a”."]], which);
+    const left = filesScreen();
+    left.go("Project folder");
+    const late = start(left);
+    left.leave();
+    await late();
+    assert.equal(left.waits(), 0, which);
+  }
 });

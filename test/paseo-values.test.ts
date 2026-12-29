@@ -94,6 +94,12 @@ const NOT_A_MODEL_REF: ReadonlyArray<{ file: string; code: string; why: string }
     why: "the key of a box name's second and later rows",
   },
   { file: "shared/box-files.ts", code: `name.includes("/")`, why: "whether a file's name would be a path" },
+  {
+    file: "client/box-files-transfer.ts",
+    code: `(file.webkitRelativePath || file.name).split("/")`,
+    why: "a picked folder's file, by the names of its path",
+  },
+  { file: "client/box-files-transfer.ts", code: `path.join("/")`, why: "one text for a file's path" },
 ];
 
 /**

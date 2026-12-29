@@ -311,8 +311,8 @@ What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
   the *Boxes* tab). A file goes in parts of 1 MB, each its own call, so a large one takes a while: 1 GB is 1024 calls. A download is
   held in the browser's memory until all of it is there, so a very large one can fail there; an upload is not.
 - **Whole folders** can't be downloaded as they are: select the folder and press *Compress…*, then download the archive.
-- **What a browser leaves out of an uploaded folder:** links always, and with *Upload Folder…* folders with nothing in them; it tells
-  the page nothing of either. A dropped folder brings its empty folders along. No browser tells which files are programs, so a new
+- **What a browser leaves out of an uploaded folder:** Chromium (tried) leaves out links always, and with *Upload Folder…* folders with
+  nothing in them; it tells the page nothing of either. Others may differ. A dropped folder brings its empty folders along. No browser tells which files are programs, so a new
   file isn't executable (`chmod +x` in a terminal of the box); one that replaces another keeps that one's rights. Its date is that of the upload.
 - **One folder per dialog:** a browser's folder dialog takes one. Drag several onto the screen instead.
 - **Many files:** up to 500 small files, together 1 MB, go in one call. Thousands still take a while; for a whole
