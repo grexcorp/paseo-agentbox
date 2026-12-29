@@ -207,8 +207,8 @@ else it is unclear, and *Try Again* goes on from what is there.
 **Test:**
 
 - "Q10: a first start: cut, unanswered or late after every step, there is one chat and one task at the end", the same
-  for *Try Again* after a lost create, a lost chat, a lost send, a send Paseo never got and a creation that broke off, and
-  for the look after a cut, "Q10: an answer after
+  for *Try Again* after a lost create, a lost chat, a lost send, a send Paseo never got, a creation that broke off and a
+  no for good (with new IDs), and for the look after a cut, "Q10: an answer after
   its deadline is put away: the late chat gets no task by itself, and the next look finds it", "Q10: Try Again joins a
   create that is still under way instead of making a second chat", "Q10: a task Paseo kept is found by the next look
   once it is delivered, also by the daemon's next start", "Q10: the whole of a start ends by its deadline, whatever
