@@ -1,7 +1,9 @@
 import type { z } from "zod";
 import { NO_BOX } from "../shared/box-actions";
 import {
-  FILE_MAX_BYTES,
+  FILE_LIMITS_MB,
+  type FileLimitMb,
+  mbBytes,
   type FileEntry,
   type fileListRpc,
   type filePlacesRpc,
@@ -191,6 +193,12 @@ export function sizeText(bytes: number): string {
   return `${value < 10 ? Math.floor(value * 10) / 10 : Math.floor(value)} ${UNITS[unit]!}`;
 }
 
+/** What the largest file can be set to, as the boxes' settings offer it. */
+export const FILE_LIMIT_OPTIONS = FILE_LIMITS_MB.map((mb) => ({ label: sizeText(mbBytes(mb)), value: String(mb) }));
+/** The choice behind `value`, none for a value that is none. */
+export const fileLimitIn = (value: string): FileLimitMb | undefined =>
+  FILE_LIMITS_MB.find((mb) => String(mb) === value);
+
 /** Why nothing was done, or not all of it, each one or two sentences. */
 export const REFUSAL_TEXTS: Readonly<Record<FileRefusal, string>> = {
   noBox: "This box or folder isn't there any more.",
@@ -200,7 +208,7 @@ export const REFUSAL_TEXTS: Readonly<Record<FileRefusal, string>> = {
   denied: "The box's own user isn't allowed to do that there.",
   exists: "Something with this name is there already.",
   changed: "It changed meanwhile. Look at it again first.",
-  tooBig: `Files over ${sizeText(FILE_MAX_BYTES)} don't go through this screen.`,
+  tooBig: `It's over the limit: ${quoted(BOX_TEXTS.settings.fileLimit)} in the settings of Boxes.`,
   full: "There is no room left on the disk.",
   kept: "Claude's and Codex's own files stay as they are.",
   badName: "This name can't be used.",

@@ -444,6 +444,9 @@ boxes too, without a restart ([Setup](setup.md#built-in-boxes)).
 it for as many hours ([Setup](setup.md#idle-boxes)). While it is on, *Keep Running* in the same place leaves that one
 running, and *Stop When Idle* takes that back (`keepRunning`, by box name; a deleted box's stays for the next box of its name).
 
+*Largest file in Files* (`fileLimitMb` in the same document: 100, unless set, or 250, 500, 1024, 2048 or 5120 MB) is the largest file
+[Files](#the-files-of-a-box) uploads to a box or downloads from it, for all boxes. A file under way goes on by the limit it began with.
+
 *Update boxes automatically* (`updates` in the same document: `off`, unless set, or `weekly`) runs *Update All* every week
 ([Setup](setup.md#weekly-update)). *Weekly* is saved once its dialog is confirmed, *Off* at once. While the daemon can't
 read the document nothing runs.

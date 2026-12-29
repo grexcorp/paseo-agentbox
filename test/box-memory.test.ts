@@ -169,6 +169,7 @@ test("B246: a limit is one of the fixed ones, for all boxes or for one; a docume
     ownMemory: {},
     idleHours: 0,
     keepRunning: {},
+    fileLimitMb: 100,
   });
   for (const memory of [0, 1, 3, 128, "6", 6.5, null, "6g", -1])
     assert.equal(boxSettingsSchema.safeParse({ memory }).success, false, JSON.stringify(memory));

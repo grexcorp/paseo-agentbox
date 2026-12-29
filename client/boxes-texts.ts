@@ -258,6 +258,8 @@ export const BOX_TEXTS = {
       hours === 0
         ? "Boxes run on until you stop them"
         : "Once no agent, terminal or service is in them; the next one starts them again",
+    fileLimit: "Largest file in Files",
+    fileLimitHint: "Up and down; a download takes as much memory in your browser",
     updates: "Update boxes automatically",
     updatesOptions: { off: "Off", weekly: "Weekly" } satisfies Record<BoxSettings["updates"], string>,
     /** Under that setting (B41). */

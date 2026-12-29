@@ -84,7 +84,17 @@ const DOCUMENTS = {
   },
   boxes: {
     schema: boxSettingsSchema,
-    others: ["previews", "updates", "memory", "ownMemory", "snapshots", "snapshotGb", "idleHours", "keepRunning"],
+    others: [
+      "previews",
+      "updates",
+      "memory",
+      "ownMemory",
+      "snapshots",
+      "snapshotGb",
+      "idleHours",
+      "keepRunning",
+      "fileLimitMb",
+    ],
   },
   queue: { schema: queueSettingsSchema, others: ["on", "projectId", "model", "mode", "chats", "memoryGb"] },
   "box-groups": { schema: boxGroupsSchema, others: ["groups", "groups.id", "groups.name", "memberOf"] },

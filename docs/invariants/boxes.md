@@ -1824,6 +1824,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   the next upload into that folder a day later.
 - **A file is read as it was at the first part:** another file, size or time at a later part ends the download, as does a size
   over `FILE_MAX_BYTES`.
+- **The largest file** is chosen in the boxes' settings (`FILE_LIMITS_MB`, 100 MB unless set). The daemon decides at a file's first
+  part, both ways: a larger one is refused (`tooBig`) before anything of it is written. While the settings can't be read, the limit is the one last read.
 - **Claude's and Codex's own files** (`.claude*` and `.codex*` at the home's top) are neither listed nor read, changed, made or
   taken as a new name, whichever of a request's names is one of them. A list says that some are there.
 - **The answer is the box's word:** at most 4 MiB, read by a strict schema (`fileAnswer`), else the call fails and nothing of
@@ -1870,7 +1872,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: what a box prints that is no answer is none, and why nothing ran is told from the box's state"
   - "B43: what an archive lacks reaches the app only in its form and bounds, never the log; an answer without it is whole"
   - "B43: a request that is not one of the form runs nothing, whether Paseo checked it or not"
-  - "B43: a file of the largest size goes both ways in full parts, a larger one is not read"
+  - "B43: a large file goes both ways in full parts; one over the limit the boxes' settings set goes neither way, and one under way goes on by the limit it began with"
 - (`test/box-files.view.test.ts`)
   - "B43: the places of a box lead to its folders, each with where it lies"
   - "B43: a folder's rows open the folders and offer files for download, never a link or a thing that is no file"
@@ -1899,6 +1901,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: a rename that ends while a dialog is open or another rename runs gives what they are about its new name"
   - "B43: once a file takes the name of one that is gone, what was told of that one is told no more, and each notice is dismissed alone"
   - "B43: a size reads in steps of 1024, rounded down, so a file at the limit never seems over it"
+  - "B43: the largest file is one of a few sizes, 100 MB unless chosen, and what is over it names the setting as it stands in Boxes"
   - "B43: a file goes up and comes down part by part, unchanged, an empty one too"
   - "B43: an upload that is refused, given up or fails leaves nothing of it in the box; a refused name or size is never sent"
   - "B43: a download gives nothing when a part is refused, is not the size the box said, or it is given up"

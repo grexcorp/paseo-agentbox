@@ -307,7 +307,9 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
 
 What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
 
-- **Files over 100 MB** go neither up nor down. A file goes in parts of 1 MB, each its own call, so a large one takes a while.
+- **Files over the limit** go neither up nor down: 100 MB unless you set another, up to 5 GB (*Largest file in Files* in the settings of
+  the *Boxes* tab). A file goes in parts of 1 MB, each its own call, so a large one takes a while: 1 GB is 1024 calls. A download is
+  held in the browser's memory until all of it is there, so a very large one can fail there; an upload is not.
 - **Whole folders** can't be downloaded as they are: select the folder and press *Compress…*, then download the archive.
 - **What a browser leaves out of an uploaded folder:** links always, and with *Upload Folder…* folders with nothing in them; it tells
   the page nothing of either. A dropped folder brings its empty folders along. No browser tells which files are programs, so a new

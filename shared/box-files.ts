@@ -13,8 +13,14 @@ import { oneLine } from "./one-line";
 export const FILE_PLACES = ["project", "worktrees", "home"] as const;
 export type FilePlace = (typeof FILE_PLACES)[number];
 
-/** The largest file that is uploaded or downloaded. */
-export const FILE_MAX_BYTES = 100 * 1024 * 1024;
+/** The largest file that is uploaded or downloaded, in MB: what can be chosen in the boxes' settings, and unless it was. */
+export const FILE_LIMITS_MB = Object.freeze([100, 250, 500, 1024, 2048, 5120] as const);
+export const fileLimitSchema = z.literal(FILE_LIMITS_MB);
+export type FileLimitMb = z.output<typeof fileLimitSchema>;
+export const DEFAULT_FILE_LIMIT_MB: FileLimitMb = 100;
+export const mbBytes = (mb: number): number => mb * 1024 * 1024;
+/** No larger file is asked for or sent, whatever is chosen. */
+export const FILE_MAX_BYTES = mbBytes(Math.max(...FILE_LIMITS_MB));
 /**
  * How much of a file one call carries: each part is a message of its own, so a slow connection stays alive between two
  * (Paseo drops one that is silent for 45 s), and a run of its own, so none holds the box for longer.
@@ -93,6 +99,7 @@ export const FILE_REFUSALS = [
   "exists",
   /** The file changed while it was read, or something else has its place now. */
   "changed",
+  /** Larger than the boxes' settings allow (`FILE_LIMITS_MB`). */
   "tooBig",
   /** No room left where the box's files lie. */
   "full",

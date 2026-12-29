@@ -13,6 +13,8 @@ import {
   type FileRefusal,
   type NotWhole,
 } from "../shared/box-files";
+import { boxSettingsSchema } from "../shared/box-settings";
+import { BOX_TEXTS } from "../client/boxes-texts";
 import * as transfer from "../client/box-files-transfer";
 import {
   alreadyThere,
@@ -46,6 +48,8 @@ import {
   isWithin,
   downloadName,
   eachText,
+  FILE_LIMIT_OPTIONS,
+  fileLimitIn,
   FILES_TEXTS,
   folderName,
   folderView,
@@ -985,11 +989,25 @@ test("B43: a size reads in steps of 1024, rounded down, so a file at the limit n
     [1024, "1 KB"],
     [1536, "1.5 KB"],
     [1024 * 1024 - 1, "1023 KB"],
-    [FILE_MAX_BYTES, "100 MB"],
+    [100 * 1024 * 1024, "100 MB"],
     [5.99 * 1024 ** 3, "5.9 GB"],
     [2048 * 1024 ** 4, "2048 TB"],
   ];
   for (const [bytes, text] of sizes) assert.equal(sizeText(bytes), text);
+});
+
+test("B43: the largest file is one of a few sizes, 100 MB unless chosen, and what is over it names the setting as it stands in Boxes", () => {
+  assert.deepEqual(
+    FILE_LIMIT_OPTIONS.map(({ label }) => label),
+    ["100 MB", "250 MB", "500 MB", "1 GB", "2 GB", "5 GB"],
+  );
+  assert.deepEqual([fileLimitIn("1024"), fileLimitIn("7"), fileLimitIn("")], [1024, undefined, undefined]);
+  assert.equal(boxSettingsSchema.parse({}).fileLimitMb, 100);
+  for (const fileLimitMb of [0, 99, 10240, "100", null])
+    assert.equal(boxSettingsSchema.safeParse({ fileLimitMb }).success, false, String(fileLimitMb));
+  const { fileLimit, fileLimitHint } = BOX_TEXTS.settings;
+  assert.ok(REFUSAL_TEXTS.tooBig.includes(fileLimit));
+  assert.ok(fileLimit.length <= 40 && fileLimitHint.length <= 80 && !fileLimitHint.endsWith("."));
 });
 
 /** A file of this device with `bytes`. */

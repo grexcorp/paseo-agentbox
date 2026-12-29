@@ -1957,6 +1957,7 @@ test("B41: a settings document from before the weekly update is valid and has it
     ownMemory: {},
     idleHours: 0,
     keepRunning: {},
+    fileLimitMb: 100,
   });
   assert.equal(boxSettingsSchema.safeParse({ previews: 3, updates: "daily" }).success, false);
   const { h, stop } = startPlugin(fullEnv(runDir()));

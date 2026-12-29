@@ -23,10 +23,13 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import {
+  DEFAULT_FILE_LIMIT_MB,
   FILE_MAX_BYTES,
   FILE_PART_BYTES,
   fileChangeRpc,
   fileListRpc,
+  type FileLimitMb,
+  mbBytes,
   isEntryName,
   isNewName,
   PACK_NAME_CHARS,
@@ -832,7 +835,11 @@ test("B43: the program answers once the whole request is there, without its inpu
 });
 
 /** The stand-in that runs an `exec`'s command on this machine (test/fixtures/podman-exec.mjs), on a PATH of its own. */
-function boxHere(record: BoxRecord | null, state: string | null = "running") {
+function boxHere(
+  record: BoxRecord | null,
+  state: string | null = "running",
+  limitMb: () => Promise<FileLimitMb | null> = () => assert.fail("a small file asks for no settings"),
+) {
   const programs = tempDir("av-podman-exec-");
   copyFileSync(join(import.meta.dirname, "fixtures", "podman-exec.mjs"), join(programs, "podman"));
   chmodSync(join(programs, "podman"), 0o755);
@@ -846,6 +853,7 @@ function boxHere(record: BoxRecord | null, state: string | null = "running") {
     command,
     record: async () => record,
     used: () => undefined,
+    limitMb,
     log: (line) => logs.push(line),
   });
   const argvs = () => notes<{ argv: string[] }>(join(run, "podman-runs")).map(({ argv }) => argv);
@@ -937,7 +945,10 @@ function answering(results: RunResult[], record: BoxRecord | null = recordOf("/p
   return {
     runs,
     logs,
-    files: new BoxFiles({ command, record: async () => record, used: () => undefined, log: (line) => logs.push(line) }),
+    files: new BoxFiles({
+      ...{ command, record: async () => record, used: () => undefined, limitMb: async () => null },
+      log: (line) => logs.push(line),
+    }),
   };
 }
 const exit = (code: number, stdout = ""): RunResult => ({ ok: true, code, stdout, stderr: "" });
@@ -1104,9 +1115,10 @@ test("B43: a request that is not one of the form runs nothing, whether Paseo che
   assert.deepEqual([isEntryName("a\nb"), isNewName("a\nb"), isNewName("a b.txt")], [true, false, true]);
 });
 
-test("B43: a file of the largest size goes both ways in full parts, a larger one is not read", async () => {
+test("B43: a large file goes both ways in full parts; one over the limit the boxes' settings set goes neither way, and one under way goes on by the limit it began with", async () => {
   const project = tempDir("av-files-");
-  const { files } = boxHere(recordOf(project));
+  let limit: FileLimitMb | null = null;
+  const { files } = boxHere(recordOf(project), "running", async () => limit);
   const at = { box: "web-shop", place: "project" as const };
   const whole = Buffer.alloc(2 * FILE_PART_BYTES + 5, "0123456789");
   for (let offset = 0; offset < whole.length; offset += FILE_PART_BYTES) {
@@ -1124,6 +1136,40 @@ test("B43: a file of the largest size goes both ways in full parts, a larger one
     parts.push(Buffer.from(part.data, "base64"));
   }
   assert.ok(Buffer.concat(parts).equals(whole));
-  truncateSync(join(project, "big"), FILE_MAX_BYTES + 1);
-  assert.deepEqual(await files.read({ ...at, path: ["big"], offset: 0, stamp: null }), no("tooBig"));
+  // A file of so many bytes, whether it is read, and whether an upload of its size is begun.
+  const goes = async (size: number) => {
+    truncateSync(join(project, "big"), size);
+    const read = await files.read({ ...at, path: ["big"], offset: 0, stamp: null });
+    const data = Buffer.alloc(FILE_PART_BYTES).toString("base64");
+    const wrote = await files.write({ ...at, path: ["up"], id: ID, offset: 0, size, replace: false, data });
+    if (wrote.ok) assert.deepEqual(await files.change({ ...at, does: "drop", path: ["up"], id: ID }), DONE);
+    assert.deepEqual(readdirSync(project), ["big"]);
+    return [read.ok || read.why, wrote.ok || wrote.why];
+  };
+  const [small, chosen] = [mbBytes(DEFAULT_FILE_LIMIT_MB), mbBytes(1024)];
+  // Not read yet, the limit is the one nobody changed.
+  assert.deepEqual(
+    [await goes(small), await goes(small + 1)],
+    [
+      [true, true],
+      ["tooBig", "tooBig"],
+    ],
+  );
+  limit = 1024;
+  assert.deepEqual(
+    [await goes(chosen), await goes(chosen + 1)],
+    [
+      [true, true],
+      ["tooBig", "tooBig"],
+    ],
+  );
+  // Settings that can't be read for a moment change nothing.
+  limit = null;
+  assert.deepEqual(await goes(chosen), [true, true]);
+  const first = await files.read({ ...at, path: ["big"], offset: 0, stamp: null });
+  assert.ok(first.ok);
+  limit = 100;
+  const next = { ...at, path: ["big"], offset: FILE_PART_BYTES, stamp: first.stamp };
+  assert.ok((await files.read(next)).ok);
+  assert.deepEqual(await goes(chosen), ["tooBig", "tooBig"]);
 });

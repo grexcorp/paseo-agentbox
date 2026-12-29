@@ -5,6 +5,7 @@ import { BOX_MEMORY } from "../shared/box-memory";
 import { PREVIEWS_MAX } from "../shared/box-record";
 import type { BoxSettings } from "../shared/box-settings";
 import { SNAPSHOT_LIMITS_GB } from "../shared/box-snapshots";
+import { FILE_LIMIT_OPTIONS, fileLimitIn } from "./box-files-view";
 import { IDLE_OPTIONS, idleHoursIn } from "./box-idle-view";
 import { memoryChoices } from "./box-memory-view";
 import type { useBoxSettings } from "./box-settings-read";
@@ -68,6 +69,10 @@ export function BoxSettingsSection({
     const idleHours = idleHoursIn(value);
     if (idleHours !== undefined) void choose({ idleHours });
   };
+  const chooseFileLimit = (value: string) => {
+    const fileLimitMb = fileLimitIn(value);
+    if (fileLimitMb !== undefined) void choose({ fileLimitMb });
+  };
   // Off at once; on only from its dialog, which says what that downloads every week or takes on the disk.
   const chooseUpdates = (value: string) => {
     if (value === "weekly") setAsking("updates");
@@ -81,7 +86,7 @@ export function BoxSettingsSection({
     const snapshotGb = SNAPSHOT_LIMITS_GB.find((gb) => String(gb) === value);
     if (snapshotGb !== undefined) void choose({ snapshotGb });
   };
-  if (saved.state === "reading") return <ReadingSection title={T.title} rows={6} lines="strong" theme={theme} />;
+  if (saved.state === "reading") return <ReadingSection title={T.title} rows={7} lines="strong" theme={theme} />;
   return (
     <Section title={T.title} theme={theme}>
       <AttentionCard lines="strong" theme={theme}>
@@ -114,6 +119,14 @@ export function BoxSettingsSection({
               value={String(saved.value.idleHours)}
               options={IDLE_OPTIONS}
               onValueChange={chooseIdle}
+            />,
+            <SettingsSelect
+              key="fileLimit"
+              label={T.fileLimit}
+              hint={T.fileLimitHint}
+              value={String(saved.value.fileLimitMb)}
+              options={FILE_LIMIT_OPTIONS}
+              onValueChange={chooseFileLimit}
             />,
             <SettingsSelect
               key="updates"

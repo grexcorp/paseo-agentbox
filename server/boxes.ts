@@ -1,4 +1,5 @@
 import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
+import type { FileLimitMb } from "../shared/box-files";
 import type { IdleChoice } from "../shared/box-idle";
 import { DEFAULT_BOX_MEMORY, memoryOf, type MemoryChoice } from "../shared/box-memory";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
@@ -94,6 +95,8 @@ export interface BoxesOptions {
   memory?: (() => Promise<MemoryChoice | null>) | undefined;
   /** When an idle box is stopped, as saved now; null, or left out, while that can't be read. Never rejects. */
   idle?: (() => Promise<IdleChoice | null>) | undefined;
+  /** The largest file the Files screen takes, in MB, as saved now; null, or left out, while that can't be read. Never rejects. */
+  fileLimit?: (() => Promise<FileLimitMb | null>) | undefined;
   /** The host's memory in bytes, for tests; read by default. */
   hostMemory?: (() => number) | undefined;
   /** Where the kernel shows the control groups (`server/box-cgroup.ts`), for tests; its own folder by default. */
@@ -257,6 +260,7 @@ export class Boxes {
       command,
       record: (name) => this.builtIn.record(name),
       used: (name) => this.idle.used(name),
+      limitMb: options.fileLimit ?? (async () => null),
       log,
     });
     this.snapshots = new BoxSnapshots({

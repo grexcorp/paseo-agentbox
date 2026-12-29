@@ -189,6 +189,9 @@ export interface PluginDeps {
   netGuardPaths?: NetGuardPaths;
 }
 
+/** How long a large file's first part waits for the boxes' settings: with its own runs within the time of a call. */
+const FILE_LIMIT_READ_MS = 1_000;
+
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
 export type TimeLimitPurpose = "start" | "stop" | "stop read";
 
@@ -352,6 +355,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     weekly: weeklyNow,
     memory: choiceNow,
     idle: choiceNow,
+    fileLimit: async () => (await stop.within(FILE_LIMIT_READ_MS, choiceNow(), { resolve: null }))?.fileLimitMb ?? null,
     cgroups: deps.boxCgroups,
     snapshots: snapshotsNow,
     // One that began while the image was built.
