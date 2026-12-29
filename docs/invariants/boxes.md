@@ -1800,7 +1800,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   a plain file only with its own `replace`. What is refused is told by its place in the request and holds up nothing else; what lies in a
   folder that was refused has that folder's reason. What `replace` is set for was looked up before (`agentbox.files.there`)
   and named in the dialog; a file that came to be there since stays (`exists`), and so does the first of two that go up under one name.
-  What is picked while another action runs goes up after it; nothing goes up once the screen is left. A `node_modules` or `.git` (`LARGE_FOLDERS`) below a picked or
+  What is picked while something else is under way (an action, or a question of an upload) is not uploaded: a notice of its own says so,
+  beside what became of that. Once the screen is left nothing goes up. A `node_modules` or `.git` (`LARGE_FOLDERS`) below a picked or
   dropped folder goes only after a dialog that names it.
 - **An archive says what it lacks.** `tar` ends well (exit 0 or 1) also without a socket, without what went below a marked folder before it came to it, and
   with a file or folder that changed while it was read. The answer names each (`notWhole`: `socket`, `gone`, `changed`), at most
@@ -1911,7 +1912,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: folders go up with all in them, many small files in one call, a large one part by part, each unchanged"
   - "B43: of folders that go up, what is refused holds up nothing else, and a refused folder gives its reason to all in it"
   - "B43: of two files that go up under one name the second is told as there already, never put over the first"
-  - "B43: what is picked while something else runs goes up once that ended, and nothing goes up once the screen is left"
+  - "B43: what is picked while something else is under way is told as not uploaded, beside what became of that, and nothing is done once the screen is left"
+  - "B43: what was picked but not uploaded is named alone, else counted"
   - "B43: Cancel and a lost answer end an upload of folders, and what was put there before stays and is counted"
   - "B43: before folders go up, only files that would take another's place are named, and nothing in a new folder is asked for"
   - "B43: what is dropped is read folder by folder, several at once; node_modules and .git below one wait for an answer"

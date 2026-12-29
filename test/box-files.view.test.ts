@@ -55,6 +55,7 @@ import {
   folderView,
   into,
   markedDownload,
+  missedText,
   nameRefusal,
   namesText,
   packText,
@@ -582,6 +583,12 @@ function filesScreen(...more: string[]) {
     actions.find((action) => action.label === label)!.onPress();
   };
   const dialog = <Props>(tag: string) => drawnIn(shows(), tag)[0]!.props as Props;
+  /** *Delete* in its dialog, which closes. */
+  const confirmed = () => {
+    const { close, remove } = dialog<{ close(): void; remove(): void }>("RemoveModal");
+    close();
+    remove();
+  };
   return {
     rows,
     row,
@@ -605,7 +612,7 @@ function filesScreen(...more: string[]) {
     },
     remove(name: string) {
       press(name, "Delete…");
-      dialog<{ remove(): void }>("RemoveModal").remove();
+      confirmed();
     },
     /** Marks the entry `name` in the folder shown and presses `label`. */
     marked(name: string, label: string) {
@@ -634,7 +641,7 @@ function filesScreen(...more: string[]) {
     dialogs: () => ["LargeModal", "ReplaceModal"].filter((tag) => drawnIn(shows(), tag).length > 0),
     dialog,
     press,
-    removeMarked: () => dialog<{ remove(): void }>("RemoveModal").remove(),
+    removeMarked: () => confirmed(),
     moveHere: () => row("Move “src”").action!.onPress!(),
     /** *Rename…* of `title`'s row to `to`, its dialog closed by Cancel while it goes on. */
     rename(title: string, to: string) {
@@ -1510,8 +1517,10 @@ test("B43: folders go up only once large ones in them and files they replace wer
   assert.equal(screen.zone().takes(), true);
 });
 
-test("B43: what is picked while something else runs goes up once that ended, and nothing goes up once the screen is left", async () => {
+test("B43: what is picked while something else is under way is told as not uploaded, beside what became of that, and nothing is done once the screen is left", async () => {
   const one = treeOf({ a: bytesOf("a") });
+  const missed = "“a” wasn't uploaded, as something else was still under way. Pick it again.";
+  const done = { ok: true, did: 1, stayed: [] };
   for (const which of ["folder", "files"] as const) {
     const start = (screen: ReturnType<typeof filesScreen>) => {
       if (which === "folder") {
@@ -1521,23 +1530,68 @@ test("B43: what is picked while something else runs goes up once that ended, and
       const { pick } = screen.upload();
       return () => pick(picked("a", some(1)));
     };
-    const screen = filesScreen();
-    screen.go("Project folder");
-    const pick = start(screen);
+    const opened = () => {
+      const screen = filesScreen();
+      screen.go("Project folder");
+      return { screen, pick: start(screen) };
+    };
+    // While entries are deleted: what stayed of them is told as well.
+    const { screen, pick } = opened();
     screen.remove("old");
     await pick();
     assert.equal(screen.waits(), 1, "only the deletion runs");
-    await screen.answer("changeEach", { ok: true, did: 1, stayed: [] });
-    if (which === "folder") {
-      await screen.answer("there", { ok: true, did: 1, stayed: [], found: [] });
-      await screen.answer("put", { ok: true, did: 1, stayed: [] });
-    } else await screen.answer("write", { ok: true });
-    assert.deepEqual(screen.told(), [["This folder", "Uploaded “a”."]], which);
-    const left = filesScreen();
-    left.go("Project folder");
-    const late = start(left);
-    left.leave();
-    await late();
-    assert.equal(left.waits(), 0, which);
+    assert.deepEqual(screen.told(), [["This folder", missed]], which);
+    await screen.answer("changeEach", { ...done, stayed: [{ name: "old", why: "denied" }] });
+    assert.equal(screen.waits(), 0, which);
+    const stayed = `“old” wasn't deleted. ${REFUSAL_TEXTS.denied}`;
+    assert.deepEqual(screen.told().flat().sort(), ["This folder", "old", missed, stayed].sort(), which);
+    // Picked again it goes up, and the notice is gone; picking nothing leaves it.
+    await screen.upload().pick();
+    assert.ok(screen.told().flat().includes(missed), which);
+    await start(screen)();
+    assert.ok(!screen.told().flat().includes(missed), which);
+    // At each step of an upload of folders, also while it asks; that upload goes on as if nothing was picked.
+    for (const step of ["read", "looked up", "asked", "put"] as const) {
+      const { screen, pick } = opened();
+      let give = () => {};
+      const file = (then: (file: PickedFile) => void) => void (give = () => then(picked("old", some(1))));
+      screen.zone().drop([{ ...dropped("old", ""), file } as DroppedEntry]);
+      await turn();
+      if (step === "read") await pick();
+      give();
+      await turn();
+      if (step === "looked up") await pick();
+      await screen.answer("there", { ...done, found: [{ nth: 0, kind: "file" }] });
+      if (step === "asked") await pick();
+      const { names, close, replace } = screen.dialog<{ names: string[]; close(): void; replace(): void }>(
+        "ReplaceModal",
+      );
+      assert.deepEqual(names, ["old"], `${which} ${step}`);
+      close();
+      replace();
+      await turn();
+      if (step === "put") await pick();
+      assert.equal(screen.waits(), 1, `${which} ${step}`);
+      await screen.answer("put", done);
+      const told = screen.told().flat().sort();
+      assert.deepEqual(told, ["This folder", "Uploaded “old”.", missed].sort(), `${which} ${step}`);
+    }
+    const left = opened();
+    left.screen.leave();
+    await left.pick();
+    assert.equal(left.screen.waits(), 0, which);
   }
+});
+
+test("B43: what was picked but not uploaded is named alone, else counted", () => {
+  const [a, shop] = [
+    { name: "a", kind: "file" },
+    { name: "shop", kind: "folder" },
+  ] as const;
+  assert.equal(
+    missedText([a, a]).text,
+    "2 files weren't uploaded, as something else was still under way. Pick them again.",
+  );
+  assert.match(missedText([a, shop]).text, /^2 entries weren't uploaded/);
+  assert.match(missedText([shop]).text, /^“shop” wasn't uploaded/);
 });

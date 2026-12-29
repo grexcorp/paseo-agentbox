@@ -52,6 +52,7 @@ import {
   isWithin,
   markedAt,
   markedDownload,
+  missedText,
   nameRefusal,
   namesText,
   outcomeKey,
@@ -69,6 +70,7 @@ import {
   type Carried,
   type EntryRow,
   type NameTexts,
+  type OutcomeOf,
   type SaidRow,
   type Target,
 } from "./box-files-view";
@@ -133,10 +135,10 @@ type Lead = (was: At) => At;
 
 type Said = Pick<RowNote, "tone" | "text">;
 /**
- * What became of a press, until it is dismissed or the next of its kind says something: an archive's names it, as its
- * answer may come while one of those that run one at a time does, whose outcome has null.
+ * What became of a press, until it is dismissed or the next of its kind says something. An archive's names it, as its
+ * answer may come while one of those that run one at a time does; so may a pick's, which is then not uploaded.
  */
-type Outcome = Pressed & Said & { archive: At | null };
+type Outcome = Pressed & Said & { of: OutcomeOf };
 
 type FilesDialog =
   | { kind: "newFolder"; at: At }
@@ -152,12 +154,18 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
   const again = useReadAgain(FILES_KEYS);
   const [at, setAt] = useState<At | null>(null);
   const [dialog, setDialog] = useState<FilesDialog | null>(null);
+  // Whether a dialog is open, as told at once.
+  const asks = useRef(false);
+  const show = (what: FilesDialog | null) => {
+    asks.current = what !== null;
+    setDialog(what);
+  };
   const [moving, setMoving] = useState<Moving | null>(null);
   const [outcomes, setOutcomes] = useState<readonly Outcome[]>([]);
-  const setOutcome = (archive: At | null, said: (Pressed & Said) | null) =>
+  const setOutcome = (of: OutcomeOf, said: (Pressed & Said) | null) =>
     setOutcomes((now) => [
-      ...now.filter((one) => outcomeKey(one.archive) !== outcomeKey(archive)),
-      ...(said === null ? [] : [{ ...said, archive }]),
+      ...now.filter((one) => outcomeKey(one.of) !== outcomeKey(of)),
+      ...(said === null ? [] : [{ ...said, of }]),
     ]);
   // Where each rename led what it renamed, for what began before it and ends after it.
   const renames = useRef<Lead[]>([]);
@@ -172,8 +180,8 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
   // Given up by Cancel, and once the screen is gone, as nothing could say what became of it then.
   const given = useRef(false);
   const left = useRef(false);
-  // What runs, as told at once, until it ended: a file dialog that was open meanwhile still knows the screen from before it.
-  const runs = useRef<Promise<void> | null>(null);
+  // Whether something runs, as told at once: a file dialog that was open meanwhile still knows the screen from before it.
+  const runs = useRef(false);
   useEffect(() => {
     given.current = false;
     left.current = false;
@@ -209,15 +217,19 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
 
   const entryAt = ({ place, path }: At) => ({ box, place, path: [...path] });
   const led = ({ folder, on }: Pressed, now: Lead): Pressed => ({ folder: now(folder), on: on && now(on) });
-  /** Runs one of these at a time; how it goes on and what it says stands where it was pressed, by the names of now. */
+  /**
+   * Runs one of these at a time; how it goes on and what it says stands where it was pressed, by the names of now. `next`
+   * is its next step, begun at once, so nothing comes between the two.
+   */
   const move = async (
     pressed: Pressed,
     run: (
       going: (title: string, doing: string, nth?: string | null, share?: number | null) => Going,
       now: Lead,
     ) => Promise<(Said & Partial<Pressed>) | null>,
+    next: () => void = () => undefined,
   ) => {
-    if (runs.current !== null || left.current) return;
+    if (runs.current || left.current) return;
     const now = sinceNow();
     const going = (title: string, doing: string, nth: string | null = null, begun: number | null = 0): Going => {
       const progress = (share: number | null) =>
@@ -228,25 +240,27 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
       progress(begun);
       return { given: () => given.current, progress };
     };
-    let ended = () => {};
-    runs.current = new Promise((done) => (ended = done));
+    runs.current = true;
     given.current = false;
-    setOutcome(null, null);
+    setOutcome("moved", null);
     let said: Awaited<ReturnType<typeof run>>;
     try {
       said = await run(going, now);
     } catch {
       said = { tone: "danger", text: REFUSAL_TEXTS.failed };
     }
-    runs.current = null;
-    ended();
+    runs.current = false;
     setMoving(null);
-    setOutcome(null, said && { ...said, ...led({ ...pressed, ...said }, now) });
+    setOutcome("moved", said && { ...said, ...led({ ...pressed, ...said }, now) });
     void readFiles();
+    next();
   };
-  /** Once nothing runs any more: what was picked while something else began goes up after that. */
-  const free = async () => {
-    while (runs.current !== null) await runs.current;
+  /** Whether what was picked for the folder `to` can go up now; else that it doesn't is told there. */
+  const taken = (to: At, picked: readonly Marked[]): boolean => {
+    if (picked.length === 0 || left.current) return false;
+    const missed = runs.current || asks.current;
+    setOutcome("missed", missed ? { folder: to, on: null, ...missedText(picked) } : null);
+    return !missed;
   };
   const uploadAll = (to: At, picked: readonly PickedFile[], replacing: readonly string[]) => {
     const here: Pressed = { folder: to, on: null };
@@ -283,11 +297,11 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
   const pick = async (to: At, entries: readonly EntryRow[]) => {
     const now = sinceNow();
     const picked = await pickFiles();
-    if (picked.length === 0) return;
-    await free();
+    const files = picked.map(({ name }): Marked => ({ name, kind: "file" }));
+    if (!taken(now(to), files)) return;
     const names = replaced(picked, entries);
     if (names.length === 0) return uploadAll(now(to), picked, []);
-    setDialog({ kind: "replace", at: now(to), names, upload: (to) => uploadAll(to, picked, names) });
+    show({ kind: "replace", at: now(to), names, upload: (to) => uploadAll(to, picked, names) });
   };
   /*
    * Folders from this device go in steps of their own, as a dialog may stand between two: they are read, asked about
@@ -296,22 +310,23 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
   const readIn = async (to: At, read: (going: Reading) => Promise<Tree>, then: (to: At, tree: Tree) => unknown) => {
     const now = sinceNow();
     const got: { tree?: Tree } = {};
-    await move({ folder: to, on: null }, async (going) => {
+    const reads = async (going: (title: string, doing: string, nth: string, share: null) => Going) => {
       const T = FILES_TEXTS.reading;
       const found = (files: number) => void going(T.title, T.now, FILES_TEXTS.files(files), null);
       found(0);
       got.tree = await read({ given: () => given.current, found });
       return null;
+    };
+    await move({ folder: to, on: null }, reads, () => {
+      if (got.tree !== undefined && !given.current) then(now(to), got.tree);
     });
-    if (got.tree !== undefined && !given.current) then(now(to), got.tree);
   };
   const askLarge = (to: At, tree: Tree) =>
-    tree.large.length > 0 ? setDialog({ kind: "large", at: to, tree }) : void lookUp(to, tree);
+    tree.large.length > 0 ? show({ kind: "large", at: to, tree }) : void lookUp(to, tree);
   const pickTree = async (to: At) => {
     const now = sinceNow();
     const tree = await pickFolder();
-    await free();
-    askLarge(now(to), tree);
+    if (taken(now(to), topsOf(tree))) askLarge(now(to), tree);
   };
   const readLarge = (to: At, tree: Tree) =>
     readIn(
@@ -333,17 +348,22 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
     if (topsOf(tree).length === 0) return;
     const now = sinceNow();
     const got: { names?: string[] } = {};
-    await move({ folder: to, on: null }, async (going, now) => {
+    const looks = async (going: (title: string, doing: string) => Going, now: Lead) => {
       const looked = await alreadyThere(calls, tree, () => entryAt(now(to)), going(FILES_TEXTS.lookingUp, ""));
       if (looked.ok) got.names = looked.value;
       if (looked.ok || looked.why === "cancelled") return null;
-      return { tone: "danger", text: looked.why === "unread" ? FILES_TEXTS.unread : REFUSAL_TEXTS[looked.why] };
+      return {
+        tone: "danger",
+        text: looked.why === "unread" ? FILES_TEXTS.unread : REFUSAL_TEXTS[looked.why],
+      } as const;
+    };
+    await move({ folder: to, on: null }, looks, () => {
+      const { names } = got;
+      if (names === undefined || given.current) return;
+      const upload = (to: At) => putAll(to, tree, names);
+      if (names.length === 0) return upload(now(to));
+      show({ kind: "replace", at: now(to), names, upload });
     });
-    const { names } = got;
-    if (names === undefined || given.current) return;
-    const upload = (to: At) => putAll(to, tree, names);
-    if (names.length === 0) return upload(now(to));
-    setDialog({ kind: "replace", at: now(to), names, upload });
   };
   const putAll = (to: At, tree: Tree, names: readonly string[]) =>
     void move({ folder: to, on: null }, async (going, now) => {
@@ -353,7 +373,7 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
     });
 
   const busy = moving !== null;
-  const ask = (does: FilesDialog) => ({ disabled: busy, onPress: () => setDialog(does) });
+  const ask = (does: FilesDialog) => ({ disabled: busy, onPress: () => show(does) });
   const targetActions = (target: Target): RowAction[] => [
     { label: FILES_TEXTS.rename, ...ask({ kind: "rename", target }) },
     { label: FILES_TEXTS.remove, ...ask({ kind: "remove", from: above(target.at)!, entries: [markedAt(target)] }) },
@@ -379,8 +399,8 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
     const gone = (was: At | null) => isWithin(was, now(of));
     setOutcomes((all) =>
       all
-        .filter(({ folder, on, archive }) => !gone(folder) && !gone(on) && !gone(archive))
-        .map((one) => ({ ...one, ...led(one, now), archive: one.archive && now(one.archive) })),
+        .filter(({ folder, on, of }) => !gone(folder) && !gone(on) && !(typeof of === "object" && gone(of)))
+        .map((one) => ({ ...one, ...led(one, now), of: typeof one.of === "string" ? one.of : now(one.of) })),
     );
     setMoving((what) => what && { ...what, ...led(what, now) });
     setCarried((what) => what && carriedRenamed(what, of, name));
@@ -432,11 +452,11 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
   };
   const cancel: RowAction = { label: FILES_TEXTS.cancel, onPress: () => (given.current = true) };
   const notesOf = (told: readonly Outcome[]): RowNote[] =>
-    told.map(({ archive, tone, text }) => ({
-      key: outcomeKey(archive),
+    told.map(({ of, tone, text }) => ({
+      key: outcomeKey(of),
       tone,
       text,
-      onDismiss: () => setOutcome(archive, null),
+      onDismiss: () => setOutcome(of, null),
     }));
   const entryRow = ({ key, icon, title, text, target, opens, downloads }: EntryRow): ListRow => {
     const name = target.at.path.at(-1)!;
@@ -560,12 +580,12 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
             {
               label: FILES_TEXTS.pack,
               disabled: none,
-              onPress: () => setDialog({ kind: "pack", from: here, entries: chosen }),
+              onPress: () => show({ kind: "pack", from: here, entries: chosen }),
             },
             {
               label: FILES_TEXTS.remove,
               disabled: none,
-              onPress: () => setDialog({ kind: "remove", from: here, entries: chosen }),
+              onPress: () => show({ kind: "remove", from: here, entries: chosen }),
             },
           ]}
           theme={theme}
@@ -638,7 +658,7 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
     ...entries.map(entryRow),
     ...(view.state === "read" ? view.said.map(saidRow) : []),
   ];
-  const close = () => setDialog(null);
+  const close = () => show(null);
   type Changed = Extract<Awaited<ReturnType<typeof change>>, { ok: true }>;
   /** Sends a change; its refusal's words, or null once it is done and the list is read again. `done` gets the answer. */
   const send = async (

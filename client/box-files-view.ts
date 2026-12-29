@@ -369,6 +369,16 @@ export function treeText(tree: Tree, ended: EachEnded): ReturnType<typeof eachTe
   return eachText(leaves.some(({ folder }) => folder) ? "uploadAll" : "upload", leaves, ended);
 }
 
+/** What stands after a pick that was not uploaded, as something else was under way when it came. */
+export function missedText(picked: readonly Marked[]): { tone: "warning"; text: string } {
+  const all = these(picked, ...DOING[picked.some(({ kind }) => kind === "folder") ? "uploadAll" : "upload"].things);
+  const [were, them] = picked.length === 1 ? ["wasn't", "it"] : ["weren't", "them"];
+  return {
+    tone: "warning",
+    text: `${all} ${were} uploaded, as something else was still under way. Pick ${them} again.`,
+  };
+}
+
 /** What the Delete dialog says of what goes. */
 export function removeText(entries: readonly Marked[]): string {
   const [first, ...more] = entries;
@@ -410,9 +420,10 @@ export function packText(as: string, notWhole: readonly NotWhole[] = []): { tone
   return { tone: "warning", text: [FILES_TEXTS.packed(as), ...lacks].join(" ") };
 }
 
-/** What tells one outcome from another: one for each archive, and one (null) for all that run one at a time. */
-export const outcomeKey = (archive: At | null): string =>
-  archive === null ? "moved" : `packed:${JSON.stringify(archive)}`;
+/** What an outcome is of: an archive, what runs one at a time (`moved`), or a pick that came while that ran (`missed`). */
+export type OutcomeOf = At | "moved" | "missed";
+/** What tells one outcome from another. */
+export const outcomeKey = (of: OutcomeOf): string => (typeof of === "string" ? of : `packed:${JSON.stringify(of)}`);
 
 const ARCHIVE = ".tar.gz";
 /** The name an archive of `entries` is offered: the one entry's, else the folder's. */
