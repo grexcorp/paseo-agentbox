@@ -31,6 +31,7 @@ import {
   isNewName,
   PACK_NAME_CHARS,
   PACK_NAMED_MAX,
+  TREE_MAX,
 } from "../shared/box-files";
 import type { BoxRecord } from "../shared/box-record";
 import { BoxCommand, type RunResult } from "../server/box-command";
@@ -104,6 +105,17 @@ function programIn(root: string, home = false) {
       ask({ does, path, entries: Object.entries(names).map(([name, kind]) => ({ name, kind })), ...more }),
     rename: (path: string[], to: string) => ask({ does: "rename", path, to }),
     makeFolder: (...path: string[]) => ask({ does: "makeFolder", path }),
+    there: (path: string[], ...paths: string[]) =>
+      ask({ does: "there", path, paths: paths.map((below) => below.split("/")) }),
+    /** Puts folders ("a/") and files (their text) into the folder `path`; `over` names those that may replace one. */
+    put: (path: string[], things: Record<string, string>, ...over: string[]) => {
+      const put = Object.entries(things).map(([name, text]) =>
+        name.endsWith("/")
+          ? { kind: "folder", path: name.slice(0, -1).split("/") }
+          : { kind: "file", path: name.split("/"), size: Buffer.byteLength(text), replace: over.includes(name) },
+      );
+      return ask({ does: "put", path, things: put }, Buffer.from(Object.values(things).join("")));
+    },
   };
 }
 
@@ -284,6 +296,78 @@ test("B43: what a cut-off upload left goes at the next one in its folder, a day 
   for (const file of [old, other]) utimesSync(file, day, day);
   assert.deepEqual(await programIn(root).write(["new"], "x"), DONE);
   assert.deepEqual([existsSync(old), existsSync(young), existsSync(other)], [false, true, true]);
+});
+
+test("B43: folders and small files go up in one request, each on its own: a folder that is there is filled, a file is replaced only when asked to, and no link is gone through", async () => {
+  const root = tempDir("av-files-");
+  const outside = tempDir("av-files-");
+  const files = programIn(root);
+  mkdirSync(join(root, "open", "shop"), { recursive: true });
+  writeFileSync(join(root, "open", "shop", "old"), "old");
+  writeFileSync(join(root, "open", "shop", "run"), "old", { mode: 0o755 });
+  writeFileSync(join(root, "open", "plain"), "file");
+  symlinkSync(outside, join(root, "open", "away"));
+  symlinkSync(join(outside, "x"), join(root, "open", "shop", "dangling"));
+  const things = {
+    ...{
+      "shop/": "",
+      "shop/src/": "",
+      "shop/src/a": "one",
+      "shop/src/empty": "",
+      "shop/old": "new",
+      "shop/run": "new",
+    },
+    ...{ "plain/": "", "plain/b": "x", "away/": "", "away/c": "x", "shop/dangling": "x", "none/d": "x", e: "last" },
+  };
+  const answer = await files.put(["open"], things, "shop/run", "shop/dangling");
+  const why = (name: string, why: string) => ({ nth: Object.keys(things).indexOf(name), why });
+  assert.deepEqual(answer, {
+    ...{ ok: true, did: 13 },
+    stayed: [
+      ...[
+        why("shop/old", "exists"),
+        why("plain/", "otherKind"),
+        why("plain/b", "otherKind"),
+        why("away/", "otherKind"),
+      ],
+      ...[why("away/c", "otherKind"), why("shop/dangling", "otherKind"), why("none/d", "gone")],
+    ],
+  });
+  const text = (...path: string[]) => readFileSync(join(root, "open", ...path), "utf8");
+  assert.deepEqual(
+    [text("shop", "src", "a"), text("shop", "src", "empty"), text("shop", "old"), text("shop", "run"), text("e")],
+    ["one", "", "old", "new", "last"],
+  );
+  assert.equal(lstatSync(join(root, "open", "shop", "run")).mode & 0o777, 0o755);
+  assert.deepEqual(readdirSync(outside), []);
+  // Nothing of any of them is left beside its place.
+  const left = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => name.includes(".agentbox-"));
+  assert.deepEqual(left, []);
+  assert.deepEqual(await files.put(["away"], { a: "x" }), no("gone"));
+  assert.deepEqual(await files.put(["open", "away"], { a: "x" }), no("otherKind"));
+});
+
+test("B43: what is there of the paths asked for is told with its kind, and nothing behind a link", async () => {
+  const root = tempDir("av-files-");
+  const outside = tempDir("av-files-");
+  writeFileSync(join(outside, "x"), "");
+  mkdirSync(join(root, "shop"));
+  writeFileSync(join(root, "shop", "a"), "");
+  symlinkSync(outside, join(root, "away"));
+  const answer = await programIn(root).there([], "shop", "shop/a", "shop/none", "none/a", "away", "away/x");
+  assert.deepEqual(answer, {
+    ...{ ok: true, did: 6 },
+    stayed: [
+      { nth: 2, why: "gone" },
+      { nth: 3, why: "gone" },
+      { nth: 5, why: "otherKind" },
+    ],
+    found: [
+      { nth: 0, kind: "folder" },
+      { nth: 1, kind: "file" },
+      { nth: 4, kind: "link" },
+    ],
+  });
 });
 
 test("B43: a new name never takes the place of what is there, for a file as for a folder", async () => {
@@ -722,6 +806,18 @@ test("B43: Claude's and Codex's own files in the home are not listed, read, chan
     await home.entries("pack", [], { ".bashrc": "file" }, { as: ".claude.tar.gz" }),
   ])
     assert.deepEqual(answer, no("kept"));
+  // Of an upload only those are held back, and what is there of them is not told.
+  const kept = [
+    { nth: 0, why: "kept" },
+    { nth: 1, why: "kept" },
+  ];
+  assert.deepEqual(await home.put([], { ".claude/": "", ".claude/settings.json": "{}", "sub/.codex/": "" }), {
+    ...{ ok: true, did: 3, stayed: kept },
+  });
+  assert.deepEqual(await home.there([], ".claude", ".claude/.credentials.json", "sub/.codex"), {
+    ...{ ok: true, did: 3, stayed: kept, found: [{ nth: 2, kind: "folder" }] },
+  });
+  assert.deepEqual(await home.put([".claude"], { a: "x" }), no("kept"));
   assert.deepEqual(await home.makeFolder("sub", ".claude"), DONE);
   assert.deepEqual(await programIn(root).names(), [".claude", ".codex", "sub", ".bashrc", ".claude.json"]);
 });
@@ -783,13 +879,19 @@ test("B43: every request runs the same command in the box, as its user and from 
     ...{ ok: true, did: 2, stayed: [{ name: "p.tar.gz", why: "changed" }] },
   });
   assert.deepEqual(readdirSync(project), ["p.tar.gz"]);
+  const thing = { kind: "file" as const, path: [NAME], size: 3, replace: false };
+  const put = { ...at, path: [], things: [thing, thing], data: data("abcdef") };
+  assert.deepEqual(await files.put(put), { ok: true, did: 2, stayed: [{ nth: 1, why: "exists" }] });
+  assert.deepEqual(await files.there({ ...at, path: [], paths: [[NAME]] }), {
+    ...{ ok: true, did: 1, stayed: [], found: [{ nth: 0, kind: "file" }] },
+  });
   const fixed = [
     ...["exec", "--interactive", "--user=1000:1000", "--workdir=/", "paseo-agentbox-web-shop"],
     ...["node", "--input-type=module", "-e", filesProgram(15_000)],
   ];
   assert.ok(filesProgram(15_000).startsWith(`${BOX_FILES_SOURCE}\nimport { spawn }`));
   assert.deepEqual([...podmanFilesArgv("web-shop", 15_000)], fixed);
-  assert.deepEqual(argvs(), Array(8).fill(fixed));
+  assert.deepEqual(argvs(), Array(10).fill(fixed));
   assert.deepEqual(logs, [
     "box files: web-shop: made a folder in the project folder",
     "box files: web-shop: uploaded a file in the project folder",
@@ -797,6 +899,7 @@ test("B43: every request runs the same command in the box, as its user and from 
     "box files: web-shop: renamed an entry in the project folder",
     "box files: web-shop: packed an archive in the project folder",
     "box files: web-shop: deleted 1 of 2 entries in the project folder",
+    "box files: web-shop: uploaded 1 of 2 entries in the project folder",
   ]);
 });
 
@@ -917,6 +1020,8 @@ test("B43: a request that is not one of the form runs nothing, whether Paseo che
   const { files, runs } = answering([]);
   const at = { box: "web-shop", place: "project" };
   const upload = { ...at, path: ["a"], id: ID, offset: 0, size: 3, replace: false, data: "YWJj" };
+  const thing = { kind: "file", path: ["a"], size: 3, replace: false };
+  const put = { ...at, path: [], things: [thing], data: "YWJj" };
   const bad: [keyof BoxFiles, unknown][] = [
     ["places", { box: "../web-shop" }],
     ["list", null],
@@ -933,6 +1038,9 @@ test("B43: a request that is not one of the form runs nothing, whether Paseo che
         ["change", { ...at, does: "pack", path: [], entries: [{ name: "a", kind: "file" }], as: name }],
         ["change", { ...at, does: "rename", path: ["a"], to: name }],
         ["write", { ...upload, path: [name] }],
+        ["there", { ...at, path: [], paths: [["a"], ["a", name]] }],
+        ["put", { ...put, things: [{ ...put.things[0], path: ["a", name] }] }],
+        ["put", { ...put, things: [...put.things, { kind: "folder", path: [name] }] }],
       ],
     ),
     ["list", { ...at, path: Array(65).fill("a") }],
@@ -955,6 +1063,37 @@ test("B43: a request that is not one of the form runs nothing, whether Paseo che
     ["write", { ...upload, size: 2 }],
     ["write", { ...upload, size: 4 }],
     ["write", { ...upload, data: "no base64!" }],
+    ["there", { ...at, path: [], paths: [] }],
+    ["there", { ...at, path: [], paths: [[]] }],
+    ["there", { ...at, path: [], paths: Array(TREE_MAX + 1).fill(["a"]) }],
+    ["put", { ...put, things: [] }],
+    ["put", { ...put, things: [{ ...thing, path: [] }] }],
+    ["put", { ...put, things: [{ ...thing, path: ["a\nb"] }] }],
+    ["put", { ...put, things: [thing, ...Array(TREE_MAX).fill({ kind: "folder", path: ["b"] })] }],
+    // The files' sizes are what the data holds, no more than one part.
+    ["put", { ...put, things: [thing, thing] }],
+    ["put", { ...put, things: [{ ...thing, size: 2 }] }],
+    [
+      "put",
+      {
+        ...put,
+        things: [
+          { ...thing, size: -1 },
+          { ...thing, size: 4 },
+        ],
+      },
+    ],
+    [
+      "put",
+      {
+        ...put,
+        things: [
+          { ...thing, size: FILE_PART_BYTES },
+          { ...thing, size: 1 },
+        ],
+        data: Buffer.alloc(FILE_PART_BYTES + 1).toString("base64"),
+      },
+    ],
   ];
   for (const [call, input] of bad)
     assert.deepEqual(await files[call](input), no("badName"), `${call} ${JSON.stringify(input)}`);

@@ -164,14 +164,15 @@ async function read({ file, offset, stamp, max, part }) {
 /**
  * One part of an upload, into a file beside its place; the last part puts it there in one step. Over a file that is
  * there only with `replace`, whose rights it takes over, and until then only the box's user reads what came in; never
- * over anything else.
+ * over anything else. `tidied`: the folders looked through already for uploads that were cut off.
  */
-async function write({ folder, file, id, offset, size, replace, data, now, umask }) {
+async function write({ folder, file, id, offset, size, replace, data, now, umask, tidied = new Set() }) {
   const beside = `${folder}/.agentbox-upload-${id}`;
   const there = await lstat(file).catch(() => null);
   if (there !== null && !replace) throw new Refusal("exists");
   if (there !== null && !there.isFile()) throw new Refusal("otherKind");
-  if (offset === 0) await endCutOff(folder, now);
+  if (offset === 0 && !tidied.has(folder)) await endCutOff(folder, now);
+  tidied.add(folder);
   const begin = offset === 0 ? constants.O_CREAT | constants.O_EXCL : 0;
   const flags = constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | begin;
   const handle = await open(beside, flags, there === null ? 0o666 : 0o600);
@@ -226,13 +227,14 @@ async function renameTo({ folder, file, to }) {
 
 /**
  * Does `one` to each entry in turn, but begins with none once `SPELL_MS` are over. `far` holds how many it came to, from
- * the first on, and which of them were not done and why; it is the answer too when the program's time ends at a later one.
+ * the first on, and which of them were not done and why, each as `told` names it; it is the answer too when the program's
+ * time ends at a later one.
  */
-async function each(entries, { now, far }, one) {
+async function each(entries, { now, far }, one, told = ({ name }) => ({ name })) {
   const end = now() + SPELL_MS;
   for (const entry of entries) {
     if (far.did > 0 && now() > end) break;
-    await one(entry).catch((error) => far.stayed.push({ name: entry.name, why: whyOf(error) }));
+    await one(entry).catch((error) => far.stayed.push({ ...told(entry), why: whyOf(error) }));
     far.did++;
   }
   return far;
@@ -350,6 +352,52 @@ async function move({ folder, root, entries, into, ...world }) {
   });
 }
 
+/** Answers which of `paths`, each from the folder `path` on, are there, and of what kind. */
+async function there({ root, path, home, paths, ...world }) {
+  const { far } = world;
+  far.found = [];
+  const nth = () => ({ nth: far.did });
+  return each(
+    paths,
+    world,
+    async (below) => {
+      const whole = [...path, ...below];
+      if (home && KEPT.test(whole[0])) throw new Refusal("kept");
+      const folder = await folderAt(root, whole.slice(0, -1));
+      far.found.push({ ...nth(), kind: kindOf(await lstat(`${folder}/${whole.at(-1)}`)) });
+    },
+    nth,
+  );
+}
+
+/** Puts folders and whole files into the folder `path` and folders of it; a folder that is there already is as good as made. */
+async function put({ root, path, home, things, data, umask, ...world }) {
+  const { far, now } = world;
+  const tidied = new Set();
+  let at = 0;
+  return each(
+    things,
+    world,
+    async ({ kind, path: below, size = 0, replace }) => {
+      const mine = data.subarray(at, at + size);
+      at += size;
+      const whole = [...path, ...below];
+      if (home && KEPT.test(whole[0])) throw new Refusal("kept");
+      const folder = await folderAt(root, whole.slice(0, -1));
+      const file = `${folder}/${whole.at(-1)}`;
+      if (kind === "file") {
+        const id = randomBytes(8).toString("hex");
+        return write({ folder, file, id, offset: 0, size, replace, data: mine, now, umask, tidied });
+      }
+      await mkdir(file).catch(async (error) => {
+        if (error?.code !== "EEXIST") throw error;
+        if (!(await lstat(file)).isDirectory()) throw new Refusal("otherKind");
+      });
+    },
+    () => ({ nth: far.did }),
+  );
+}
+
 const TAR_SAYS = [
   [/No space left|Disk quota/, "full"],
   [/Permission denied/, "denied"],
@@ -457,7 +505,7 @@ async function pack({ folder, entries, as, start, limitMs, ...bounds }) {
 }
 
 /** What is done in the folder `path` names, and what to the one entry it names. */
-const IN_FOLDER = { remove, move, pack };
+const IN_FOLDER = { remove, move, pack, there, put };
 const TO_ENTRY = { read, write, drop, makeFolder, rename: renameTo };
 
 /** Every path a request names, from its place on. */

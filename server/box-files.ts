@@ -7,7 +7,9 @@ import {
   fileEntriesRpc,
   fileListRpc,
   filePlacesRpc,
+  filePutRpc,
   fileReadRpc,
+  fileThereRpc,
   type FilePlace,
   type FileRefusal,
   fileWriteRpc,
@@ -60,7 +62,7 @@ const DONE = {
   rename: "renamed an entry",
   pack: "packed an archive",
 } as const;
-const DONE_TO_EACH = { remove: "deleted", move: "moved" } as const;
+const DONE_TO_EACH = { remove: "deleted", move: "moved", put: "uploaded" } as const;
 const IN_PLACE = {
   project: "in the project folder",
   worktrees: "in the worktrees folder",
@@ -136,14 +138,42 @@ export class BoxFiles {
     if (!asked.success) return NOT_ONE;
     const { box, place, ...rest } = asked.data;
     const answer = await this.run(box, place, "each", rest);
-    const what = logLine`box files: ${outside(box)}: ${outside(DONE_TO_EACH[rest.does])}`;
+    this.noteEach(box, place, rest.does, answer);
+    return answer;
+  }
+
+  async there(input: unknown): Promise<FileAnswer<"there">> {
+    const asked = fileThereRpc.input.safeParse(input);
+    if (!asked.success) return NOT_ONE;
+    const { box, place, ...rest } = asked.data;
+    return this.run(box, place, "there", { does: "there", ...rest });
+  }
+
+  async put(input: unknown): Promise<FileAnswer<"tree">> {
+    const asked = filePutRpc.input.safeParse(input);
+    if (!asked.success) return NOT_ONE;
+    const { box, place, data: text, ...rest } = asked.data;
+    const data = Buffer.from(text, "base64");
+    const size = rest.things.reduce((sum, thing) => sum + (thing.kind === "file" ? thing.size : 0), 0);
+    if (data.length !== size || size > FILE_PART_BYTES) return NOT_ONE;
+    const answer = await this.run(box, place, "tree", { does: "put", ...rest }, data);
+    this.noteEach(box, place, "put", answer);
+    return answer;
+  }
+
+  private noteEach(
+    box: string,
+    place: FilePlace,
+    does: keyof typeof DONE_TO_EACH,
+    answer: FileAnswer<"each"> | FileAnswer<"tree">,
+  ): void {
+    const what = logLine`box files: ${outside(box)}: ${outside(DONE_TO_EACH[does])}`;
     const where = logLine`entries ${outside(IN_PLACE[place])}`;
     if (!answer.ok) this.options.log(logLine`${what} ${where}: refused (${outside(answer.why)})`);
     else {
       const [done, asked] = [answer.did - answer.stayed.length, answer.did].map((n) => outside(String(n)));
       this.options.log(logLine`${what} ${done!} of ${asked!} ${where}`);
     }
-    return answer;
   }
 
   /** The folders of the box's places, as the box has them: each is mounted on itself. */
@@ -153,7 +183,7 @@ export class BoxFiles {
   }
 
   /** Runs the program in the box for one request; every name in it goes in on the program's input. */
-  private async run<K extends "list" | "part" | "done" | "changed" | "each">(
+  private async run<K extends "list" | "part" | "done" | "changed" | "each" | "tree" | "there">(
     box: string,
     place: FilePlace,
     kind: K,

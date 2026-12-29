@@ -49,6 +49,8 @@ import {
   fileListRpc,
   filePlacesRpc,
   fileReadRpc,
+  filePutRpc,
+  fileThereRpc,
   fileWriteRpc,
 } from "../shared/box-files";
 import { boxGroupsDefinition } from "../shared/box-groups";
@@ -1211,6 +1213,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.handle(fileListRpc, (input) => boxes.files.list(input));
   host.handle(fileReadRpc, (input) => boxes.files.read(input));
   host.handle(fileWriteRpc, (input) => boxes.files.write(input));
+  host.handle(fileThereRpc, (input) => boxes.files.there(input));
+  host.handle(filePutRpc, (input) => boxes.files.put(input));
   host.handle(fileEntriesRpc, (input) => boxes.files.entries(input));
   host.handle(fileChangeRpc, (input) => boxes.files.change(input));
   // The snapshots of a box (B46): each input goes to `BoxSnapshots` as it came, which checks it whether Paseo did or

@@ -9,6 +9,8 @@ import {
   fileEachSchema,
   fileListSchema,
   filePartSchema,
+  fileThereSchema,
+  fileTreeSchema,
   fileRefusedSchema,
 } from "../shared/box-files";
 import { BOX_MEMORY, type BoxMemory } from "../shared/box-memory";
@@ -679,6 +681,8 @@ const FILE_ANSWERS = {
   done: fileDoneSchema,
   changed: fileChangedSchema,
   each: fileEachSchema,
+  tree: fileTreeSchema,
+  there: fileThereSchema,
 } as const;
 export type FileAnswer<K extends keyof typeof FILE_ANSWERS> =
   z.output<(typeof FILE_ANSWERS)[K]> | z.output<typeof fileRefusedSchema>;
