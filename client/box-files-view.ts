@@ -14,7 +14,7 @@ import {
 } from "../shared/box-files";
 import { oneLine } from "../shared/one-line";
 import { BOX_TEXTS } from "./boxes-texts";
-import { DOWNLOADS_MAX, type EachEnded, type Marked } from "./box-files-transfer";
+import { DOWNLOADS_MAX, leavesOf, type EachEnded, type Marked, type Tree } from "./box-files-transfer";
 import { yearClock } from "./clock";
 import { count } from "./count";
 import type { Known } from "./known";
@@ -65,6 +65,8 @@ export const FILES_TEXTS = {
   upToPlaces: "All folders",
   here: "This folder",
   upload: "Upload…",
+  uploadFolder: "Upload Folder…",
+  dropHere: "Drop to upload here",
   newFolder: "New Folder…",
   download: "Download",
   rename: "Rename…",
@@ -88,6 +90,7 @@ export const FILES_TEXTS = {
   link: "Link, not followed",
   other: "Neither a file nor a folder",
   empty: "Nothing in here yet",
+  emptyText: "Drag files and folders here to upload them",
   moreTitle: (n: number) => `${n} more`,
   moreText: `Only the first ${FILES_LISTED_MAX} entries are listed`,
   unnamable: (n: number) => `${count(n, "entry", "entries")} can't be shown`,
@@ -98,6 +101,11 @@ export const FILES_TEXTS = {
   noTransferText: "Open Paseo in a browser for them",
   unread: "The box didn't answer.",
   notSaved: "This app couldn't save it.",
+  notRead: "This device didn't let it be read.",
+  /** What goes on before folders are uploaded, and its word in the row. */
+  reading: { title: "Reading the folders", now: "Reading" },
+  lookingUp: "Checking what is there already",
+  files: (n: number) => count(n, "file"),
   uploading: (name: string) => `Uploading ${name}`,
   downloading: "Downloading",
   deleting: "Deleting",
@@ -149,6 +157,13 @@ export const FILES_TEXTS = {
     several: (n: number) => `${n} entries are gone for good, folders with everything in them.`,
     names: "Deleted",
     confirm: "Delete",
+  },
+  largeDialog: {
+    title: "Upload Large Folders",
+    text: "These folders often hold thousands of small files. Leave them out, or upload them too.",
+    names: "Folders",
+    all: "Upload All",
+    leave: "Leave Out",
   },
   replaceDialog: {
     title: (names: readonly string[]) =>
@@ -294,7 +309,11 @@ export function folderView(read: Known<Listing>, at: At, transfers: boolean): Fi
   if (answer.state !== "read") return answer;
   const { entries, more, unnamable, kept } = answer.value;
   const said: (SaidRow | false)[] = [
-    entries.length + more + unnamable + kept === 0 && { key: "empty", title: FILES_TEXTS.empty, text: null },
+    entries.length + more + unnamable + kept === 0 && {
+      key: "empty",
+      title: FILES_TEXTS.empty,
+      text: transfers ? FILES_TEXTS.emptyText : null,
+    },
     more > 0 && { key: "more", title: FILES_TEXTS.moreTitle(more), text: FILES_TEXTS.moreText },
     unnamable > 0 && {
       key: "unnamable",
@@ -326,6 +345,20 @@ export const nameRefusal = (name: string): string | null => (isNewName(name) ? n
 export function replaced(picked: readonly { name: string }[], entries: readonly EntryRow[]): string[] {
   const files = new Set(entries.flatMap(({ target }) => (target.kind === "file" ? [target.at.path.at(-1)!] : [])));
   return picked.map(({ name }) => name).filter((name) => files.has(name));
+}
+
+/** What was picked or dropped, each once: the names in the open folder. */
+export function topsOf({ folders, files, unread }: Tree): Marked[] {
+  const tops = new Map<string, Marked>();
+  for (const [name] of [...files.map(({ path }) => path), ...unread]) tops.set(name!, { name: name!, kind: "file" });
+  for (const [name] of folders) tops.set(name!, { name: name!, kind: "folder" });
+  return [...tops.values()];
+}
+
+/** What became of an upload of folders. */
+export function treeText(tree: Tree, ended: EachEnded): ReturnType<typeof eachText> {
+  const leaves = leavesOf(tree);
+  return eachText(leaves.some(({ folder }) => folder) ? "uploadAll" : "upload", leaves, ended);
 }
 
 /** What the Delete dialog says of what goes. */
@@ -419,6 +452,8 @@ const DOING = {
   remove: { now: FILES_TEXTS.deleting, done: "Deleted", not: "deleted", things: ["entry", "entries"] },
   move: { now: "Moving", done: "Moved", not: "moved", things: ["entry", "entries"] },
   upload: { now: "Uploading", done: "Uploaded", not: "uploaded", things: ["file", "files"] },
+  /** With folders among them nothing is in. */
+  uploadAll: { now: "Uploading", done: "Uploaded", not: "uploaded", things: ["entry", "entries"] },
   download: {
     now: FILES_TEXTS.downloading,
     done: "handed over for saving",
@@ -427,11 +462,15 @@ const DOING = {
   },
 } as const;
 
-/** What stands in the list while entries are deleted or moved. */
-export const doingText = (does: "remove" | "move", entries: readonly Marked[]): string =>
+/** What stands in the list while entries are deleted or moved, or folders uploaded. */
+export const doingText = (does: "remove" | "move" | "uploadAll", entries: readonly Marked[]): string =>
   `${DOING[does].now} ${these(entries)}`;
 
-const STAYED_TEXTS = { ...REFUSAL_TEXTS, notSaved: FILES_TEXTS.notSaved } satisfies Record<Stayed, string>;
+const STAYED_TEXTS = {
+  ...REFUSAL_TEXTS,
+  notSaved: FILES_TEXTS.notSaved,
+  notRead: FILES_TEXTS.notRead,
+} satisfies Record<Stayed, string>;
 
 /** Which things were not done, each reason once: the first it holds for, and how many more. */
 function stayedTexts(stayed: EachEnded["stayed"]): string[] {

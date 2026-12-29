@@ -1033,7 +1033,7 @@ export function DialogDone({ says, close, theme }: { says: string; close(): void
 /**
  * The end of every dialog that does something (F24): *Cancel*, always there to press, then the verb, in the accent or,
  * where something goes for good, red, which says so while the dialog stays open for what it does (`work`). `aside` is a
- * way to another dialog, at the left.
+ * way to another dialog, or a second answer, at the left.
  */
 export function DialogButtons({
   confirm,

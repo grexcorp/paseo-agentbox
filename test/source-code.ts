@@ -455,10 +455,12 @@ export function mounted<Given extends unknown[], Result>(
       return [state.value, set];
     },
     useRef: (first: unknown) => slot(() => ({ current: first })).value,
-    useEffect: (effect: () => void, reads: unknown[]) => {
+    useEffect: (effect: () => void, reads?: unknown[]) => {
       const before = slot((): unknown[] | null => null);
-      if (before.value === null || reads.some((read, i) => !Object.is(read, before.value![i]))) effects.push(effect);
-      before.value = reads;
+      // One that names nothing it reads runs after every call.
+      const same = before.value !== null && reads?.every((read, i) => Object.is(read, before.value![i])) === true;
+      if (!same) effects.push(effect);
+      before.value = reads ?? null;
     },
     ...around,
   };

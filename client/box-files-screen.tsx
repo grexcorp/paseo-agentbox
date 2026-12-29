@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
@@ -9,20 +9,31 @@ import {
   fileEntriesRpc,
   fileListRpc,
   filePlacesRpc,
+  filePutRpc,
   fileReadRpc,
+  fileThereRpc,
   fileWriteRpc,
 } from "../shared/box-files";
 import {
+  alreadyThere,
   doEach,
   downloadEach,
+  dropZone,
+  joined,
   pickFiles,
+  pickFolder,
+  readDropped,
   saveFile,
   uploadEach,
+  uploadTree,
+  type DroppedEntry,
   type EachEnded,
   type Going,
   type Marked,
   type PickedFile,
+  type Reading,
   type TransferCalls,
+  type Tree,
 } from "./box-files-transfer";
 import {
   above,
@@ -51,6 +62,8 @@ import {
   renamedIn,
   replaced,
   shown,
+  topsOf,
+  treeText,
   type At,
   type Carried,
   type EntryRow,
@@ -79,14 +92,18 @@ import { Field } from "./words";
 
 export function BoxFilesScreen(props: PluginScreenProps) {
   const { box = "" } = props.params;
+  // The whole screen takes what is dropped, however few rows it shows.
+  const zone = useRef<View>(null);
   return (
-    <ScrollView contentContainerStyle={{ padding: SPACE.l }}>
-      <View style={{ width: "100%", maxWidth: 860, alignSelf: "center" }}>
-        <Page compact={props.layout.compact}>
-          <Files key={`${props.host.id} ${box}`} box={box} {...props} />
-        </Page>
-      </View>
-    </ScrollView>
+    <View ref={zone} style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ padding: SPACE.l }}>
+        <View style={{ width: "100%", maxWidth: 860, alignSelf: "center" }}>
+          <Page compact={props.layout.compact}>
+            <Files key={`${props.host.id} ${box}`} box={box} zone={zone} {...props} />
+          </Page>
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -106,7 +123,8 @@ interface Moving extends Pressed {
   now: string;
   /** Which of several files it is, or null for one alone. */
   nth: string | null;
-  percent: number;
+  /** Null where nobody knows how much there is to do. */
+  percent: number | null;
 }
 
 /** Where something leads by the names of now. */
@@ -124,9 +142,10 @@ type FilesDialog =
   | { kind: "rename"; target: Target }
   | { kind: "remove"; from: At; entries: readonly Marked[] }
   | { kind: "pack"; from: At; entries: readonly Marked[] }
-  | { kind: "replace"; at: At; picked: PickedFile[]; names: string[] };
+  | { kind: "large"; at: At; tree: Tree }
+  | { kind: "replace"; at: At; names: string[]; upload(to: At): void };
 
-function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
+function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; zone: RefObject<View | null> }) {
   const nav = useNav();
   const queryClient = useQueryClient();
   const again = useReadAgain(FILES_KEYS);
@@ -166,7 +185,9 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   const write = useRpc(fileWriteRpc);
   const change = useRpc(fileChangeRpc);
   const changeEach = useRpc(fileEntriesRpc);
-  const calls: TransferCalls = { read, write, drop: (input) => change({ does: "drop", ...input }) };
+  const put = useRpc(filePutRpc);
+  const there = useRpc(fileThereRpc);
+  const calls: TransferCalls = { read, write, put, there, drop: (input) => change({ does: "drop", ...input }) };
 
   // Paseo's own web view, in a browser or its desktop app: only there can a file be picked and saved.
   const transfers = layout.platform === "web";
@@ -188,16 +209,19 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   const move = async (
     pressed: Pressed,
     run: (
-      going: (title: string, doing: string, nth?: string | null) => Going,
+      going: (title: string, doing: string, nth?: string | null, share?: number | null) => Going,
       now: Lead,
     ) => Promise<(Said & Partial<Pressed>) | null>,
   ) => {
     if (runs.current) return;
     const now = sinceNow();
-    const going = (title: string, doing: string, nth: string | null = null): Going => {
-      const progress = (share: number) =>
-        setMoving({ ...led(pressed, now), title, now: doing, nth, percent: Math.floor(share * 100) });
-      progress(0);
+    const going = (title: string, doing: string, nth: string | null = null, begun: number | null = 0): Going => {
+      const progress = (share: number | null) =>
+        setMoving({
+          ...led(pressed, now),
+          ...{ title, now: doing, nth, percent: share === null ? null : Math.floor(share * 100) },
+        });
+      progress(begun);
       return { given: () => given.current, progress };
     };
     runs.current = true;
@@ -252,8 +276,69 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     if (picked.length === 0) return;
     const names = replaced(picked, entries);
     if (names.length === 0) return uploadAll(now(to), picked, []);
-    setDialog({ kind: "replace", at: now(to), picked, names });
+    setDialog({ kind: "replace", at: now(to), names, upload: (to) => uploadAll(to, picked, names) });
   };
+  /*
+   * Folders from this device go in steps of their own, as a dialog may stand between two: they are read, asked about
+   * where large ones are among them, looked up in the box, asked about where they replace files, and only then uploaded.
+   */
+  const readIn = async (to: At, read: (going: Reading) => Promise<Tree>, then: (to: At, tree: Tree) => unknown) => {
+    const now = sinceNow();
+    const got: { tree?: Tree } = {};
+    await move({ folder: to, on: null }, async (going) => {
+      const T = FILES_TEXTS.reading;
+      const found = (files: number) => void going(T.title, T.now, FILES_TEXTS.files(files), null);
+      found(0);
+      got.tree = await read({ given: () => given.current, found });
+      return null;
+    });
+    if (got.tree !== undefined && !given.current) then(now(to), got.tree);
+  };
+  const askLarge = (to: At, tree: Tree) =>
+    tree.large.length > 0 ? setDialog({ kind: "large", at: to, tree }) : void lookUp(to, tree);
+  const pickTree = async (to: At) => {
+    const now = sinceNow();
+    const tree = await pickFolder();
+    askLarge(now(to), tree);
+  };
+  const readLarge = (to: At, tree: Tree) =>
+    readIn(
+      to,
+      async (going) => {
+        const trees = [tree];
+        let before = tree.files.length;
+        for (const { read } of tree.large) {
+          if (going.given()) break;
+          const more = await read({ given: going.given, found: (files) => going.found(before + files) });
+          before += more.files.length;
+          trees.push(more);
+        }
+        return { ...joined(trees), large: [] };
+      },
+      lookUp,
+    );
+  const lookUp = async (to: At, tree: Tree) => {
+    if (topsOf(tree).length === 0) return;
+    const now = sinceNow();
+    const got: { names?: string[] } = {};
+    await move({ folder: to, on: null }, async (going, now) => {
+      const looked = await alreadyThere(calls, tree, () => entryAt(now(to)), going(FILES_TEXTS.lookingUp, ""));
+      if (looked.ok) got.names = looked.value;
+      if (looked.ok || looked.why === "cancelled") return null;
+      return { tone: "danger", text: looked.why === "unread" ? FILES_TEXTS.unread : REFUSAL_TEXTS[looked.why] };
+    });
+    const { names } = got;
+    if (names === undefined || given.current) return;
+    const upload = (to: At) => putAll(to, tree, names);
+    if (names.length === 0) return upload(now(to));
+    setDialog({ kind: "replace", at: now(to), names, upload });
+  };
+  const putAll = (to: At, tree: Tree, names: readonly string[]) =>
+    void move({ folder: to, on: null }, async (going, now) => {
+      const title = doingText("uploadAll", topsOf(tree));
+      const how = going(title, "", FILES_TEXTS.files(tree.files.length));
+      return treeText(tree, await uploadTree(calls, tree, () => entryAt(now(to)), new Set(names), how));
+    });
 
   const busy = moving !== null;
   const ask = (does: FilesDialog) => ({ disabled: busy, onPress: () => setDialog(does) });
@@ -346,7 +431,7 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     const thing = { key, lead: { icon }, title };
     if (marks !== null) return { ...thing, line: { text }, tick: { on: marks.has(name), onToggle: () => mark(name) } };
     const mine = moving !== null && isSame(target.at, moving.on) ? moving : null;
-    const share = mine === null || mine.percent === 0 ? null : FILES_TEXTS.progress(mine.percent);
+    const share = mine === null || !mine.percent ? null : FILES_TEXTS.progress(mine.percent);
     const line: RowLine = mine === null ? { text } : { state: { word: mine.now, dot: "busy" }, text: share };
     const notes = notesOf(outcomes.filter(({ on }) => isSame(target.at, on)));
     const row = { ...thing, line, action: mine === null ? null : cancel, notes };
@@ -366,7 +451,10 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
     key: "moving",
     lead: { icon: "ArrowUpDown" },
     title: moving.title,
-    line: { state: { word: FILES_TEXTS.progress(moving.percent), dot: "busy" }, text: moving.nth },
+    line: {
+      state: { word: moving.percent === null ? moving.now : FILES_TEXTS.progress(moving.percent), dot: "busy" },
+      text: moving.nth,
+    },
     action: cancel,
   });
 
@@ -378,11 +466,28 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
   /** Whether the row of the entry `on` shows here, so what was pressed in it stands there. */
   const inRow = (on: At | null) => marks === null && entries.some(({ target }) => isSame(target.at, on));
   const hereNotes = notesOf(outcomes.filter(({ folder, on }) => isSame(at, folder) && !inRow(on)));
+  // What the listeners on the screen ask at each event, as they were made once: where a drop goes now, null for nowhere.
+  const dropsTo = folder?.state === "read" && transfers && !busy && dialog === null && marks === null ? at : null;
+  const taking = useRef<((dropped: DroppedEntry[]) => void) | null>(null);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    taking.current =
+      dropsTo === null ? null : (dropped) => void readIn(dropsTo, (going) => readDropped(dropped, going), askLarge);
+  });
+  useEffect(
+    () =>
+      dropZone(zone.current, {
+        takes: () => taking.current !== null,
+        over: setOver,
+        drop: (dropped) => taking.current?.(dropped),
+      }),
+    [zone],
+  );
   const hereRow = (here: At): ListRow => ({
     key: "here",
     lead: { icon: "FolderOpen" },
     title: FILES_TEXTS.here,
-    line: { text: pathText(here) },
+    line: { text: over && dropsTo !== null ? FILES_TEXTS.dropHere : pathText(here) },
     action: transfers ? { label: FILES_TEXTS.upload, disabled: busy, onPress: () => void pick(here, entries) } : null,
     notes: hereNotes,
     more: (
@@ -391,6 +496,15 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
           ...(entries.length === 0
             ? []
             : [{ label: FILES_TEXTS.select, disabled: busy, onPress: () => setMarks(new Set()) } satisfies RowAction]),
+          ...(transfers
+            ? [
+                {
+                  label: FILES_TEXTS.uploadFolder,
+                  disabled: busy,
+                  onPress: () => void pickTree(here),
+                } satisfies RowAction,
+              ]
+            : []),
           { label: FILES_TEXTS.newFolder, ...ask({ kind: "newFolder", at: here }) },
           ...(here.path.length === 0 ? [] : targetActions({ at: here, kind: "folder" })),
         ]}
@@ -605,13 +719,17 @@ function Files({ box, theme, layout }: PluginScreenProps & { box: string }) {
           then={() => setMarks(null)}
         />
       ) : null}
-      {dialog?.kind === "replace" ? (
-        <ReplaceModal
-          names={dialog.names}
+      {dialog?.kind === "large" ? (
+        <LargeModal
+          names={dialog.tree.large.map(({ path }) => path.join("/"))}
           theme={theme}
           close={close}
-          replace={() => uploadAll(dialog.at, dialog.picked, dialog.names)}
+          leave={() => void lookUp(dialog.at, dialog.tree)}
+          all={() => void readLarge(dialog.at, dialog.tree)}
         />
+      ) : null}
+      {dialog?.kind === "replace" ? (
+        <ReplaceModal names={dialog.names} theme={theme} close={close} replace={() => dialog.upload(dialog.at)} />
       ) : null}
     </View>
   );
@@ -710,6 +828,30 @@ function RemoveModal({
         kind="delete"
         confirm={texts.confirm}
         onConfirm={() => (close(), remove())}
+        close={close}
+        theme={theme}
+      />
+    </Dialog>
+  );
+}
+
+/** Asks whether folders that often hold thousands of files are uploaded too. */
+function LargeModal({
+  names,
+  theme,
+  close,
+  leave,
+  all,
+}: FilesModalProps & { names: string[]; leave(): void; all(): void }) {
+  const texts = FILES_TEXTS.largeDialog;
+  return (
+    <Dialog title={texts.title} close={close}>
+      <DialogText text={texts.text} theme={theme} />
+      <Names label={texts.names} names={names} theme={theme} />
+      <DialogButtons
+        aside={{ label: texts.leave, disabled: false, onPress: () => (close(), leave()) }}
+        confirm={texts.all}
+        onConfirm={() => (close(), all())}
         close={close}
         theme={theme}
       />
