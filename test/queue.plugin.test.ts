@@ -71,7 +71,7 @@ test("Q19: in the whole plugin each question without room or an answer, asked of
 });
 
 test("Q19: in the whole plugin an entry starts by itself, and a turn's end, a question and an archived chat are looked at a moment later", async (t) => {
-  const { h, advance, entry, state, logs } = await plugin(t);
+  const { h, advance, dueIn, entry, state, logs } = await plugin(t);
   await until(() => state() === "working", `the entry works: ${logs.join("\n")}`);
   const started = entry();
   assert.ok(started !== undefined && "start" in started);
@@ -89,6 +89,8 @@ test("Q19: in the whole plugin an entry starts by itself, and a turn's end, a qu
   // The look after the start first, so that only the question itself can bring the next one.
   const looks = () => h.calls.filter(({ op, id }) => op === "agent.refresh" && id === chat.id).length;
   const before = looks();
+  // The file says that the entry works a moment before the planner has heard so and sets that look.
+  await until(() => dueIn().includes(SOON_MS), "the look after the start is set");
   advance(SOON_MS);
   await until(() => looks() > before, "the look after the start");
   chat.pendingPermissions = [{}];

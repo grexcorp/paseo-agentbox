@@ -91,7 +91,7 @@ export async function plugin(t: TestContext, options: Options = {}) {
 
   const data = join(h.dir, "data");
   const file = join(data, "queue", "queue.json");
-  const { clock, advance } = manualClock();
+  const { clock, advance, dueIn } = manualClock();
   const at = clock.wall().getTime();
   // Long enough ago that the queue rests no more after a start.
   const before = at - 2 * REST_MS;
@@ -182,7 +182,7 @@ export async function plugin(t: TestContext, options: Options = {}) {
     advance(BEAT_MS);
     await until(() => asked() >= before + 1, "the next look");
   };
-  return { h, world, file, data, seeded, logs, advance, entry, state, queue, look, reads: () => reads };
+  return { h, world, file, data, seeded, logs, advance, dueIn, entry, state, queue, look, reads: () => reads };
 }
 export type On = Awaited<ReturnType<typeof plugin>>;
 
