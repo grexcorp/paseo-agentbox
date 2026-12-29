@@ -15,7 +15,8 @@
 // With $XDG_RUNTIME_DIR/podman-node that helper runs the program there in place of its own, in this process, whose pid
 // it notes beside it: a box whose `node` does what it wants.
 // An `-i` exec waits first while $XDG_RUNTIME_DIR/podman-exec-hold exists, as a session whose shell in the box has not
-// yet noted its pid. Any other exec does not answer, and ignores TERM, when $XDG_RUNTIME_DIR/podman-silent exists.
+// yet noted its pid, and notes the pid of what it runs in $XDG_RUNTIME_DIR/podman-exec-pid. Any other exec does not
+// answer, and ignores TERM, when $XDG_RUNTIME_DIR/podman-silent exists.
 import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -78,6 +79,7 @@ if (args[0] === "ps") {
     detached: options.includes("-i"),
     ...(workdir && existsSync(workdir) ? { cwd: workdir } : {}),
   });
+  if (options.includes("-i")) writeFileSync(join(dir, "podman-exec-pid"), `${child.pid}\n`);
   child.on("exit", (code, signal) => process.exit(code ?? (signal === "SIGKILL" ? 137 : 143)));
 } else {
   process.exitCode = 0;

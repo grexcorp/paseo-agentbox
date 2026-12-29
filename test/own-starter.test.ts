@@ -932,16 +932,17 @@ test("OS4: a starter killed with SIGKILL leaves no session running in the box: i
 
 test("OS4: a starter killed with SIGKILL before the session in the box noted its pid still ends that session: its watcher waits for the pid", async () => {
   const b = box();
-  const pidFile = join(b.dir, "session-pid");
+  // Noted by Podman, not by the command: the TERM may meet the session between its shell's note and the command.
+  const pidFile = join(b.dir, "podman-exec-pid");
   const hold = join(b.dir, "podman-exec-hold");
   writeFileSync(hold, "");
-  const child = spawn(process.execPath, argv(b, waiting(pidFile)), { env: b.env, stdio: "ignore" });
+  const child = spawn(process.execPath, argv(b, ["sleep", "600"]), { env: b.env, stdio: "ignore" });
   await until(() => b.runs().some((r) => r.argv[0] === "exec"), "the session is being started");
   child.kill("SIGKILL");
   await ended(child);
   await until(() => b.runs().some((r) => r.argv.at(-1) === "TERM"), "the watcher sends TERM");
   rmSync(hold);
-  await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"), "the session runs");
+  await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"), "the session starts");
   const session = Number(readFileSync(pidFile, "utf8"));
   await until(() => !alive(session), "the session in the box ends", { timeoutMs: 10_000 });
   assert.ok(!b.runs().some((r) => r.argv.at(-1) === "KILL"), "it ended by the TERM, which waited for its pid");
