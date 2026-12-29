@@ -103,6 +103,54 @@ test("apply-patch: it fits a terminal hook with or without the caller handed to 
   }
 });
 
+/** The devDependency's bootstrap.js as Paseo has it from 0.23.1-nightly.20261228.2 on: the worker manager has a name. */
+function splitManager(dir: string): string {
+  const bootstrap = join(dir, "dist", "server", "server", "bootstrap.js");
+  const text = readFileSync(bootstrap, "utf8");
+  if (text.includes("const terminalWorkers = ")) return bootstrap;
+  const joined =
+    /const terminalManager = withTerminalCreateHook\(await startWorkerTerminalManager\((\{[^]*?\n {4}\})\), pluginRuntime\);/;
+  assert.match(text, joined);
+  const split = text.replace(
+    joined,
+    (_, options: string) =>
+      `const terminalWorkers = await startWorkerTerminalManager(${options});\n` +
+      "    const terminalManager = withTerminalCreateHook(terminalWorkers, pluginRuntime);\n" +
+      "    void terminalWorkers.launchWorker();",
+  );
+  writeFileSync(bootstrap, split);
+  return bootstrap;
+}
+
+test("apply-patch: it fits a Paseo that names the worker manager before the hook goes around it, and only while nothing else uses that name", () => {
+  const dir = server();
+  splitManager(dir);
+  const r = patch(dir);
+  assert.equal(r.status, 0, r.out);
+  const allowed = readFileSync(join(ROOT, "box-mode", "allocator-sha256.txt"), "utf8").split("\n");
+  assert.ok(allowed.includes(allocatorSum(dir)), `${allocatorSum(dir)} is not in allocator-sha256.txt`);
+
+  const HOOKED = "withTerminalCreateHook(terminalWorkers, pluginRuntime);";
+  const LAUNCH = "void terminalWorkers.launchWorker();";
+  for (const [what, from, to] of [
+    ["the hook gone", HOOKED, "terminalWorkers;"],
+    ["a terminal started past the hook", LAUNCH, `${LAUNCH}\n    await terminalWorkers.createTerminal({});`],
+    ["another name for it", LAUNCH, `${LAUNCH}\n    const other = terminalWorkers;`],
+    ["another call in the launch's place", LAUNCH, "void terminalWorkers.createTerminal({});"],
+  ] as const) {
+    const other = server();
+    const path = splitManager(other);
+    const text = readFileSync(path, "utf8");
+    assert.equal(text.split(from).length, 2, what);
+    writeFileSync(path, text.replace(from, to));
+    const before = texts(other);
+    const refused = patch(other);
+    assert.equal(refused.status, 1, `${what}: ${refused.out}`);
+    assert.match(refused.out, /MISFIT server\/bootstrap\.js/, what);
+    assert.deepEqual(texts(other), before, `${what}: the patch wrote although it was refused`);
+  }
+});
+
 test("apply-patch: the hook call takes only appended names, and the wrap itself must stand as it is, else nothing written", () => {
   // The hook's call up to the names Paseo appends (0.21.6 none, newer ones `origin?.caller`).
   const CALL = "                env: options.env ?? {},\n            }";

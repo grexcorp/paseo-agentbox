@@ -453,6 +453,25 @@ const LIFECYCLE_RUN = [
   ["child_process", 0],
 ];
 
+/**
+ * Every terminal of the daemon goes through the hooked manager (ONLY: no other worker manager), in one of two forms: the
+ * manager made inside the hook's call (up to 0.23.1), or named first, to launch its worker once the daemon listens. The
+ * name then stands only in these three places, so no terminal starts through it past the hook. The first form can go
+ * once FLOOR (paseo-updater.mjs) has the second.
+ */
+const HOOKED_MANAGER = [
+  [
+    ["const terminalManager = withTerminalCreateHook(await startWorkerTerminalManager(", 1],
+    ["terminalWorkers", 0],
+  ],
+  [
+    ["const terminalWorkers = await startWorkerTerminalManager({", 1],
+    ["const terminalManager = withTerminalCreateHook(terminalWorkers, pluginRuntime);", 1],
+    ["void terminalWorkers.launchWorker();", 1],
+    ["terminalWorkers", 3],
+  ],
+];
+
 const edits = {
   // The allocator carries the patch's digest (its sha256 stands for the whole patch) and is otherwise only read: the
   // port script's run as PORT_SCRIPT has it, the three steps from Paseo's own modules, no second use of any of them.
@@ -466,13 +485,7 @@ const edits = {
     ["applyLaunchWrap", "applyLaunchWrap", 2],
     ["prepareLifecycleCommand", "prepareLifecycleCommand", 2],
   ],
-  "server/bootstrap.js": [
-    // Every terminal of the daemon goes through the hooked manager (ONLY: no other worker manager).
-    [
-      `const terminalManager = withTerminalCreateHook(await startWorkerTerminalManager(`,
-      `const terminalManager = withTerminalCreateHook(await startWorkerTerminalManager(`,
-    ],
-  ],
+  "server/bootstrap.js": [[{ forms: HOOKED_MANAGER }, ""]],
   // The terminal hook's file whole (TERMINAL_HOOK_FILE), the factory that holds the manager included (no alias of it
   // outside the hook), but for its doc comment and the names Paseo appends to the hook's call (TERMINAL_HOOK), which
   // the patched text keeps where @ARGS@ stands.
@@ -636,6 +649,15 @@ for (const [file, list] of Object.entries(edits)) {
   const bad = [];
   if (text.includes(MARKER)) bad.push("already patched");
   for (const [from, to, count = 1] of list) {
+    if (from.forms) {
+      // Only read: the file as it is in exactly one of the forms, each text as often as its form says.
+      const fits = from.forms.filter((form) => form.every(([held, hits]) => text.split(held).length - 1 === hits));
+      if (fits.length !== 1)
+        bad.push(
+          `expected one of ${from.forms.length} forms, found ${fits.length}: ${from.forms.map((form) => JSON.stringify(form[0][0].slice(0, 70))).join(" or ")}`,
+        );
+      continue;
+    }
     if (typeof from !== "string") {
       // Text around a gap of appended names: once (with `file`, the file whole), and the names kept where @ARGS@
       // stands in `to`.
