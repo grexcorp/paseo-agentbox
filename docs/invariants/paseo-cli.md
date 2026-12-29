@@ -39,7 +39,7 @@ is.
 In box mode, also one the plugin refuses (the host profile, `server/host-profile.ts`, BM35), `HOME` is always
 `/nonexistent`, never the daemon's: that is `PASEO_HOME` there, and the CLI's node would search modules in it
 (`~/.node_modules`), while `/nonexistent` does not exist and only root can make it; `NODE_OPTIONS` stays out as
-everywhere.
+everywhere. `NODE_DISABLE_COMPILE_CACHE` is always `1` there, so the CLI runs no compiled code from `PASEO_HOME` (BM37).
 It is not `/`: the CLI shortens `HOME` to `~` in the paths it prints, so every absolute path would get a false `~`.
 Without `HOME` the CLI fails (`uv_os_homedir returned ENOENT`) where the box user's uid has no passwd entry: it asks for
 the home folder whenever it reaches the daemon over a Unix socket, also with `PASEO_HOME` set (B159, premise `cli-home`).

@@ -320,9 +320,11 @@ fi
 # module search then holds neither HOME's `.node_modules` and `.node_libraries` (PASEO_HOME's, which the boxes' user can
 # write) nor NODE_PATH (docs/security.md, "Box mode: the daemon's module search"). Inside its double quotes Node reads
 # a backslash as escaping the next character.
+# NODE_DISABLE_COMPILE_CACHE: a newer Paseo keeps its compiled code in PASEO_HOME/cache/compile and runs it from there
+# at the next start, in the daemon and in its CLI; Node then neither reads nor writes any.
 preload=$(printf '%s' "$here/node-paths.cjs" | sed -e 's/[\\"]/\\&/g')
 set -- PATH="$daemon_path" HOME="$home" PASEO_HOME="$home" TMPDIR="$tmp" SHELL=/bin/sh CONTAINER_HOST="unix://$socket" \
-  NODE_OPTIONS="--require \"$preload\"" BOX_MODE_UPDATE_SOCKET="$update_socket" \
+  NODE_OPTIONS="--require \"$preload\"" NODE_DISABLE_COMPILE_CACHE=1 BOX_MODE_UPDATE_SOCKET="$update_socket" \
   BOX_MODE_TERMINAL_WORKER_COPIES="$worker_copies" \
   BOX_MODE_SETPRIV="$setpriv" BOX_MODE_GIT="$git" BOX_MODE_GIT_SELF="$self" BOX_MODE_GIT_LOADER="$loader" \
   BOX_MODE_GIT_LIBS="$libs" BOX_MODE_GIT_FILTER="$filter" \

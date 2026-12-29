@@ -26,22 +26,26 @@ export const PASEO_PROGRAM = "paseo";
 const ALLOWED_ENV = ["PATH", "HOME", "PASEO_HOME"] as const;
 
 /**
- * The CLI's `HOME` in box mode, also one the plugin refuses, fixed. Not the daemon's: that is `PASEO_HOME`, the box
- * user's, and the CLI's node would search modules in its `.node_modules`; this folder does not exist and only root can
- * make it. Not `/`: the CLI puts `~` for `HOME` in the paths it prints, so every path would start with one. Not left out
- * either: the CLI asks for the home folder whenever it reaches the daemon over a Unix socket, also with `PASEO_HOME`
- * set, and without `HOME` node looks the uid up in the passwd database, where the box user's may have no entry
- * (`uv_os_homedir returned ENOENT`).
+ * What the CLI gets in box mode, also one the plugin refuses, fixed.
+ *
+ * `HOME`: not the daemon's: that is `PASEO_HOME`, the box user's, and the CLI's node would search modules in its
+ * `.node_modules`; this folder does not exist and only root can make it. Not `/`: the CLI puts `~` for `HOME` in the
+ * paths it prints, so every path would start with one. Not left out either: the CLI asks for the home folder whenever it
+ * reaches the daemon over a Unix socket, also with `PASEO_HOME` set, and without `HOME` node looks the uid up in the
+ * passwd database, where the box user's may have no entry (`uv_os_homedir returned ENOENT`).
+ *
+ * `NODE_DISABLE_COMPILE_CACHE`: a newer Paseo's CLI runs compiled code it kept in `PASEO_HOME/cache/compile`, where the
+ * box user could put other code; with this Node neither reads nor writes any.
  */
-const BOX_MODE_HOME = "/nonexistent";
+const BOX_MODE_ENV = { HOME: "/nonexistent", NODE_DISABLE_COMPILE_CACHE: "1" } as const;
 
 /**
  * The CLI's environment: of the daemon's variables only `ALLOWED_ENV`, those that are set, nothing else; on every
- * profile but the host's, `HOME` is `BOX_MODE_HOME`.
+ * profile but the host's, with `BOX_MODE_ENV`.
  */
 export function paseoCliEnv(daemonEnv: NodeJS.ProcessEnv, profile: HostProfile): Record<string, string> {
   const env = allowedVariables(daemonEnv, ALLOWED_ENV);
-  return profile.kind === "host" ? env : { ...env, HOME: BOX_MODE_HOME };
+  return profile.kind === "host" ? env : { ...env, ...BOX_MODE_ENV };
 }
 
 /** A Paseo schedule ID as the plugin passes it: no path or option characters. */
@@ -214,13 +218,14 @@ export class PaseoCli {
       const over = new Promise<void>((settle) => (ended = settle));
       const deadline = this.lifetime.deadline(limits.cliMs);
       // A run of server/child-run.ts (in `/`), whose group is killed however it ends (PC3), with only the
-      // environment `paseoCliEnv` makes (the run takes it again by the same list, `ALLOWED_ENV`). Its deadline is the
+      // environment `paseoCliEnv` makes (the run takes it again, by the same names). Its deadline is the
       // run's one limit: the runner waits on it below too.
+      const env = paseoCliEnv(this.options.env, this.options.profile);
       const spec: GroupRunSpec = {
         program: PASEO_PROGRAM,
         argv,
-        daemonEnv: paseoCliEnv(this.options.env, this.options.profile),
-        allowedEnv: ALLOWED_ENV,
+        daemonEnv: env,
+        allowedEnv: [...new Set([...ALLOWED_ENV, ...Object.keys(env)])],
         stderr: true,
         deadline,
         maxBytes: limits.cliMaxBufferBytes,

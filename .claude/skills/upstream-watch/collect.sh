@@ -171,7 +171,7 @@ paseo_side() {
     packages/server/src/server/session/workspace-scripts/workspace-scripts-service.ts \
     packages/server/src/server/session.ts packages/server/src/server/bootstrap.ts \
     packages/server/src/server/command-run-hook.ts packages/server/src/utils/launch-wrap.ts \
-    packages/server/src/git-metadata || return 1
+    packages/server/src/git-metadata packages/server/src/server/compile-cache.ts || return 1
   diff_to paseo "$from" "$newest" paseo-worktrees.diff packages/server/src/utils/worktree.ts \
     packages/server/src/server/config.ts packages/server/src/utils/path.ts || return 1
   diff_to paseo "$from" "$newest" paseo-explorer.diff packages/server/src/server/file-explorer/service.ts \

@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { startBoxDaemon, type BoxDaemon } from "./daemon";
+import { daemonPids, sh, startBoxDaemon, type BoxDaemon } from "./daemon";
 
 const PLANTED = ["bufferutil", "utf-8-validate"] as const;
 const FOLDERS = [".node_modules", ".node_libraries"] as const;
@@ -54,4 +54,12 @@ test("box mode: the daemon loads no module the boxes' user put into PASEO_HOME's
       assert.ok(!names.includes(loaded), `the daemon loaded ${folder}/${name}:\n${d.output()}`);
     }
   }
+});
+
+test("box mode: the daemon neither runs nor keeps compiled code in PASEO_HOME, where the boxes' user could change it", () => {
+  const d = daemon!;
+  const environ = sh("podman", ["unshare", "cat", `/proc/${daemonPids(d.home)[0]!}/environ`]).split("\0");
+  assert.ok(environ.includes("NODE_DISABLE_COMPILE_CACHE=1"), "the starter leaves Node's compile cache on");
+  // Paseo turns its cache on at each process's start, so a daemon that serves has made the folder by now.
+  assert.equal(d.asDaemon(`test ! -e '${d.home}/cache/compile'`).status, 0, "PASEO_HOME/cache/compile is there");
 });

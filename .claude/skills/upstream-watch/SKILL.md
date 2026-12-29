@@ -123,6 +123,11 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   daemon over a Unix socket, so without `HOME` it fails for a uid without a passwd entry; in box mode `HOME` is
   `/nonexistent`, which it only needs as a text. A CLI that reads or writes a file in the home folder for these
   commands is a finding.
+- **Paseo's compiled code** (`box-mode/paseo-daemon-ns.sh`, `box-mode/paseo-cli-ns.sh`, `server/paseo-cli.ts`, invariant
+  BM37, as of 0.23.1-nightly.20261228.2) (premise `compile-cache`: `packages/server/src/server/compile-cache.ts`): the
+  daemon's supervisor and worker and the CLI turn Node's compile cache on in `PASEO_HOME/cache/compile` through
+  `enableCompileCache`, which does nothing while `NODE_DISABLE_COMPILE_CACHE` is set. Another way to run code from
+  `PASEO_HOME`, or that variable taken from a process Paseo starts, is a finding.
 - **Paseo, several hosts on one screen** (`client/hosts.ts`, `client/host-projects.ts`; invariant B50): the app runs a
   plugin's client bundle once for each connected host, all in one JavaScript realm (`packages/app/src/plugins/evaluate.ts`,
   as of 0.22.4), and each run gets the calls of its own host alone, so the runs find each other at one symbol of
@@ -224,7 +229,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   (`node box-mode/apply-patch.mjs --check <@getpaseo/server>` reports it), or a changed allocator (a new sha256 for
   `box-mode/allocator-sha256.txt`) is a finding; a setting or hook that turns `portScript` off makes the patch
   removable. The same patch relies on `withTerminalCreateHook` (`terminal/terminal-create-hook.ts`) being the one way a
-  terminal starts (around the one `startWorkerTerminalManager` call in `bootstrap.ts`) and on
+  terminal starts (around the one `startWorkerTerminalManager` call in `bootstrap.ts`, or around the name
+  `terminalWorkers` it has there from 0.23.1-nightly.20261228.2 on, used otherwise only to launch the worker) and on
   `prepareLifecycleCommand` in `utils/worktree.ts` coming before each of the two runs of a `worktree.setup` or
   `worktree.teardown` command (`execLifecycleCommand`) and before the port script: it refuses a start without a wrap
   there (BM32, BM11), a teardown without `prepareCommand` (`prepareAndTryPluginWorktreeRemove`) and a port script no
@@ -344,7 +350,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   the daemon's processes in the old unit from others, `on` relies on Paseo's supervisor writing its PID as `pid` into
   `PASEO_HOME/paseo.pid` (`server/src/server/pid-lock.ts`) and on its CLI running with a path into
   `@getpaseo/cli` or `@getpaseo/server` on its command line (the supervisor and daemon worker set a title of their
-  own); and on Paseo's terminal worker, which the daemon starts at once (`eagerLaunch` in `bootstrap.ts`, unless `lazyTerminalWorker`, which only its test daemon sets) detached from
+  own); and on Paseo's terminal worker, which the daemon starts at once (`eagerLaunch` in `bootstrap.ts`; from 0.23.1-nightly.20261228.2 on `launchWorker`, once it listens; unless `lazyTerminalWorker`, which only its test daemon sets) detached from
   it but in the unit, running from its copy `PASEO_HOME/terminal-worker/<runtime>/terminal-worker.mjs`
   (`TERMINAL_WORKER_BUNDLE_NAME`) with `--paseo-terminal-worker <record id>` right after that file
   (`TERMINAL_WORKER_MARKER_ARG`), under no `process.title` of its own, and writing its record `PASEO_HOME/terminal-worker/<pid>.json`

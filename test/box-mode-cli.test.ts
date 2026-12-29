@@ -120,6 +120,7 @@ test("paseo cli: paseo gets PASEO_HOME, PATH, HOME=/nonexistent and the terminal
   assert.deepEqual(r.saw?.env, {
     HOME: "/nonexistent",
     PASEO_HOME: m.home,
+    NODE_DISABLE_COMPILE_CACHE: "1",
     PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
     TERM: "xterm-256color",
     LANG: "C.UTF-8",

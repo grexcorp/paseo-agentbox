@@ -819,7 +819,11 @@ gives the daemon `NODE_OPTIONS` naming `box-mode/node-paths.cjs`, which every No
 (Paseo hands its environment on to its supervisor, worker and terminal worker): it builds the search again without
 `HOME` and `NODE_PATH` and stops the process if either still shows in it. `HOME` itself stays `PASEO_HOME` for
 everything else (invariant BM37). Paseo's CLI as the plugin starts it gets no `NODE_OPTIONS`, and in box mode a
-fixed `HOME` that does not exist, so its search holds nothing of `PASEO_HOME` (invariant PC2). Paseo copies its terminal worker with
+fixed `HOME` that does not exist, so its search holds nothing of `PASEO_HOME` (invariant PC2). From
+0.23.1-nightly.20261228.2 on, Paseo keeps its compiled code in `PASEO_HOME/cache/compile` and runs it from there at the
+next start, where the boxes' user could put other code. The starter, the host user's `paseo` and the plugin's runs of
+the CLI set `NODE_DISABLE_COMPILE_CACHE=1`, so Node neither reads nor writes any (invariant BM37); a start takes a
+little longer for it. Paseo copies its terminal worker with
 node-pty into `PASEO_HOME/terminal-worker/` and runs it from there, so that a worker outlives an update of the install;
 there the boxes' user could change the worker's files and the `node_modules` folders above them. In box mode the
 starter makes that copy as you, with Paseo's own copy function (`box-mode/worker-copy.mjs`), in

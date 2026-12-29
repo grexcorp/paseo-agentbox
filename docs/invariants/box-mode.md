@@ -85,7 +85,8 @@ The starter refuses such a home with one sentence and exit 78, as it does a home
 
 The host user's `paseo` in box mode (`box-mode/paseo-cli.sh`) runs the first `paseo` on `PATH` that is not the wrapper
 as the owner of PASEO_HOME in the user's namespace, with no new privileges and no other groups. Every argument reaches
-it unchanged, read by no shell. Its environment is `HOME=/nonexistent` (PC2 has the reason), PASEO_HOME, PATH
+it unchanged, read by no shell. Its environment is `HOME=/nonexistent` (PC2 has the reason),
+`NODE_DISABLE_COMPILE_CACHE=1` (BM37), PASEO_HOME, PATH
 and the caller's terminal and language variables (docs/setup.md, "In your terminal, in box mode", lists them), nothing else. It refuses with one sentence and exit 78,
 and runs nothing, in each case that section lists: among them a second half or its checks (`checks.sh`) others may write, `PASEO_HOST` set, a
 command that starts the daemon (it would skip the starter, BM1), and a PASEO_HOME that is no folder reached without
@@ -977,6 +978,8 @@ of the patch, does not start.
   "apply-patch: a write that fails leaves the allocator unpatched, so the starter does not take a half-patched Paseo",
   "apply-patch: the hook call takes only appended names, and the wrap itself must stand as it is, else nothing
   written", "apply-patch: it fits a terminal hook with or without the caller handed to the hook (0.21.6 had none)",
+  "apply-patch: it fits a Paseo that names the worker manager before the hook goes around it, and only while nothing
+  else uses that name",
   "apply-patch: patched, the port script runs only behind a plugin's wrap, never without one, and its port comes back"
   in `test/box-mode-apply-patch.test.ts`
 - "starter: a patched Paseo where others may change the patched terminal hook refuses the start, as Paseo's update
@@ -1135,7 +1138,11 @@ which Paseo hands on to its supervisor, worker and terminal worker: it builds ea
 variable set and leaves both as they were for everything else. A Node without the builder, or a search that still names
 a folder from either variable, ends the process before its program runs. A launch into a box never gets
 `NODE_OPTIONS` (it has no row in `START_ENV`, invariant OS10). Paseo's CLI as the plugin starts it
-gets no `NODE_OPTIONS` and in box mode `HOME=/nonexistent` (PC2), so its search holds nothing of `PASEO_HOME` either. The
+gets no `NODE_OPTIONS` and in box mode `HOME=/nonexistent` (PC2), so its search holds nothing of `PASEO_HOME` either.
+Nor does any of them run compiled code from `PASEO_HOME/cache/compile`, where Paseo keeps it as of
+0.23.1-nightly.20261228.2 (premise `compile-cache`: `packages/server/src/server/compile-cache.ts`): the starter gives
+the daemon `NODE_DISABLE_COMPILE_CACHE=1`, which its processes inherit, and so do the host user's `paseo` (BM5) and the
+plugin's runs of the CLI in box mode (PC2). The
 terminal worker, which Paseo copies with node-pty into `PASEO_HOME/terminal-worker/` and runs from there, runs from no
 folder the boxes' user can change: the starter makes the copy as the host user with Paseo's own copy function
 (`box-mode/worker-copy.mjs`) in the folder `--worker-copies` names, which it refuses unless it is the host user's and
@@ -1152,6 +1159,8 @@ the copy of a new Paseo right after it swaps it in.
   paths: without the preload node finds what lies in HOME and NODE_PATH (what the preload takes away)" in
   `test/box-mode-node-paths.test.ts`
 - "box mode: the daemon loads no module the boxes' user put into PASEO_HOME's .node_modules or .node_libraries" in
+  `test/box-mode/node-paths.test.ts`
+- "box mode: the daemon neither runs nor keeps compiled code in PASEO_HOME, where the boxes' user could change it" in
   `test/box-mode/node-paths.test.ts`
 - "box mode: the terminal worker runs from a folder of the host user outside PASEO_HOME, which the boxes' user cannot
   change" in `test/box-mode/terminal-worker.test.ts`

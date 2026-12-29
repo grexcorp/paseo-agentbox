@@ -88,6 +88,8 @@ test("paseo-cli-ns.sh: starts paseo as the owner of PASEO_HOME, no new privilege
   assert.deepEqual(rest, {
     HOME: "/nonexistent",
     PASEO_HOME: s.home,
+    // Nor does its node load compiled code from PASEO_HOME, which the box's user can write (BM37).
+    NODE_DISABLE_COMPILE_CACHE: "1",
     PATH: `${join(s.dir, "node-bin")}:/usr/bin:/bin`,
     TERM: "xterm-256color",
     LANG: "de_DE.UTF-8",

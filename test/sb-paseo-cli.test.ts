@@ -361,7 +361,11 @@ test("PC2: in box mode, also one the plugin refuses, the CLI gets HOME=/nonexist
       [],
       profile.kind,
     );
-    assert.deepEqual(seen.env, { PATH: env.PATH, HOME: "/nonexistent", PASEO_HOME: home }, profile.kind);
+    assert.deepEqual(
+      seen.env,
+      { PATH: env.PATH, HOME: "/nonexistent", PASEO_HOME: home, NODE_DISABLE_COMPILE_CACHE: "1" },
+      profile.kind,
+    );
     // Fixed, never the daemon's: also where the daemon has none.
     assert.equal(paseoCliEnv({ PATH: "/bin" }, profile).HOME, "/nonexistent", profile.kind);
   }
