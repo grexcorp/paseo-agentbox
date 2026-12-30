@@ -59,10 +59,19 @@ const CONNECT_CA = "INFISICAL_AGENT_VAULT_CA_FILE";
 /** Without it the CLI asks Infisical's US cloud about a CA it doesn't know, with the session token. */
 const CONNECT_INFISICAL = "INFISICAL_DOMAIN";
 
+const CONNECT_NAMES = [CONNECT_TOKEN, CONNECT_ADDRESS, CONNECT_CA, CONNECT_INFISICAL] as const;
+
 /** Whether the token for `connect` is this plugin's: the one in the proxy's address beside it. */
-function connectIsOwn(env: Readonly<Record<string, string | undefined>>): boolean {
+export function connectIsOwn(env: Readonly<Record<string, string | undefined>>): boolean {
   const token = env[CONNECT_TOKEN];
   return !!token && !!env.AGENT_VAULT_PROXY?.includes(`//${PROXY_USER}:${encodeURIComponent(token)}@`);
+}
+
+/** `env` without any variable `connect` reads: into a built-in box go only the plugin's own (invariant S16). */
+export function withoutConnect(env: Readonly<Record<string, string>>): Record<string, string> {
+  const rest: Record<string, string> = { ...env };
+  for (const name of CONNECT_NAMES) delete rest[name];
+  return rest;
 }
 
 /** The variables that hold the proxy's address with a session token in it. */
@@ -82,8 +91,7 @@ const PROXY_NAMES = [
  */
 function withoutOwn(incoming: Readonly<Record<string, string>>): Record<string, string> {
   const env: Record<string, string> = { ...incoming };
-  if (connectIsOwn(env))
-    for (const name of [CONNECT_TOKEN, CONNECT_ADDRESS, CONNECT_CA, CONNECT_INFISICAL]) delete env[name];
+  if (connectIsOwn(env)) for (const name of CONNECT_NAMES) delete env[name];
   delete env.AGENT_VAULT_CA_FILE;
   delete env[SERVICES_ENV];
   for (const name of PROXY_NAMES) if (carriesToken(env[name])) delete env[name];

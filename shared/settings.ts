@@ -275,15 +275,15 @@ export function sshProxyProblem(value: string): string | null {
 }
 
 /**
- * Where `infisical agent-vault connect` reaches the proxy, as `host:port`: the address set for it, else that of the proxy
- * URL. Null when neither can be used: `connect` speaks the proxy's own TLS, so it gets nowhere through the TLS in front
+ * Where `infisical agent-vault connect` reaches the proxy, as `host:port`: that of an `http://` proxy URL, else the one set for
+ * it. Null when neither can be used: `connect` speaks the proxy's own TLS, so it gets nowhere through the TLS in front
  * of an `https://` proxy.
  */
 export function connectAddress({ proxyUrl, sshProxy }: Pick<Settings, "proxyUrl" | "sshProxy">): string | null {
-  if (sshProxy) return sshProxyProblem(sshProxy) ? null : sshProxy;
   if (!proxyUrl || proxyUrlProblem(proxyUrl)) return null;
   const url = new URL(proxyUrl);
-  return url.protocol === "http:" ? `${url.hostname}:${url.port || "80"}` : null;
+  if (url.protocol === "http:") return `${url.hostname}:${url.port || "80"}`;
+  return sshProxy && !sshProxyProblem(sshProxy) ? sshProxy : null;
 }
 
 /** Checks an address Git should reach through the proxy, such as https://git.example/. */

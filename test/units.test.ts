@@ -336,14 +336,14 @@ test("S16: without an SSH service, an address or a CA none of connect's variable
   }
 });
 
-test("S16: the address for connect is the one set, else the proxy's own when nothing stands before it", () => {
+test("S16: the address for connect is the proxy's own when nothing stands before it, else the one set for SSH", () => {
   const at = (proxyUrl: string, sshProxy = "") => connectAddress({ proxyUrl, sshProxy });
   assert.equal(at("https://vault.example.com:17324", "192.0.2.10:17323"), "192.0.2.10:17323");
   assert.equal(at("http://vault.example.com:17323"), "vault.example.com:17323");
   assert.equal(at("http://vault.example.com"), "vault.example.com:80");
   assert.equal(at("http://[2001:db8::1]:17323"), "[2001:db8::1]:17323");
-  assert.equal(at("http://vault.example.com:17323", "192.0.2.10:17323"), "192.0.2.10:17323");
-  for (const none of [at("https://vault.example.com:17324"), at(""), at("nonsense"), at("http://v:1", "no-port")])
+  assert.equal(at("http://vault.example.com:17323", "192.0.2.10:17323"), "vault.example.com:17323", "left from before");
+  for (const none of [at("https://vault.example.com:17324"), at(""), at("nonsense"), at("https://v:1", "no-port")])
     assert.equal(none, null);
 });
 

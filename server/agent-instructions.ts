@@ -1,5 +1,5 @@
 import { oneLine } from "../shared/one-line";
-import { carriesToken, CONNECT_ADDRESS, parseGitConfigCount, SERVICES_ENV } from "./env";
+import { carriesToken, CONNECT_ADDRESS, connectIsOwn, parseGitConfigCount, SERVICES_ENV } from "./env";
 
 /*
  * The agent instructions (S5, "Agent instructions"): the one text source for what an agent in its box must know about
@@ -84,7 +84,7 @@ export function instructionFacts(
       general: carriesToken(env.HTTPS_PROXY),
       git: hasGitEntry(env),
       services: shownNames(services),
-      ssh: ssh.length === 0 ? null : { names: shownNames(ssh), reachable: !!env[CONNECT_ADDRESS] },
+      ssh: ssh.length === 0 ? null : { names: shownNames(ssh), reachable: connectIsOwn(env) },
     },
     preview,
   };
@@ -123,11 +123,21 @@ function proxyPart(session: NonNullable<InstructionFacts["session"]>): string {
         `\`curl --proxy "$AGENT_VAULT_PROXY"${ca} <url>\`, without auth headers.`,
     );
   }
+  if (session.ssh === null)
+    lines.push(
+      `Is \`${CONNECT_ADDRESS}\` set later, SSH servers have joined the services: \`infisical agent-vault connect <name>\` ` +
+        "opens a port on 127.0.0.1 for one and prints how to use it; end it when you are done.",
+    );
   lines.push(
     "An app of yours gets a placeholder instead of a key; the proxy puts the real one in. Real keys never go into a file.",
   );
   return lines.join("\n");
 }
+
+/** For a chat opened before its session could reach an SSH service: its later processes get the variables (S13). */
+const SSH_LATER =
+  `Once \`${CONNECT_ADDRESS}\` is set, they can: \`infisical agent-vault connect <name>\` opens a port on 127.0.0.1 and ` +
+  "prints how to use it; end it when you are done.";
 
 function sshPart({ names, reachable }: NonNullable<NonNullable<InstructionFacts["session"]>["ssh"]>): string {
   const more = names.length > NAMES_MAX ? ` and ${names.length - NAMES_MAX} more` : "";
@@ -138,13 +148,14 @@ function sshPart({ names, reachable }: NonNullable<NonNullable<InstructionFacts[
       "## SSH services",
       "",
       `${which} They can't be reached in this start: the proxy's address for SSH or its certificate is missing. Say so; ` +
-        "the user sets the address in the plugin's settings, tab *Agent Vault*, row *Behavior*. Do not look for another way.",
+        "the user sets the address in the plugin's settings, tab *Agent Vault*, row *Behavior*. Do not look for another way. " +
+        SSH_LATER,
     ].join("\n");
   return [
     "## SSH services",
     "",
     `${which} \`curl\` and a plain \`ssh\` don't reach them, only Infisical's CLI: run \`infisical agent-vault connect <name>\` ` +
-      "in the background and keep it running. It opens a port on 127.0.0.1 and prints an example `ssh` command: use that, " +
+      "in the background and keep it running while you use the server, then end it. It opens a port on 127.0.0.1 and prints an example `ssh` command: use that, " +
       "with any user name and no password; the proxy logs in.",
     "What the CLI needs is set in the variables, so add no flags; `INFISICAL_AGENT_VAULT_SESSION_TOKEN` holds the session " +
       "token, so never print it.",

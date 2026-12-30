@@ -592,17 +592,20 @@ name (`countAgents`), as it takes a read of Paseo's agent list, within 5 s. A li
 What `infisical agent-vault connect` reads (the session token, the proxy's address, its CA and Infisical's address) is set
 only for a start whose session holds an SSH service, and only all four together: without an address for it or without the
 CA none is.
-The address is the one set for SSH, else that of an `http://` proxy URL; an `https://` one has none (`connectAddress` in
-`shared/settings.ts`).
+The address is that of an `http://` proxy URL, else the one set for SSH (`connectAddress` in `shared/settings.ts`).
 Infisical's address is always among them: without it the CLI could send the token to another Infisical.
-A later start keeps none of an earlier one's; variables of these names that are not the plugin's stay.
+A later start keeps none of an earlier one's its request holds; of those the daemon itself holds, the token is emptied and
+the other three, no secrets, stay.
+Into a built-in box goes no variable of these names but the plugin's; elsewhere one of someone else's stays.
 
 **Test:**
 
 - "S16: a session with an SSH service gives what `infisical agent-vault connect` reads, Infisical's address among it",
   "S16: without an SSH service, an address or a CA none of connect's variables is set, nor left from an earlier start",
-  "S16: the address for connect is the one set, else the proxy's own when nothing stands before it" (`test/units.test.ts`)
+  "S16: the address for connect is the proxy's own when nothing stands before it, else the one set for SSH"
+  (`test/units.test.ts`)
 - "S16: a start gets connect's variables and its instructions only when its session holds an SSH service"
   (`test/plugin.test.ts`)
+- "S16: a built-in box gets no variable of connect's that is not the plugin's" (`test/launch-wrap.test.ts`)
 - "S12: a start without a session gets nothing of an earlier one's, neither from its request nor from the daemon"
   (`test/rejected-sessions.test.ts`)

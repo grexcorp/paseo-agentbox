@@ -107,8 +107,18 @@ test("AI1: SSH services by name with how to reach them, or that they can't be re
   assert.ok(!there.includes("192.0.2.10"), "no value of a variable");
   const missing = ssh(null);
   assert.match(missing, /can't be reached/);
-  assert.doesNotMatch(missing, /agent-vault connect/);
-  assert.doesNotMatch(agentInstructions(instructionFacts(sessionEnv(), ["api"], null)), /SSH services/);
+  const foreign = { ...sessionEnv(), INFISICAL_AGENT_VAULT_PROXY_ADDRESS: "192.0.2.10:17323" };
+  assert.match(
+    agentInstructions(instructionFacts(foreign, ["lab"], null, ["lab"])),
+    /can't be reached/,
+    "not the plugin's",
+  );
+  const none = agentInstructions(instructionFacts(sessionEnv(), ["api"], null));
+  assert.doesNotMatch(none, /## SSH services/);
+  // Its later processes can get what the chat was opened without.
+  for (const text of [missing, none]) assert.match(text, /`INFISICAL_AGENT_VAULT_PROXY_ADDRESS`/);
+  for (const text of [there, missing, none])
+    assert.match(text, /end it/, "a chat with work in the background never rests");
 });
 
 test("AI1: the preview with its port, with the host's port, or none", () => {
