@@ -349,6 +349,8 @@ export type HomeWithoutRecord = z.output<typeof homeWithoutRecordSchema>;
  * Podman there.
  * `attachmentsOld` names, in box mode in built-in mode, the listed boxes that mount other attachment folders of Paseo
  * than those there now (server/attachment-folders.ts): attachments from the app reach them once they are set up again.
+ * `caMissing` names the boxes without the proxy's CA whose project gets services of Agent Vault, such as one made before
+ * Agent Vault was connected: they reach no service until they are set up again (invariant B29).
  * `homesWithoutRecord` lists, in box mode, the box homes no record gives to a project: *Create Box* of such a name asks
  * first what becomes of it (`HomeChoice` in `shared/box-actions.ts`).
  * `updates` is what waits for an update, *Update All* and each box's failed update (`shared/box-updates.ts`), null while
@@ -372,6 +374,7 @@ export const boxesRpc = defineRpc({
       starter: z.boolean(),
       image: boxImageSchema.nullable(),
       attachmentsOld: cappedArray(z.string().regex(BOX_NAME_PATTERN), MAX_BOXES),
+      caMissing: cappedArray(z.string().regex(BOX_NAME_PATTERN), MAX_BOXES),
       homesWithoutRecord: cappedArray(homeWithoutRecordSchema, MAX_BOXES),
       updates: boxUpdatesSchema.nullable(),
       weekly: boxWeeklySchema.nullable(),

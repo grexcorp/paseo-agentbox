@@ -310,6 +310,134 @@ test("S11: an agent at rest whose session ended is opened again by itself, with 
   await stop();
 });
 
+/** The rest of an agent that started without a session: no hint while its project has nothing to give, then one by itself. */
+const getsItsFirst = async ({ h, logs, soon, stop }: ReturnType<typeof start>, give: () => void) => {
+  const restart = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded;
+  soon();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(await restart(), null, "another start would get none either");
+  assert.equal(h.reloaded.length, 0);
+  const before = mock.sessions.length;
+  give();
+  await until(async () => (await restart()) !== null, "the panel says that it has no access");
+  assert.deepEqual(await restart(), { agents: 1, waiting: 1, terminals: 0, reason: "it started without access" });
+  soon();
+  await until(() => h.reloaded.length === 1, "the agent is opened again");
+  await until(async () => (await restart()) === null, "it has one");
+  assert.equal(mock.sessions.length, before + 1);
+  assert.deepEqual(nth(mock.sessions, -1).services, ["git"]);
+  assert.ok(logs.includes("agent a1 opened again by itself: it started without access"));
+  await stop();
+};
+
+test("S11: an agent that started while its project had no services gets a session by itself once it has some", async () => {
+  const part = start({ defaultServices: [] });
+  assert.equal("AGENT_VAULT_PROXY" in (await part.run()).env, false);
+  await getsItsFirst(part, () => part.h.setSettings({ defaultServices: ["git"] }));
+});
+
+test("S11: an agent that started before Agent Vault was connected gets a session by itself once it is", async () => {
+  const part = start({ infisicalUrl: "" });
+  assert.equal("AGENT_VAULT_PROXY" in (await part.run()).env, false);
+  await getsItsFirst(part, () => part.h.setSettings({ infisicalUrl: mock.url }));
+});
+
+test("S11: an agent whose services were all taken away and given back while it rested has access again", async () => {
+  const { h, run, soon, stop } = start();
+  await run();
+  h.setSettings({ defaultServices: [] });
+  await until(() => mock.sessions.some((s) => s.revokedAt), "its session is revoked");
+  soon();
+  await until(() => h.reloaded.length === 1, "it is opened again, without a session");
+  h.setSettings({ defaultServices: ["git"] });
+  const restart = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded;
+  await until(async () => (await restart()) !== null, "the panel says that it has no access");
+  soon();
+  await until(() => h.reloaded.length === 2, "it is opened again");
+  await until(async () => (await restart()) === null, "it has one");
+  await stop();
+});
+
+test("S11: an agent that started while Infisical gave no session gets one by itself once it does", async () => {
+  const { h, round, run, stop } = start({ onFailure: "start-without" }, { pruneIntervalMs: UPKEEP_MS });
+  const restart = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded;
+  mock.failAll = 503;
+  assert.equal("AGENT_VAULT_PROXY" in (await run()).env, false);
+  assert.equal((await restart())?.agents, 1);
+  mock.failAll = null;
+  await round();
+  await until(() => h.reloaded.length === 1, "it is opened again at the next round of the upkeep");
+  await until(async () => (await restart()) === null, "it has one");
+  await stop();
+});
+
+test("S11: Revoke in the panel gives no agent access that ran without a session then", async () => {
+  const { h, logs, round, run, soon, stop } = start({ onFailure: "start-without" }, { pruneIntervalMs: UPKEEP_MS });
+  await run("a1");
+  mock.failAll = 503;
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  const { answer: other, env } = await run("a2");
+  assert.equal("AGENT_VAULT_PROXY" in env, false);
+  mock.failAll = null;
+  await h.rpc("agentbox.revoke", { projectId: "prj-a" });
+  const before = mock.sessions.length;
+  // Another process that a2's provider starts beside the first gets a session of its own, and gives that one none.
+  await agentProcess(other);
+  soon();
+  await round();
+  await round();
+  assert.deepEqual([h.reloaded, mock.sessions.length], [[], before + 1], logs.join("\n"));
+  const { restartNeeded } = await h.rpc("agentbox.status", { projectId: "prj-a" });
+  assert.deepEqual([restartNeeded.agents, restartNeeded.waiting], [2, 0], "both only by the button");
+  assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a" }), { reloaded: 2, failed: 0 });
+  await stop();
+});
+
+test("S11: an agent without access is left alone while another start would get none either: no proxy to send a session to, or services that clash", async () => {
+  for (const [settings, clash] of [
+    [{ proxyUrl: "" }, false],
+    [{ defaultServices: ["git", "clash"] }, true],
+  ] as const) {
+    if (clash) mock.services.push({ name: "clash", hostPattern: "git.example.com", bundles: [] });
+    const { h, logs, round, run, stop } = start(
+      { onFailure: "start-without", ...settings },
+      { pruneIntervalMs: UPKEEP_MS },
+    );
+    assert.equal("AGENT_VAULT_PROXY" in (await run()).env, false);
+    for (let i = 0; i < 8; i++) await round();
+    assert.deepEqual(h.reloaded, [], logs.join("\n"));
+    if (clash) assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded, null);
+    await stop();
+  }
+});
+
+test("S11: an agent whose process got no session as its time was up before its project was known gets one by itself", async (t) => {
+  const { h, advance, run, soon, stop } = start({ onFailure: "start-without" });
+  const { process, answer } = await run();
+  await process.end();
+  // Another address of the same Infisical: every start waits until the sessions of the one before are revoked.
+  mock.delays[`/api/v1/agent-vault/sessions/${nth(mock.sessions, 0).id}/revoke`] = 1_500;
+  t.after(() => (mock.delays = {}));
+  h.setSettings({ infisicalUrl: mock.url.replace("127.0.0.1", "localhost") });
+  await until(() => mock.calls.some(({ path }) => path.endsWith("/revoke")), "the old session is being revoked");
+  const running = h.processes.get("a1")!.begin(answer);
+  let over = false;
+  void running.then(() => (over = true));
+  await until(() => (over || advance(500), over), "the process goes on without");
+  assert.equal("AGENT_VAULT_PROXY" in ((await running) as { env: object }).env, false);
+  await until(
+    async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded?.waiting === 1,
+    "it is noted once its project is known",
+  );
+  // The new connection is there once the revocation has ended, and looks for leftover sessions at once.
+  const lists = () => mock.calls.filter(({ method, path }) => method === "GET" && path.endsWith("/sessions")).length;
+  const before = lists();
+  await until(() => lists() > before, "the new connection is there");
+  soon();
+  await until(() => h.reloaded.length === 1, "it is opened again");
+  await stop();
+});
+
 test("S11: an agent is never opened again while it or anything it started still works", async () => {
   const { h, advance, agent, looks, run, soon, stop } = start();
   await run();

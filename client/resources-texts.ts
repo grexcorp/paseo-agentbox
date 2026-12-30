@@ -1,5 +1,7 @@
+import { count } from "./count";
+
 /*
- * The words of the *Resources* screen (invariant B45), its row in the Boxes tab and its entry in the search.
+ * The words of the *Resources* screen (invariant B45), its rows on the Overview and in the Boxes tab and its entry in the search.
  */
 
 /** `bytes` in GB. What changes while one looks at it keeps its decimal, so nothing jumps; a limit drops one that is 0. */
@@ -7,6 +9,8 @@ const gb = (bytes: number, live: boolean): string => {
   const said = (bytes / 1024 ** 3).toFixed(1);
   return live ? said : said.replace(/\.0$/, "");
 };
+
+const NO_BOXES = "No box is running" as const;
 
 export const RESOURCES_TEXTS = {
   /** The screen's title and what opens it. */
@@ -27,7 +31,11 @@ export const RESOURCES_TEXTS = {
   rest: "Everything else",
   full: "Memory nearly full",
   unread: "Can't be read right now",
-  noBoxes: "No box is running",
+  /** On the Overview, in place of a figure, whose row says why. */
+  unknown: "Not known",
+  noBoxes: NO_BOXES,
+  /** On the Overview, how many boxes run. */
+  running: (boxes: number) => (boxes === 0 ? NO_BOXES : `${count(boxes, "box", "boxes")} running`),
   noList: { title: "Boxes not shown", why: "Podman gives no box list; the Boxes tab says why" },
   /** In a host's row, in place of its picture. */
   failed: "Can't be read right now; this page goes on asking",
@@ -57,7 +65,7 @@ export const RESOURCES_TEXTS = {
     processor: "How many cores are busy. The bars of a host's boxes share one scale, so a higher one is a busier box.",
     lines: "A thicker line is more memory, faster dots are more work for the processor.",
     time: (barMs: number, bars: number) =>
-      `Each bar is ${barMs / 1000} seconds, all of them the last ${(bars * barMs) / 60_000} minutes. Nothing is measured while this page is closed.`,
+      `Each bar is ${barMs / 1000} seconds, all of them the last ${(bars * barMs) / 60_000} minutes. Nothing is measured while this page and the Overview are closed.`,
     line: "A line",
     bars: "The bars",
   },

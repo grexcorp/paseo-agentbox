@@ -11,7 +11,7 @@ import { signInPutAwaySchema } from "./sign-in-away";
 export const CONNECTIONS_SCREEN = "connections";
 export const CONNECTIONS_ICON = "Network";
 
-/** The Resources screen's ID and Lucide icon: a screen of Paseo's main window, opened from the Boxes tab. */
+/** The Resources screen's ID and Lucide icon: a screen of Paseo's main window, opened from the Overview and the Boxes tab. */
 export const RESOURCES_SCREEN = "resources";
 export const RESOURCES_ICON = "Gauge";
 

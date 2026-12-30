@@ -171,7 +171,7 @@ never named by a setting:
 When Podman fails, the daemon log gives its exit code and its own reason, such as `box list: exit 125: no space left on
 device`; a list that keeps failing for the same reason says it once.
 
-While someone looks at the [*Resources* screen](reference.md#the-resources-screen), the list is read every 15 seconds
+While someone looks at the [*Resources* screen](reference.md#the-resources-screen) or the *Overview*, the list is read every 15 seconds
 too, and once more after a box action or when a box is gone. With it `podman container inspect`, run in the same way, says
 where the kernel counts what each running box uses. When a box stops in that moment Podman ends with an error, and what it
 says of the others counts all the same.
@@ -269,7 +269,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   not built, the [setup](#setup-checklist) has the step *Build the box image*; once it is, its opened last row says so and
   keeps the button. *Build Image…* asks first, saying
   what the build does, how long it takes and what it downloads from where, and only then builds. The build runs as a job of at most 30 minutes
-  (usually 10 to 20): the plugin writes the Containerfile into `box-image/` of its
+  (usually 1 to 20, by the connection and the computer): the plugin writes the Containerfile into `box-image/` of its
   [data folder](reference.md#files-the-plugin-keeps) and runs `podman build --no-cache --pull=newer` there, with the variables
   above only, so the base system and the tools come from the internet directly (an HTTP proxy in the daemon's
   environment is not passed on). One build runs at a time; boxes and agents keep running meanwhile. A failed build
@@ -313,9 +313,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
 - **Force Stop** and **Force Restart** end what runs in the box, also an agent in the middle of its work. The row offers
   them after *Stop* or *Restart* found the box in use, and a dialog asks first. The programs are asked to end and get five
   seconds for it, then the box stops. Files, chats and the preview addresses stay (invariant B47).
-- <a id="idle-boxes"></a>**Stopped when idle:** set *Stop idle boxes* at the end of the tab to a number of hours (it is *Off*
-  unless you do). A box is then stopped once no agent, terminal, service of `paseo.json` or command of Paseo's was in it for as
-  long; the next one starts it again, which takes a moment. The fetch Paseo runs by itself does not count. Files, chats and the
+- <a id="idle-boxes"></a>**Stopped when idle:** a box is stopped once no agent, terminal, service of `paseo.json` or command of
+  Paseo's was in it for 24 hours. *Stop idle boxes* at the end of the tab sets another number of hours, or *Off*. The next agent or
+  terminal starts it again, which takes a moment. The fetch Paseo runs by itself does not count. Files, chats and the
   preview addresses stay. What still runs in the box ends: a program that detached from its session and hides its
   environment, and one you started with `podman exec`. An open chat counts while its agent's process
   runs. Paseo ends the process of a resting chat after an hour, unless it still has work planned or running, or Paseo's
@@ -452,7 +452,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     at the end of the tab) go into the box's `~/.gitconfig`. One that isn't chosen comes from your `user.name` and
     `user.email`, each read with `git config --global --get`; the plugin never writes those, and nothing else of your Git
     configuration goes into the box. A value that is not set gets no entry and a
-    log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
+    log line. A box made on a home that was kept keeps the name it had there until *Set Up Again*. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
 - **Delete Box** removes the box's container (`podman rm --force`), also an old one of this box *Set Up Again* put aside. With *Also delete the box's chats and settings* it
   also removes its [snapshots](#snapshots) (`podman volume rm`), its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
@@ -1198,10 +1198,11 @@ a box, you then no longer write there, and read only what everyone may read. Sto
 
    ```bash
    find ~/projects -type f -links +1 \
-     -exec sh -c 'for f; do t=$(mktemp -- "$f.XXXXXX") && cp --preserve=all -- "$f" "$t" && mv -fT -- "$t" "$f"; done' sh {} +
+     -exec sh -c 'for f; do t=$(mktemp -- "$f.XXXXXX") && { cp --preserve=all -- "$f" "$t" && mv -fT -- "$t" "$f" || rm -f -- "$t"; }; done' sh {} +
    ```
 
-   Afterwards `find ~/projects -type f -links +1` must print nothing.
+   Afterwards `find ~/projects -type f -links +1` must print nothing. `mktemp` gives each copy a new name: under a fixed one
+   an agent could have left a link that leads the copy into another file of yours.
 
 3. Hand both over:
 

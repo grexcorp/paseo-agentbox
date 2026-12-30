@@ -52,7 +52,7 @@ Messages and threads screens a More's lines, found by type, go only to `Facts`.
 ### L2
 
 How old what a tab shows is, and the press that reads it again, stand in one place of it.
-In the Overview that is the head of its one section, in Claude accounts that of *Accounts*, which says how old the
+In the Overview that is the head of *Status*; *Resources* above it reads by itself and says in its own line when it can't (B45). In Claude accounts that of *Accounts*, which says how old the
 oldest of their latest checks is.
 In Boxes that is the head of its first section of boxes, *Projects* or a group, also where the setup stands above it
 (whose head has *Copy Report*): at the head's right end *Updated …* and ↻, one press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the
@@ -849,7 +849,8 @@ and a quiet line, since an empty one lies under it. A screen reader hears one wo
 once stays shown while it is read again or a read fails; it is never grey again.
 The Overview is drawn so (`client/overview.tsx`): its rows are grey until each read of the tab, that of the saved
 settings too, has answered or failed once for this host, and not again when the tab is opened anew. What has to be done
-next stands above them from the first answer that says so. The welcome never comes in above rows that stand.
+next stands above them from the first answer that says so. The welcome never comes in above rows that stand. Between
+these and the rows stand *Connections* and *Resources* (`Glance`), two pages without a tab, at once and as high as ever after.
 The next step (`overviewRows` in `client/overview-view.ts`) is the first step of the setup that keeps agents from
 starting (`keeps` of a step, `client/setup-view.ts`): one that closes every start, or that Paseo has no provider, by the
 last answers that could be read. Then comes to connect Agent Vault, which is optional (B293): by the saved settings

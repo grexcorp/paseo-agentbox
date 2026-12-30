@@ -1037,6 +1037,8 @@ if (transcripts !== null) {
 export const BUILT_IN_REFUSED = Object.freeze({
   noName: logLine`Agentbox: this project's folder name can't be a box name, so nothing starts.`,
   otherBox: logLine`Agentbox: the box of this name was made for another project folder, so nothing starts.`,
+  homeLeft: logLine`Agentbox: the home of an earlier box of this name is still there without its record, so nothing starts. In box mode, Create Box… in the project's row of the Boxes tab asks what becomes of it; else move its folder in boxes/ of the plugin's data folder away.`,
+  recordUnread: logLine`Agentbox: the record of this project's box can't be read, so nothing starts. It is box.json in the box's folder in boxes/ of the plugin's data folder.`,
   sharedHistory: logLine`Agentbox: Claude names this worktree's folder like another box's project folder, so their chats would mix and nothing starts.`,
   worktreesInProject: outside(`Agentbox: ${OWN_STARTER_SENTENCES.worktreesInProject}`),
   busy: logLine`Agentbox: the box is being set up again, restarted, stopped or deleted, or its project taken back, so nothing starts. Try again once that is done.`,

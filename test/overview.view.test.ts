@@ -8,7 +8,6 @@ import { connectionState, type ConnectionState } from "../client/connection-stat
 import type { Known } from "../client/known";
 import {
   boxesPart,
-  connectionsPart,
   hostVerdict,
   OVERVIEW_TEXTS,
   overviewRows,
@@ -36,7 +35,6 @@ function called(node: ts.Node, name: string): ts.Expression[] {
 
 const part = (line: string): OverviewPart => ({ line, tone: "muted", pill: "Off" });
 const PARTS: Record<OverviewTab, OverviewPart> = {
-  connections: connectionsPart(2),
   vault: part("vault"),
   claude: part("claude"),
   boxes: part("boxes"),
@@ -47,17 +45,12 @@ const PARTS: Record<OverviewTab, OverviewPart> = {
 
 test("F23: the overview has one row per tab, in the tabs' order, each named by tabTitle and drawn with its tab's icon", () => {
   const rows = overviewRows(PARTS);
-  const tabs = SETTINGS_TABS.filter((tab) => tab.id !== "settings");
+  const tabs = SETTINGS_TABS.filter((tab) => settingsTabs.slice(1).some((id) => id === tab.id));
   assert.deepEqual(
     rows.map((row) => [row.tab, row.title, row.icon]),
     tabs.map((tab) => [tab.id, tabTitle(tab.id), tab.icon]),
   );
   assert.equal(rows.find((row) => row.tab === "vault")!.line, "vault");
-  assert.deepEqual(connectionsPart(2), {
-    line: "2 projects, each with its box, Claude account, services and routes",
-    tone: "muted",
-    pill: null,
-  });
 });
 
 test("B303: Boxes stands right after the Overview and first among its rows, and the welcome says first what a box is and that the rest is optional", () => {
@@ -216,7 +209,6 @@ test("F23: with everything there the overview names no next step, also with Clau
     rows.map((row) => [row.tab, row.pill, row.next]),
     [
       ["boxes", null, null],
-      ["connections", null, null],
       ["vault", null, null],
       ["claude", "Not set up", null],
       ["queue", "Off", null],
@@ -224,6 +216,20 @@ test("F23: with everything there the overview names no next step, also with Clau
       ["messages", "Off", null],
     ],
   );
+});
+
+test("F23: boxes that reach no service make the Boxes row say so, also beside a step that is only worth doing", () => {
+  if (BOXES.state !== "read") return assert.fail("no box list");
+  const list = (n: number) =>
+    ({ state: "read", value: { ...BOXES.value, caMissing: Array.from({ length: n }, (_, i) => `box-${i}`) } }) as const;
+  const worth = setupLine({ check: "gitIdentity", light: "yellow", reason: "gitIdentityMissing" });
+  for (const lines of [READY, [...READY, worth]]) {
+    const part = (n: number) => boxesPart(setupView(checks(lines), list(n)), "read", list(n));
+    assert.match(part(1).line, /1 box reaches no service/);
+    assert.match(part(2).line, /2 boxes reach no service/);
+    assert.deepEqual([part(1).tone, part(1).pill], ["danger", "Not working"]);
+    assert.doesNotMatch(part(0).line, /service/);
+  }
 });
 
 test("F23: while it is read, or a read fails, the overview names no false next step", () => {
@@ -246,7 +252,7 @@ test("B307: a folded host says the worst state of its Overview and names the tab
   const row = (tab: OverviewTab, tone: OverviewRow["tone"], pill: OverviewRow["pill"]): OverviewRow => ({
     ...{ tab, title: tabTitle(tab), icon: "", next: null, line: "", tone, pill },
   });
-  const fine = [row("boxes", "success", null), row("connections", "muted", null), row("queue", "muted", "Off")];
+  const fine = [row("boxes", "success", null), row("queue", "muted", "Off")];
   const say = (rows: OverviewRow[], reading = false) => {
     const { line, pill } = hostVerdict(rows, reading);
     return [line, pill?.word ?? null, pill?.tone ?? null];
@@ -272,12 +278,12 @@ test("B307: a folded host says the worst state of its Overview and names the tab
 
 test("F23: the overview shows its next step above all else as a list's one main button, which leads where it is done, then its tabs in one section", () => {
   const screen = functionIn("client/overview.tsx", "Overview");
-  // The step, from the first answer that says so, then the welcome, then the tabs.
+  // The step, from the first answer that says so, then the welcome, the two pages at a glance, then the tabs.
   const [page] = jsxIn(screen, "View");
   assert.deepEqual(page!.children, [
     "{step === undefined ? null : <NextStep row={step} theme={theme}/>}",
     "{intro.ready && !intro.value && !without ? <Intro onDone={() => intro.change(() => true)} theme={theme}/> : null}",
-    "<Section>",
+    "<View>",
   ]);
   assert.deepEqual(initializers(screen, "step").map(printed), ["rows.find((row) => row.next !== null)"]);
   // The step is the row the list names, so its button is the main one; the whole line leads there too, with a chevron.
@@ -299,7 +305,9 @@ test("F23: the overview shows its next step above all else as a list's one main 
   );
   assert.deepEqual(initializers(step, "open").map(printed), ["() => nav.openTab(row.tab)"]);
   // Each tab's row opens its tab as a whole; no other button is the main one.
-  const [section] = page!.elements.filter((e) => e.tag === "Section");
+  const [, sections] = jsxIn(screen, "View");
+  assert.deepEqual(sections!.children.slice(-2), ["<Glance>", "<Section>"]);
+  const [section] = jsxIn(screen, "Section");
   assert.equal(section!.attributes.get("action"), "readAgainHead(again)");
   assert.deepEqual(
     jsxIn(screen, "List").map((l) => [l.attributes.get("rows"), l.attributes.get("next")]),
@@ -413,8 +421,8 @@ test("L28: a read that failed and is asked for again changes no row back to Chec
 test("L27: the overview's own texts are short: a quiet line of at most 80 characters, a next step of at most 40; one thought stands without its full stop, two sentences each with it", () => {
   const vault = connectionState(catalog(), null, null, CONNECTED);
   const lines = [
-    connectionsPart(0).line,
-    connectionsPart(12).line,
+    OVERVIEW_TEXTS.connections(0),
+    OVERVIEW_TEXTS.connections(12),
     OVERVIEW_TEXTS.vaultNotSetUp,
     OVERVIEW_TEXTS.vaultWhy,
     vaultPart(vault, "read").line,
@@ -513,6 +521,29 @@ test("L25: settings that can't be read are never told as missing: the Agent Vaul
     tone: "danger",
     pill: "Not working",
   });
+});
+
+test("B308: the overview leads to Connections and Resources above its tabs, with a line of each, and neither holds back a row", () => {
+  const glance = functionIn("client/overview.tsx", "Glance");
+  const [rows] = initializers(glance, "rows");
+  assert.ok(rows !== undefined && ts.isArrayLiteralExpression(rows));
+  assert.deepEqual(
+    rows.elements.map((row) => ["title", "line", "go"].map((name) => objectOf(row).get(name))),
+    [
+      [
+        'tabTitle("connections")',
+        "{ text: OVERVIEW_TEXTS.connections(projects.length) }",
+        '() => nav.openTab("connections")',
+      ],
+      ["RESOURCES_TEXTS.title", "line", "nav.openResources"],
+    ],
+  );
+  assert.equal(OVERVIEW_TEXTS.connections(2), "2 projects, each with its box, Claude account, services and routes");
+  // Measured only while it is seen, and read by the section alone: neither the rows nor a folded host wait for it.
+  assert.equal(called(glance, "useResources").map(printed)[1], "seen");
+  const [box] = jsxIn(glance, "View");
+  assert.equal(box!.attributes.get("onLayout"), "(event) => setSeen(event.nativeEvent.layout.width > 0)");
+  assert.doesNotMatch(functionIn("client/overview.tsx", "useOverview").getText(), /useResources|Glance/);
 });
 
 test("F23: the overview screen has no Overview label, and its welcome speaks of rows", () => {

@@ -84,6 +84,14 @@ test("empty CA setting: the proxy's CA is fetched, stored privately and handed t
   await stop();
 });
 
+test("a proxy without TLS is told as one however its URL is typed", () => {
+  const dir = join(tempDir("av-ca-"), "store");
+  const store = new ProxyCaStore(folder(dir), new Lifetime(), () => fetchProxyCa(mock.url));
+  for (const url of ["http://a:1", " HTTP://a:1", "http:192.0.2.10:1"])
+    assert.equal(store.status("", url).plainHttp, true, url);
+  assert.equal(store.status("", "https://a:1").plainHttp, false);
+});
+
 test("a configured CA path is used unchanged and nothing is fetched", async () => {
   const { stop, dir, open, ca } = start({ caFile: "/etc/agent-vault/ca.pem" });
   const env = await open();

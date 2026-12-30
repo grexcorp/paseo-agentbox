@@ -9,7 +9,7 @@ import {
   type Forceable,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
-import type { IdleHours } from "../shared/box-idle";
+import { DEFAULT_IDLE_HOURS, type IdleHours } from "../shared/box-idle";
 import { DEFAULT_BOX_MEMORY } from "../shared/box-memory";
 import type { ProjectOwner } from "../shared/project-owner";
 import type { BoxSettings } from "../shared/box-settings";
@@ -323,12 +323,12 @@ export const BOX_TEXTS = {
     },
     reload: "Reload",
     restore: "Restore the default settings",
-    restoreHint: `Back to 1 preview address, ${DEFAULT_BOX_MEMORY} GB a box, no weekly update, idle stop or snapshots`,
+    restoreHint: `Back to 1 preview address, ${DEFAULT_BOX_MEMORY} GB a box, idle stop after ${DEFAULT_IDLE_HOURS} hours, the rest off`,
     resetDialog: {
       open: "Reset…",
       title: "Restore the Default Settings?",
       text: [
-        `The number of preview addresses goes back to 1, the weekly update and the hourly snapshots are off, no idle box is stopped, none is set to keep running, new boxes get this computer's own Git name, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again, and their snapshots.`,
+        `The number of preview addresses goes back to 1, the weekly update and the hourly snapshots are off, a box nothing runs in is stopped after ${DEFAULT_IDLE_HOURS} hours, also one set to keep running, new boxes get this computer's own Git name, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again, and their snapshots.`,
       ],
       confirm: "Restore Defaults",
       working: "Restoring…",
@@ -564,6 +564,11 @@ export const BOX_TEXTS = {
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
   attachmentsOld: (name: string, inPlace: boolean) =>
     `Files attached in the app don't reach ${quoted(name)}. ${setUpToFix(inPlace)}`,
+  /** A box without the proxy's certificate, such as one made before Agent Vault was connected. */
+  caMissing: (name: string, inPlace: boolean) =>
+    `${quoted(name)} reaches no service of Agent Vault, as the proxy's certificate isn't in it. ${setUpToFix(inPlace)}`,
+  /** The same in the Overview's row, for `n` boxes. */
+  caMissingCount: (n: number) => `${count(n, "box reaches", "boxes reach")} no service`,
 
   /** *Create Box* where a home of this name is there that no record gives to a project (B29): asked first, nothing chosen. */
   createAsk: "Create Box…",

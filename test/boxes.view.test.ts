@@ -168,6 +168,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     starter: false,
     image: null,
     attachmentsOld: [],
+    caMissing: [],
     homesWithoutRecord: [],
     updates: { run: null, waiting: [], cannot: [], failures: [] },
     weekly: null,
@@ -1163,6 +1164,21 @@ test("a box the answer names as mounting old attachment folders says on its row 
   assert.deepEqual(row(busy, "Web shop").notices, []);
 });
 
+test("B29: a box without the proxy's certificate says on its row that it reaches no service, and to set it up again", () => {
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("web-tools")], { caMissing: ["web-shop"] }));
+  assert.deepEqual(
+    row(view, "Web shop").notices.map((n) => [n.tone, n.text]),
+    [
+      [
+        "danger",
+        "“web-shop” reaches no service of Agent Vault, as the proxy's certificate isn't in it. Choose Set Up Again… under the project's More to fix this.",
+      ],
+    ],
+  );
+  assert.ok(offers(row(view, "Web shop")).some(([label, can]) => label === "Set Up Again…" && can));
+  assert.deepEqual(row(view, "web-tools").notices, []);
+});
+
 test("a notice names where its button stands: for a project's box the row More of its sheet, for a box without a project its own row in the list", () => {
   const worktrees = (name: string) => job(name, { action: "start", state: "failed", reason: WORKTREES_IN_PROJECT });
   const failed = (name: string, reason: BoxJob["reason"]) => job(name, { action: "new", state: "failed", reason });
@@ -1666,7 +1682,7 @@ test("no row offers the same twice: the word of its button is not in the opened 
 /** The groups and the boxes' settings as they can stand while a sheet is open. */
 const anySheet = fc.record({
   groupsRead: fc.boolean(),
-  settings: fc.constantFrom(null, DEFAULT_BOX_SETTINGS, { ...DEFAULT_BOX_SETTINGS, idleHours: 4 as const }),
+  settings: fc.constantFrom(null, DEFAULT_BOX_SETTINGS, { ...DEFAULT_BOX_SETTINGS, idleHours: 0 as const }),
 });
 const groupsRead: GroupsState = { ...NO_GROUPS_STATE, saved: { state: "read", value: EMPTY_GROUPS } };
 
@@ -2116,6 +2132,13 @@ test("B41: under Update boxes automatically stand the last run, also one that fa
   const { off, notAllowed, unknown } = BOX_TEXTS.settings.weekly;
   for (const hint of [off, notAllowed, unknown, BOX_TEXTS.settings.restoreHint])
     assert.ok(hint.length <= 80, `${hint}: ${hint.length}`);
+});
+
+test("B48: restoring the default settings says after how many hours idle boxes stop then, also those set to keep running", () => {
+  const hours = `after ${DEFAULT_BOX_SETTINGS.idleHours} hours`;
+  const { restoreHint, resetDialog } = BOX_TEXTS.settings;
+  assert.ok(restoreHint.includes(`idle stop ${hours}`), restoreHint);
+  assert.match(resetDialog.text.join(" "), new RegExp(`stopped ${hours}, also one set to keep running`));
 });
 
 test("B206: under settings that can't be read stands what the boxes get without them only while the values are invalid; after a failed read nobody knows it", () => {
@@ -3607,7 +3630,7 @@ test("B28, F13: the image is built from the tab while it is missing, as a step, 
   const missing = setupView(imageLine("yellow", "imageMissing"), listed(false));
   assert.deepEqual(
     missing.steps.map((s) => [s.tone, s.title, s.line, s.button]),
-    [["warning", "Build the box image", { text: "Takes 10 to 20 minutes. Otherwise the first box builds it." }, BUILD]],
+    [["warning", "Build the box image", { text: "Takes 1 to 20 minutes. Otherwise the first box builds it." }, BUILD]],
   );
   assert.deepEqual(missing.rest?.buttons, []);
   const built = setupView(imageLine("green", "imageReady"), listed(true));
@@ -3747,7 +3770,7 @@ test("B28: the build dialog says what the build does and about how long it takes
   assert.equal(dialog.title, "Build the Box Image");
   assert.equal(dialog.confirm, "Build Image");
   const minutes = IMAGE_BUILD_TIMEOUT_MS / 60_000;
-  for (const part of ["Podman", "Claude Code", "Codex", "internet", "10 to 20 minutes", `at most ${minutes},`]) {
+  for (const part of ["Podman", "Claude Code", "Codex", "internet", "1 to 20 minutes", `at most ${minutes},`]) {
     assert.ok(saidBy(dialog).includes(part), part);
   }
   // The limit the tab names is the build's own, from its constant.
@@ -3762,7 +3785,7 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
     [own?.title, own?.confirm, own?.request],
     ["Set Up “web-shop” Again", "Set Up Again", { action: "renew", name: "web-shop" }],
   );
-  for (const part of ["The box image is built anew first", "10 to 20 minutes", `at most ${minutes}`, "keeps running"]) {
+  for (const part of ["The box image is built anew first", "1 to 20 minutes", `at most ${minutes}`, "keeps running"]) {
     assert.ok(saidBy(own!).includes(part), part);
   }
   assert.deepEqual(own?.facts.slice(1), [
@@ -4176,7 +4199,7 @@ test("the setup says what is left to do, a row per step: first what keeps agents
       ],
       // Infisical and the proxy ask for the same: one step.
       ["danger", "Connect Agent Vault", "Agents get no services yet", "Connect…"],
-      ["warning", "Build the box image", "Takes 10 to 20 minutes. Otherwise the first box builds it.", "Build Image…"],
+      ["warning", "Build the box image", "Takes 1 to 20 minutes. Otherwise the first box builds it.", "Build Image…"],
       ["warning", "Set a Git name and e-mail", "Commits in boxes have no author yet", "Enter Name…"],
     ],
   );

@@ -22,7 +22,7 @@ import {
   type ConnectField,
   type CredentialsStatus,
 } from "../shared/rpc";
-import type { Settings } from "../shared/settings";
+import { isPlainHttp, type Settings } from "../shared/settings";
 import { messageOf } from "../shared/one-line";
 import { yearClock } from "./clock";
 import { quietTextColor } from "./colors";
@@ -280,7 +280,7 @@ export function SettingRow({
   help?: ReactNode;
   theme: PluginTheme;
 }) {
-  const plain = field === "proxyUrl" && value.trim().toLowerCase().startsWith("http://");
+  const plain = field === "proxyUrl" && isPlainHttp(value);
   return (
     <FieldRow
       title={SETTING_TEXTS[field].title}

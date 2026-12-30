@@ -183,11 +183,8 @@ test("the panel says first what has to be done, then the session, then what is w
       false,
       [],
     ).at(-1)!;
-  assert.equal(
-    read(waiting(2, 2)),
-    "Access ended | 2 agents have no access. They get it back once idle. | Reopen Agents",
-  );
-  assert.equal(read(waiting(1, 1)), "Access ended | 1 agent has no access. It gets it back once idle. | Reopen Agents");
+  assert.equal(read(waiting(2, 2)), "No access | 2 agents have none. They get it once idle. | Reopen Agents");
+  assert.equal(read(waiting(1, 1)), "No access | 1 agent has none. It gets it once idle. | Reopen Agents");
   assert.deepEqual(waiting(1, 1).opens, [
     "Why: the proxy refused the session.",
     "Reopen Agents doesn't wait: it interrupts a running step and ends what runs in the background.",

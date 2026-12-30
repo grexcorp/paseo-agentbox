@@ -305,6 +305,7 @@ test("LW2: a preparation that does not end within the hook's bound refuses the s
     boxes: unreached,
     log: (line) => logs.push(line),
     lifetime,
+    background: () => assert.fail("not reached"),
     checklist: { gate: () => Promise.resolve() },
     startLimit: () => lifetime.deadline(Infinity),
     hookBudgetMs: 10_000,
@@ -568,6 +569,7 @@ function launchesIn(
     log,
     netGuardPaths,
     lifetime,
+    background: (work) => void work(),
     checklist,
     startLimit: (sooner) => lifetime.deadline(HOOK_BOUND_MS, sooner.signal(Infinity)),
     hookBudgetMs: HOOK_BOUND_MS,
@@ -1288,6 +1290,33 @@ test("LW3: in built-in mode a project whose box name another project folder's bo
       (error: Error) => error.message === BUILT_IN_REFUSED.otherBox,
       label(hook, request),
     );
+  assert.deepEqual(sessions, [], "no session for a start that never comes");
+});
+
+test("LW3: in built-in mode a start whose box name has only a kept home without a record starts nothing, and the sentence says so and the way on", async (t) => {
+  const { run, data, sessions } = launchesIn(t, { box: false });
+  mkdirSync(join(data, "boxes", "a", "home"), { recursive: true });
+  for (const [hook, request] of STARTS.filter(([, r]) => inProject(r)))
+    await assert.rejects(
+      run(hook, request),
+      (error: Error) => error.message === BUILT_IN_REFUSED.homeLeft,
+      label(hook, request),
+    );
+  assert.match(String(BUILT_IN_REFUSED.homeLeft), /Create Box… .* asks .* move its folder/);
+  assert.deepEqual(sessions, [], "no session for a start that never comes");
+});
+
+test("LW3: in built-in mode a start whose box has a record that can't be read starts nothing, and no sentence says to move its home away", async (t) => {
+  const { run, data, sessions } = launchesIn(t, { box: false });
+  mkdirSync(join(data, "boxes", "a", "home"), { recursive: true });
+  writeFileSync(join(data, "boxes", "a", "box.json"), "");
+  for (const [hook, request] of STARTS.filter(([, r]) => inProject(r)))
+    await assert.rejects(
+      run(hook, request),
+      (error: Error) => error.message === BUILT_IN_REFUSED.recordUnread,
+      label(hook, request),
+    );
+  assert.doesNotMatch(String(BUILT_IN_REFUSED.recordUnread), /away|earlier/);
   assert.deepEqual(sessions, [], "no session for a start that never comes");
 });
 

@@ -3,6 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { withoutTrailing } from "../shared/outside-text";
 import type { ProxyCaAnswer } from "../shared/rpc";
+import { isPlainHttp } from "../shared/settings";
 import { PROXY_CA_FILE } from "./ca-file";
 import type { DataFolder, FileWrite } from "./data-dir";
 import { logLine, outside, type LogText } from "./log-text";
@@ -313,7 +314,7 @@ export class ProxyCaStore {
 
   status(caFile: string, proxyUrl: string): ProxyCaAnswer {
     const url = normalize(proxyUrl);
-    const plainHttp = url.startsWith("http://");
+    const plainHttp = isPlainHttp(url);
     if (caFile) {
       return {
         mode: "configured",

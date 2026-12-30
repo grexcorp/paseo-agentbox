@@ -763,42 +763,42 @@ the daemon user's history of its working folder into the box's home as creation 
 made only where nothing else is and not for a name Claude would shorten (each a log line). A worktree Paseo removes
 leaves its link, which still points only into the box's home, until *Delete Box* with data.
 
-In box mode (`AGENTBOX_BOX_HOMES` set by box mode's starter; docs/setup.md, "Box mode: built-in boxes") every
-Podman call of the built-in way gets the daemon's `CONTAINER_HOST` when it is `unix://` with an absolute path, and with
-it the daemon's `HOME` and `TMPDIR` (`BOX_MODE_PODMAN_ENV`: rootless Podman fails without a folder for its
-configuration, and without `TMPDIR` when another user owns `/tmp/storage-run-<uid>`), and
-outside box mode none of them. *Create Box*, and *Delete Box* with data, first check the box
-homes' folder: an absolute folder reached without links, neither the daemon's `HOME`, Paseo's home, the data folder
-nor another data root (`BOX_MODE_GIT_ROOTS`, which leaves the box homes' folder out), nor in or above one; else the
-job ends as *could not start* with nothing made, removed or run. A project folder must lie inside a data root and
-not in the box homes' folder, else `no project folder`. Paseo's worktrees folder is mounted only inside a data root,
-not in Paseo's home and not in, at or above the box homes' folder; else none, with a log line.
-The home is `<box homes>/<name>`, made by the daemon itself
-(0700); no `unshare` runs and no rights `exec`; of Paseo's home only its two attachment folders are mounted (invariant
-BM28).
-Outside box mode `uploads` is made when it is missing at a creation or *Set Up Again*.
-There and at each start group and others lose the right to list it and nothing else (mode `0755` becomes `0711`): a box
-reads there as another user than the daemon, so it opens a file only by its path.
-A link, no folder or another owner's folder in its place is neither followed nor changed nor mounted, with one log line;
-one that keeps its mode is mounted all the same, with a log line that every box can list it when others may read it.
-The launches' CA file
-a setting names is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
-certificates read from it (`server/ca-file.ts`), each parsed and written anew. The file is read where it really lies
-(links resolved), without following a link. Text between the certificates is passed over, as in curl's `cacert.pem` and the output of
-`openssl x509 -text`, and so is a certificate put out of use with a `#` before each line; one with a block that is no readable certificate (a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
-plugin's data folder, gives the box no CA, with a log line that says why and never what the file holds. Outside box mode
-the certificates are written to `box-proxy-ca.pem` (0644) in the data folder, which the box mounts read-only on the CA
-file's path; a copy that can't be written ends the job `failed` as *could not start* (at *Set Up Again* with the box left
-as it was). Only the CA the plugin fetched itself, which it writes as a certificate alone, is mounted there from its own
-file, so a renewed one reaches the box with its next start. In box mode, when the file lies outside every data root and the box homes' folder, and the folder
-`proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither Paseo's home, a data root
-nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=none
---label=paseo-agentbox.helper --user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c <script> sh <folder> <CA text>`
-runs before the box's `run` (at *Set Up Again* before its `stop`), writes the text as `proxy-ca.pem` there (0644, the
-folder 0755, through a rename from a `mktemp` file of its own), and the box mounts that copy read-only on the CA file's path; else no CA, with a log
-line. So no other mount lies in or above Paseo's home. Delete with data
-runs only the same `rm` and removes the home itself, renamed to `<box homes>/.removed-<name>` first (B33), following no
-link, read-only folders in it too, within the job's limit.
+In box mode (`AGENTBOX_BOX_HOMES` set by box mode's starter; docs/setup.md, "Box mode: built-in boxes") every Podman
+call of the built-in way gets the daemon's `CONTAINER_HOST` when it is `unix://` with an absolute path, and with it the
+daemon's `HOME` and `TMPDIR` (`BOX_MODE_PODMAN_ENV`: rootless Podman fails without a folder for its configuration, and
+without `TMPDIR` when another user owns `/tmp/storage-run-<uid>`), and outside box mode none of them. *Create Box*, and
+*Delete Box* with data, first check the box homes' folder: an absolute folder reached without links, neither the
+daemon's `HOME`, Paseo's home, the data folder nor another data root (`BOX_MODE_GIT_ROOTS`, which leaves the box homes'
+folder out), nor in or above one; else the job ends as *could not start* with nothing made, removed or run. A project
+folder must lie inside a data root and not in the box homes' folder, else `no project folder`. Paseo's worktrees folder
+is mounted only inside a data root, not in Paseo's home and not in, at or above the box homes' folder; else none, with a
+log line. The home is `<box homes>/<name>`, made by the daemon itself (0700); no `unshare` runs and no rights `exec`; of
+Paseo's home only its two attachment folders are mounted (invariant BM28). Outside box mode `uploads` is made when it is
+missing at a creation or *Set Up Again*. There and at each start group and others lose the right to list it and nothing
+else (mode `0755` becomes `0711`): a box reads there as another user than the daemon, so it opens a file only by its
+path. A link, no folder or another owner's folder in its place is neither followed nor changed nor mounted, with one log
+line; one that keeps its mode is mounted all the same, with a log line that every box can list it when others may read
+it. The launches' CA file a setting names is never mounted itself, in box mode or outside it: every connected app can
+set its path, so a box gets only the certificates read from it (`server/ca-file.ts`), each parsed and written anew. The
+file is read where it really lies (links resolved), without following a link. Text between the certificates is passed
+over, as in curl's `cacert.pem` and the output of `openssl x509 -text`, and so is a certificate put out of use with a
+`#` before each line; one with a block that is no readable certificate (a private key too), without a certificate or
+larger than 1 MiB (box mode: 64 KiB), and one a setting names in the plugin's data folder, gives the box no CA, with a
+log line that says why and never what the file holds. Outside box mode the certificates are written to
+`box-proxy-ca.pem` (0644) in the data folder, which the box mounts read-only on the CA file's path; a copy that can't be
+written ends the job `failed` as *could not start* (at *Set Up Again* with the box left as it was). Only the CA the
+plugin fetched itself, which it writes as a certificate alone, is mounted there from its own file, so a renewed one
+reaches the box with its next start. A box that mounts nothing at the path launches name for the CA reaches no service:
+while a box made now would get it, the answer names such a box in `caMissing` when its project gets services, by
+Podman's list alone (`boxListFromPodman`). In box mode, when the file lies outside every data root and the box homes'
+folder, and the folder `proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither
+Paseo's home, a data root nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=none
+--label=paseo-agentbox.helper --user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c
+<script> sh <folder> <CA text>` runs before the box's `run` (at *Set Up Again* before its `stop`), writes the text as
+`proxy-ca.pem` there (0644, the folder 0755, through a rename from a `mktemp` file of its own), and the box mounts that
+copy read-only on the CA file's path; else no CA, with a log line. So no other mount lies in or above Paseo's home.
+Delete with data runs only the same `rm` and removes the home itself, renamed to `<box homes>/.removed-<name>` first
+(B33), following no link, read-only folders in it too, within the job's limit.
 
 A box made outside box mode has its home in its state folder still (`<data folder>/boxes/<name>/home`). In box mode
 *Set Up Again* and *Create Box* take a copy of it over, only while the box's record is there and names its project,
@@ -952,6 +952,10 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   an own folder, fail as no project folder" (`test/built-in-boxes.test.ts`)
 - "B29: in the daemon user's home a project folder may lie anywhere but in a hidden folder directly in it"
   (`test/built-in-boxes.test.ts`)
+- "B29: the answer names the boxes without the proxy's CA whose project gets services, not while a new box would get none
+  either" (`test/boxes-interface.test.ts`), "B29: a box without the proxy's certificate says on its row that it reaches no
+  service, and to set it up again" (`test/boxes.view.test.ts`), "F23: boxes that reach no service make the Boxes row say
+  so, also beside a step that is only worth doing" (`test/overview.view.test.ts`)
 - "B29: a box record that is not one of the plugin's ends the job, never leaves it running"
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step;
@@ -2024,7 +2028,7 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
 The *Resources* screen shows what the host and each running box use, live, and only shows it: a press on a box leads to the *Boxes* tab.
 
 - **When.** The daemon measures only when an app asks (`agentbox.resources`), and never by itself.
-  An app asks every 2 seconds, the second time after one, and only while the screen is seen: not from a window in the background, nor while another screen lies over it.
+  An app asks every 2 seconds, the second time after one, and only while the screen, or its row on the *Overview*, is seen: not from a window in the background, nor while another screen lies over it.
   All windows share one measurement (`RESOURCES_FRESH_MS`).
   Podman runs only to say which boxes run and where their control groups stand, at most once per `RESOURCES_BOXES_MS`, whether it answers or fails, and again after a box action or when a box is gone.
 - **What.** The numbers are the kernel's own: Node's for the host, and for a box the files of its control group (`server/box-cgroup.ts`), of which only whole numbers are taken.
@@ -2034,13 +2038,15 @@ The *Resources* screen shows what the host and each running box use, live, and o
 - **How busy** the processor is comes from two answers: each counts the time the processor worked, and the app divides what was added by the time between them.
   A count that went back, as after a restart, and a time in which nobody asked say nothing, never a wrong number.
   Each start of the plugin marks its answers (`start`), and only answers with one mark are compared.
-- **Bars.** The last 3 minutes, one bar per 6 seconds, held by the app only while the screen is there.
+- **Bars.** The last 3 minutes, one bar per 6 seconds, held by the app only while the screen or the *Overview* is there.
   A bar stands for its time whatever comes after it, so the bars only move to the left.
   A box's memory is drawn against its limit, the host's against all it has, and the processors of all boxes on one scale, of one core at least; only that scale changes bars of before, when the highest of them all comes or goes.
   A processor bar of the host has its two parts where both are known over all of its time, a memory bar where its last answer says both; else it stands in one, as an outline, as while a box comes, goes or can't be read.
   A screen reader hears each figure with what its highest bar is.
 - **Lines.** From 640 px on the boxes stand beside the host, from 1040 on at both sides, with a line to each: the more memory, the thicker, and the more work, the faster its dots move away from the host.
   What a line shows stands in figures at its box too, so nothing is lost on a phone, without the frame (N12) or under Reduce Motion, where the dots stand.
+- **Overview.** The *Overview* has the host's two figures and how many boxes run in its row *Resources*, by the same answers and rules, as long as that part of the page is seen (`resourcesGlance`, `Glance` in `client/overview.tsx`).
+  No other row waits for them, and the row is as high before the first answer and after a failed one. When a later read fails, the figures stay and the row says *Can't be read right now*.
 - **States.** A box, or the host, is *Memory nearly full* from nine tenths on; after it a box says for a day that memory ran out in it (B44).
   A running box whose numbers can't be read says so, and the boxes' part of the host's numbers is left out then, as the others' would pass for all.
   While Podman fails, the boxes it named last stand for a minute (`RESOURCES_NAMED_MS`), but for one seen to have stopped.
@@ -2080,7 +2086,10 @@ The *Resources* screen shows what the host and each running box use, live, and o
   1040; one box stands at the right, and larger text needs more room", "B45: every line runs from the host's card to its
   box, and its dots away from the host at either side", "B45: the view is worked out in time that grows as the running
   boxes do: 100 and 1000 of them, in answers of three minutes", "B45: the explanation's numbers are those of the bars, and
-  it promises no log line that may not be there"
+  it promises no log line that may not be there", "B308: at a glance the host says its memory, its processor and how many
+  boxes run, with as many figures and bars before the first answer and after a failed one"
+- in `test/overview.view.test.ts`: "B308: the overview leads to Connections and Resources above its tabs, with a line of
+  each, and neither holds back a row"
 - in `test/connections-page.test.ts`: "B45: a curve with a stream is a faint line as wide as that with dots that move at
   its speed; the next picture goes on where they are, and without speed or under Reduce Motion nothing moves"
 
@@ -2212,7 +2221,7 @@ stay, as with every *Stop*.
 
 ### B48
 
-A box in which no session was for the hours chosen is stopped by the daemon, when the user turned that on (*Stop idle boxes*, off unless set).
+A box in which no session was for the hours chosen (*Stop idle boxes*) is stopped by the daemon: 24 unless the user chose others or *Off*.
 In doubt a box runs on.
 
 - **In use** is a box while a session holds it (B32): an agent's process, a terminal, a service of `paseo.json`, or a command Paseo started.
@@ -2246,7 +2255,7 @@ In doubt a box runs on.
   passed, and a stop that failed is tried again only after as long, one that found a session at the next look", "B48: Podman is asked about a box
   that stands still already only once in the hours chosen", "B48: the answer names a box as stopped when idle while it
   stands still, until it runs again or another action ended at it", "B48: the settings hold the hours to choose from and
-  the boxes that keep running, off in a document from before" (`test/box-idle.test.ts`)
+  the boxes that keep running, 24 hours in a document from before and off where that was chosen" (`test/box-idle.test.ts`)
 - "B48: the stop of an idle box asks its programs to end first; a session that holds it keeps it, and no list names that; a
   start meanwhile waits and then runs in it" (`test/built-in-boxes.test.ts`)
 - "B48: through the plugin's boxes, one nothing runs in is stopped after the hours chosen, not one just used or looked
@@ -2257,7 +2266,8 @@ In doubt a box runs on.
   push is a use, and in a box that is being stopped nothing is fetched"
   (`test/app-git.test.ts`)
 - "B48: a box stopped as nothing ran in it says so while it stands still; an opened row says what is chosen for it, and its
-  button changes that for this box alone", "B48: the setting offers the hours the daemon takes, and says what an idle box
+  button changes that for this box alone", "B48: restoring the default settings says after how many hours idle boxes stop then, also those set to keep running",
+  "B48: the setting offers the hours the daemon takes, and says what an idle box
   is" (`test/boxes.view.test.ts`)
 
 ### B49

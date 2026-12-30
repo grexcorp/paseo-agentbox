@@ -145,8 +145,8 @@ A start in a worktree runs in the box only in the worktrees folder its box mount
 while the box is missing or being created, the one its creation mounts, made by the start then; none when it cannot
 be made), in it or a folder below it.
 A start of a project whose box name is taken by a box made for (or being created for) another folder (its record
-compared as *Create Box* compares it, links resolved, B29; a kept home without a readable record counts as
-another's), from a folder
+compared as *Create Box* compares it, links resolved, B29), of a project whose box name has only a kept home (its
+record is gone, or can't be read: a sentence for each), from a folder
 outside the project's folder and that worktrees folder (also with a box that mounts none), in a worktree whose
 working folder Claude names as another box's project folder or whose history link points into another box's home
 (B29: Paseo would read, and on a rewind write, that box's chats as this start's), with a folder name that
@@ -171,7 +171,10 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   project's box, the variables by name only", "LW3: in built-in mode a start without a project goes into the neutral
   box, in its home, and its first start creates it without a project folder", "LW3: in built-in mode the first starts
   of a project without its box start one creation job and wait for it; a creation that failed is tried again at the
-  next start", "LW3: in built-in mode a project whose box name another project folder's box has starts nothing: one
+  next start", "LW3: in built-in mode a start whose
+  box name has only a kept home without a record starts nothing, and the sentence says so and the way on", "LW3: in
+  built-in mode a start whose box has a record that can't be read starts nothing, and no sentence says to move its home
+  away", "LW3: in built-in mode a project whose box name another project folder's box has starts nothing: one
   sentence, no session", "LW3: in built-in mode a project folder named like the neutral box starts nothing", "LW3: in built-in mode a start outside its project's
   folder, or with an account name the rule refuses, starts nothing", "LW3: in built-in mode a start in a worktree runs
   in the box only in the worktrees folder its box mounts, never in another one or above it, nor with a box that mounts

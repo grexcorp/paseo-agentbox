@@ -331,6 +331,10 @@ test("a sending project's agent learns the projects of its allowed rules in name
   assert.ok(text !== null);
   assert.ok(text.includes("POST http://127.0.0.1:8787/message"), text);
   assert.ok(text.includes("Projects: Beta, Gamma."), text);
+  assert.ok(
+    text.includes("The answer comes as a message in this chat after your turn: never wait or ask for it."),
+    text,
+  );
   assert.ok(text.includes("X-Switchboard-Agent: $PASEO_AGENT_ID"), text);
   assert.ok(text.includes("X-Switchboard-Badge: $SWITCHBOARD_BADGE"), text);
   assert.ok(text.includes("$AGENT_VAULT_PROXY"), text);

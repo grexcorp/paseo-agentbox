@@ -29,13 +29,16 @@
 - **Running agents:** variables only apply at launch, and Infisical can't add a service to a session. After a service
   was added, running agents and terminals keep the access they have; the next start gets the new service, and the panel
   shows *New services* with a button that reopens the agents started before, once a session with those services is
-  there; when none can be fetched it says why and the agents run on. After a revocation or expiry, running
-  agents and terminals of the project lose access within about a minute. An agent at rest then gets another session by
-  itself, one at work as soon as its turn has ended (after a failed turn once someone has looked at the chat); the panel shows *Access ended* until then. *Reopen Agents* there
-  doesn't wait: it interrupts a running step. A background agent changes over when Paseo ends its process after an hour
-  without work (not with `agents.idleRuntimeCleanup` off in Paseo's config), or with *Reopen Agents*. After *Revoke* they stay without access until you press it or their
-  process starts again; the panel shows *Restart needed*. It shows that also for a chat that goes on with its old process
-  after the plugin was loaded again ([Limits](limits.md)). Reopen terminals yourself.
+  there; when none can be fetched it says why and the agents run on. After a revocation or expiry, running agents and
+  terminals of the project lose access within about a minute. An agent at rest then gets another session by itself, one
+  at work as soon as its turn has ended (after a failed turn once someone has looked at the chat); the panel shows *No
+  access* until then. *Reopen Agents* there doesn't wait: it interrupts a running step. A background agent changes over
+  when Paseo ends its process after an hour without work (not with `agents.idleRuntimeCleanup` off in Paseo's config),
+  or with *Reopen Agents*. An agent that started without a session, because its project had no services then, Agent
+  Vault was not connected yet or gave none, gets one the same way once there is one for it. After *Revoke* they stay
+  without access until you press it or their process starts again; the panel shows *Restart needed*. It shows that also
+  for a chat that goes on with its old process after the plugin was loaded again ([Limits](limits.md)). Reopen terminals
+  yourself.
 - **How an agent changes over:** Claude's process is ended, and Paseo starts another with your next message; the chat stays
   open. Every start of an agent's process asks the plugin for the session of that moment, also after its box was
   restarted. Chats with other providers are reloaded by Paseo. A message sent just as the process ends has to be sent
@@ -119,14 +122,15 @@ accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-g
 where it doesn't fit one; with several hosts Paseo shows such a page for each, folded to one row that says how that host is; a press opens it, and each keeps its own tab while the app runs. It
 opens on the *Overview* tab: while something needed is
 missing, its first line says what to do next (the step of the setup that keeps agents from starting, then *Next: connect
-Agent Vault*, which is optional) and leads to the tab where it is done; below, the *Connections* page and each tab have one row with what
-they would say first. How old that is, and reading it again, stands in the head of that section.
+Agent Vault*, which is optional) and leads to the tab where it is done; below, *At a glance* leads to the
+*Connections* page and to the *Resources* screen, with this host's memory and processor live, and under *Status* each tab has
+one row with what it would say first. How old that is, and reading it again, stands in the head of that section.
 While a workspace of the host is open, Paseo's search finds every tab by its title and by words such as *container* or *Infisical*, and all of them under
 *agentbox*.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshot-overview-dark.png">
-  <img alt="The Overview tab: a row for the Connections page and one per tab with what it would say first" src="images/screenshot-overview.png">
+  <img alt="The Overview tab: Connections and Resources at a glance, then one row per tab with what it would say first" src="images/screenshot-overview.png">
 </picture>
 
 Two things there are laid out by Paseo, not by the plugin. A pill inside one of Paseo's own settings rows
@@ -455,7 +459,7 @@ boxes too, without a restart ([Setup](setup.md#built-in-boxes)).
 boxes, instead of this computer's own Git `user.name` and `user.email`. They hold for new boxes, and for others after *Set
 Up Again…* ([Setup](setup.md#built-in-boxes)). Commits made in Paseo itself, not in a box, don't take them.
 
-*Stop idle boxes* (`idleHours` in the same document: 0 for off, unless set, or 1, 2, 4, 8 or 24) stops a box once no session was in
+*Stop idle boxes* (`idleHours` in the same document: 24 unless set, or 0 for off, 1, 2, 4 or 8) stops a box once no session was in
 it for as many hours ([Setup](setup.md#idle-boxes)). While it is on, *Keep Running* in the same place leaves that one
 running, and *Stop When Idle* takes that back (`keepRunning`, by box name; a deleted box's stays for the next box of its name).
 
@@ -520,6 +524,7 @@ instead, never a clear.
   box's failed update (every field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them; `weekly`, null likewise, is when
   the weekly update ran last, what became of it, and when it runs next while it is on. `idleStopped` names the boxes that
   stand still since they were stopped as idle, each with when and after how many hours; a restart of the plugin forgets them.
+  `caMissing` names the boxes without the proxy's certificate whose project gets services (invariant B29).
 - `agentbox.boxes.action`, input `{ action, name, data?, force?, project?, home? }` and no other key: `action` is `new`, `renew`,
   `stop`, `start`, `restart` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
   chats and settings, `force` (only with `stop` and `restart`) ends what runs in the box first, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes
@@ -634,7 +639,7 @@ What they don't do: [Limits](limits.md#snapshots-of-a-box). Why they are built t
 
 ## The Resources screen
 
-A screen of Paseo's main window, opened from *Resources* in the *Boxes* tab or from Paseo's search. It shows what the
+A screen of Paseo's main window, opened from *Resources* on the *Overview* or in the *Boxes* tab, or from Paseo's search. It shows what the
 host and each running box use right now, and the last 3 minutes as bars; it changes nothing, and a press on a box opens
 the *Boxes* tab.
 
@@ -652,8 +657,8 @@ the *Boxes* tab.
   reach the top at its limit, the host's when nothing is left. The host's bars show the boxes' part apart from everything
   else; one drawn as an outline is of a time in which that part is not known, as while a box starts or stops.
 - **Processor** is how many cores are busy, as a mean over the last 2 seconds. The bars of all boxes share one scale, so a higher bar is a busier box.
-- **When it measures.** Every 2 seconds, and only while someone looks at the screen: nothing is measured
-  otherwise, so the bars begin anew each time it is opened, and those of a host that was not among the shown ones too.
+- **When it measures.** Every 2 seconds, and only while someone looks at the screen or the *Overview*: nothing is measured
+  otherwise, so the bars begin anew each time one is opened after that, and those of a host that was not among the shown ones too.
 - **More than one host.** Where the app knows several, the screen shows each with its boxes, this one first, and at the
   top you choose one of them instead of *All hosts*. A press on a box opens the *Boxes* tab of its host. A host that is not
   connected says so, after at most 10 seconds of *Connecting…*, and so does one whose plugin can't be asked: it is not installed or turned off there, an older version, or not
@@ -713,7 +718,7 @@ are saved at once, in [a file of the plugin's own](#files-the-plugin-keeps). Wha
 
 ## The Connections page
 
-A page of Paseo's main window, opened from *Connections* at the foot of Paseo's sidebar, from Paseo's search and from
+A page of Paseo's main window, opened from *Connections* at the foot of Paseo's sidebar or on the *Overview*, from Paseo's search and from
 every line of the plugin that leads to Connections; the settings have no tab for it. One thing stands in the middle: a
 project, a service or bundle of Agent Vault, or a Claude account. Around it stands what it is connected to, and beside it
 the list to choose from.
