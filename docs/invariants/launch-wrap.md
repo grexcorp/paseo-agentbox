@@ -171,7 +171,7 @@ The tab's checklist (`agentbox.setup`) always has the Podman, image and Git line
   project's box, the variables by name only", "LW3: in built-in mode a start without a project goes into the neutral
   box, in its home, and its first start creates it without a project folder", "LW3: in built-in mode the first starts
   of a project without its box start one creation job and wait for it; a creation that failed is tried again at the
-  next start", "LW3: in built-in mode a project whose box name another project folder's box has starts nothing: one
+  next start", "LW3: in built-in mode a start whose box name has only a kept home without a record starts nothing, and the sentence says so and the way on", "LW3: in built-in mode a project whose box name another project folder's box has starts nothing: one
   sentence, no session", "LW3: in built-in mode a project folder named like the neutral box starts nothing", "LW3: in built-in mode a start outside its project's
   folder, or with an account name the rule refuses, starts nothing", "LW3: in built-in mode a start in a worktree runs
   in the box only in the worktrees folder its box mounts, never in another one or above it, nor with a box that mounts

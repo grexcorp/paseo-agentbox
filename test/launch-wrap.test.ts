@@ -1291,6 +1291,19 @@ test("LW3: in built-in mode a project whose box name another project folder's bo
   assert.deepEqual(sessions, [], "no session for a start that never comes");
 });
 
+test("LW3: in built-in mode a start whose box name has only a kept home without a record starts nothing, and the sentence says so and the way on", async (t) => {
+  const { run, data, sessions } = launchesIn(t, { box: false });
+  mkdirSync(join(data, "boxes", "a", "home"), { recursive: true });
+  for (const [hook, request] of STARTS.filter(([, r]) => inProject(r)))
+    await assert.rejects(
+      run(hook, request),
+      (error: Error) => error.message === BUILT_IN_REFUSED.homeLeft,
+      label(hook, request),
+    );
+  assert.match(String(BUILT_IN_REFUSED.homeLeft), /Create Box asks .* move its folder/);
+  assert.deepEqual(sessions, [], "no session for a start that never comes");
+});
+
 test("BM34: box mode the plugin refuses (no box homes' folder) logs its sentence once, writes no neutral start file, starts nothing in a box and shows its line red", async (t) => {
   // Through the plugin: it logs the refusal once at its start and writes no neutral start file; the starts and the
   // tab's line then say the same.

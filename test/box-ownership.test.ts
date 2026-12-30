@@ -124,7 +124,7 @@ test("B29: a start takes the box whose record names its project folder through a
   assert.equal(await w.act({ action: "rm", name: "web" }), "done");
   rmSync(w.recordFile("web"));
   const keptHome = await w.start(xw);
-  assert.deepEqual(keptHome.ok ? null : keptHome.refusal, "otherBox");
+  assert.deepEqual(keptHome.ok ? null : keptHome.refusal, "homeLeft");
   assert.equal(existsSync(w.recordFile("web")), false);
 });
 
