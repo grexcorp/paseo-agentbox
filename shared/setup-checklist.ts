@@ -562,7 +562,7 @@ export function linesThatAsk(lines: readonly SetupLine[]): SetupLine[] {
 export const closedStart = (step: string | null): string =>
   step === null
     ? "Agentbox: setup is not complete, so nothing starts. Open the Boxes tab in Agentbox's settings to see what is missing."
-    : `Agentbox: setup is not complete, so nothing starts. One step keeps agents from starting: ${step}. Open the Boxes tab in Agentbox's settings to do it.`;
+    : `Agentbox: setup is not complete, so nothing starts. Do this first: ${step}. Open the Boxes tab in Agentbox's settings to do it.`;
 
 /** What a start hears while several steps close starts, or the setup could not be read. */
 export const SETUP_NOT_COMPLETE = closedStart(null);

@@ -526,7 +526,7 @@ export class SetupChecklist {
 
   /**
    * The gate of one start of `hook`: while a line that closes starts is red (`startLines`), nothing starts and Paseo
-   * hears where to look, and the step where only one is left (`closedStartBy`), or `BUILD_IMAGE_FIRST` while the image's
+   * hears where to look, and the step where only one closes starts (`closedStartBy`), or `BUILD_IMAGE_FIRST` while the image's
    * first build is all that closes; `SETUP_NOT_COMPLETE` when the lines cannot be read within `deadline`. Infisical and
    * the proxy close through "block on failure" in the session's grant, not here. While the only reason is a provider still loading in
    * Paseo's snapshot (`agentToolsLoading`, as right after the daemon starts), it reads again every

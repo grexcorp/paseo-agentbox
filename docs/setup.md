@@ -699,8 +699,7 @@ then, in the opened last row) and in the report: most often a folder of the daem
 write ([umask 002](#umask-002)). Neither the tab nor the report names the folder; the daemon log does.
 
 A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete, so nothing starts. Open
-the Boxes tab in Agentbox's settings to see what is missing.", with the step's name where only one closes starts ("One step
-keeps agents from starting: Turn off Paseo's agent tools."), and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable, or missing before you agreed to its [first build](#image-build-allowed); while that alone closes, the start names *Build Image* instead); Paseo's agent tools,
+the Boxes tab in Agentbox's settings to see what is missing.", with the step's name where only one closes starts ("Do this first: Turn off Paseo's agent tools."), and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable, or missing before you agreed to its [first build](#image-build-allowed); while that alone closes, the start names *Build Image* instead); Paseo's agent tools,
 whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
 off or its state cannot be read. Each start reads these checks anew (Podman and the
 image at most every 30 seconds while they close nothing; the tab reads them anew each time). While all that closes is

@@ -1,4 +1,5 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
@@ -63,11 +64,19 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const again = useReadAgain(BOXES_TAB_KEYS);
   /** How *Not Needed* goes (B293): said in its step, which goes once the checks are read again. */
   const [away, setAway] = useState<"saving" | "failed" | null>(null);
+  const toast = useToast();
+  const here = useRef(true);
+  useEffect(() => () => void (here.current = false), []);
   const setup = setupView(checks.answer, answer, { ...asked, away });
   const updateVault = useSettingsUpdater(useVaultSettings());
   const putVaultAway = async () => {
     setAway("saving");
-    if (!(await updateVault((values) => ({ ...values, notNeeded: true })))) return setAway("failed");
+    if (!(await updateVault((values) => ({ ...values, notNeeded: true })))) {
+      setAway("failed");
+      // The tab was left meanwhile, so no row says it.
+      if (!here.current) toast.error(BOX_TEXTS.setup.notPutAway);
+      return;
+    }
     await checks.query.refetch();
     setAway(null);
   };

@@ -612,14 +612,14 @@ test("B305: a closed start names the Boxes tab, and the step where only one clos
   const where = "Open the Boxes tab in Agentbox's settings";
   assert.equal(
     await heard(tools),
-    `Agentbox: setup is not complete, so nothing starts. One step keeps agents from starting: Turn off Paseo's agent tools. ${where} to do it.`,
+    `Agentbox: setup is not complete, so nothing starts. Do this first: Turn off Paseo's agent tools. ${where} to do it.`,
   );
   // Without Podman the image can't be built either: the tab shows one step, and so does the start.
   const none = {
     podman: { onPath: false, info: null },
     image: { present: null, askFirst: false, building: false, buildable: false },
   };
-  assert.match((await heard(none))!, /One step keeps agents from starting: Install Podman\./);
+  assert.match((await heard(none))!, /Do this first: Install Podman\./);
   assert.equal(
     await heard({ ...tools, ...none }),
     `Agentbox: setup is not complete, so nothing starts. ${where} to see what is missing.`,
