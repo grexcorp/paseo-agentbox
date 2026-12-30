@@ -1300,7 +1300,21 @@ test("LW3: in built-in mode a start whose box name has only a kept home without 
       (error: Error) => error.message === BUILT_IN_REFUSED.homeLeft,
       label(hook, request),
     );
-  assert.match(String(BUILT_IN_REFUSED.homeLeft), /Create Box asks .* move its folder/);
+  assert.match(String(BUILT_IN_REFUSED.homeLeft), /Create Box… .* asks .* move its folder/);
+  assert.deepEqual(sessions, [], "no session for a start that never comes");
+});
+
+test("LW3: in built-in mode a start whose box has a record that can't be read starts nothing, and no sentence says to move its home away", async (t) => {
+  const { run, data, sessions } = launchesIn(t, { box: false });
+  mkdirSync(join(data, "boxes", "a", "home"), { recursive: true });
+  writeFileSync(join(data, "boxes", "a", "box.json"), "");
+  for (const [hook, request] of STARTS.filter(([, r]) => inProject(r)))
+    await assert.rejects(
+      run(hook, request),
+      (error: Error) => error.message === BUILT_IN_REFUSED.recordUnread,
+      label(hook, request),
+    );
+  assert.doesNotMatch(String(BUILT_IN_REFUSED.recordUnread), /away|earlier/);
   assert.deepEqual(sessions, [], "no session for a start that never comes");
 });
 

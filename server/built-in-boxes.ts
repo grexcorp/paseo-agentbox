@@ -882,6 +882,14 @@ export class BuiltInBoxes {
     return (await this.record(name)) !== null;
   }
 
+  /** Whether the box `name` has no record file at all; false also when that can't be told. Never throws. */
+  recordGone(name: string): Promise<boolean> {
+    return lstat(this.recordPath(name)).then(
+      () => false,
+      (error: unknown) => errorCode(error) === "ENOENT",
+    );
+  }
+
   /**
    * Why the box `name` can't be updated at all, null when it can: without a record or its project folder *Set Up Again*
    * has nothing to go by. Only a first look, `renew` checks all of it. Never throws.

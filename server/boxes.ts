@@ -141,6 +141,7 @@ export type StartRefusal =
   | "systemdRun"
   | "otherBox"
   | "homeLeft"
+  | "recordUnread"
   | "sharedHistory"
   | "worktreesInProject"
   | "busy"
@@ -558,7 +559,12 @@ export class Boxes {
     if ("notThis" in own)
       return {
         ok: false,
-        refusal: own.notThis === "otherProject" ? "otherBox" : "homeLeft",
+        refusal:
+          own.notThis === "otherProject"
+            ? "otherBox"
+            : (await this.builtIn.recordGone(box))
+              ? "homeLeft"
+              : "recordUnread",
         why: logLine`the box ${outside(box)}: ${outside(own.why)}`,
       };
     const { record } = own;
