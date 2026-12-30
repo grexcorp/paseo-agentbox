@@ -11,6 +11,7 @@ import {
   BUILD_IMAGE_FIRST,
   PODMAN_LATE,
   SETUP_NOT_COMPLETE,
+  closedStartBy,
   setupCloses,
   type SetupLight,
   type SetupLine,
@@ -18,6 +19,7 @@ import {
   type SetupReason,
 } from "../shared/setup-checklist";
 import type { BoxImageLine } from "../shared/box-image";
+import type { VaultUse } from "../shared/settings";
 import { BoxModeSetup, type BoxModeSetupOptions } from "./box-mode-setup";
 import type { Deadline } from "./deadline";
 import type { Lifetime } from "./lifetime";
@@ -164,6 +166,8 @@ export interface SetupFacts {
   podman: { onPath: boolean; info: PodmanInfo | Refused | Late | null };
   /** The image line of the boxes answer: present (null unknown), a build under way, whether the user is to be asked first, and whether one could run (`late` when Podman did not say in time). */
   image: Pick<BoxImageLine, "present" | "askFirst"> & { building: boolean; buildable: boolean | Late };
+  /** What this computer does with Agent Vault, by the saved settings. */
+  vault: VaultUse;
   infisical: { configured: boolean; failed: boolean; answered: boolean };
   proxy: { configured: boolean; failed: boolean; caReady: boolean };
   agentTools: AgentToolsConfig | null;
@@ -236,6 +240,12 @@ function judgeImage(image: SetupFacts["image"]): Judged {
   if (image.buildable === "late") return red("podmanLate");
   if (!image.buildable) return red("imageNotBuildable");
   return image.askFirst ? red("imageNotAllowed") : yellow("imageMissing");
+}
+
+/** Agent Vault is optional (B293): with nothing of it entered both its lines are yellow, or fine once it was put away. */
+function judgeVaultUse(vault: VaultUse): Judged | null {
+  if (vault === "begun") return null;
+  return vault === "notNeeded" ? green("vaultNotNeeded") : yellow("vaultUnset");
 }
 
 /** The connection to Infisical as the service list last went. */
@@ -413,8 +423,9 @@ function startLines(facts: StartFacts): SetupLine[] {
  */
 function setupLines(facts: SetupFacts): SetupLine[] {
   const lines = startLines(facts);
-  const infisical = judgeInfisical(facts.infisical);
-  const proxy = judgeProxy(facts.proxy);
+  const unused = judgeVaultUse(facts.vault);
+  const infisical = unused ?? judgeInfisical(facts.infisical);
+  const proxy = unused ?? judgeProxy(facts.proxy);
   lines.push(
     setupLine("infisical", infisical, facts.blockOnFailure && infisical.reason === "infisicalFailed"),
     setupLine("proxy", proxy, facts.blockOnFailure && facts.infisical.configured && proxy.reason === "proxyNotSetUp"),
@@ -521,8 +532,9 @@ export class SetupChecklist {
 
   /**
    * The gate of one start of `hook`: while a line that closes starts is red (`startLines`), nothing starts and Paseo
-   * hears `SETUP_NOT_COMPLETE`, or `BUILD_IMAGE_FIRST` while the image's first build is all that closes; so too when the lines cannot be read within `deadline`. Infisical and the proxy close
-   * through "block on failure" in the session's grant, not here. While the only reason is a provider still loading in
+   * hears where to look, and the step where only one closes starts (`closedStartBy`), or `BUILD_IMAGE_FIRST` while the image's
+   * first build is all that closes; `SETUP_NOT_COMPLETE` when the lines cannot be read within `deadline`. Infisical and
+   * the proxy close through "block on failure" in the session's grant, not here. While the only reason is a provider still loading in
    * Paseo's snapshot (`agentToolsLoading`, as right after the daemon starts), it reads again every
    * `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` of the deadline, then refuses. While all that closes is that
    * Podman did not answer in time, also by `deadline` and also beside a provider still loading, Paseo hears
@@ -567,7 +579,7 @@ export class SetupChecklist {
       }
       if (!setupCloses(lines)) return;
       const closes = lines.filter((line) => line.closes);
-      if (closes.every((line) => line.reason === "imageNotAllowed")) sentence = BUILD_IMAGE_FIRST;
+      sentence = closes.every((line) => line.reason === "imageNotAllowed") ? BUILD_IMAGE_FIRST : closedStartBy(closes);
       // What is known to be wrong goes before what is only late; a provider still loading is not known to be wrong.
       if (closes.some(isLate) && setupRoom(lines) === "unknown")
         [sentence, why] = [PODMAN_LATE, "Podman did not answer in time"];

@@ -20,6 +20,7 @@ import {
   setTokenRpc,
   jobStatusRpc,
   threadsRpc,
+  threadsThereRpc,
   tokenStatusRpc,
   type JobStatus,
 } from "../../shared/switchboard/rpc";
@@ -329,6 +330,17 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     const [opened, counts] = await Promise.all([keys, threads]);
     if (opened === null || counts === null) throw rpcError.storeUnusable();
     return { threads: await readThreads(reads, counts, now()) };
+  });
+
+  rpc(threadsThereRpc, "agentsUnlisted", async (_input, { reads }) => {
+    const settings = await reads.settings();
+    if (settings.state === "unread") throw settings.error;
+    // An invalid document turns nothing on; the threads left still count.
+    if (settings.state === "ready" && assigned(settings.values) && settings.values.stage2Enabled)
+      return { there: true };
+    const [opened, counts] = await Promise.all([keys, threads]);
+    if (opened === null || counts === null) throw rpcError.storeUnusable();
+    return { there: (await readThreads(reads, counts, now())).length > 0 };
   });
 
   rpc(schedulesRpc, "notAnswered", async (_input, { reads }) => {

@@ -11,6 +11,7 @@ import {
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
 import type { IdleHours } from "../shared/box-idle";
 import { DEFAULT_BOX_MEMORY } from "../shared/box-memory";
+import type { ProjectOwner } from "../shared/project-owner";
 import type { BoxSettings } from "../shared/box-settings";
 import {
   WEEKLY_AFTER_START_MS,
@@ -376,6 +377,8 @@ export const BOX_TEXTS = {
 
   facts: {
     folder: "Project folder",
+    /** Whose the project's files are outside box mode (B52). */
+    files: "Project's files",
     name: "Box name",
     update: "Update",
     /** Its last update, which failed, where `update` says something else. */
@@ -570,10 +573,50 @@ export const BOX_TEXTS = {
   setUpConfirm: "Set Up Again",
   removeTitle: (name: string) => `Delete ${quoted(name)}?`,
   /** What goes, with the option off and on (BX5): the project folder always stays, the option takes the box's chats and settings. */
+  /** *Create Box* outside box mode, while the project's files are not the box's yet (B52). */
+  giveWhat: "The project's files are given to the box's user. You no longer write them yourself.",
+  giveFacts: [
+    { label: "You can read", value: "Only what everyone may read; an .env only its owner may read is closed to you" },
+    { label: "Still open to you", value: "Every file, under Files while the box runs" },
+    { label: "Way back", value: "Delete the box and take the project back" },
+  ],
+
+  takeBack: "Take Project Back…",
+  takeBackTitle: (name: string) => `Take Back ${quoted(name)}`,
+  takeBackWhat:
+    "The project's files become yours again. The next agent or terminal you start here makes a box and gives it the files again.",
+  takeBackFacts: [
+    { label: "Stays", value: "What agents changed, also Git hooks and settings: check them before you use Git there" },
+    { label: "Takes", value: "Up to a few minutes with very many files" },
+    { label: "If it stops midway", value: "Choose it again to finish" },
+  ],
+  takeBackConfirm: "Take Project Back",
+  /** Whose the files are, in the row without a box and in the opened one (B52); `box` with a box says what that means. */
+  filesLine: {
+    box: "No box, but the files still belong to one",
+    partly: "Some of the files may still belong to a box",
+    other: "The files belong to another user",
+  } satisfies Record<Exclude<ProjectOwner, "yours">, string>,
+  filesOfBox: "Belong to the box; you read only what everyone may read",
+  /** Why the files are not back: a box that has them, something that still changes them, or no box's at all (B52). */
+  boxStillThere: (name: string) =>
+    `Couldn't take ${quoted(name)} back: a box still has its files. Delete that box first.`,
+  filesInChange: (verb: string, name: string) =>
+    `Couldn't ${verb} ${quoted(name)}: something still changes the owner or the content of its files. Wait a few minutes, then try again.`,
+  filesOfOthers: (name: string) =>
+    `Couldn't take ${quoted(name)} back: its files belong to another user of the computer, not to a box. Nothing was changed.`,
+  /** It stopped midway; `deleted`: after *Delete Box* with the project, whose box is gone. */
+  notAllBack: (name: string, deleted: boolean) =>
+    `${deleted ? `${quoted(name)} is deleted, but` : `Couldn't finish taking ${quoted(name)} back:`} some of the project's files may still belong to the box. Open its row and choose Take Project Back… to go on.`,
+
   removeWhat: "The box is removed. Your files and chats stay.",
   removeAllWhat: "The box, its chats, its settings and its snapshots are deleted. Your project folder stays.",
   removeData: "Also delete the box's chats and settings",
   removeDataHint: "This can't be undone",
+  /** Outside box mode, where the project's files are the box's (B52). */
+  removeFiles: { label: "Project's files", value: "Still belong to the box's user until you take them back" },
+  removeBack: "Also take the project back",
+  removeBackHint: "Its files are yours again once the box is deleted",
   removeTypeName: (name: string) => `Type ${quoted(name)} to delete its chats and settings.`,
   removeTypeNameLabel: "Box name to confirm",
   removeConfirm: "Delete Box",
@@ -671,6 +714,10 @@ export const BOX_TEXTS = {
     /** The one button of a step, by what it does (`SetupStepAct`); the build's and box mode's open their dialogs. */
     show: "Show How",
     connect: "Connect…",
+    /** Puts away a step nothing needs, for this computer. */
+    notNeeded: "Not Needed",
+    puttingAway: "Saving…",
+    notPutAway: "That couldn't be saved. Try again.",
     again: "Try Again",
     /** Copies a command to run on this computer. */
     copy: "Copy Command",

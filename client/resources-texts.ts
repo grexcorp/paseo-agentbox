@@ -1,5 +1,5 @@
 /*
- * The words of the *Resources* screen (invariant B45), its row in the Boxes tab and its entry in the command center.
+ * The words of the *Resources* screen (invariant B45), its row in the Boxes tab and its entry in the search.
  */
 
 /** `bytes` in GB. What changes while one looks at it keeps its decimal, so nothing jumps; a limit drops one that is 0. */

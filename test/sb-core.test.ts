@@ -43,6 +43,7 @@ import {
   setTokenRpc,
   jobStatusRpc,
   threadsRpc,
+  threadsThereRpc,
   tokenStatusRpc,
 } from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
@@ -209,6 +210,7 @@ const RPC_INPUTS: Record<string, unknown> = {
   [listsRpc.name]: {},
   [pairNotesRpc.name]: {},
   [threadsRpc.name]: {},
+  [threadsThereRpc.name]: {},
   [jobStatusRpc.name]: {},
 };
 

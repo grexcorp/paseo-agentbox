@@ -4,12 +4,17 @@ import {
   HOME_CHOICES,
   NO_BOX,
   BOX_NAME_TAKEN,
+  BOX_STILL_THERE,
+  FILES_IN_CHANGE,
+  FILES_OF_OTHERS,
   KEPT_WITHOUT_RECORD,
   BUILD_NOT_ALLOWED,
   LINKED_FILES,
   OTHER_PROJECTS_DATA,
+  PODMAN_STEP_REFUSED,
   PREVIEW_PORT_TAKEN,
   SHARED_HISTORY_NAME,
+  STOPPED_WITH_PLUGIN,
   type BoxAction,
   type BoxJobAction,
   type BoxActionInput,
@@ -29,6 +34,7 @@ import { BOX_NAME_PATTERN, boxNameOf, previewsOf, safePreview, type Box } from "
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import type { PreviewBase } from "../shared/preview-base";
 import type { ClaudeSettings } from "../shared/claude-settings";
+import type { ProjectOwner } from "../shared/project-owner";
 import type { BoxesResult, HomeWithoutRecord, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
 import { BOX_TEXTS, type CallRefusalReason, type UpdateRefusalReason } from "./boxes-texts";
@@ -196,7 +202,11 @@ export type RowAct =
   | { kind: "preview"; name: string; link: PreviewLink }
   /** The command that opens the previews at `ports` to the other devices in the tailnet, to copy (B49). */
   | { kind: "otherDevices"; title: string; ports: readonly number[] }
-  | { kind: "setUp" | "delete" | "update"; name: string }
+  | { kind: "setUp" | "update"; name: string }
+  /** `back`: the project whose files are the box's, which can be taken back with it (B52). */
+  | { kind: "delete"; name: string; back: string | null }
+  /** Outside box mode: a new box, said what becomes of the project's files; and the files of one without a box (B52). */
+  | { kind: "give" | "takeBack"; name: string; project: string }
   /** Stop or restart a box in which something runs (B47). */
   | { kind: "force"; action: Forceable; name: string }
   /** The Files screen of the box (client/box-files-screen.tsx). */
@@ -376,15 +386,27 @@ interface Activity {
   force: Forceable | null;
 }
 
+/** How a *Take Project Back* ends that may have begun: then some files are back and some may not be. */
+const STOPS_MIDWAY: ReadonlySet<NonNullable<BoxJob["reason"]>> = new Set([
+  PODMAN_STEP_REFUSED.takeBack,
+  STOPPED_WITH_PLUGIN,
+  "timed out",
+  "ended by a signal",
+]);
+
 /**
  * What a job that failed for a reason with a way out of its own says: why, and what to do, so the opened row needs no
  * reason apart; null for every other one.
  */
 function knownFailure(
   name: string,
-  { action, reason, port }: Pick<BoxJob, "action" | "reason"> & { port?: number },
+  { action, reason, port, back }: Pick<BoxJob, "action" | "reason" | "port" | "back">,
   inPlace: boolean,
 ): string | null {
+  // The box is gone, whatever kept its project's files from coming back.
+  if (back === "files") return BOX_TEXTS.notAllBack(called(name), true);
+  if (action === "takeBack" && reason !== null && STOPS_MIDWAY.has(reason))
+    return BOX_TEXTS.notAllBack(called(name), false);
   switch (reason) {
     case OTHER_PROJECTS_DATA:
       return BOX_TEXTS.otherProjectsData(called(name));
@@ -405,6 +427,12 @@ function knownFailure(
       return BOX_TEXTS.buildNotAllowed(BOX_TEXTS.verbs[action], called(name));
     case LINKED_FILES:
       return BOX_TEXTS.linkedFiles(BOX_TEXTS.verbs[action], called(name));
+    case BOX_STILL_THERE:
+      return BOX_TEXTS.boxStillThere(called(name));
+    case FILES_IN_CHANGE:
+      return BOX_TEXTS.filesInChange(BOX_TEXTS.verbs[action], called(name));
+    case FILES_OF_OTHERS:
+      return BOX_TEXTS.filesOfOthers(called(name));
     case WORKTREES_IN_PROJECT:
       return BOX_TEXTS.worktreesInProject(BOX_TEXTS.verbs[action], called(name), inPlace);
     default:
@@ -516,7 +544,8 @@ function sends(button: Pick<RowButton, "label">, input: BoxActionInput): RowButt
 /**
  * The one button of a row: what comes next for its box. While that is under way it keeps its word and can't be
  * pressed, so nothing jumps; while something else is, the row has none. Where a home of the name is there that no
- * record gives to a project (`home`), *Create Box* asks first (`createDialog`); `asked`: the job under way did. While
+ * record gives to a project (`home`), *Create Box* asks first (`createDialog`), and so it does where the box gets the
+ * project's files, which are not its own yet (`files`, `giveDialog`); `asked`: the job under way did. While
  * the image has to be built and the user has not agreed to that (`needsAsk`), it opens the build dialog (B38).
  */
 function nextButton(
@@ -528,12 +557,15 @@ function nextButton(
   home: HomeWithoutRecord | null,
   asked: boolean,
   needsAsk: boolean,
+  files: RowFiles,
 ): RowButton | null {
+  // Another user's stay theirs, so nothing changes hands.
+  const gives = files === "yours" || files === "partly" || files === "unknown";
   const restarts = box !== null && boxNoNetwork(box);
   if (busy === "new")
     return projectId === null
       ? null
-      : { label: home !== null || asked ? BOX_TEXTS.createAsk : BOX_TEXTS.create, act: null };
+      : { label: home !== null || asked || gives ? BOX_TEXTS.createAsk : BOX_TEXTS.create, act: null };
   if (busy === "start") return { label: BOX_TEXTS.start, act: null };
   if (busy === "restart") return { label: BOX_TEXTS.restart, act: null };
   if (busy === "update") return { label: BOX_TEXTS.update, act: null };
@@ -542,11 +574,23 @@ function nextButton(
   // The project by its id: the plugin makes the box for exactly this project's folder.
   if (box === null && projectId !== null && home !== null)
     return { label: BOX_TEXTS.createAsk, act: { kind: "create", project: projectId, home } };
+  if (box === null && projectId !== null && gives)
+    return { label: BOX_TEXTS.createAsk, act: { kind: "give", name, project: projectId } };
   if (box === null)
     return projectId === null ? null : sends({ label: BOX_TEXTS.create }, { action: "new", name, project: projectId });
   if (restarts) return sends({ label: BOX_TEXTS.restart }, { action: "restart", name });
   if (!boxRuns(box)) return sends({ label: BOX_TEXTS.start }, { action: "start", name });
   return preview === null ? null : { label: BOX_TEXTS.preview, act: { kind: "preview", name, link: preview } };
+}
+
+/** Whose the files of a row's project are (B52); null in box mode, where nothing is said of them, and without a project. */
+type RowFiles = ProjectOwner | "unknown" | null;
+
+/** Whose the files of the project folder `rootPath` are, by the daemon's answer. */
+function filesIn({ projectOwners }: Pick<BoxesResult, "projectOwners">, rootPath: string): RowFiles {
+  if (projectOwners === null) return null;
+  if (!projectOwners.read) return "unknown";
+  return projectOwners.projects.find(({ project }) => project === rootPath)?.files ?? "yours";
 }
 
 /** A row without a box to act on: `line` says why. */
@@ -635,6 +679,7 @@ function boxRow(
   { build: askBuild, make: askMake }: Asks = NO_ASKS,
   { saved, memory: held, idle }: ForAll = NOTHING,
   { update, known, ending }: RowUpdate = UP_TO_DATE,
+  owned: RowFiles = null,
 ): BoxRow {
   const acts = BOX_NAME_PATTERN.test(name);
   const running = box !== null && boxRuns(box);
@@ -657,10 +702,16 @@ function boxRow(
   const stopped = running || busy !== null ? null : (idle.get(name) ?? null);
   // In place of the hint, for which its line has no room then, nor beside what happened to its memory.
   const says = stopped !== null ? idleStoppedText(stopped) : news ? null : hint;
+  // While the box is made or its files change hands, how it was before is over.
+  const notYours = owned === "yours" || owned === "unknown" || busy !== null ? null : owned;
+  const filesSay = notYours === null ? null : box === null ? BOX_TEXTS.filesLine[notYours] : BOX_TEXTS.filesOfBox;
   const plain = plainRow(base, {
     state: waits && ending ? { word: BOX_TEXTS.endingWait, dot: "busy" } : boxLine(box, busy),
     look: looks.filter((look) => look !== null).join(" · ") || null,
-    text: [waits && !ending ? BOX_TEXTS.updateWaits : null, says].filter((part) => part !== null).join(" · ") || null,
+    text:
+      box === null && filesSay !== null
+        ? filesSay
+        : [waits && !ending ? BOX_TEXTS.updateWaits : null, says].filter((part) => part !== null).join(" · ") || null,
   });
   /** What a button that opens a dialog does: its box busy, it only says its word. */
   const free = (act: RowAct) => (busy === null ? act : null);
@@ -673,7 +724,7 @@ function boxRow(
   // The row's own button while there is one to get, but for a box without a network, which has to be restarted first.
   const updateNext =
     canUpdate && busy === null && !boxNoNetwork(box) && (update.kind === "available" || update.kind === "failed");
-  const next = nextButton(base, name, box, busy, preview, home, asked, askMake);
+  const next = nextButton(base, name, box, busy, preview, home, asked, askMake, owned);
   const forced: RowButton | null =
     force === null ? null : { label: BOX_TEXTS.force[force], act: { kind: "force", action: force, name } };
   const button = forced ?? (updateNext ? updates : next);
@@ -690,7 +741,16 @@ function boxRow(
   };
   const files: RowButton = { label: BOX_TEXTS.files, act: free({ kind: "files", name }) };
   const snapshots: RowButton = { label: SNAPSHOTS_TEXTS.open, act: free({ kind: "snapshots", name }) };
-  const remove: RowButton = { label: BOX_TEXTS.remove, act: free({ kind: "delete", name }) };
+  const remove: RowButton = {
+    label: BOX_TEXTS.remove,
+    act: free({ kind: "delete", name, back: owned === "box" ? base.projectId : null }),
+  };
+  const { projectId } = base;
+  // Its box goes first: *Delete Box* takes the files back with it.
+  const takeBack: RowButton[] =
+    box !== null || projectId === null || name === NO_BOX || owned === null || owned === "yours" || owned === "unknown"
+      ? []
+      : [{ label: BOX_TEXTS.takeBack, act: free({ kind: "takeBack", name, project: projectId }) }];
   const memory: RowButton = { label: BOX_TEXTS.memory.open, act: { kind: "memory", name, title: base.title } };
   const whenIdle = saved === null || box === null || !acts ? null : idleLine(saved, stopped, name);
   const keeps = saved !== null && Object.hasOwn(saved.keepRunning, name);
@@ -734,6 +794,9 @@ function boxRow(
       ...(ranOut === null ? [] : [{ label: BOX_TEXTS.facts.ranOut, value: ranOut }]),
       ...(whenIdle === null ? [] : [{ label: BOX_TEXTS.facts.idle, value: whenIdle }]),
       ...(reported === null ? [] : [{ label: BOX_TEXTS.facts.state, value: reported }]),
+      ...(box === null || owned !== "box" || filesSay === null
+        ? []
+        : [{ label: BOX_TEXTS.facts.files, value: filesSay }]),
       ...(error === null ? [] : [{ label: BOX_TEXTS.facts.error, value: error }]),
     ],
     buttons: [
@@ -757,6 +820,7 @@ function boxRow(
       // Only settings: a box that is busy can have them chosen too.
       ...(saved !== null && box !== null && acts ? [memory, ...(saved.idleHours === 0 ? [] : [keepRunning])] : []),
       ...plain.buttons,
+      ...takeBack,
       // The shared box is never deleted: starts without a project run in it.
       ...(box !== null && acts && name !== NO_BOX ? [remove] : []),
     ],
@@ -1106,6 +1170,7 @@ export function boxesView(
       asks,
       forAll,
       updateOf(box),
+      filesIn(list, project.rootPath),
     );
     return told(row, project.id);
   });
@@ -1237,9 +1302,37 @@ export function createDialog(project: string, home: HomeWithoutRecord, choice: H
   };
 }
 
+/** The dialog of *Create Box* for a project whose files the box gets (B52); null for a name that is no box name. */
+export function giveDialog(name: string, project: string): ConfirmDialog | null {
+  const make = request({ action: "new", name, project });
+  if (make === null) return null;
+  return {
+    title: BOX_TEXTS.createTitle(called(name)),
+    text: BOX_TEXTS.giveWhat,
+    facts: BOX_TEXTS.giveFacts,
+    confirm: BOX_TEXTS.create,
+    request: make,
+  };
+}
+
+/** The dialog of *Take Project Back* (B52); null for a name that is no box name. */
+export function takeBackDialog(name: string, project: string): ConfirmDialog | null {
+  const back = request({ action: "takeBack", name, project });
+  if (back === null) return null;
+  return {
+    title: BOX_TEXTS.takeBackTitle(called(name)),
+    text: BOX_TEXTS.takeBackWhat,
+    facts: BOX_TEXTS.takeBackFacts,
+    confirm: BOX_TEXTS.takeBackConfirm,
+    request: back,
+  };
+}
+
 export interface DeleteDialog {
   title: string;
   text: string;
+  /** Whose the project's files are after it, and the option to take them back too (B52); null where they are not the box's. */
+  back: { facts: ReadonlyArray<{ label: string; value: string }>; option: string; optionHint: string } | null;
   option: string;
   optionHint: string;
   /** With the option on: the line naming what to type and the field's accessibility label; null without data. */
@@ -1252,14 +1345,29 @@ export interface DeleteDialog {
 /**
  * The delete dialog with its option on or off and what was typed; null for the shared box, which is never deleted.
  * With data, the request exists only when `typed` equals the box name exactly: no trimming, case counts (B25). The
- * option names what goes: the box's chats and settings, never the project folder (B29).
+ * option names what goes: the box's chats and settings, never the project folder (B29). `back`: the project whose files
+ * are the box's, and whether they are to be taken back too (`takes`).
  */
-export function deleteDialog(name: string, withData: boolean, typed: string): DeleteDialog | null {
-  const rm = request(withData ? { action: "rm", name, data: true } : { action: "rm", name });
+export function deleteDialog(
+  name: string,
+  withData: boolean,
+  typed: string,
+  back: { project: string; takes: boolean } | null = null,
+): DeleteDialog | null {
+  const project = back?.takes === true ? { project: back.project } : {};
+  const rm = request({ action: "rm", name, ...(withData ? { data: true } : {}), ...project });
   if (rm === null) return null;
   return {
     title: BOX_TEXTS.removeTitle(called(name)),
     text: withData ? BOX_TEXTS.removeAllWhat : BOX_TEXTS.removeWhat,
+    back:
+      back === null
+        ? null
+        : {
+            facts: back.takes ? [] : [BOX_TEXTS.removeFiles],
+            option: BOX_TEXTS.removeBack,
+            optionHint: BOX_TEXTS.removeBackHint,
+          },
     option: BOX_TEXTS.removeData,
     optionHint: BOX_TEXTS.removeDataHint,
     typeName: withData ? { hint: BOX_TEXTS.removeTypeName(name), label: BOX_TEXTS.removeTypeNameLabel } : null,

@@ -16,7 +16,7 @@ import { headCount, type PillWord } from "./ui-texts";
 
 /** Every text of the screen and of the Messages tab's row Threads, in one place. */
 export const THREADS_TEXTS = {
-  /** The sidebar footer row and the command center entry that open the screen, named as its title. */
+  /** The sidebar footer row and the search's entry that open the screen, named as its title. */
   entry: "Threads",
   /** The screen's title, which Paseo writes over it; the page doesn't say it again. */
   title: "Threads",

@@ -273,10 +273,11 @@ A job under way is killed with its process group and ends `failed` with `stopped
 ### B17
 
 Every request the tab can send (a row's button, *Stop* and *Restart* in the opened row, the Create Box, Set Up Again,
-Force Stop, Force Restart and Delete dialogs), for any box list, jobs, projects and state of the tab, is
+Force Stop, Force Restart, Take Project Back and Delete dialogs), for any box list, jobs, projects and state of the tab, is
 one `boxActionPlan` accepts, frozen, with exactly `action` and `name`, for the delete dialog with its option on also
 `data: true`, for the dialogs of a force `force: true` (B47), for *Create Box* in a project's row also `project`, the
-id of the project whose box name it is (B29), and from its dialog also the choice made there as `home`; `data` and `force` come from nothing else.
+id of the project whose box name it is (B29), as for *Take Project Back* and for the delete dialog with its option to
+take the files back too (B52), and from the dialog of a kept home also the choice made there as `home`; `data` and `force` come from nothing else.
 No request removes `none`: the shared box's opened row offers no Delete, and that dialog for it does not exist.
 The tab makes a box only for a project, from the project's own row; a box of another name is made by no request of it.
 
@@ -2416,3 +2417,6 @@ the boxes answer): the user's, the box's, partly, or another user's.
 - "B52: a note is one project folder's own: a link, a cut file or another project's note says partly, never yours"
 - "B52: through any order of creating, deleting, taking back and steps that fail, the app never says yours while the last
   change of owner did not end well, and no file is taken back beside a container" (`test/take-back.test.ts`)
+- "B52: outside box mode Create Box says first that the project's files go to the box, unless they are the box's or another user's; its button keeps its word while the box is made"
+- "B52: a project without a box whose files are not the user's says whose they are and offers Take Project Back; with its box the sheet says it, and Delete Box can take them back"
+- "B52: what became of a take back is said with the way on: midway, after the box is gone, and where nothing changed" (`test/boxes.view.test.ts`)

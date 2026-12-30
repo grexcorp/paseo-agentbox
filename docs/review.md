@@ -99,7 +99,7 @@ client/connections-sheet-reads.ts) change the project's
 routes, messages within it, its rules for schedules set by agents and its service list through the
 named functions in shared/switchboard/settings.ts and shared/assignment.ts (addSingleService), and
 delete one of its agent schedules. Every device setting (the Overview's
-intro, the Boxes tab's folded sections) is written by one helper, useDeviceSetting in
+intro, the Boxes tab's folded sections, the hosts with *Threads* in the sidebar) is written by one helper, useDeviceSetting in
 client/settings-store.ts with withDeviceValue in client/nav.tsx, which sets one key on the document
 as stored and keeps the rest as it is.
 The screens of the messages job (client/sb-runs-view.ts and client/sb-runs-screen.tsx for the

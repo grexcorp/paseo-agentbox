@@ -16,6 +16,7 @@ import {
   createDialog,
   deleteDialog,
   forceDialog,
+  giveDialog,
   NO_GROUPS_STATE,
   NO_TAB_STATE,
   openPreview,
@@ -24,6 +25,7 @@ import {
   sentNow,
   RUN_SHOWN_MS,
   setUpDialog,
+  takeBackDialog,
   unreadSettingsHint,
   updateDialog,
   vaultView,
@@ -72,6 +74,9 @@ import {
   NO_BOX,
   BOX_NAME_TAKEN,
   KEPT_WITHOUT_RECORD,
+  BOX_STILL_THERE,
+  FILES_IN_CHANGE,
+  FILES_OF_OTHERS,
   LINKED_FILES,
   OTHER_PROJECTS_DATA,
   PREVIEW_PORT_TAKEN,
@@ -80,6 +85,7 @@ import {
   WORKTREES_IN_PROJECT,
   type BoxJob,
 } from "../shared/box-actions";
+import { PROJECT_OWNERS, type ProjectOwner } from "../shared/project-owner";
 import {
   BOX_NOT_UPDATABLE,
   BOX_UPDATE_REFUSALS,
@@ -1284,6 +1290,7 @@ test("the dialogs: Set Up Again and Delete, with the option as the only way to d
   assert.deepEqual(deleteDialog("web-shop", false, ""), {
     title: "Delete “web-shop”?",
     text: "The box is removed. Your files and chats stay.",
+    back: null,
     option: "Also delete the box's chats and settings",
     optionHint: "This can't be undone",
     typeName: null,
@@ -1452,7 +1459,16 @@ function requestsOf(view: BoxesView) {
           const d = deleteDialog(act.name, data, data ? act.name : "");
           assert.ok(d?.request, `Delete offered for ${act.name} without a dialog or its request`);
           out.push({ request: d.request, from: data ? "delete with data" : "delete" });
+          if (act.back === null) continue;
+          const back = deleteDialog(act.name, data, data ? act.name : "", { project: act.back, takes: true });
+          assert.ok(back?.request && back.back !== null, act.name);
+          out.push({ request: back.request, from: data ? "delete with both" : "delete with files" });
         }
+      }
+      if (act?.kind === "give" || act?.kind === "takeBack") {
+        const d = (act.kind === "give" ? giveDialog : takeBackDialog)(act.name, act.project);
+        assert.ok(d, `${button!.label} offered for ${act.name} without a dialog`);
+        out.push({ request: d.request, from: act.kind });
       }
     }
   }
@@ -1471,6 +1487,27 @@ const anyBox = fc.record(
   },
   { requiredKeys: ["name", "state", "imageCurrent", "preview"] },
 );
+
+/** Whose the files of the first projects are, in their order; null in box mode, "unread" while nobody can tell. */
+const anyOwners = fc.oneof(
+  fc.constantFrom(null, "unread" as const),
+  fc.array(fc.constantFrom(...PROJECT_OWNERS), { maxLength: 6 }),
+);
+const ownersOf = (
+  projects: readonly { rootPath: string }[],
+  owners: null | "unread" | readonly ProjectOwner[],
+): BoxesResult["projectOwners"] =>
+  owners === null
+    ? null
+    : owners === "unread"
+      ? { read: false, projects: [] }
+      : {
+          read: true,
+          projects: projects.flatMap(({ rootPath: project }, i) => {
+            const files = owners[i] ?? "yours";
+            return files === "yours" ? [] : [{ project, files }];
+          }),
+        };
 
 const anyJob = fc.record({
   action: fc.constantFrom(...BOX_ACTIONS),
@@ -1642,10 +1679,11 @@ test("B51: every fact and every action a project's opened row had in a state sta
       anyTab,
       anyUpdates,
       anySheet,
-      (projects, boxes, jobs, state, updates, { groupsRead: read, settings }) => {
+      anyOwners,
+      (projects, boxes, jobs, state, updates, { groupsRead: read, settings }, owners) => {
         const view = boxesView(
           projects,
-          answer(boxes as Box[], { jobs: jobs as BoxJob[], updates }),
+          answer(boxes as Box[], { jobs: jobs as BoxJob[], updates, projectOwners: ownersOf(projects, owners) }),
           state,
           read ? groupsRead : NO_GROUPS_STATE,
           settings as BoxSettings | null,
@@ -1680,6 +1718,7 @@ test("B51: every fact and every action a project's opened row had in a state sta
     "keepRunning",
     "move",
     "delete",
+    "takeBack",
   ])
     assert.ok(kinds.has(kind), kind);
 });
@@ -2282,9 +2321,12 @@ test("B17: every request the tab can send is one the daemon runs: {action, name}
       fc.array(anyJob, { maxLength: 4 }),
       anyTab,
       fc.uniqueArray(fc.constantFrom(...NAMES), { maxLength: 4 }),
-      (projects, boxes, jobs, state, kept) => {
+      anyOwners,
+      (projects, boxes, jobs, state, kept, owners) => {
         const homesWithoutRecord = kept.map((name) => keptHome(name));
-        const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[], homesWithoutRecord }), state);
+        const projectOwners = ownersOf(projects, owners);
+        const list = answer(boxes as Box[], { jobs: jobs as BoxJob[], homesWithoutRecord, projectOwners });
+        const view = boxesView(projects, list, state);
         for (const { request, from } of requestsOf(view)) {
           const plan = boxActionPlan(request);
           assert.ok(plan.ok, `${from}: ${JSON.stringify(request)}`);
@@ -2298,13 +2340,17 @@ test("B17: every request the tab can send is one the daemon runs: {action, name}
               : "action,name,project"
             : from === "delete with data"
               ? "action,data,name"
-              : from === "force"
-                ? "action,force,name"
-                : "action,name";
+              : from === "delete with both"
+                ? "action,data,name,project"
+                : from === "takeBack" || from === "delete with files"
+                  ? "action,name,project"
+                  : from === "force"
+                    ? "action,force,name"
+                    : "action,name";
           assert.equal(keys, expected, `${from}: ${keys}`);
-          if (create) {
-            const project = projects.find((p) => p.id === (request as { project: string }).project);
-            assert.ok(project && boxNameOf(project.rootPath) === plan.name, `Create Box for ${plan.name}`);
+          if (plan.project !== null) {
+            const project = projects.find((p) => p.id === plan.project);
+            assert.ok(project && boxNameOf(project.rootPath) === plan.name, `${from} for ${plan.name}`);
           }
           assert.ok(!(plan.action === "rm" && plan.name === NO_BOX), from);
         }
@@ -4183,6 +4229,41 @@ test("the setup leads to the Agent Vault tab where Agent Vault is connected: Con
     assert.deepEqual([view.steps[0]?.button, view.steps[0]?.opens], [AGAIN, null]);
 });
 
+test("B293: without Agent Vault the setup has one yellow step that says it is optional, opened with the button to put it away, and the Boxes row is not Not working; put away it is no step", () => {
+  const line = (reason: SetupReason, light: SetupLine["light"]) => [
+    ...ALL_GREEN,
+    setupLine("infisical", light, reason),
+    setupLine("proxy", light, reason),
+  ];
+  const view = setupView(setupRead(line("vaultUnset", "yellow")), LISTED);
+  const [step] = view.steps;
+  assert.equal(view.steps.length, 1);
+  assert.deepEqual(
+    [step?.tone, step?.title, step?.line.text, step?.button?.label, step?.keeps],
+    ["warning", "Connect Agent Vault", "Optional: agents get no services until then", "Connect…", false],
+  );
+  const opens = step?.opens;
+  assert.ok(opens && "more" in opens);
+  assert.deepEqual(opens.buttons, [{ label: "Not Needed", does: { kind: "notNeeded" }, disabled: false }]);
+  assert.deepEqual([view.pill?.label, view.next], ["Needs a look", null]);
+  // Pressed, the row says so at once and the button can't be pressed again; a save that failed is said under the row.
+  const pressed = (away: "saving" | "failed") =>
+    setupView(setupRead(line("vaultUnset", "yellow")), LISTED, { build: false, boxMode: false, away });
+  const [saving] = pressed("saving").steps;
+  assert.deepEqual(saving?.line.state, { word: "Saving…", dot: "busy" });
+  assert.ok(saving.opens && "more" in saving.opens);
+  assert.equal(saving.opens.buttons?.[0]?.disabled, true);
+  assert.deepEqual(pressed("saving").notes, []);
+  const { steps: failed, notes } = pressed("failed");
+  assert.equal(failed[0]?.line.state, undefined);
+  assert.deepEqual(notes, [{ of: "notNeeded", at: failed[0]?.key, text: "That couldn't be saved. Try again." }]);
+  const away = setupView(setupRead(line("vaultNotNeeded", "green")), LISTED);
+  assert.deepEqual([away.steps, away.rest?.done, away.pill], [[], true, null]);
+  // Begun but not set up is no matter of taste: it stays wrong, without the button.
+  const begun = setupView(setupRead([setupLine("proxy", "red", "proxyNotSetUp")]), LISTED).steps[0];
+  assert.deepEqual([begun?.tone, begun?.opens], ["danger", null]);
+});
+
 test("why the build or box mode's setup did not start stands under its row until it is dismissed: at its step, else at the last row, which has the same button, else at the first step", () => {
   const refused = { build: "The image is already being built.", boxMode: "That didn't work. Try again." };
   const at = (lines: SetupLine[] | null) =>
@@ -4485,6 +4566,9 @@ test("L27: a row of the Boxes tab is short: a title of its own has at most 40 ch
       }),
     ),
     ...[READING, FAILED].map((list) => boxesView(PROJECTS, list)),
+    ...(["box", "partly", "other"] as const).map((files) =>
+      boxesView(PROJECTS, answer([], { projectOwners: ownersOf(PROJECTS, [files]) })),
+    ),
     ...(["use", "build", "turn"] as const).map((waits) =>
       boxesView(PROJECTS, answer([box(NO_BOX)], updatesOf({ waiting: [{ name: NO_BOX, for: waits }] }))),
     ),
@@ -4530,6 +4614,8 @@ test("L27: a dialog of the Boxes tab says what happens in at most two sentences,
     boxModeDialog("paseo.service"),
     forceDialog("stop", "web-shop")!,
     forceDialog("restart", "web-shop")!,
+    giveDialog("web-shop", "p-shop")!,
+    takeBackDialog("web-shop", "p-shop")!,
     otherDevicesDialog("Web shop", [27500]),
     { title: move.title, text: move.hint },
     { title: edit.title, text: edit.intro },
@@ -4562,4 +4648,95 @@ test("B115: with the setup not readable, the image can still be built while it i
   assert.deepEqual(steps(listed(false)), setupView(imageLine("yellow", "imageMissing"), listed(false)).steps);
   // There, or without a word on the image in the box list (or no box list), nothing is left to say of it.
   for (const list of [listed(true), LISTED, FAILED, READING]) assert.deepEqual(steps(list), []);
+});
+
+test("B52: outside box mode Create Box says first that the project's files go to the box, unless they are the box's or another user's; its button keeps its word while the box is made", () => {
+  const shop = (projectOwners: BoxesResult["projectOwners"], patch: Partial<BoxesResult> = {}) =>
+    row(boxesView(PROJECTS, answer([], { projectOwners, ...patch })), "Web shop");
+  const give = { kind: "give", name: "web-shop", project: "p-shop" };
+  const asks = { label: "Create Box…", act: give };
+  assert.deepEqual(shop(ownersOf(PROJECTS, [])).button, asks);
+  assert.deepEqual(shop(ownersOf(PROJECTS, ["partly"])).button, asks);
+  // Not known is not said to be done: it asks all the same.
+  assert.deepEqual(shop(ownersOf(PROJECTS, "unread")).button, asks);
+  for (const projectOwners of [null, ownersOf(PROJECTS, ["box"]), ownersOf(PROJECTS, ["other"])]) {
+    const { button } = shop(projectOwners);
+    assert.deepEqual([button?.label, button?.act?.kind], ["Create Box", "send"], JSON.stringify(projectOwners));
+  }
+  const running = { action: "new", state: "running", endedAt: null } as const;
+  const asked = job("web-shop", { ...running, asked: true });
+  for (const [owners, made] of [
+    ["yours", job("web-shop", running)],
+    ["partly", asked],
+    ["box", asked],
+  ] as const) {
+    const made1 = shop(ownersOf(PROJECTS, [owners]), { jobs: [made] });
+    assert.deepEqual(made1.button, { label: "Create Box…", act: null }, owners);
+    assert.equal(made1.line.text, null, `${owners}: nothing of the files while they change hands`);
+  }
+  assert.deepEqual(giveDialog("web-shop", "p-shop")?.request, { action: "new", name: "web-shop", project: "p-shop" });
+});
+
+test("B52: a project without a box whose files are not the user's says whose they are and offers Take Project Back; with its box the sheet says it, and Delete Box can take them back", () => {
+  const says = { box: BOX_TEXTS.filesLine.box, partly: BOX_TEXTS.filesLine.partly, other: BOX_TEXTS.filesLine.other };
+  for (const files of ["box", "partly", "other"] as const) {
+    const none = row(boxesView(PROJECTS, answer([], { projectOwners: ownersOf(PROJECTS, [files]) })), "Web shop");
+    assert.equal(none.line.text, says[files]);
+    assert.deepEqual(
+      boxShares(none).box.buttons,
+      [{ label: "Take Project Back…", act: { kind: "takeBack", name: "web-shop", project: "p-shop" } }],
+      files,
+    );
+  }
+  const there = (projectOwners: BoxesResult["projectOwners"]) =>
+    row(boxesView(PROJECTS, answer([box("web-shop")], { projectOwners })), "Web shop");
+  const remove = (r: BoxRow) => r.buttons.find(({ label }) => label === "Delete Box…")?.act;
+  const own = there(ownersOf(PROJECTS, ["box"]));
+  assert.deepEqual(fact(own, "Project's files"), ["Belong to the box; you read only what everyone may read"]);
+  assert.ok(!offers(own).some(([label]) => label === "Take Project Back…"), "its box goes first");
+  assert.deepEqual(remove(own), { kind: "delete", name: "web-shop", back: "p-shop" });
+  // In box mode, and where it is not known, nothing is said of them.
+  for (const projectOwners of [null, ownersOf(PROJECTS, "unread")]) {
+    assert.deepEqual(fact(there(projectOwners), "Project's files"), []);
+    assert.deepEqual(remove(there(projectOwners)), { kind: "delete", name: "web-shop", back: null });
+    const none = row(boxesView(PROJECTS, answer([], { projectOwners })), "Web shop");
+    assert.deepEqual([none.line.text, offers(none)], [null, []]);
+  }
+  const plain = deleteDialog("web-shop", true, "web-shop", { project: "p-shop", takes: false });
+  assert.deepEqual(plain?.back?.facts, [BOX_TEXTS.removeFiles]);
+  assert.deepEqual(plain?.request, { action: "rm", name: "web-shop", data: true });
+  const taken = deleteDialog("web-shop", false, "", { project: "p-shop", takes: true });
+  assert.deepEqual(taken?.back?.facts, []);
+  assert.deepEqual(taken?.request, { action: "rm", name: "web-shop", project: "p-shop" });
+});
+
+test("B52: what became of a take back is said with the way on: midway, after the box is gone, and where nothing changed", () => {
+  const said = (patch: Partial<BoxJob>) =>
+    row(
+      boxesView(
+        PROJECTS,
+        answer([], { projectOwners: ownersOf(PROJECTS, ["partly"]), jobs: [job("web-shop", patch)] }),
+      ),
+      "Web shop",
+    ).notices.map(({ tone, text }) => [tone, text]);
+  const goOn = "Open its row and choose Take Project Back… to go on.";
+  const midway = [
+    [
+      "danger",
+      `Couldn't finish taking “web-shop” back: some of the project's files may still belong to the box. ${goOn}`,
+    ],
+  ];
+  const refused = { state: "refused", reason: PODMAN_STEP_REFUSED.takeBack } as const;
+  assert.deepEqual(said({ action: "takeBack", ...refused }), midway);
+  assert.deepEqual(said({ action: "takeBack", state: "failed", reason: "timed out" }), midway);
+  assert.deepEqual(said({ action: "rm", ...refused, back: "files" }), [
+    ["danger", `“web-shop” is deleted, but some of the project's files may still belong to the box. ${goOn}`],
+  ]);
+  assert.match(said({ action: "rm", state: "refused", reason: PODMAN_STEP_REFUSED.rm, back: "box" })[0]![1]!, /delete/);
+  for (const [reason, words] of [
+    [BOX_STILL_THERE, /a box still has its files. Delete that box first/],
+    [FILES_IN_CHANGE, /something still changes/],
+    [FILES_OF_OTHERS, /another user of the computer.*Nothing was changed/],
+  ] as const)
+    assert.match(said({ action: "takeBack", state: "failed", reason })[0]![1]!, words);
 });

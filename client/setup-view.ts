@@ -6,6 +6,7 @@ import {
   cliPathCommand,
   HARDENING_NEXT_URL,
   HARDENING_PAGE_URL,
+  linesThatAsk,
   setupCloses,
   setupLink,
   setupReport,
@@ -46,10 +47,13 @@ export type SetupDoes =
   | { kind: "docs"; link: string }
   | { kind: "copy"; text: string }
   | { kind: "tab"; tab: TabId }
-  | { kind: SetupRequest | "again" };
+  | { kind: SetupRequest | PutAway | "again" };
 
 /** What the setup asks the daemon for, each through its dialog: the image's build, box mode's setup. */
 export type SetupRequest = "build" | "boxMode";
+
+/** Saves that this computer needs no Agent Vault (B293); no dialog asks first. */
+export type PutAway = "notNeeded";
 
 /** A button of the setup. */
 export interface SetupButton {
@@ -71,9 +75,10 @@ export interface SetupStepView {
   keeps: boolean;
   /**
    * What a press on the row opens: the tab that says more, or under it where to look further, with the docs, and
-   * what the setup itself said (`said`: text from outside, shown as it is and nowhere else); else null.
+   * what the setup itself said (`said`: text from outside, shown as it is and nowhere else) and what else can be done
+   * with the step (`buttons`); else null.
    */
-  opens: { tab: TabId } | { more: string; said?: string; link: string } | null;
+  opens: { tab: TabId } | { more: string; said?: string; link: string; buttons?: SetupButton[] } | null;
 }
 
 /** How the setup stands while something is open: it does not work, or it is only worth a look. */
@@ -112,7 +117,7 @@ export interface SetupView {
   /** The daemon's systemd user service box mode's setup stops, for its dialog; null while the line names none. */
   boxModeUnit: string | null;
   /** Why what was asked for did not start, each under the row `at` until it is dismissed. */
-  notes: Array<{ of: SetupRequest; at: string; text: string }>;
+  notes: Array<{ of: SetupRequest | PutAway; at: string; text: string }>;
   /** Whether a step closes every start. */
   closes: boolean;
   /** What the Overview says of the setup, with the word of its worst step; no pill while none is left. */
@@ -123,6 +128,8 @@ export interface SetupView {
 /** What this tab sent whose job no answer shows yet, and why what it sent last was refused. */
 export type SetupSent = Readonly<Record<SetupRequest, boolean>> & {
   refused?: Readonly<Partial<Record<SetupRequest, string>>>;
+  /** How *Not Needed* goes: being saved, until the checks say so, or not saved. */
+  away?: "saving" | "failed" | null;
 };
 
 const NOTHING_SENT: SetupSent = { build: false, boxMode: false };
@@ -152,9 +159,6 @@ const PODMAN_FOUND: ReadonlySet<SetupReason> = new Set([
   "podmanNotRootless",
   "podmanOld",
 ]);
-
-/** What the image says only because Podman is not ready: beside Podman's own step it asks for nothing. */
-const FOR_PODMAN: ReadonlySet<SetupReason> = new Set(["imageNotBuildable", "noBoxOverview"]);
 
 /**
  * The lines as the tab shows them: the Podman and image lines red while Podman did not answer the box list, those that
@@ -277,9 +281,13 @@ function notesOf(sent: SetupSent, steps: readonly SetupStepView[], rest: SetupRe
   const at = (check: SetupLine["check"]) =>
     steps.find((step) => step.key === check)?.key ?? rest?.key ?? steps[0]?.key ?? check;
   const { build, boxMode } = sent.refused ?? {};
+  const vault = steps.find(({ opens }) => opens !== null && "buttons" in opens);
   return [
     ...(build === undefined ? [] : [{ of: "build", at: at("image"), text: build } as const]),
     ...(boxMode === undefined ? [] : [{ of: "boxMode", at: at("boxMode"), text: boxMode } as const]),
+    ...(sent.away === "failed" && vault !== undefined
+      ? [{ of: "notNeeded", at: vault.key, text: BOX_TEXTS.setup.notPutAway } as const]
+      : []),
   ];
 }
 
@@ -296,7 +304,7 @@ const UNREAD = {
 /**
  * The steps of the open lines: those that close every start first, then the red ones (after `others`, red steps no line
  * stands for), then the yellow ones, each in the checks' order. Lines that ask for the same are one step, with the worst
- * of their lights; the image asks for nothing of its own while only Podman keeps it (`FOR_PODMAN`).
+ * of their lights; the image asks for nothing of its own while only Podman keeps it (`linesThatAsk`).
  */
 function stepsOf(
   open: readonly SetupLine[],
@@ -304,16 +312,12 @@ function stepsOf(
   sent: SetupSent,
   others: readonly SetupStepView[] = [],
 ): SetupStepView[] {
-  // A Podman that is only late keeps nothing: what the image says beside it is a reason of its own (B238).
-  const podman = open.some((line) => line.check === "podman" && line.reason !== "podmanLate");
   const found = [
     ...others.map((view) => ({ weight: 1, view })),
-    ...open
-      .filter((line) => !(podman && line.check === "image" && FOR_PODMAN.has(line.reason)))
-      .map((line) => ({
-        weight: line.closes ? 0 : isRed(line) ? 1 : 2,
-        view: stepView(line, setupStep(line)!, list, sent),
-      })),
+    ...linesThatAsk(open).map((line) => ({
+      weight: line.closes ? 0 : isRed(line) ? 1 : 2,
+      view: stepView(line, setupStep(line)!, list, sent),
+    })),
   ].sort((a, b) => a.weight - b.weight);
   const byTitle = new Map<string, SetupStepView>();
   for (const { view } of found) if (!byTitle.has(view.title)) byTitle.set(view.title, view);
@@ -335,11 +339,13 @@ function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, se
       ? job.failed
       : sentences([step.why, line.closes ? SETUP_CLOSED : step.means].filter((part) => part !== undefined));
   const link = setupLink(line);
+  const saving = step.putAway === true && sent.away === "saving";
+  const busy = saving ? BOX_TEXTS.setup.puttingAway : step.busy;
   return {
     key: line.check,
     tone: TONES[line.light],
     title: step.title,
-    line: { ...(step.busy === undefined ? {} : { state: { word: step.busy, dot: "busy" } }), text: said },
+    line: { ...(busy === undefined ? {} : { state: { word: busy, dot: "busy" } }), text: said },
     button: step.act === null || step.act === "look" ? null : stepButton(line, step.act, step.busy !== undefined, link),
     keeps: keepsAgents(line),
     opens:
@@ -348,10 +354,17 @@ function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, se
         : step.more === undefined
           ? null
           : line.said === undefined || step.saidBy === undefined
-            ? { more: step.more, link }
+            ? { more: step.more, link, ...(step.putAway ? { buttons: [notNeeded(saving)] } : {}) }
             : { more: `${step.more} ${step.saidBy}`, said: line.said, link },
   };
 }
+
+/** Puts the step away for this computer; `saving` while it does. */
+const notNeeded = (saving: boolean): SetupButton => ({
+  label: BOX_TEXTS.setup.notNeeded,
+  does: { kind: "notNeeded" },
+  disabled: saving,
+});
 
 /** The button of a step: a command to copy, for the profile the line names, or what `buttonOf` makes. */
 function stepButton(line: SetupLine, act: Exclude<SetupStepAct, "look">, disabled: boolean, link: string) {

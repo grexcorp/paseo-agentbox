@@ -14,7 +14,7 @@ import { Lifetime } from "../server/lifetime";
 import { OWN_STARTER_FILE, OWN_STARTER_SENTENCES, OWN_STARTER_SOURCE, TICKET_ENV } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
 import { RECORD_FILE } from "../shared/box-record";
-import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
+import { closedStart } from "../shared/setup-checklist";
 import { agreeToBuilds, notes } from "./box-fixtures";
 import { workspace } from "./fake-host";
 import { alive, boundChecked, builtInEnv, createHarness, nth, openRequest, until } from "./harness";
@@ -238,7 +238,9 @@ test("S13: a chat whose process had ended starts again after a refused first loo
       if (setup) writeFileSync(paseo.podmanInfo, "{}");
       else mock.failAll = 503;
       // Paseo looks at the chat once more before its next message, and never again for this load of the plugin.
-      const refused = setup ? new RegExp(SETUP_NOT_COMPLETE.replaceAll(".", "\\.")) : /Agentbox: .*mock outage/;
+      const refused = setup
+        ? new RegExp(closedStart("Check Podman").replaceAll(".", "\\."))
+        : /Agentbox: .*mock outage/;
       await assert.rejects(
         paseo.h.runHook("agent.open.before", {
           request: openRequest({ agentId: "a1", provider: "claude", cwd: paseo.project, reason: "refresh" }),

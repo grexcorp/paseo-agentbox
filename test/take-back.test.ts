@@ -449,7 +449,7 @@ test("B52: a note is one project folder's own: a link, a cut file or another pro
 });
 
 const params = propertyOptions({ seed: 20261230, numRuns: 10 });
-test(`B52: through any order of creating, deleting, taking back and steps that fail, the app never says yours while the last change of owner did not end well, and no file is taken back beside a container (${params.numRuns} runs)`, async () => {
+test("B52: through any order of creating, deleting, taking back and steps that fail, the app never says yours while the last change of owner did not end well, and no file is taken back beside a container", async () => {
   const step = fc.constantFrom("create", "delete", "deleteAll", "deleteBack", "takeBack", "renew");
   await fc.assert(
     fc.asyncProperty(fc.array(fc.tuple(step, fc.boolean()), { minLength: 2, maxLength: 7 }), async (steps) => {

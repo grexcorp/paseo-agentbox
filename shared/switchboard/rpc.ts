@@ -165,6 +165,16 @@ export const threadsRpc = defineRpc({
 export type ThreadRow = z.output<typeof threadsRpc.output>["threads"][number];
 
 /**
+ * Whether the threads screen has something to show: messages are on here, or a thread of the last days is left from when
+ * they were. Fails as `threadsRpc` does, and when the settings cannot be read.
+ */
+export const threadsThereRpc = defineRpc({
+  name: "agentbox.sb.threads.there",
+  input: z.object({}),
+  output: z.object({ there: z.boolean() }),
+});
+
+/**
  * The agent schedules (stage 3) as one `paseo schedule ls --json` shows them: every schedule whose mark
  * verifies, with the project its mark names (whether or not Paseo lists that project, the settings
  * name it or stage 3 is on for it), that Paseo has not completed, with name (without the mark), cron,

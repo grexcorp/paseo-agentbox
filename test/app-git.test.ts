@@ -18,7 +18,7 @@ import { BOX_LABEL, containerName } from "../server/podman-boxes";
 import { SharedRead } from "../server/shared-read";
 import { OWN_CLIENT_AFTER_MS } from "../server/stop";
 import { UNTRUSTED_KEY } from "../shared/settings";
-import { SETUP_NOT_COMPLETE } from "../shared/setup-checklist";
+import { closedStart } from "../shared/setup-checklist";
 import { sayConnected } from "../client/connected";
 import { workspace } from "./fake-host";
 import { boundChecked, builtInEnv, createHarness, netGuardFixture, until } from "./harness";
@@ -314,7 +314,7 @@ test("the app's git: a click that cannot run says why, and nothing starts", asyn
   });
   await t.test("the setup is not complete", async (t) => {
     const m = await boxMode(t, { netGuard: false });
-    assert.equal((await m.click()).stderr, `${SETUP_NOT_COMPLETE}\n`);
+    assert.equal((await m.click()).stderr, `${closedStart("Turn on box mode's network guard")}\n`);
     assert.equal(m.runs.length + mock.sessions.length, 0);
   });
   await t.test("Infisical does not answer", async (t) => {

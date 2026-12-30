@@ -167,6 +167,8 @@ export const SETUP_SENTENCES = Object.freeze({
    * daemon (client/setup-view.ts).
    */
   noBoxOverview: "Podman isn't on the daemon's PATH, or it didn't answer; the daemon log says which.",
+  vaultUnset: "Agent Vault isn't connected. It is optional: boxes and Claude accounts work without it.",
+  vaultNotNeeded: "Not needed on this computer, as you said. The Agent Vault tab connects it any time.",
   infisicalReady: "The plugin reads its services from Infisical.",
   infisicalNotSetUp: "The connection to Infisical isn't set up.",
   infisicalFailed: "Infisical didn't answer the last read of the services.",
@@ -255,6 +257,8 @@ export interface SetupStep {
   busy?: string;
   /** Null where there is nothing to press. */
   act: SetupStepAct | null;
+  /** Nothing needs it, so the user can put it away for this computer (*Not Needed*). */
+  putAway?: true;
 }
 
 /** Said in the step of a line that closes every start. */
@@ -262,8 +266,17 @@ export const SETUP_CLOSED = "Agents can't start until then";
 
 /** The `why` of a step whose reason stands in the daemon log: what is wrong, then that place. */
 const logSaysWhy = (wrong: string) => `${wrong}, the daemon log says why`;
+/** Why to connect Agent Vault while nothing asks for it, in the setup and on the Overview. */
+export const VAULT_OPTIONAL = "Optional: agents get no services until then";
 const VAULT_SAYS_WHY = "It doesn't answer, the Agent Vault tab says why";
 const CONNECT: SetupStep = { title: "Connect Agent Vault", means: "Agents get no services yet", act: "connect" };
+/** Connecting while nothing of it is entered: the one step the user can put away for this computer. */
+const CONNECT_OPTIONAL: SetupStep = {
+  ...CONNECT,
+  means: VAULT_OPTIONAL,
+  more: "It gives agents your services without showing them a key. Boxes and Claude accounts work without it.",
+  putAway: true,
+};
 const noAnswer = (more: string): SetupStep => ({
   title: "Check Podman",
   why: logSaysWhy("It doesn't answer"),
@@ -330,6 +343,8 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   },
   imageNotBuildable: { title: "Fix the box image's build", why: logSaysWhy("It can't be built"), act: "docs" },
   noBoxOverview: noAnswer(SETUP_SENTENCES.noBoxOverview),
+  vaultUnset: CONNECT_OPTIONAL,
+  vaultNotNeeded: NO_STEP,
   infisicalReady: NO_STEP,
   infisicalNotSetUp: CONNECT,
   infisicalFailed: {
@@ -531,8 +546,35 @@ export function setupCloses(lines: readonly SetupLine[]): boolean {
   return lines.some((line) => line.closes);
 }
 
-/** What a start hears while a line closes starts. */
-export const SETUP_NOT_COMPLETE = "Agentbox: setup is not complete. Open Setup to see what is missing.";
+/** What the image says only because Podman is not ready: beside Podman's own step it asks for nothing. */
+const FOR_PODMAN: ReadonlySet<SetupReason> = new Set(["imageNotBuildable", "noBoxOverview"]);
+
+/**
+ * `lines` without the image's where only Podman keeps it (`FOR_PODMAN`): what the tab makes its steps of and a closed
+ * start names. A Podman that is only late keeps nothing: what the image says beside it is a reason of its own (B238).
+ */
+export function linesThatAsk(lines: readonly SetupLine[]): SetupLine[] {
+  const podman = lines.some((l) => l.check === "podman" && l.light !== "green" && l.reason !== "podmanLate");
+  return lines.filter((line) => !(podman && line.check === "image" && FOR_PODMAN.has(line.reason)));
+}
+
+/** What a start hears while setup closes starts: the one step that does by its title, or null for several, and where they stand. */
+export const closedStart = (step: string | null): string =>
+  step === null
+    ? "Agentbox: setup is not complete, so nothing starts. Open the Boxes tab in Agentbox's settings to see what is missing."
+    : `Agentbox: setup is not complete, so nothing starts. Do this first: ${step}. Open the Boxes tab in Agentbox's settings to do it.`;
+
+/** What a start hears while several steps close starts, or the setup could not be read. */
+export const SETUP_NOT_COMPLETE = closedStart(null);
+
+/** What a start hears while `lines` close starts: the step is named where the tab shows just one that does. */
+export function closedStartBy(lines: readonly SetupLine[]): string {
+  const steps = new Set(
+    linesThatAsk(lines.filter((line) => line.closes)).map((line) => setupStep(line)?.title ?? null),
+  );
+  const [step = null] = steps;
+  return closedStart(steps.size === 1 ? step : null);
+}
 
 /** What a start hears while only the image's first build, which waits for the user, closes starts (invariant B38). */
 export const BUILD_IMAGE_FIRST =

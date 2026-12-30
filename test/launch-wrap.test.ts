@@ -73,7 +73,7 @@ import { ATTACHMENT_FOLDER_MODE, octalMode } from "../server/attachment-folders"
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { propertyOptions } from "./property";
-import { PODMAN_LATE, SETUP_NOT_COMPLETE, setupReport } from "../shared/setup-checklist";
+import { closedStart, PODMAN_LATE, setupReport } from "../shared/setup-checklist";
 import { HOST_FACTS_MS } from "../server/setup-facts";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { tempDir } from "./temp-dir";
@@ -213,7 +213,7 @@ test("LW2: while a provider of Paseo cannot start behind a wrap, the setup check
   for (const [hook, request] of STARTS) {
     await assert.rejects(
       run(hook, request),
-      (error: Error) => error.message === SETUP_NOT_COMPLETE,
+      (error: Error) => error.message === closedStart("Update Paseo"),
       label(hook, request),
     );
     // The log names the line that closes, so a failure says which without the tab.
@@ -238,7 +238,7 @@ test("LW2: the setup checklist refuses every start while a provider behind the w
   host.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: true } } } };
   await assert.rejects(
     run("terminal.create.before", terminal()),
-    (error: Error) => error.message === SETUP_NOT_COMPLETE,
+    (error: Error) => error.message === closedStart("Turn off Paseo's agent tools"),
   );
   host.daemonConfig.value = { tools: { enabled: true }, providers: { claude: { paseoTools: { enabled: false } } } };
   const out = await run("terminal.create.before", terminal());
@@ -506,6 +506,7 @@ function launchesIn(
     image: boxes.image,
     consent: boxes.image.consent,
     connection: () => ({
+      vault: "begun" as const,
       infisical: { configured: true, failed: false, answered: true },
       proxy: { configured: true, failed: false, caReady: true },
       blockOnFailure: false,
@@ -1323,7 +1324,7 @@ test("B105: in box mode without its network guard every start is refused as setu
   for (const [hook, request] of STARTS)
     await assert.rejects(
       run(hook, request),
-      (error: Error) => error.message === SETUP_NOT_COMPLETE,
+      (error: Error) => error.message === closedStart("Turn on box mode's network guard"),
       label(hook, request),
     );
   assert.deepEqual(
@@ -1556,7 +1557,7 @@ test("LW4: in built-in mode with a Podman the check refuses, the tab shows no st
   const { run, boxes } = launchesIn(t, { env: { PATH: `${open}:${nodeFolder()}` } });
   await assert.rejects(
     run("terminal.create.before", terminal()),
-    (error: Error) => error.message === SETUP_NOT_COMPLETE,
+    (error: Error) => error.message === closedStart("Make a program safe to start"),
   );
   assert.equal((await boxes.answer()).starter, false);
 });
@@ -1602,16 +1603,16 @@ test("LW3: without Podman on the PATH, or with a Podman that runs as root or is 
     );
     return { XDG_RUNTIME_DIR: run };
   };
-  for (const [what, env] of [
-    ["no Podman", { ...BUILT_IN_ENV, PATH }],
-    ["Podman as root", { ...BUILT_IN_ENV, ...info(false, "5.4.2") }],
-    ["Podman 4.1.1", { ...BUILT_IN_ENV, ...info(true, "4.1.1") }],
+  for (const [what, env, step] of [
+    ["no Podman", { ...BUILT_IN_ENV, PATH }, "Install Podman"],
+    ["Podman as root", { ...BUILT_IN_ENV, ...info(false, "5.4.2") }, "Run Podman without root"],
+    ["Podman 4.1.1", { ...BUILT_IN_ENV, ...info(true, "4.1.1") }, "Update Podman"],
   ] as const) {
     const { run, boxes, logs, sessions } = launchesIn(t, { env });
     for (const [hook, request] of STARTS) {
       await assert.rejects(
         run(hook, request),
-        (error: Error) => error.message === SETUP_NOT_COMPLETE,
+        (error: Error) => error.message === closedStart(step),
         `${what}: ${label(hook, request)}`,
       );
       assert.ok(
@@ -1672,6 +1673,19 @@ test("LW2: with block on failure the setup tab says Infisical closes starts only
   const failed = (await setupAnswer(failing)).find((l) => l.check === "infisical");
   mock.failAll = null;
   assert.deepEqual([failed?.reason, failed?.closes], ["infisicalFailed", true]);
+});
+
+test("B293: Not Needed holds as soon as it is saved: the next setup answer has no Agent Vault step, and what is entered later counts again", async (t) => {
+  const { h } = builtIn(t, { settings: { projectId: "", clientIdFile: "", clientSecretFile: "", proxyUrl: "" } });
+  const said = async () => {
+    const lines = await setupAnswer(h);
+    return ["infisical", "proxy"].map((check) => lines.find((l) => l.check === check)?.reason);
+  };
+  assert.deepEqual(await said(), ["vaultUnset", "vaultUnset"]);
+  h.setSettings({ notNeeded: true });
+  assert.deepEqual(await said(), ["vaultNotNeeded", "vaultNotNeeded"]);
+  h.setSettings({ projectId: "vault-project" });
+  assert.deepEqual(await said(), ["infisicalNotSetUp", "proxyNotSetUp"]);
 });
 
 test("LW3: in built-in mode the setup tab reads Podman and the image anew at each read, so a build that ended shows at once", async (t) => {

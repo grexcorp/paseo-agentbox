@@ -1,6 +1,7 @@
 import type {
   PluginClientContext,
   PluginScreenProps,
+  PluginSidebarItemProps,
   PluginSurfaceProps,
   PluginWorkspacePanelProps,
 } from "@getpaseo/plugin/client";
@@ -17,12 +18,10 @@ import { ConnectionsPage, ConnectionsSidebarRow } from "./client/connections-pag
 import { speakForHost } from "./client/hosts";
 import {
   chosenTab,
-  CONNECTIONS_ICON,
   CONNECTIONS_SCREEN,
   NavProvider,
   navOf,
   openPushTab,
-  RESOURCES_ICON,
   RESOURCES_SCREEN,
   SETTINGS_PAGE,
   tabTitle,
@@ -35,8 +34,10 @@ import { ResourcesScreen } from "./client/resources-screen";
 import { RESOURCES_TEXTS } from "./client/resources-texts";
 import { SbMessagesScreen } from "./client/sb-messages-screen";
 import { SbRunsScreen } from "./client/sb-runs-screen";
-import { SbThreadsScreen, THREADS_ICON, THREADS_SCREEN, ThreadsSidebarRow } from "./client/sb-threads-screen";
+import { THREADS_SCREEN } from "./client/sb-threads-place";
+import { SbThreadsScreen, ThreadsSidebarRow } from "./client/sb-threads-screen";
 import { THREADS_TEXTS } from "./client/sb-threads-view";
+import { addToSearch, threadsInSearch } from "./client/search";
 import { SettingsScreen } from "./client/settings-screen";
 import { SettingsTabs, type TabScreens } from "./client/settings-tabs";
 
@@ -81,7 +82,10 @@ export default function contribute(client: PluginClientContext) {
       ),
     }),
   );
-  // The threads screen, opened from a row in the sidebar's footer and from the command center.
+  // What Paseo's search finds: every tab, the Connections page and the Resources screen; Threads as it comes and goes.
+  removers.push(...addToSearch(client, chosen));
+  const threads = threadsInSearch(client);
+  // The threads screen, opened from a row in the sidebar's footer and from the search.
   removers.push(
     client.addScreen({
       id: THREADS_SCREEN,
@@ -92,15 +96,12 @@ export default function contribute(client: PluginClientContext) {
         </NavProvider>
       ),
     }),
-    client.addSidebarFooterItem({ id: THREADS_SCREEN, title: THREADS_TEXTS.entry, Component: ThreadsSidebarRow }),
-    client.addCommandCenterItem({
+    client.addSidebarFooterItem({
       id: THREADS_SCREEN,
-      context: "global",
       title: THREADS_TEXTS.entry,
-      icon: THREADS_ICON,
-      keywords: ["threads", "messages", "switchboard"],
-      onSelect: ({ openScreen }) => openScreen({ screenId: THREADS_SCREEN }),
+      Component: (props: PluginSidebarItemProps) => <ThreadsSidebarRow {...props} onThere={threads.set} />,
     }),
+    threads.stop,
   );
   // The files of one box, opened from its row in the Boxes tab.
   removers.push(
@@ -140,7 +141,7 @@ export default function contribute(client: PluginClientContext) {
       ),
     }),
   );
-  // The Connections page: from the sidebar's footer, the command center and every line that leads to Connections.
+  // The Connections page: from the sidebar's footer, the search and every line that leads to Connections.
   removers.push(
     client.addScreen({
       id: CONNECTIONS_SCREEN,
@@ -156,16 +157,8 @@ export default function contribute(client: PluginClientContext) {
       title: tabTitle("connections"),
       Component: ConnectionsSidebarRow,
     }),
-    client.addCommandCenterItem({
-      id: CONNECTIONS_SCREEN,
-      context: "global",
-      title: tabTitle("connections"),
-      icon: CONNECTIONS_ICON,
-      keywords: ["connections", "projects", "services", "accounts", "map"],
-      onSelect: ({ openScreen }) => openScreen({ screenId: CONNECTIONS_SCREEN }),
-    }),
   );
-  // The Resources screen, opened from a row of the Boxes tab and from the command center.
+  // The Resources screen, opened from a row of the Boxes tab and from the search.
   removers.push(
     client.addScreen({
       id: RESOURCES_SCREEN,
@@ -175,14 +168,6 @@ export default function contribute(client: PluginClientContext) {
           <ResourcesScreen {...props} />
         </NavProvider>
       ),
-    }),
-    client.addCommandCenterItem({
-      id: RESOURCES_SCREEN,
-      context: "global",
-      title: RESOURCES_TEXTS.title,
-      icon: RESOURCES_ICON,
-      keywords: ["resources", "memory", "processor", "usage", "monitor", "boxes"],
-      onSelect: ({ openScreen }) => openScreen({ screenId: RESOURCES_SCREEN }),
     }),
   );
   // The pushes that open a tab (`PUSH_TABS` in client/nav.tsx); any other push throws there, so Paseo falls back to its

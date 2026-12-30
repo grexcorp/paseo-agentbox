@@ -1,18 +1,20 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useSettings, type PluginScreenProps, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { ScrollView, SidebarRow } from "@getpaseo/plugin/client/ui";
-import { threadsRpc } from "../shared/switchboard/rpc";
+import { threadsRpc, threadsThereRpc } from "../shared/switchboard/rpc";
 import { settingsDefinition } from "../shared/switchboard/settings";
 import { CONNECTION_TEXTS } from "./connections-texts";
-import { SB_THREADS_KEY } from "./keys";
+import { SB_THREADS_KEY, SB_THREADS_THERE_KEY } from "./keys";
 import { List, Section, type ListRow } from "./list";
-import { useNav } from "./nav";
+import { threadsHostsWith, useNav } from "./nav";
 import { SettingsRow } from "./paseo-rows";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { useJobStatus } from "./sb-job-reads";
+import { THREADS_ICON, THREADS_SCREEN } from "./sb-threads-place";
+import { useDeviceSetting } from "./settings-store";
 import { loaded } from "./known";
 import { dotsHeld } from "./sb-runs-view";
 import { threadLegend, THREADS_TEXTS, threadsRead, threadsView, type ThreadLine } from "./sb-threads-view";
@@ -23,22 +25,53 @@ import { AttentionCard, Button, Facts, Notice, Page, Prose } from "./visuals";
 /*
  * The threads screen (Switchboard's "Threads screen"): the threads of the last 7 days, open ones first, finished ones
  * folded away; a press on one opens its message agent. A screen of Paseo's main window, opened from a row in the
- * sidebar's footer and from the command center. What it shows comes from the view model (`client/sb-threads-view.ts`),
- * which the Messages tab's row Threads shares. It only reads, so it offers no change whoever does the job; while this
- * plugin does not do it, it says so in the phase's one sentence.
+ * sidebar's footer and from Paseo's search (`threadsInSearch`), both there only while it has something to show. What it
+ * shows comes from the view model (`client/sb-threads-view.ts`), which the Messages tab's row Threads shares. It only
+ * reads, so it offers no change whoever does the job; while this plugin does not do it, it says so in the phase's one
+ * sentence.
  */
 
-/** The screen's ID: the sidebar row, the command center entry and the Messages tab's row open it. */
-export const THREADS_SCREEN = "threads";
-
-/** The Lucide icon of the screen's entries, the Messages tab's. */
-export const THREADS_ICON = "MessagesSquare";
+/** How often the row asks again: the last thread of a job turned off leaves the list after some days. */
+const THERE_MS = 60 * 60_000;
 
 /**
- * The sidebar footer row that opens the screen, labelled with the item's registered title. Always registered: the
- * owner can hide it in Paseo's sidebar settings.
+ * Whether *Threads* has something to show on the host (`threadsThereRpc`), asked again on every saved change of the
+ * messages settings; null until it was answered. A read that fails takes no answer back.
  */
-export function ThreadsSidebarRow({ currentScreen, openScreen }: PluginSidebarItemProps) {
+function useThreadsThere(): boolean | null {
+  const settings = useSettings(settingsDefinition);
+  const getThere = useRpc(threadsThereRpc);
+  const { data } = useQuery({
+    queryKey: [...SB_THREADS_THERE_KEY, settings.status === "ready" ? (settings.revision ?? null) : null],
+    queryFn: () => getThere({}),
+    placeholderData: (previous) => previous,
+    refetchInterval: THERE_MS,
+    // Settings that can't be read turn nothing on, but the threads left still count: only the daemon tells.
+    enabled: settings.status !== "loading",
+  });
+  return data?.there ?? null;
+}
+
+/**
+ * The sidebar footer row that opens the screen, labelled with the item's registered title. Always registered, so the
+ * owner's order and hiding of it in Paseo's sidebar settings stay; it draws nothing while there is nothing to see there
+ * (B304). Until the host has answered it stands as it stood last on this device. `onThere` hears the answer.
+ */
+export function ThreadsSidebarRow({
+  currentScreen,
+  openScreen,
+  host,
+  onThere,
+}: PluginSidebarItemProps & { onThere(there: boolean): void }) {
+  const there = useThreadsThere();
+  const last = useDeviceSetting("threadsHosts", { quiet: true });
+  const stood = last.value.includes(host.id);
+  useEffect(() => {
+    if (there === null) return;
+    onThere(there);
+    if (last.ready && there !== stood) last.change((hosts) => threadsHostsWith(hosts, host.id, there));
+  }, [there, last.ready, stood, host.id]);
+  if (!(there ?? stood)) return null;
   return (
     <SidebarRow
       icon={THREADS_ICON}

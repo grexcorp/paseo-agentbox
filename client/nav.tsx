@@ -1,7 +1,7 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
-import { cappedRecord } from "../shared/capped";
+import { cappedArray, cappedRecord } from "../shared/capped";
 import { QUEUE_PUSH_KIND } from "../shared/queue-rpc";
 import { SCHEDULE_PUSH_KIND } from "../shared/switchboard/rpc";
 import { collapsedSchema } from "./collapsed";
@@ -25,17 +25,23 @@ export const SETTINGS_PAGE = "settings";
 /**
  * The plugin's settings tabs, in their order; the first opens when the plugin's settings open. `connections` is a page
  * of its own (`isPage`): it has no tab, and `openTab("connections")` opens the page, so a line that leads there says
- * and does the same as one that leads to a tab.
+ * and does the same as one that leads to a tab. `find`: the words Paseo's search finds it by besides its title
+ * (`client/search.ts`).
  */
 export const SETTINGS_TABS = [
-  { id: "settings", title: "Overview", icon: "LayoutDashboard" },
-  { id: "connections", title: "Connections", icon: CONNECTIONS_ICON },
-  { id: "vault", title: "Agent Vault", icon: "KeyRound" },
-  { id: "claude", title: "Claude accounts", icon: "Users" },
-  { id: "boxes", title: "Boxes", icon: "Boxes" },
-  { id: "queue", title: "Queue", icon: "ListOrdered" },
-  { id: "runs", title: "Scheduled runs", icon: "CalendarClock" },
-  { id: "messages", title: "Messages", icon: "MessagesSquare" },
+  { id: "settings", title: "Overview", icon: "LayoutDashboard", find: ["status", "settings", "setup"] },
+  { id: "boxes", title: "Boxes", icon: "Boxes", find: ["box", "container", "image", "setup"] },
+  {
+    id: "connections",
+    title: "Connections",
+    icon: CONNECTIONS_ICON,
+    find: ["projects", "services", "accounts", "map"],
+  },
+  { id: "vault", title: "Agent Vault", icon: "KeyRound", find: ["vault", "services", "infisical", "secrets"] },
+  { id: "claude", title: "Claude accounts", icon: "Users", find: ["account", "limits", "usage"] },
+  { id: "queue", title: "Queue", icon: "ListOrdered", find: ["tasks"] },
+  { id: "runs", title: "Scheduled runs", icon: "CalendarClock", find: ["schedule", "schedules", "cron"] },
+  { id: "messages", title: "Messages", icon: "MessagesSquare", find: ["message", "routes", "switchboard"] },
 ] as const;
 export type TabId = (typeof SETTINGS_TABS)[number]["id"];
 
@@ -46,29 +52,81 @@ export const isPage = (id: TabId): id is "connections" => id === "connections";
 export type SettingsTab = Exclude<TabId, "connections">;
 export const settingsTabs: readonly SettingsTab[] = SETTINGS_TABS.flatMap(({ id }) => (isPage(id) ? [] : [id]));
 
-/** The tab a host's settings page shows. */
+/** What a host's settings page shows: its tab and, where the app has several hosts, whether the host is open. */
 export interface ChosenTab {
   get(): SettingsTab;
   choose(id: SettingsTab): void;
+  /** Whether the host is open: folded to begin with, and open while its page is the only one (`alone`). */
+  isOpen(): boolean;
+  setOpen(open: boolean): void;
+  /** A way from elsewhere to a tab: chooses it, opens the host and asks a page to show the place (`takeAsked`). */
+  lead(id: SettingsTab): void;
+  /** Whether a way led here that no page has shown yet; it counts as shown then. */
+  takeAsked(): boolean;
+  /**
+   * A page of the app's only host stands. Such a host is open, and stays so when a second one comes, for which Paseo
+   * draws the page anew; once the page was left for longer than that takes, it is as folded as every other. The answer
+   * says that the page is gone.
+   */
+  alone(): () => void;
   subscribe(changed: () => void): () => void;
 }
 
+/** How long Paseo may take to draw the settings page anew when a second host comes. */
+export const DRAWN_ANEW_MS = 1_000;
+
 /**
- * The tab the settings page shows, the first one to begin with, kept for as long as the app keeps the plugin. Paseo runs
- * the plugin once for each host, and each run makes one, so no host changes the tab of another.
+ * What the settings page shows: the first tab to begin with, and the host folded, kept for as long as the app keeps the
+ * plugin. Paseo runs the plugin once for each host, and each run makes one, so no host changes the tab of another.
  */
 export function chosenTab(): ChosenTab {
   let chosen = settingsTabs[0]!;
+  let open = false;
+  let asked = false;
+  // Pages of the only host that stand, and whether the host is open for them alone, not by the user.
+  let pagesAlone = 0;
+  let lent = false;
   const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
+  const choose = (id: SettingsTab) => {
+    chosen = id;
+    changed();
+  };
   return {
     get: () => chosen,
-    choose: (id) => {
-      chosen = id;
-      for (const changed of listeners) changed();
+    choose,
+    isOpen: () => open,
+    setOpen: (now) => {
+      open = now;
+      lent = false;
+      changed();
     },
-    subscribe: (changed) => {
-      listeners.add(changed);
-      return () => void listeners.delete(changed);
+    lead: (id) => {
+      open = true;
+      asked = true;
+      choose(id);
+    },
+    takeAsked: () => {
+      const was = asked;
+      asked = false;
+      return was;
+    },
+    alone: () => {
+      pagesAlone += 1;
+      open = lent = true;
+      return () => {
+        pagesAlone -= 1;
+        setTimeout(() => {
+          if (pagesAlone > 0 || !lent) return;
+          open = lent = false;
+        }, DRAWN_ANEW_MS);
+      };
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
   };
 }
@@ -77,8 +135,13 @@ export function chosenTab(): ChosenTab {
 export const useChosenTab = (chosen: ChosenTab): SettingsTab =>
   useSyncExternalStore(chosen.subscribe, chosen.get, chosen.get);
 
+/** Whether the host is open (`isOpen`), drawn anew when it changes. */
+export const useHostOpen = (chosen: ChosenTab): boolean =>
+  useSyncExternalStore(chosen.subscribe, chosen.isOpen, chosen.isOpen);
+
 /**
- * The navigation every surface of the plugin gets: a tab by the settings page with that tab chosen, a page by its screens.
+ * The navigation every surface of the plugin gets: a tab by the settings page with that tab chosen and this host open, a
+ * page by its screens.
  */
 export const navOf = (
   client: { openSettings(id: string): void; openScreen(input: { screenId: string }): void },
@@ -86,7 +149,7 @@ export const navOf = (
 ): Omit<Nav, "openThreads" | "openResources" | "openFiles" | "openSnapshots"> => ({
   openTab: (id) => {
     if (isPage(id)) return client.openScreen({ screenId: CONNECTIONS_SCREEN });
-    chosen.choose(id);
+    chosen.lead(id);
     client.openSettings(SETTINGS_PAGE);
   },
 });
@@ -151,9 +214,8 @@ export function useNav(): Nav {
 export const MAX_DEVICE_KEYS = 64;
 
 /**
- * This device's own settings for the page: whether the welcome was hidden and the sections of the
- * Boxes tab folded away. Never on the
- * host. The document is kept as stored, every value as it is, also those this version does not know
+ * This device's own settings: whether the welcome was hidden, the sections of the Boxes tab folded away and the hosts
+ * whose *Threads* stands in the sidebar. Never on the host. The document is kept as stored, every value as it is, also those this version does not know
  * (another version of the plugin may have written them): each value is read on its own, as its
  * default when it does not fit (`deviceValue`), and written on its own, leaving the rest as stored
  * (`withDeviceValue`, through `useDeviceSetting` in `client/settings-store.ts`).
@@ -166,14 +228,25 @@ export const deviceSettings = defineSettings({
 });
 export type DeviceDocument = z.output<typeof deviceSettings.schema>;
 
+/** Most hosts this device remembers for *Threads*; the oldest goes first. */
+export const MAX_THREADS_HOSTS = 100;
+
 /** Each value of the device settings this version reads, with its default. */
 const DEVICE_FIELDS = {
   introDone: z.boolean().catch(false).default(false),
   collapsedGroups: collapsedSchema,
   signInPutAway: signInPutAwaySchema,
+  /** The hosts whose sidebar showed *Threads* last (`ThreadsSidebarRow`), so the row stands there before they answer. */
+  threadsHosts: cappedArray(z.string().max(128), MAX_THREADS_HOSTS).catch([]).default([]),
 };
 export type DeviceKey = keyof typeof DEVICE_FIELDS;
 export type DeviceValue<K extends DeviceKey> = z.output<(typeof DEVICE_FIELDS)[K]>;
+
+/** The hosts whose sidebar shows *Threads* (`threadsHosts`), with `host` among them or not. */
+export function threadsHostsWith(hosts: readonly string[], host: string, there: boolean): string[] {
+  const others = hosts.filter((id) => id !== host);
+  return there ? [...others, host].slice(-MAX_THREADS_HOSTS) : others;
+}
 
 /** One value of the stored document, as this version reads it: its default when it is missing or does not fit. */
 export function deviceValue<K extends DeviceKey>(stored: DeviceDocument, key: K): DeviceValue<K> {

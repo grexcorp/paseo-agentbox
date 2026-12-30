@@ -42,6 +42,8 @@ export const SB_LISTENER_KEY = ["agentbox", "sb", "listener"];
 export const SB_TOKEN_KEY = ["agentbox", "sb", "token"];
 export const SB_PAIR_NOTES_KEY = ["agentbox", "sb", "pair-notes"];
 export const SB_THREADS_KEY = ["agentbox", "sb", "threads"];
+/** Whether the threads screen has something to show, for the sidebar's row. */
+export const SB_THREADS_THERE_KEY = ["agentbox", "sb", "threads-there"];
 /** The Switchboard part's reads for the Connections tab's sheet: Paseo's lists (projects with root paths, providers), the agent schedules, a project's instructions. */
 export const SB_LISTS_KEY = ["agentbox", "sb", "lists"];
 export const SB_AGENT_SCHEDULES_KEY = ["agentbox", "sb", "agent-schedules"];

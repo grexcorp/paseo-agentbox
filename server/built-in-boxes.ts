@@ -998,7 +998,8 @@ export class BuiltInBoxes {
    * gives to a project (`keptHome`); with `projectId` null the
    * neutral box (`NO_BOX`, no other name), without a project folder: only its home, which is its working folder. Ends
    * 0 when the box runs set up, 1 when Podman refused a step, `noProjectFolder` when the project is not there or its
-   * folder is not one a box takes. Never throws.
+   * folder is not one a box takes. Calls `gives` once it is about to give the project's files to the box (B52). Never
+   * throws.
    */
   async create(
     name: string,
@@ -1006,11 +1007,12 @@ export class BuiltInBoxes {
     projects: () => Promise<readonly ProjectFolder[]>,
     timeoutMs: number,
     choice: HomeChoice | null = null,
+    gives: () => void = () => undefined,
   ): Promise<BoxOutcome> {
     const lease = await this.options.image.work.begin();
     const deadline = this.options.command.deadline(timeoutMs);
     try {
-      return await this.make(name, projectId, projects, deadline, choice, lease);
+      return await this.make(name, projectId, projects, deadline, choice, lease, gives);
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`box new: ${outside(errorCode(error))}` };
     } finally {
@@ -1026,6 +1028,7 @@ export class BuiltInBoxes {
     left: Deadline,
     choice: HomeChoice | null,
     lease: BoxLease,
+    gives: () => void,
   ): Promise<BoxOutcome> {
     const { data } = this.options;
     const homesProblem = await this.boxHomesProblem();
@@ -1088,7 +1091,7 @@ export class BuiltInBoxes {
     if ("kind" in chosen) return chosen;
     const rest = this.options.command.deadline(chosen.left);
     try {
-      return await this.makeBox(name, project, ownedByDaemon, own, choice, seccomp, chosen.image, rest);
+      return await this.makeBox(name, project, ownedByDaemon, own, choice, seccomp, chosen.image, rest, gives);
     } finally {
       rest.release();
     }
@@ -1411,6 +1414,7 @@ export class BuiltInBoxes {
     seccomp: SeccompProfilePath,
     image: string,
     left: Deadline,
+    givesFiles: () => void,
   ): Promise<BoxOutcome> {
     const { data } = this.options;
     // The agent rules before anything is made: a box never starts without those the daemon names.
@@ -1474,6 +1478,7 @@ export class BuiltInBoxes {
     if (!this.boxMode && (await this.owners.isMine(home))) give.push(home);
     if (gives !== null) {
       if (await this.changedElsewhere(gives)) return inChange("a chown on the project folder still runs");
+      givesFiles();
       // Without the note no owner changes: one cut off could never be told from one that ended.
       await this.owners.write(gives, "giving");
       give.push(gives);

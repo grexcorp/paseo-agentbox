@@ -322,7 +322,10 @@ export const boxJobSchema = z.object({
   /** Only with `PREVIEW_PORT_TAKEN`: which of the box's own preview ports (`takenPort`). */
   port: z.number().refine(isPreviewPort).optional(),
   startedAt: z.string(),
-  /** Only for a `new` that says what becomes of a home without a record (`HomeChoice`): its button keeps its word. */
+  /**
+   * Only for a `new` that says what becomes of a home without a record (`HomeChoice`), or that gives the project's files
+   * to the box (B52): its button, which asked first, keeps its word.
+   */
   asked: z.literal(true).optional(),
   /**
    * Only for an `rm` that takes the project back too (B52): `box` while it runs and when the box stayed, `files` when the

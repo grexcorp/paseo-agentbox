@@ -86,7 +86,7 @@ export interface SetupReaderOptions {
   command: Pick<BoxCommand, "podman" | "gitGlobal">;
   image: Pick<BoxImage, "read" | "buildable">;
   /** Infisical, the proxy and "block on failure" as the plugin has them now. */
-  connection: () => Pick<SetupFacts, "infisical" | "proxy" | "blockOnFailure">;
+  connection: () => Pick<SetupFacts, "vault" | "infisical" | "proxy" | "blockOnFailure">;
   now: () => number;
   /** The daemon user's group names; by default from the process and `/etc/group`. */
   groups?: () => Promise<readonly string[] | null>;

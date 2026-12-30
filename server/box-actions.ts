@@ -264,7 +264,10 @@ export class BoxActions {
     const act = (): Promise<BoxOutcome> => {
       switch (action) {
         case "new":
-          return builtIn.create(name, project, projects, timeoutMs, plan.home);
+          // From here on the files are not known as the user's any more, by which the app says that it asked.
+          return builtIn.create(name, project, projects, timeoutMs, plan.home, () => {
+            for (const one of [job, this.jobs.get(name)?.began]) if (one !== undefined) one.asked = true;
+          });
         case "rm":
           return builtIn.remove(name, plan.data, timeoutMs, back);
         case "takeBack":

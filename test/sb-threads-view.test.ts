@@ -12,6 +12,7 @@ import { join } from "node:path";
 import ts from "typescript";
 import { PHASE_TEXTS, phaseView } from "../client/sb-phase";
 import type { Known } from "../client/known";
+import { MAX_THREADS_HOSTS, threadsHostsWith } from "../client/nav";
 import { messagesTile, type MessagesReads } from "../client/sb-messages-view";
 import {
   threadGroups,
@@ -26,7 +27,17 @@ import {
 import { ORIGIN_STATES, THREAD_STATES, threadsRpc, type JobStatus, type ThreadRow } from "../shared/switchboard/rpc";
 import { settingsSchema as vaultSchema } from "../shared/settings";
 import { settingsSchema, type PairRule, type Settings } from "../shared/switchboard/settings";
-import { commentedOut, functionIn, initializers, jsxIn, nodesIn, objectOf, printed } from "./source-code";
+import {
+  commentedOut,
+  functionIn,
+  initializers,
+  jsxIn,
+  mounted,
+  nodesIn,
+  objectOf,
+  printed,
+  type Drawn,
+} from "./source-code";
 import { linearOnLongList } from "./linear-cost";
 import { ROOT } from "./sources";
 
@@ -311,8 +322,8 @@ test("TH2: the screen never holds a message or reply text: a thread row carries 
 const ENTRY = "index.client.tsx";
 
 /**
- * TH3's registration as the compiler parses index.client.tsx: in `contribute`, one `client.addScreen`, one
- * `client.addSidebarFooterItem` and one `client.addCommandCenterItem` with the threads screen's ID, each read as an
+ * TH3's registration as the compiler parses index.client.tsx: in `contribute`, one `client.addScreen` and one
+ * `client.addSidebarFooterItem` with the threads screen's ID and the search's entry (`threadsInSearch`), each read as an
  * object (a key by its name, a value as printed, so key order, spacing and comments do not count), and the navigation's
  * `openThreads`.
  */
@@ -334,18 +345,17 @@ function registrationCheck(entry: string): void {
   // Its component draws the threads screen.
   assert.equal(jsxIn(screen, "SbThreadsScreen").length, 1);
   const footer = calls("addSidebarFooterItem").map((call) => Object.fromEntries(objectOf(call.arguments[0])));
-  assert.deepEqual(footer, [{ id: "THREADS_SCREEN", title: "THREADS_TEXTS.entry", Component: "ThreadsSidebarRow" }]);
-  const command = calls("addCommandCenterItem").map((call) => objectOf(call.arguments[0]));
-  assert.deepEqual(
-    command.map((o) => ["context", "title", "icon", "onSelect"].map((key) => o.get(key))),
-    [
-      [
-        '"global"',
-        "THREADS_TEXTS.entry",
-        "THREADS_ICON",
-        "({ openScreen }) => openScreen({ screenId: THREADS_SCREEN })",
-      ],
-    ],
+  assert.deepEqual(footer, [
+    {
+      id: "THREADS_SCREEN",
+      title: "THREADS_TEXTS.entry",
+      Component: "(props: PluginSidebarItemProps) => <ThreadsSidebarRow {...props} onThere={threads.set}/>",
+    },
+  ]);
+  // The search's entry comes and goes with what the row was answered (B304), and ends with the plugin.
+  assert.deepEqual(initializers(contribute, "threads").map(printed), ["threadsInSearch(client)"]);
+  assert.ok(
+    nodesIn(contribute).some((n) => ts.isCallExpression(n) && n.arguments.some((a) => printed(a) === "threads.stop")),
   );
   // The tabs' navigation (the Messages tab's card) opens the same screen.
   assert.deepEqual(
@@ -358,11 +368,9 @@ test("TH3's check of the registration reads code, not text: a registration kept 
   const entry = readFileSync(join(ROOT, ENTRY), "utf8");
   registrationCheck(entry);
   const gone: Array<[string, string]> = [
-    [
-      "client.addSidebarFooterItem({ id: THREADS_SCREEN, title: THREADS_TEXTS.entry, Component: ThreadsSidebarRow }),",
-      "",
-    ],
-    ["onSelect: ({ openScreen }) => openScreen({ screenId: THREADS_SCREEN }),", "onSelect: () => undefined,"],
+    ["Component: (props: PluginSidebarItemProps) => <ThreadsSidebarRow {...props} onThere={threads.set} />,", ""],
+    ["threads.stop,", ""],
+    ["const threads = threadsInSearch(client);", "const threads = { set: () => undefined, stop: () => undefined };"],
     ["openThreads: () => client.openScreen({ screenId: THREADS_SCREEN }),", "openThreads: () => undefined,"],
     ["title: THREADS_TEXTS.title,", "title: THREADS_TEXTS.entry,"],
   ];
@@ -383,19 +391,15 @@ test("TH3's check of the registration reads code, not text: a registration kept 
       "title: THREADS_TEXTS.title,\n      id: THREADS_SCREEN,",
     )
     .replace(
-      "client.addSidebarFooterItem({ id: THREADS_SCREEN, title: THREADS_TEXTS.entry, Component: ThreadsSidebarRow })",
-      "client.addSidebarFooterItem({\n      Component: ThreadsSidebarRow,\n      title: THREADS_TEXTS.entry,\n      id: THREADS_SCREEN,\n    })",
-    )
-    .replace(
-      'context: "global",\n      title: THREADS_TEXTS.entry,',
-      'title: THREADS_TEXTS.entry,\n      context: "global",',
+      "id: THREADS_SCREEN,\n      title: THREADS_TEXTS.entry,",
+      "title: THREADS_TEXTS.entry,\n      id: THREADS_SCREEN,",
     );
   assert.notEqual(reordered, entry);
   assert.equal(reordered.split("title: THREADS_TEXTS.title,\n      id: THREADS_SCREEN,").length, 2);
   registrationCheck(reordered);
 });
 
-test("TH3: the screen is registered once: a sidebar footer row and a command center entry named as its title open it, and a row opens its agent", () => {
+test("TH3: the screen is registered once: a sidebar footer row and an entry in the search named as its title open it, and a row opens its agent", () => {
   assert.equal(THREADS_TEXTS.entry, THREADS_TEXTS.title);
   registrationCheck(readFileSync(join(ROOT, ENTRY), "utf8"));
   // A row opens its agent through Paseo's navigation, and is no button where the app has none.
@@ -405,6 +409,71 @@ test("TH3: the screen is registered once: a sidebar footer row and a command cen
   // The Messages tab's row opens the screen.
   const messages = functionIn("client/sb-messages-screen.tsx", "Messages");
   assert.ok(printed(messages).includes("go: nav.openThreads"));
+});
+
+/** The sidebar's row run on one host: what it draws, what it tells the search, and what this device remembers. */
+function sidebarRow(remembered: string[], ready = true) {
+  const answer: { there: boolean | null } = { there: null };
+  const told: boolean[] = [];
+  let hosts = remembered;
+  const draw = mounted<[object], Drawn | null>("client/sb-threads-screen.tsx", "ThreadsSidebarRow", {
+    ...{ THREADS_ICON: "icon", THREADS_SCREEN: "threads", SidebarRow: "SidebarRow", threadsHostsWith },
+    useThreadsThere: () => answer.there,
+    useDeviceSetting: () => ({
+      ...{ value: hosts, ready },
+      change: (change: (hosts: string[]) => string[]) => void (hosts = change(hosts)),
+    }),
+  });
+  return {
+    ...{ answer, told },
+    hosts: () => hosts,
+    shown: () =>
+      draw({
+        currentScreen: null,
+        openScreen: () => undefined,
+        host: { id: "h" },
+        onThere: (is: boolean) => told.push(is),
+      }) !== null,
+  };
+}
+
+test("B304: Threads stands in the sidebar only while there is something to show; until the host answers it stands as it stood last on this device", () => {
+  const fresh = sidebarRow([]);
+  assert.equal(fresh.shown(), false, "a new device shows nothing before the answer");
+  assert.deepEqual([fresh.told, fresh.hosts()], [[], []]);
+  fresh.answer.there = true;
+  assert.equal(fresh.shown(), true);
+  assert.deepEqual([fresh.told, fresh.hosts()], [[true], ["h"]]);
+  const known = sidebarRow(["other", "h"]);
+  assert.equal(known.shown(), true, "as it stood last");
+  known.answer.there = false;
+  assert.equal(known.shown(), false);
+  assert.deepEqual([known.told, known.hosts()], [[false], ["other"]]);
+  // While this device's settings are read the answer holds all the same, and nothing is written.
+  const unread = sidebarRow([], false);
+  unread.answer.there = true;
+  assert.equal(unread.shown(), true);
+  assert.deepEqual(unread.hosts(), []);
+  // The list keeps the newest hosts, each once.
+  const many = Array.from({ length: MAX_THREADS_HOSTS }, (_, i) => `h${i}`);
+  assert.deepEqual(threadsHostsWith(many, "h", true).slice(-1), ["h"]);
+  assert.equal(threadsHostsWith(many, "h", true).length, MAX_THREADS_HOSTS);
+  assert.deepEqual(threadsHostsWith(["h", "a"], "h", true), ["a", "h"]);
+});
+
+test("B304: the sidebar's row asks the host also while the messages settings can't be read, as threads may be left; only while they load it waits", () => {
+  const asks = (status: string) => {
+    let enabled: boolean | undefined;
+    const there = mounted<[], boolean | null>("client/sb-threads-screen.tsx", "useThreadsThere", {
+      ...{ settingsDefinition: {}, threadsThereRpc: {}, SB_THREADS_THERE_KEY: ["there"], THERE_MS: 1 },
+      useSettings: () => ({ status, revision: "1" }),
+      useRpc: () => () => Promise.resolve({ there: true }),
+      useQuery: (query: { enabled: boolean }) => ({ data: (enabled = query.enabled) ? { there: true } : undefined }),
+    })();
+    assert.equal(there, enabled === true ? true : null);
+    return enabled;
+  };
+  assert.deepEqual(["loading", "ready", "invalid", "error"].map(asks), [false, true, true, true]);
 });
 
 /**

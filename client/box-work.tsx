@@ -43,10 +43,13 @@ import {
   refusalOf,
   sentNow,
   forceDialog,
+  giveDialog,
   setUpDialog,
+  takeBackDialog,
   updateDialog,
   withoutTaken,
   type CallRefusal,
+  type ConfirmDialog,
   type GroupsState,
   type PreviewLink,
   type RowAct,
@@ -84,6 +87,8 @@ type BoxDialog =
       {
         kind:
           | "create"
+          | "give"
+          | "takeBack"
           | "setUp"
           | "force"
           | "delete"
@@ -343,11 +348,21 @@ export function useBoxWork(
           send={(r) => void send(r)}
         />
       ) : null}
+      {dialog?.kind === "give" ? (
+        <AskModal dialog={giveDialog(dialog.name, dialog.project)} {...{ theme, close }} send={(r) => void send(r)} />
+      ) : null}
+      {dialog?.kind === "takeBack" ? (
+        <AskModal
+          dialog={takeBackDialog(dialog.name, dialog.project)}
+          {...{ theme, close }}
+          send={(r) => void send(r)}
+        />
+      ) : null}
       {dialog?.kind === "setUp" ? (
-        <SetUpModal name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
+        <AskModal dialog={setUpDialog(dialog.name)} {...{ theme, close }} send={(r) => void send(r)} />
       ) : null}
       {dialog?.kind === "force" ? (
-        <ForceModal action={dialog.action} name={dialog.name} theme={theme} close={close} send={(r) => void send(r)} />
+        <AskModal dialog={forceDialog(dialog.action, dialog.name)} {...{ theme, close }} send={(r) => void send(r)} />
       ) : null}
       {dialog?.kind === "update" || dialog?.kind === "updateAll" ? (
         <UpdateModal
@@ -361,6 +376,7 @@ export function useBoxWork(
         <DeleteModal
           key={dialog.name}
           name={dialog.name}
+          back={dialog.back}
           lines={lines}
           theme={theme}
           close={close}
@@ -476,27 +492,8 @@ function CreateModal({ project, home, theme, close, send }: ModalProps & { proje
   );
 }
 
-/** Set Up Again: what happens, then Cancel or the verb; sends the request of the dialog shown. */
-function SetUpModal({ name, theme, close, send }: ModalProps & { name: string }) {
-  const dialog = setUpDialog(name);
-  if (dialog === null) return null;
-  return (
-    <Dialog title={dialog.title} close={close}>
-      <DialogText text={dialog.text} theme={theme} />
-      <DialogFacts facts={dialog.facts} theme={theme} />
-      <DialogButtons
-        confirm={dialog.confirm}
-        onConfirm={() => (close(), send(dialog.request))}
-        close={close}
-        theme={theme}
-      />
-    </Dialog>
-  );
-}
-
-/** Force Stop or Force Restart: what ends with the box and what stays, then Cancel or the verb (B47). */
-function ForceModal({ action, name, theme, close, send }: ModalProps & { action: Forceable; name: string }) {
-  const dialog = forceDialog(action, name);
+/** A dialog that only asks: what happens and what else it means, then Cancel or the verb, which sends its request. */
+function AskModal({ dialog, theme, close, send }: ModalProps & { dialog: ConfirmDialog | null }) {
   if (dialog === null) return null;
   return (
     <Dialog title={dialog.title} close={close}>
@@ -622,10 +619,18 @@ function BoxModeModal({
  * until the box name is typed exactly (B25); switching the option clears what was typed, and closing unmounts the
  * dialog, so an old entry never unlocks a later delete.
  */
-function DeleteModal({ name, lines, theme, close, send }: ModalProps & { name: string; lines: CardLines }) {
+function DeleteModal({
+  name,
+  back,
+  lines,
+  theme,
+  close,
+  send,
+}: ModalProps & { name: string; back: string | null; lines: CardLines }) {
   const [withData, setWithData] = useState(false);
+  const [takes, setTakes] = useState(false);
   const [typed, setTyped] = useState("");
-  const dialog = deleteDialog(name, withData, typed);
+  const dialog = deleteDialog(name, withData, typed, back === null ? null : { project: back, takes });
   if (dialog === null) return null;
   const confirm = () => {
     if (dialog.request === null) return;
@@ -645,7 +650,18 @@ function DeleteModal({ name, lines, theme, close, send }: ModalProps & { name: s
             setTyped("");
           }}
         />
+        {dialog.back !== null ? (
+          <SettingsSwitch
+            label={dialog.back.option}
+            hint={dialog.back.optionHint}
+            value={takes}
+            onValueChange={setTakes}
+          />
+        ) : null}
       </AttentionCard>
+      {dialog.back !== null && dialog.back.facts.length > 0 ? (
+        <DialogFacts facts={dialog.back.facts} theme={theme} />
+      ) : null}
       {dialog.typeName !== null ? (
         <View style={{ gap: SPACE.xs }}>
           <DialogText text={dialog.typeName.hint} tone="quiet" theme={theme} />

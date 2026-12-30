@@ -660,7 +660,9 @@ each with its light, why it matters and at most one button that does it or leads
 topic of [Recommended hardening](hardening.md#standard), whose paragraph *To put it right* has the commands. The steps
 come in the order they matter: first those without which no agent starts, then what does not work, then what is worth
 doing. Once an answer says that one of the first two is open, the section stands above the projects and the first of
-these steps with a button has the green one; else it stands below them. A read that fails moves nothing. What asks for
+these steps with a button has the green one; else it stands below them. A read that fails moves nothing. Agent Vault is
+optional: while nothing of it is entered, *Connect Agent Vault* is only worth doing, and *Not Needed* in the opened step
+puts it away for this computer, on every device; the *Agent Vault* tab connects it all the same. What asks for
 nothing is one last row (*Everything is set up*, or *Everything else is set up* while steps are left; where a check that
 only hardens this host is not fine, *Everything needed is set up*), which opens every other check with its sentence and,
 where it is not fine, its word, the stage the boxes stand at (invariant LW4), and the buttons for what can be done all
@@ -697,8 +699,8 @@ identity; `setpriv`, `systemctl`, `systemd-run` or `paseo` for box mode) says so
 then, in the opened last row) and in the report: most often a folder of the daemon's `PATH` group or others can
 write ([umask 002](#umask-002)). Neither the tab nor the report names the folder; the daemon log does.
 
-A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
-what is missing.", and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable, or missing before you agreed to its [first build](#image-build-allowed); while that alone closes, the start names *Build Image* instead); Paseo's agent tools,
+A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete, so nothing starts. Open
+the Boxes tab in Agentbox's settings to see what is missing.", with the step's name where only one closes starts ("Do this first: Turn off Paseo's agent tools."), and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable, or missing before you agreed to its [first build](#image-build-allowed); while that alone closes, the start names *Build Image* instead); Paseo's agent tools,
 whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
 off or its state cannot be read. Each start reads these checks anew (Podman and the
 image at most every 30 seconds while they close nothing; the tab reads them anew each time). While all that closes is
