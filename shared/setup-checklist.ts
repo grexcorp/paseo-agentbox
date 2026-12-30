@@ -231,6 +231,7 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeLandlockAbi: "Can't run here: it needs Landlock ABI 2 or later (Linux 5.19).",
   boxModeUserNamespaces: "Can't run here: it needs user namespaces (user.max_user_namespaces is 0).",
   boxModeNosymfollow: `Can't run here: it needs nosymfollow mounts (Linux ${LEAST_NOSYMFOLLOW.join(".")} or later).`,
+  boxModeSeccomp: "Can't run here: box mode's seccomp filter doesn't load; it has one for x86_64 and arm64.",
   boxModeNoPlugin: "Paseo's config names no folder of this plugin with its box mode setup, so it can't start here.",
   boxModeNoUnit:
     "The plugin can't tell which systemd user service runs the daemon, so box mode setup can't start here.",
@@ -239,6 +240,10 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeNoPaseo: "paseo isn't on the daemon's PATH, so box mode setup can't start here.",
   boxModeNoRoots: `Set ${BOX_MODE_ROOTS_VAR} (the data roots) in the daemon's unit to set up box mode here.`,
   boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
+  boxModeNoWorktreesRoot:
+    "Paseo's config names no folder for worktrees outside Paseo's own, so box mode setup can't start here.",
+  boxModeFoldersYours:
+    "The folders for box mode aren't there or aren't the boxes' user's yet, so box mode setup can't start here.",
   boxModeOwnFileRefused:
     "The daemon's unit names an own file or a rules folder for the boxes that isn't an absolute path a box can mount: fix it or remove it there to set up box mode here.",
   boxModePreviewBaseRefused:
@@ -513,6 +518,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   boxModeLandlockAbi: NO_STEP,
   boxModeUserNamespaces: NO_STEP,
   boxModeNosymfollow: NO_STEP,
+  boxModeSeccomp: NO_STEP,
   boxModeNoPlugin: NO_STEP,
   boxModeNoUnit: NO_STEP,
   boxModeNoRuntimeDir: NO_STEP,
@@ -520,6 +526,8 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   boxModeNoPaseo: NO_STEP,
   boxModeNoRoots: NO_STEP,
   boxModeNoBoxHomes: NO_STEP,
+  boxModeNoWorktreesRoot: NO_STEP,
+  boxModeFoldersYours: NO_STEP,
   boxModeOwnFileRefused: NO_STEP,
   boxModePreviewBaseRefused: NO_STEP,
 } satisfies Record<SetupReason, SetupStep | null>);

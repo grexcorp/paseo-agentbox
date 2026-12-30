@@ -13,7 +13,7 @@ import { BOX_MODE_BOX_HOMES_VAR, BOX_MODE_LIB, BOX_MODE_ROOTS_VAR, SERVICE_NAME 
 const BOXES_USER = "1001:1001";
 
 /** The drop-in of Paseo's service that names the folders. */
-const DROP_IN = "agentbox-box-mode.conf";
+export const BOX_MODE_DROP_IN = "agentbox-box-mode.conf";
 
 /** `path` without a slash at its end. */
 export const folderOf = (path: string) => (path === "/" ? path : withoutTrailing(path, "/"));
@@ -31,6 +31,30 @@ export const within = (path: string, folder: string) => path === folder || path.
 export interface OwnFolders {
   home: string;
   paseoHome: string;
+}
+
+/** The most folders the daemon names to the guide. */
+export const MAX_PLACE_ROOTS = 50;
+
+/** What the daemon knows of the guide's folders and service, each null where it has none a command can name. */
+export interface BoxModePlace {
+  /** The systemd user service that runs Paseo. */
+  unit: string | null;
+  home: string | null;
+  paseoHome: string | null;
+  /** The folders Paseo's service names, and the worktrees folder of Paseo's config. */
+  roots: string[];
+  boxHomes: string | null;
+  worktrees: string | null;
+  /** What is left to take back while box mode is not set up. */
+  left: {
+    /** The network guard's program, which ends it. */
+    guard: boolean;
+    /** A named folder that is there and not the user's. */
+    folders: boolean;
+    /** The guide's own file in the service. */
+    service: boolean;
+  };
 }
 
 /** What is wrong with a folder for box mode. */
@@ -106,7 +130,9 @@ function service(unit: string): string {
   if (!SERVICE_NAME.test(unit)) throw new Error("not a service's name");
   return unit;
 }
-const dropIns = (unit: string) => `~/.config/systemd/user/${service(unit)}.d`;
+/** The folder of the drop-ins of `unit`, from the user's home. */
+export const dropInsOf = (unit: string) => `.config/systemd/user/${service(unit)}.d`;
+const dropIns = (unit: string) => `~/${dropInsOf(unit)}`;
 const restart = (unit: string) => `systemctl --user daemon-reload && systemctl --user restart ${service(unit)}`;
 
 /**
@@ -127,7 +153,7 @@ export function foldersCommand(
   return [
     `mkdir -p ${plain([...projects, worktrees, boxHomes])} ${dropIns(unit)}`,
     `paseo daemon config set worktrees.root ${plain([worktrees])} --string --home ${plain([paseoHome])}`,
-    `printf '%s\\n' ${lines.map((line) => `'${line}'`).join(" ")} > ${dropIns(unit)}/${DROP_IN}`,
+    `printf '%s\\n' ${lines.map((line) => `'${line}'`).join(" ")} > ${dropIns(unit)}/${BOX_MODE_DROP_IN}`,
     restart(unit),
   ].join(" && ");
 }
@@ -139,7 +165,8 @@ export function foldersCommand(
  */
 const OWN_COPIES =
   'find "$@" -type f -links +1 -exec sh -c "for f; do t=\\$(mktemp -- \\"\\$f.XXXXXX\\") && ' +
-  'cp --preserve=all -- \\"\\$f\\" \\"\\$t\\" && mv -fT -- \\"\\$t\\" \\"\\$f\\" || exit 1; done" sh {} +';
+  '{ cp --preserve=all -- \\"\\$f\\" \\"\\$t\\" && mv -fT -- \\"\\$t\\" \\"\\$f\\" || { rm -f -- \\"\\$t\\"; exit 1; }; } ' +
+  '|| exit 1; done" sh {} +';
 
 /**
  * Gives `folders`, with all that is in them, to the boxes' user. `chown` changes a folder after what is in it, so a run
@@ -152,7 +179,7 @@ export const handOverCommand = (folders: readonly string[]) =>
 export const takeBackCommand = (folders: readonly string[]) => `podman unshare chown -R -P -h 0:0 ${plain(folders)}`;
 
 /** Takes the folders out of Paseo's service. */
-export const forgetFoldersCommand = (unit: string) => `rm ${dropIns(unit)}/${DROP_IN} && ${restart(unit)}`;
+export const forgetFoldersCommand = (unit: string) => `rm ${dropIns(unit)}/${BOX_MODE_DROP_IN} && ${restart(unit)}`;
 
 const NET_GUARD = `sudo ~/${BOX_MODE_LIB}/box-mode/net-guard.sh`;
 

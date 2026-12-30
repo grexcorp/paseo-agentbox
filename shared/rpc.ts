@@ -4,6 +4,7 @@ import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box
 import { boxImageSchema } from "./box-image";
 import { idleStoppedSchema } from "./box-idle";
 import { boxMemoryViewSchema } from "./box-memory";
+import { MAX_PLACE_ROOTS, plainFolder, type BoxModePlace } from "./box-mode-commands";
 import { boxPortsSchema } from "./box-ports";
 import { boxUpdateAnswerSchema, boxUpdateInputSchema, boxUpdatesSchema, boxWeeklySchema } from "./box-updates";
 import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
@@ -12,7 +13,7 @@ import { type PreviewBase, previewBase } from "./preview-base";
 import type { LogText } from "./log-text";
 import { projectOwnersSchema } from "./project-owner";
 import { resourcesSchema } from "./resources";
-import { SETUP_CHECKS, setupLineSchema } from "./setup-checklist";
+import { SERVICE_NAME, SETUP_CHECKS, setupLineSchema } from "./setup-checklist";
 
 /**
  * An error text in an answer: the daemon's handler must give a `LogText` (server/log-text.ts makes it, so no secret
@@ -464,6 +465,29 @@ export const boxModeSetupRpc = defineRpc({
     z.object({ ok: z.literal(true) }),
     z.object({ ok: z.literal(false), reason: z.enum(BOX_MODE_SETUP_REFUSALS) }),
   ]),
+});
+
+/** A folder a command can name (`plainFolder`). */
+const placeFolder = z.string().max(4096).refine(plainFolder);
+
+const boxModePlaceSchema: z.ZodType<BoxModePlace> = z.object({
+  unit: z.string().max(256).regex(SERVICE_NAME).nullable(),
+  home: placeFolder.nullable(),
+  paseoHome: placeFolder.nullable(),
+  roots: cappedArray(placeFolder, MAX_PLACE_ROOTS),
+  boxHomes: placeFolder.nullable(),
+  worktrees: placeFolder.nullable(),
+  left: z.object({ guard: z.boolean(), folders: z.boolean(), service: z.boolean() }),
+});
+
+/**
+ * The folders and the service box mode's guide names in its commands (`shared/box-mode-commands.ts`). Only reads. Null
+ * in box mode: the daemon runs as the boxes' user there, so nothing it says goes into a command.
+ */
+export const boxModePlaceRpc = defineRpc({
+  name: "agentbox.setup.box-mode.place",
+  input: z.object({}).strict(),
+  output: z.object({ place: boxModePlaceSchema.nullable() }),
 });
 
 /**

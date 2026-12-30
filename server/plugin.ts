@@ -13,6 +13,7 @@ import {
   boxPortsRpc,
   boxUpdateRpc,
   agentToolsOffRpc,
+  boxModePlaceRpc,
   boxModeSetupRpc,
   setupRpc,
   catalogRpc,
@@ -82,7 +83,7 @@ import { UntrustedStore } from "./untrusted-store";
 import { createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-accounts";
 import { Boxes, type ProjectFolder, type SnapshotSettings, type WrappedRunner } from "./boxes";
 import { Launches } from "./launches";
-import { SetupChecklist, type KernelFacts, type SetupFacts } from "./setup-checklist";
+import { SetupChecklist, type FolderOwner, type KernelFacts, type SetupFacts } from "./setup-checklist";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, RpcError, type PaseoCalls, errorText } from "./stop";
 import { workingAgents } from "./working-agents";
@@ -183,6 +184,8 @@ export interface PluginDeps {
   osRelease?: () => Promise<string>;
   /** Replaces the box mode line's read of the kernel, for tests. */
   boxModeKernel?: () => Promise<KernelFacts>;
+  /** Replaces the look at whose a folder for box mode is, for tests. */
+  boxModeFolder?: (path: string) => Promise<FolderOwner | null>;
   /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
   daemonCgroup?: () => Promise<string>;
   /** Where the kernel shows the boxes' control groups (`server/box-cgroup.ts`), for tests. */
@@ -424,6 +427,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     lifetime: stop,
     ...(deps.osRelease ? { osRelease: deps.osRelease } : {}),
     ...(deps.boxModeKernel ? { kernel: deps.boxModeKernel } : {}),
+    ...(deps.boxModeFolder ? { folder: deps.boxModeFolder } : {}),
     ...(deps.daemonCgroup ? { cgroup: deps.daemonCgroup } : {}),
     ...(deps.netGuardPaths ? { netGuardPaths: deps.netGuardPaths } : {}),
     ...(deps.hostUser ? { hostUser: deps.hostUser } : {}),
@@ -1295,6 +1299,15 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     );
     return refusal === null ? { ok: true as const } : { ok: false as const, reason: refusal };
   });
+
+  // What box mode's guide makes its commands of: only reads, and nothing in box mode.
+  host.handle(boxModePlaceRpc, async () => ({
+    place: await stop.within(
+      SETUP_READ_MS,
+      checklist.boxModePlace(),
+      timeout(logLine`the folders for box mode could not be read in time`),
+    ),
+  }));
 
   // *Turn Off…* of Paseo's agent tools: the one change the plugin itself makes in Paseo's settings; the request carries nothing.
   host.handle(agentToolsOffRpc, async (_input, { paseo }) => {
