@@ -951,6 +951,8 @@ test("B43: a place is only one the box's record has, its home without a record t
   assert.deepEqual(await bare.files.list(asked), no("noBox"));
   assert.deepEqual(await places(boxHere(recordOf(project), "exited").files), no("notRunning"));
   assert.deepEqual(await places(boxHere(recordOf(project), null).files), no("noBox"));
+  // Without Podman's answer no home is offered, as nobody knows whether there is a box.
+  assert.deepEqual(await places(answering([exit(125)], null).files), no("failed"));
 });
 
 /** The server's part over a Podman that answers `results` in turn, with what it was asked. */

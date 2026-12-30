@@ -327,6 +327,8 @@ What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
   terminal of the box (`tar czf shop.tar.gz shop`). A socket, which `tar` leaves out, a
   file in a marked folder that is gone by then, and a file that changes meanwhile, which is packed as it was read, are named
   afterwards. A file the box's user can't read, or a marked entry that is itself gone by then, ends it without an archive.
+- **The *Box files* tab** ends what runs when Paseo puts its workspace away: after about 10 minutes in other workspaces, or once more than 10
+  are open (Paseo 0.23.0). For a long upload stay in that workspace.
 - **Moving** goes only within one of the box's folders: from the project to the home, download and upload, or use a terminal.
   A folder mounted from another disk below them counts as another one too.
 - **Paseo's phone app** gives a plugin no way to pick or save a file: there the screen lists, renames, moves, compresses and deletes,

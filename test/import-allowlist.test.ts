@@ -442,6 +442,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
   screens: [
     "assigned-services-view.ts",
     "assigned-services.tsx",
+    "box-files-panel.tsx",
     "box-files-screen.tsx",
     "box-files-transfer.ts",
     "box-files-view.ts",
@@ -953,6 +954,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "uploadEach",
       "uploadTree",
     ],
+    "client/box-files-screen.tsx": ["BoxFiles", "FilesPage"],
     "client/box-files-view.ts": [
       "At",
       "Carried",
@@ -966,6 +968,9 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "Target",
       "above",
       "archiveName",
+      "beginAt",
+      "boxAgainMs",
+      "boxToShow",
       "carriedRenamed",
       "carriedTo",
       "doingText",
@@ -1800,6 +1805,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "PROFILE_NAME_PATTERN",
       "STANDARD_MEMORY",
       "boxNameOf",
+      "boxesForProjects",
       "previewAddress",
       "previewsOf",
       "safePreview",

@@ -5,8 +5,9 @@ import type {
   PluginWorkspacePanelProps,
 } from "@getpaseo/plugin/client";
 import { VaultBadge } from "./client/badge";
+import { BoxFilesPanel } from "./client/box-files-panel";
 import { BoxFilesScreen } from "./client/box-files-screen";
-import { FILES_SCREEN, FILES_TEXTS } from "./client/box-files-view";
+import { FILES_PANEL, FILES_SCREEN, FILES_TEXTS } from "./client/box-files-view";
 import { SnapshotsScreen } from "./client/snapshots-screen";
 import { SNAPSHOTS_SCREEN, SNAPSHOTS_TEXTS } from "./client/snapshots-view";
 import { BoxesScreen } from "./client/boxes-screen";
@@ -109,6 +110,20 @@ export default function contribute(client: PluginClientContext) {
       Component: (props: PluginScreenProps) => (
         <NavProvider value={nav}>
           <BoxFilesScreen {...props} />
+        </NavProvider>
+      ),
+    }),
+  );
+  // The same as a tab beside Paseo's Files and Changes: the files in the box of the workspace's project.
+  removers.push(
+    client.addWorkspacePanel({
+      id: FILES_PANEL,
+      title: FILES_TEXTS.panel,
+      icon: "FolderUp",
+      locations: ["explorer", "workspace"],
+      Component: (props: PluginWorkspacePanelProps) => (
+        <NavProvider value={nav}>
+          <BoxFilesPanel {...props} />
         </NavProvider>
       ),
     }),
