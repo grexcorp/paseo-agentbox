@@ -22,6 +22,7 @@ export function withGuard(argv: readonly string[], guard: string): string[];
 export function hasGuard(argv: unknown, guard: string): boolean;
 export function providerToolsOff(entry: unknown): boolean;
 export function agentToolsConfig(daemonConfig: unknown): AgentToolsConfig | null;
+export const AGENT_TOOLS_OFF: { readonly tools: { readonly enabled: false } };
 export function worktreesRoot(
   config: unknown,
   paths: { paseoHome: string; home: string; resolve: (...paths: string[]) => string },

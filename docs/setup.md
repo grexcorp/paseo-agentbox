@@ -10,8 +10,8 @@ You need:
 - **Rootless Podman** 4.2.0 or later on the daemon host, with a recent pasta, its network helper from the package
   `passt` ([which one](#built-in-boxes)). Without it no agent, terminal or command starts.
 - **Claude Code or Codex** on the daemon host too, though the agents run in boxes ([why](#setup-checklist)).
-- **Paseo's agent tools off** (*Enable tools* in the host's settings in Paseo). They are on until you turn them off, and
-  nothing starts while they are ([why](hardening.md#paseos-agent-tools-off)); box mode turns them off itself.
+- **Paseo's agent tools off** (*Turn Off…* in the plugin's *Setup*, or *Enable tools* in the host's settings in Paseo).
+  They are on until you turn them off, and nothing starts while they are ([why](hardening.md#paseos-agent-tools-off)); box mode turns them off itself.
 - **For services without tokens in a box:** an Infisical Agent Vault project (Agent Vault is a preview feature) with a
   running [proxy](https://infisical.com/docs/documentation/platform/agent-vault/proxies), and access bundles that hold
   the [services](https://infisical.com/docs/documentation/platform/agent-vault/services) you want to hand out.
@@ -46,7 +46,7 @@ to its box; and a program of your own that managed boxes (`AGENT_VAULT_BOX_COMMA
 3. **Install Agentbox** ([above](#before-you-start-and-install)).
 4. **Set it up anew:** [connect Agent Vault](#in-infisical-and-paseo) with the same values (the machine identity and its
    bundles in Infisical stay as they are; only a proxy or gateway at `localhost`, in box mode at any address of this
-   computer, needs another address, as a box does not reach it), choose the services per project, enter the [Claude
+   computer, needs another address, as a box does not reach it; the forms refuse `localhost`), choose the services per project, enter the [Claude
    accounts](claude-accounts.md), and press *Create Box* for each project ([Boxes](#boxes)). In each box you [sign
    in](#sign-in-in-a-box) once.
 5. **Delete what is left**, once everything works: the old plugin's folder `$PASEO_HOME/plugin-data/agent-vault`
@@ -75,14 +75,16 @@ have moved since.
    automatically. The plugin offers exactly the `http`, `mcp` and `ssh` services in these bundles
    (for `ssh` see [SSH services](#ssh-services)).
 4. **Note the project ID and the proxy address.** The project ID is under *Settings → General → Project ID* (and in the
-   address bar: `…/projects/agent-vault/<project id>/…`). Under *Infrastructure → Proxies*, check that your proxy is
+   address bar: `…/projects/agent-vault/<project id>/…`; the form in Paseo takes that whole address too). Under *Infrastructure → Proxies*, check that your proxy is
    *Healthy*. Infisical does not show the proxy's address; it is the host the proxy runs on, port 17323 unless you
    changed it, such as `http://agent-vault.internal:17323`. The boxes must reach it: `localhost` never works from a box,
-   and in box mode with its network guard no address of this computer does, so run the proxy on another machine then.
+   so the form refuses it, and in box mode with its network guard no address of this computer does, so run the proxy on
+   another machine then; the connection test says so.
 5. **Connect Paseo.** In Paseo open *Settings*, pick the host, then *Plugins → Agentbox* and the tab *Agent Vault*:
    - Under *Connect Agent Vault*, fill in the five values: the *Infisical URL* (`https://app.infisical.com` stands
      there already; `https://eu.infisical.com` or your own instance work too), the *Project ID*, the *Client ID* and
-     *Client secret*, and the *Proxy URL*. The last row names what is still missing.
+     *Client secret*, and the *Proxy URL*. *Details* under each says where its value stands. The address of any page of
+     the project, pasted into *Project ID*, fills in the URL and the ID. The last row names what is still missing.
    - Click *Connect*. The plugin first tests the values as you typed them and saves nothing yet: it logs in, reads the
      project's services, asks the proxy, then fetches a one-minute test session and revokes it right away. When a value
      is wrong, the reason stands in red under it. Correct it and click *Try Again*; the other values stay.
@@ -446,8 +448,10 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     box mode fails as above).
     A worktree Paseo removes leaves its link in `~/.claude/projects`: it still points only into the box's home and
     goes with *Delete Box* with the chats.
-  - **Git identity.** Your `user.name` and `user.email`, each read with `git config --global --get`, go into the
-    box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
+  - **Git identity.** The Git name and e-mail chosen in the plugin (*Enter Name…* in the *Setup*, or *Git name and e-mail*
+    at the end of the tab) go into the box's `~/.gitconfig`. One that isn't chosen comes from your `user.name` and
+    `user.email`, each read with `git config --global --get`; the plugin never writes those, and nothing else of your Git
+    configuration goes into the box. A value that is not set gets no entry and a
     log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
 - **Delete Box** removes the box's container (`podman rm --force`), also an old one of this box *Set Up Again* put aside. With *Also delete the box's chats and settings* it
@@ -457,9 +461,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
 - **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined),
   then replaces the box's container with one from the new image: the same project folder, home and preview port,
   and Paseo's `uploads` folder, the CA file and Paseo's worktrees folder of the project as they are now. It reads
-  your Git `user.name` and `user.email`
+  the Git name and e-mail chosen in the plugin, or else your Git `user.name` and `user.email`,
   again and sets them inside the box with `git config --global` (a value that is not set, in box mode not set for the daemon, is removed there; one Git
-  cannot read, or an empty one or one with control characters, is left as the box has it); the rest of the box's Git configuration stays. It changes no owner and no rights, and the history link stays, with two exceptions for a
+  cannot read, or an empty one or one with control characters, is left as the box has it, as are both while the plugin's settings can't be read); the rest of the box's Git configuration stays. It changes no owner and no rights, and the history link stays, with two exceptions for a
   box whose creation failed after the box ran: the step inside the box that lets Paseo read the chat history runs
   then, unless it ran once, and a missing history link is made (a file or folder in its place stays). A build that
   fails ends it as *build failed* and leaves the box as it was. The old container goes only once the new one runs: until
@@ -689,11 +693,14 @@ only hardens this host is not fine, *Everything needed is set up*), which opens 
 where it is not fine, its word, the stage the boxes stand at (invariant LW4), and the buttons for what can be done all
 the same.
 
-Behind the steps stand the plugin's checks, each with a light (green, yellow, red). They only read; they never change
-the host: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0 or later), the
+Behind the steps stand the plugin's checks, each with a light (green, yellow, red). They only read; what
+changes something on this computer is a button that asks first: *Build Image…*, *Set Up Box Mode…*, and *Turn Off…*,
+which turns off Paseo's agent tools for every agent of this host and nothing else in Paseo's settings. *Enter Name…* and
+*Not Needed* change only the plugin's own settings. The checks: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0 or later), the
 box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off, the daemon user without
 admin group, the Git identity, and box mode (with the button *Set Up Box Mode…*, [Box mode: set up from the
-app](#box-mode-set-up-from-the-app)). The admin group, and box mode that is merely off, never become a step: they only
+app](#box-mode-set-up-from-the-app)). Without Podman its step copies the command that installs it, on Debian from 13,
+Ubuntu from 26.04, Fedora from 42 and Arch, whose packages have a recent enough pasta; elsewhere it leads to [Standard: rootless Podman](hardening.md#standard-rootless-podman). The admin group, and box mode that is merely off, never become a step: they only
 make this host harder to break into. A provider counts in these checks while Paseo may start it: enabled and its program
 found (Paseo lists its providers as enabled until told otherwise, installed or not, [these
 too](limits.md#boxes-what-paseo-runs-on-the-host); one it reports `unavailable` counts as off).

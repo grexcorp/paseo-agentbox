@@ -8,6 +8,7 @@ import {
   changedFields,
   DRAFT_FIELDS,
   keptOf,
+  moreIsWrong,
   restoreDraft,
   toDraft,
   withEdit,
@@ -222,4 +223,18 @@ test("D1: once connected, the paths of files and the fields of a new client ID a
       .map(printed),
     ['if (pair.source === "stored" && !pathsTyped) pair.replace(true);'],
   );
+});
+
+test("B296: a saved localhost address for SSH keeps Connect from saving only where the proxy URL uses it, or while it is edited", () => {
+  const wrong = { sshProxy: "No box reaches localhost" };
+  const at = (proxyUrl: string, changed: Field[] = []) =>
+    moreIsWrong(wrong, { draft: { ...toDraft(DEFAULT_SETTINGS), sshProxy: "localhost:17323", proxyUrl }, changed });
+  assert.equal(at("http://agent-vault.internal:17323"), false);
+  assert.equal(at(" HTTP://agent-vault.internal:17323"), false);
+  assert.equal(at("https://agent-vault.internal"), true);
+  assert.equal(at("http://agent-vault.internal:17323", ["sshProxy"]), true);
+  const draft = toDraft(DEFAULT_SETTINGS);
+  assert.equal(moreIsWrong({}, { draft, changed: [] }), false);
+  assert.equal(moreIsWrong({ gitUrls: "x" }, { draft, changed: [] }), true);
+  assert.equal(moreIsWrong({ sessionTtlHours: "x" }, { draft, changed: [] }), true);
 });

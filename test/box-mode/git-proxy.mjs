@@ -53,4 +53,4 @@ createServer((req, res) => {
     res.writeHead(Number(status.slice(0, 3)), Object.fromEntries(headers.filter(([name]) => name !== "Status")));
     res.end(all.subarray(end + 4));
   });
-}).listen(Number(port), "127.0.0.1");
+}).listen(Number(port), "0.0.0.0");

@@ -45,7 +45,7 @@ test("B18: the screen sends an action only as a request the view model made, thr
   assert.doesNotMatch(readFileSync(join(dir, "boxes-screen.tsx"), "utf8"), /<SettingsSelect\b/);
 });
 
-test("B9: box fields are shown as plain text only, and links open only through openPreview and openDocs", () => {
+test("B9: box fields are shown as plain text only, and links open only through openPreview, openDocs and openInfisical", () => {
   const dir = join(import.meta.dirname, "..", "client");
   const files = [...readdirSync(dir).map((f) => join(dir, f)), join(import.meta.dirname, "..", "index.client.tsx")];
   for (const file of files) {
@@ -54,9 +54,10 @@ test("B9: box fields are shown as plain text only, and links open only through o
     // Paseo's opener is never called with an address, only handed to a function that checks the address.
     assert.doesNotMatch(code, /openExternalUrl\(/, file);
     const handed = code.replace(/^import [^;]+;$/gm, "").match(/\w+\([^()]*, openExternalUrl\)/g) ?? [];
-    for (const call of handed) assert.match(call, /^(openPreview|openDocs)\(/, file);
+    for (const call of handed) assert.match(call, /^(openPreview|openDocs|openInfisical)\(/, file);
   }
   assert.match(readFileSync(join(dir, "box-work.tsx"), "utf8"), /openPreview\([^,]+, openExternalUrl\)/);
+  assert.match(readFileSync(join(dir, "credentials.tsx"), "utf8"), /openInfisical\([^,]+, openExternalUrl\)/);
   assert.match(readFileSync(join(dir, "setup-section.tsx"), "utf8"), /openDocs\([^,]+, openExternalUrl\)/);
 });
 

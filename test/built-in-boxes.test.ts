@@ -72,6 +72,7 @@ import { SWAP_FILE } from "../server/box-swap";
 import { OWN_STARTER_SENTENCES, OWN_STARTER_SOURCE, ownStarterWrap } from "../server/own-starter";
 import { SECCOMP_FILE, SECCOMP_MISSING, SECCOMP_PROFILE_TEXT } from "../server/box-seccomp";
 import { worktreesHash } from "../server/worktrees-hash.mjs";
+import type { ChosenGit } from "../shared/git-identity";
 import {
   boxJobSchema,
   NO_BOX,
@@ -144,6 +145,8 @@ function world(
     env?: NodeJS.ProcessEnv;
     /** How many previews a box gets, asked at each `podman run`; not given to the boxes when unset. */
     previews?: () => number | Promise<number>;
+    /** The Git name and e-mail chosen in the settings, null while they can't be read; not given to the boxes when unset. */
+    git?: () => ChosenGit | null;
     /** Ends the app's background fetch in a box. */
     endBackground?: (name: string) => Promise<void>;
     /** How long the look for programs without a session is made again; once when unset. */
@@ -154,7 +157,7 @@ function world(
     root?: string;
   } = {},
 ) {
-  const { buildMs, clock, cgroup = NO_UNIT, systemdRun = false, dataUid, previews } = more;
+  const { buildMs, clock, cgroup = NO_UNIT, systemdRun = false, dataUid, previews, git } = more;
   const root = more.root ?? tempDir("av-built-in-");
   const run = join(root, "run");
   const paseoHome = join(root, "paseo");
@@ -217,6 +220,7 @@ function world(
     caFile: async () => ({ path: ca, fetched: false }),
     ownerOf: ownerIn(run),
     ...(previews === undefined ? {} : { previews: async () => previews() }),
+    ...(git === undefined ? {} : { git: async () => git() }),
     endBackground: more.endBackground,
     lookAgainMs: more.lookAgainMs ?? 0,
     sessionsGoneMs: more.sessionsGoneMs ?? 0,
@@ -1655,6 +1659,37 @@ test("B29: a missing Git value gets no entry and a log line; a value is quoted a
   await none.act({ action: "new", name: "web", project: "prj_web" });
   assert.ok(!existsSync(join(none.boxHome("web"), ".gitconfig")));
   assert.ok(none.logs.includes("box new: the daemon user's Git user.email is not set, the box gets none"));
+});
+
+test("B298: the Git name of the settings goes into a new box and into one that is there with Set Up Again; one that isn't chosen comes from the computer's Git, and settings that can't be read leave a box as it is", async () => {
+  let git: ChosenGit | null = { name: "Ada Example", email: "" };
+  const w = world(undefined, undefined, false, { git: () => git });
+  writeFileSync(join(w.home, "git-user.email"), "computer@example.com\n");
+  const written = (name: string) => readFileSync(join(w.boxHome(name), ".gitconfig"), "utf8");
+  // Those since it was last asked.
+  const execs = () => w.podmanRuns().filter((argv) => argv[0] === "exec" && argv.includes(GIT_IDENTITY_SCRIPT));
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.equal(written("web"), '[user]\n\tname = "Ada Example"\n\temail = "computer@example.com"\n');
+
+  git = { name: "Bo Example", email: "bo@example.com" };
+  await w.act({ action: "renew", name: "web" });
+  assert.deepEqual(execs(), [gitIdentityExec("web", "name", "Bo Example", "email", "bo@example.com")]);
+
+  git = null;
+  await w.act({ action: "renew", name: "web" });
+  assert.deepEqual(execs(), [], "the box keeps what it has");
+  assert.ok(
+    w.logs.includes("box renew: the boxes' settings could not be read, the box keeps its own Git name and e-mail"),
+  );
+  w.project("blog");
+  await w.act({ action: "new", name: "blog", project: "prj_blog" });
+  assert.match(written("blog"), /email = "computer@example\.com"/, "a new box gets the computer's");
+  assert.ok(
+    w.logs.includes(
+      "box new: the boxes' settings could not be read, the box gets the daemon user's Git name and e-mail",
+    ),
+  );
 });
 
 test("B153: a Git the program check refuses is said as refused with its path and why at Create Box and at Set Up Again, never as not set or not readable", async () => {

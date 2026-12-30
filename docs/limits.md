@@ -206,7 +206,8 @@ Paseo's agent tools (`list_agents`, `get_agent_activity`, `send_agent_prompt` an
 host, and Paseo 0.21.6 turns them off only per provider (`agents.providers.<id>.paseoTools.enabled`) or for the whole
 daemon (`daemon.tools.enabled`), not per agent (upstream getpaseo/paseo#10925): box mode turns them off for each
 provider behind the wrap, so no agent of those providers has them, also one outside a box. Outside box mode the plugin
-turns nothing off itself and writes nothing into Paseo's `config.json`. In either mode, while a provider behind the wrap
+turns the global switch off when you press *Turn Off…* and confirm, and changes nothing else in Paseo's settings; a daemon
+started with an option for its tools takes that option again at its next start. In either mode, while a provider behind the wrap
 has them on, also when turned on while the daemon runs, the setup's check "Paseo's agent tools off" is red and every
 start is refused ([Recommended hardening](hardening.md#simple-agent-tools-off)). Only the running plugin checks this:
 while it is turned off, reloading or crashed, an agent opened with the tools on can have them, in box mode until the
@@ -307,7 +308,8 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
   box and the start say). `host.containers.internal` and its address 169.254.1.2 reach nothing on the host, and neither does the
   gateway's address. In box mode with its network guard, no address of the host does: a service on the host is not
   reachable from a box, except DNS at Tailscale's service addresses (invariant BM36,
-  [Setup](setup.md#box-mode-the-network-guard)). Without the guard, a box
+  [Setup](setup.md#box-mode-the-network-guard)). The connection test names a proxy there; a Claude gateway there nothing
+  names. Without the guard, a box
   reaches each of the host's addresses outside loopback where something listens.
 - A file that shared its content with another one through a hard link is a copy of its own there ([Setup](setup.md#built-in-boxes)),
   with its content, mode and times but without its extended attributes, such as a comment set with `setfattr` or an access list set

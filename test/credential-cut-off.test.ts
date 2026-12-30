@@ -42,7 +42,7 @@ beforeEach(() => {
 
 /** A plugin on the data folder `dataDir`; `names` are the files its settings name (its own by default). */
 function start(dataDir: string, names: "own" | "stored" | "none", read = { fails: false }) {
-  const h = createHarness({ infisicalUrl: mock.url, proxyUrl: mock.url, caFile: "", defaultServices: ["test-b"] });
+  const h = createHarness({ infisicalUrl: mock.url, proxyUrl: mock.proxyUrl, caFile: "", defaultServices: ["test-b"] });
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   agreeToBuilds(dataDir);
   const dir = join(dataDir, "credentials");

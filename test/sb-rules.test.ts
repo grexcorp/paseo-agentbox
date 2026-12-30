@@ -63,13 +63,13 @@ const ANSWER_VALUES: Record<string, "decision" | "write"> = {
 const DATA_ANSWERS = Object.keys(ANSWER_VALUES).filter((name) => ANSWER_VALUES[name] === "decision");
 /**
  * The calls of `PASEO_CALLS` of one kind, by name. The `config` handle's `get` is found by the handle's name instead
- * (`READ_CALLS`), as `get` names the reads of any map.
+ * (`READ_CALLS`), as `get` names the reads of any map; its `patch` is a change like any other, which this part never makes.
  */
 const callsOfKind = (kind: "read" | "change") => [
   ...new Set(
     Object.entries(PASEO_CALLS).flatMap(([group, calls]) =>
-      Object.entries(group === "config" ? {} : calls)
-        .filter(([, k]) => k === kind)
+      Object.entries(calls)
+        .filter(([name, k]) => k === kind && !(group === "config" && name === "get"))
         .map(([name]) => name),
     ),
   ),
@@ -343,9 +343,13 @@ test("the part keeps its module rules", () => {
 });
 
 test("the rules take every call of PASEO_CALLS, by its kind", () => {
-  assert.deepEqual(CHANGES.methods.sort(), ["archive", "create", "notify", "reload", "send", "setMetadata"]);
+  assert.deepEqual(CHANGES.methods.sort(), ["archive", "create", "notify", "patch", "reload", "send", "setMetadata"]);
   assert.deepEqual(READ_CALLS.methods.sort(), ["config", "list", "read", "refetch", "refresh", "snapshot", "timeline"]);
-  assert.deepEqual(Object.keys(PASEO_CALLS.config), ["get"], "the config handle offers only its read");
+  assert.deepEqual(
+    PASEO_CALLS.config,
+    { get: "read", patch: "change" },
+    "the config handle offers its read and one change",
+  );
 });
 
 test("a rule about a file that does not exist yet passes", () => {

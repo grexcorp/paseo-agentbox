@@ -2,6 +2,7 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { connect, type ConnectSteps } from "../client/connection-state";
 import { runConnectionTest, type ConnectionTestDeps } from "../server/connection-test";
@@ -14,7 +15,8 @@ import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
 import { MAX_CATALOG } from "../shared/rpc";
-import { testedSettings } from "../shared/settings";
+import { onlyHere, testedSettings } from "../shared/settings";
+import { LOCAL_HOST } from "./local-host";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
 
@@ -45,7 +47,7 @@ beforeEach(() => {
 });
 
 function start(settings: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
-  const h = createHarness({ infisicalUrl: mock.url, proxyUrl: mock.url, caFile: "", ...settings });
+  const h = createHarness({ infisicalUrl: mock.url, proxyUrl: mock.proxyUrl, caFile: "", ...settings });
   const logs: string[] = [];
   const stop = createPlugin(h.server, {
     hostId: "testhost-1234",
@@ -188,6 +190,32 @@ test("connection test: no granted services", async () => {
   await stop();
 });
 
+test("B296: a proxy whose name leads to this computer alone fails with its own cause: by the loopback everywhere, by any address of it in box mode; a name nobody can look up says nothing", async () => {
+  const own = Object.values(networkInterfaces())
+    .flatMap((at) => at ?? [])
+    .map(({ address }) => address);
+  const at = async (addresses: readonly string[] | null, boxMode: boolean) => {
+    const kept: string[] = [];
+    const addressesOf = async () => addresses ?? Promise.reject(new Error("no such name"));
+    const onCa = () => void kept.push("ca");
+    const { stop, test } = start({}, { connectionTest: { boxMode, addressesOf, onCa } });
+    const result = await test();
+    await stop();
+    if (result.ok) return "ok";
+    assert.deepEqual([failed(result).id, result.field, kept], ["proxy", "proxyUrl", []]);
+    return result.cause;
+  };
+  for (const boxMode of [false, true]) {
+    assert.equal(await at(["127.0.1.1"], boxMode), "own-address", "as Debian names the computer itself");
+    assert.equal(await at(["127.0.1.1", "192.0.2.10"], boxMode), "ok", "one of them may be another's");
+    assert.equal(await at(["192.0.2.10"], boxMode), "ok");
+    assert.equal(await at(null, boxMode), "ok");
+  }
+  assert.equal(await at(own, true), "own-address");
+  const lan = own.filter((address) => !onlyHere(address));
+  if (lan.length > 0) assert.equal(await at(lan, false), "ok", "outside box mode the boxes reach it");
+});
+
 test("connection test: proxy not reachable or not an Agent Vault proxy; no session fetched", async () => {
   const port = await new Promise<number>((resolve) => {
     const s = createServer();
@@ -196,14 +224,14 @@ test("connection test: proxy not reachable or not an Agent Vault proxy; no sessi
       s.close(() => resolve(p));
     });
   });
-  const { h, stop, test } = start({ proxyUrl: `http://127.0.0.1:${port}` });
+  const { h, stop, test } = start({ proxyUrl: `http://${LOCAL_HOST}:${port}` });
   await settle();
   let result = await test();
   assert.equal(failed(result).id, "proxy");
-  assert.match(failed(result).detail, /not reachable at http:\/\/127\.0\.0\.1:\d+ \(ECONNREFUSED\)/);
+  assert.match(failed(result).detail, /not reachable at http:\/\/this-computer\.example:\d+ \(ECONNREFUSED\)/);
   assert.equal(stepsOf(result).session, "skipped");
 
-  h.setSettings({ proxyUrl: mock.url });
+  h.setSettings({ proxyUrl: mock.proxyUrl });
   mock.caPem = null;
   result = await test();
   assert.match(failed(result).detail, /HTTP 404.*Agent Vault proxy/);
@@ -271,7 +299,7 @@ test("connection test: nothing secret in the result or the log", async () => {
 const ENTERED = () => ({
   infisicalUrl: mock.url,
   projectId: PROJECT_ID,
-  proxyUrl: mock.url,
+  proxyUrl: mock.proxyUrl,
   identity: { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET },
 });
 
@@ -333,7 +361,7 @@ test("connection test of entered values: each mistake names its field, and no fi
     ["an address that is none", { infisicalUrl: "wrong-address" }, "settings", "infisicalUrl"],
     ["no Infisical there", { infisicalUrl: "http://127.0.0.1:9" }, "login", "infisicalUrl"],
     ["a proxy address that is none", { proxyUrl: "wrong-proxy" }, "settings", "proxyUrl"],
-    ["a dead proxy", { proxyUrl: "http://127.0.0.1:9" }, "proxy", "proxyUrl"],
+    ["a dead proxy", { proxyUrl: `http://${LOCAL_HOST}:9` }, "proxy", "proxyUrl"],
   ];
   const answers: unknown[] = [];
   for (const [name, values, step, field] of cases) {
@@ -357,6 +385,7 @@ test("connection test of entered values: each mistake names its field, and no fi
     "wrong id",
     "wrong secret",
     "127.0.0.1:9",
+    LOCAL_HOST,
   ])
     assert.ok(!said.includes(value), `${value} is not repeated`);
   assert.equal(mock.activeSessions().length, 0);

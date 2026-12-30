@@ -216,6 +216,7 @@ daemon's copy of the last minute, and only the latest such read is shown.
 The Overview shows a Scheduled runs tile and a Messages tile, titled as their tabs, after the plugin's other tiles, each
 claiming only what was read (Switchboard's `overviewTiles`; its agent schedules and threads tiles are part of the
 Messages tile).
+Its line asks *No Agent Vault? Turn it off.* only where Agent Vault was read and is not set up.
 The pill of either, as that of a thread ([threads-screen.md](threads-screen.md)), is one of the eleven words the test
 names; a thread that is as it should be has none, and nothing else on the three screens has one.
 
@@ -226,6 +227,8 @@ names; a thread that is as it should be has none, and nothing else on the three 
 - "Scheduled runs tile: agent schedules count without being picked; a schedule that never ran waits for its first run"
 - "Scheduled runs tile: while this plugin does not do the job, the phase's sentence and its pill"
 - "Messages tile: off, a phase of the job, steps left, routes that do not work, or working with the open threads"
+- "B301: the Messages tile asks No Agent Vault? only where Agent Vault is not set up; connected, still read or not
+  readable it leaves that out"
 - "a pill of the tiles and of the threads is one word of the calm lists; a thread that is as it should be has none, and
   nothing else on the three screens has one"
 
@@ -234,6 +237,8 @@ names; a thread that is as it should be has none, and nothing else on the three 
 The secret (the service token) is write-only: the tab shows only whether one is stored; what is typed lives in its field
 alone (a secure field, given no value, its text in a ref out of React's state) and goes with the form or the dialog it
 was typed in.
+One exception is shown: the secret *Generate* makes in the app, since it has to go into Infisical too. Only `SecretMaker`
+shows and copies it, in the field's place, until *Clear*, or until the form or the dialog is gone.
 It reaches only `setTokenRpc`, in a call of its own, never the messages document and never a text the tab shows or says.
 Only a call the server answered counts as stored (`whyNotStored`), in the form and in the dialog alike.
 Its state is read again after a secret was stored.
@@ -246,6 +251,8 @@ Its state is read again after a secret was stored.
   its own call"
 - "the call that stores the secret is made once, and only one that answers counts as stored: one that fails is said in
   the server's words, else in the plugin's"
+- "B301: Generate makes a secret of 64 hex digits, new each time, which only its own component shows and copies, in the
+  field's place until it is cleared"
 - the lint rule `invariant/mt4-token-form` ([lint-rules/mt4-token-form.mjs](../../lint-rules/mt4-token-form.mjs)): the
   field hides the secret, is given no value, and what is typed reaches only `setToken`
 
@@ -374,12 +381,16 @@ While they are off the form stands alone, but for what is wrong with the job its
 What was typed stays after a refusal, and the form stays until messages are on. The address, the port and the service
 chosen stay also while the tab is closed (`keepTyped`: per host, as long as the plugin is loaded), since the form itself
 leads to Agent Vault; the secret does not, it is typed again.
+Until a port is saved, the form shows one it offers (`offeredPort`: from 20000 to 26999, made from the
+host's ID, so the same on every device and after a reload); it is saved only with *Turn On*, and whether it is free only the listener's bind tells.
 The listen address is taken exactly where the listener takes it (one IP address of one interface).
 The messages service is chosen from Agent Vault's list alone (`serviceNames`): while there is nothing to choose from,
 the field says why and leads to Agent Vault.
 
 **Test:**
 
+- "B301: the form offers each host a port, the same on every device and after a reload, until one is saved; one saved
+  elsewhere goes before it, one emptied stays empty, and nothing of it is an edit"
 - "the form to turn messages on shows while the address, the port, the secret or the service is missing, and a secret
   not read yet is not called missing"
 - "the form asks for exactly what messages can't do without, each with what is wrong with it at its own field, and has

@@ -278,7 +278,7 @@ export function proxyUrlProblem(value: string): string | null {
   if ((url.pathname && url.pathname !== "/") || url.search || url.hash) {
     return "Use only scheme, host and port";
   }
-  return null;
+  return onlyHere(url.hostname) ? noBoxReaches("proxy") : null;
 }
 
 /** Checks the proxy's address for SSH services: a host and a port, as `infisical agent-vault connect` takes it. */
@@ -286,7 +286,8 @@ export function sshProxyProblem(value: string): string | null {
   if (!value) return null;
   const port = /^(?:\[[0-9a-f:.]+\]|[^\s/?#@:[\]]+):(\d{1,5})$/i.exec(value)?.[1];
   if (port === undefined) return "Enter host and port, such as agent-vault.internal:17323";
-  return Number(port) >= 1 && Number(port) <= 65_535 ? null : "Use a port from 1 to 65535";
+  if (Number(port) < 1 || Number(port) > 65_535) return "Use a port from 1 to 65535";
+  return onlyHere(value.slice(0, value.lastIndexOf(":"))) ? noBoxReaches("proxy") : null;
 }
 
 /**
@@ -326,6 +327,28 @@ export function infisicalUrlProblem(value: string): string | null {
   if (url.protocol === "http:" && !isLoopback(url.hostname)) return "Use https://; plain http only for localhost";
   if (url.username || url.password || url.search || url.hash) return "Use scheme, host and path only";
   return null;
+}
+
+/** What stands at an address that leads each computer to itself: a box looks there for it in the box. */
+export const noBoxReaches = (what: "proxy" | "gateway"): string =>
+  `No box reaches localhost; enter the ${what}'s address in your network`;
+
+/**
+ * Whether the host of an address, or an IP address, leads each computer to itself: `localhost`, all of 127.0.0.0/8, `::1`,
+ * the address of no computer (`0.0.0.0`, `::`), and an IPv4 one of these written as IPv6. A box is a computer of its own.
+ */
+export function onlyHere(hostname: string): boolean {
+  const host = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "");
+  const mapped = /^::ffff:(?:([0-9a-f]{1,4}):([0-9a-f]{1,4})|([\d.]+))$/.exec(host);
+  if (mapped !== null) {
+    const [, high, low, dotted] = mapped;
+    if (dotted !== undefined) return onlyHere(dotted);
+    return high === "0" ? low === "0" : parseInt(high!, 16) >> 8 === 127;
+  }
+  return isLoopback(host) || host === "0.0.0.0" || host === "::";
 }
 
 function isLoopback(hostname: string): boolean {

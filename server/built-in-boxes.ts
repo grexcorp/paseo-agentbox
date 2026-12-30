@@ -40,7 +40,9 @@ import {
 } from "../shared/box-record";
 import { BOX_NAME_PATTERN, boxNameOf, MAX_BOXES, PREVIEW_PORTS } from "../shared/boxes";
 import type { BoxNotUpdatable } from "../shared/box-updates";
+import { gitValue, type ChosenGit } from "../shared/git-identity";
 import type { PreviewBase } from "../shared/preview-base";
+import { gitIdentityOf } from "./git-identity";
 import type { ProjectOwner, ProjectOwnersView } from "../shared/project-owner";
 import type { HomeWithoutRecord } from "../shared/rpc";
 import { paseoHomeOf, projectWorktrees } from "./paseo-worktrees";
@@ -223,6 +225,8 @@ export interface BuiltInBoxesOptions {
   caFile: () => Promise<CaFileNow>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
+  /** The Git name and e-mail chosen for the boxes; null while that can't be read, none chosen when not given. Never rejects. */
+  git?: (() => Promise<ChosenGit | null>) | undefined;
   /** How much memory the box `name` may use, in GB; the default when not given. Never rejects. */
   memory?: ((name: string) => Promise<BoxMemory>) | undefined;
   /** Ends what the plugin itself runs in the box `name` unseen (the app's background fetch), right before its swap. */
@@ -319,6 +323,9 @@ const HOMES_GONE_MS = 2 * 60_000;
 /** How long the plugin's stop may wait for a copy to be cleaned up, in ms; the next try removes the rest. */
 const STOP_CLEAN_MS = 500;
 
+/** Without settings no Git name is chosen: the daemon user's own goes into the boxes. */
+const noneChosen = (): Promise<ChosenGit> => Promise.resolve({ name: "", email: "" });
+
 /** The folder of all boxes' state folders. */
 export function boxesFolder(data: Pick<DataFolder, "dir">): string {
   return join(data.dir, BOXES_FOLDER);
@@ -328,16 +335,6 @@ export function boxesFolder(data: Pick<DataFolder, "dir">): string {
 export function transcriptsInBox(project: string): string | null {
   const slug = transcriptsSlug(project);
   return slug.length > SLUG_MAX ? null : `${BOX_HOME}/.claude/projects/${slug}`;
-}
-
-/** One value of the Git identity as it may go into the box's Git configuration, or null. */
-function gitValue(value: string | null): string | null {
-  if (value === null || value === "" || value.length > 256) return null;
-  for (const char of value) {
-    const code = char.charCodeAt(0);
-    if (code < 0x20 || code === 0x7f) return null;
-  }
-  return value;
 }
 
 /** The two values as a Git configuration file, each quoted, `\` and `"` escaped. */
@@ -1602,8 +1599,8 @@ export class BuiltInBoxes {
 
   /**
    * Sets the box `name` up again (B30): the image `from` says, by default built anew (`BoxImage.fresh`), then the box's container replaced by
-   * one of the same port, project folder, home and mounts, from the new image, and the daemon user's Git identity read
-   * again and written inside the box. Paseo's worktrees folder is taken as it is now (`worktreesFolder`), and the
+   * one of the same port, project folder, home and mounts, from the new image, and the Git identity (chosen, else the
+   * daemon user's) read again and written inside the box. Paseo's worktrees folder is taken as it is now (`worktreesFolder`), and the
    * record names it. Then what a creation that failed after its box ran left undone: the rights step, inside the box,
    * while its mark is there (`RIGHTS_FILE`), and a missing history link, as creation makes them. Owners, the rest of
    * the record, rights set once and a history link that is there stay as they are: the plugin never changes them from
@@ -2220,17 +2217,22 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The Git identity *Set Up Again* writes again: each key with the daemon user's value, or null when it is not set
-   * there (removed in the box, as a new box gets no entry). A key Git could not read, or whose value the box would not
+   * The Git identity *Set Up Again* writes again: each key with the chosen value, else the daemon user's, or null when it is
+   * set in neither (removed in the box, as a new box gets no entry). A key Git could not read, or whose value the box would not
    * take, is left out, so the box keeps its own; each such key and each unset one gets a log line, which names a Git the
    * program check refused with its path and why.
    */
   private async gitIdentity(): Promise<{ key: "name" | "email"; value: string | null }[]> {
-    const { command, log } = this.options;
+    const { command, git = noneChosen, log } = this.options;
     const changes: { key: "name" | "email"; value: string | null }[] = [];
+    const chosen = await git();
+    if (chosen === null) {
+      log(logLine`box renew: the boxes' settings could not be read, the box keeps its own Git name and e-mail`);
+      return changes;
+    }
     for (const key of ["name", "email"] as const) {
       const gitKey = logLine`the daemon user's Git user.${outside(key)}`;
-      (await command.gitGlobal(`user.${key}`)).read({
+      (await gitIdentityOf(key, chosen, command)).read({
         refused: (reason) =>
           log(logLine`box renew: ${gitKey} was not read, as Git was refused (${reason}), the box keeps its own`),
         failed: () => log(logLine`box renew: ${gitKey} could not be read, the box keeps its own`),
@@ -2937,12 +2939,15 @@ export class BuiltInBoxes {
   }
 
   /**
-   * Writes the daemon user's Git name and email, each read with `git config --global --get`, into the new home's Git
-   * configuration; never the file itself. A missing value gets no entry and a log line, which
+   * Writes the Git name and email chosen in the settings, each else the daemon user's, read with `git config --global
+   * --get` (`gitIdentityOf`), into the new home's Git configuration; never the file itself. A missing value gets no entry and a log line, which
    * names a Git the program check refused with its path and why.
    */
   private async writeGitIdentity(home: string): Promise<void> {
-    const { command, log } = this.options;
+    const { command, git = noneChosen, log } = this.options;
+    const chosen = await git();
+    if (chosen === null)
+      log(logLine`box new: the boxes' settings could not be read, the box gets the daemon user's Git name and e-mail`);
     const read = async (key: "name" | "email") => {
       const gitKey = logLine`the daemon user's Git user.${outside(key)}`;
       const without = (line: LogText) => {
@@ -2950,7 +2955,7 @@ export class BuiltInBoxes {
         return null;
       };
       const notSet = () => without(logLine`box new: ${gitKey} is not set, the box gets none`);
-      return (await command.gitGlobal(`user.${key}`)).read({
+      return (await gitIdentityOf(key, chosen, command)).read({
         refused: (reason) =>
           without(logLine`box new: ${gitKey} was not read, as Git was refused (${reason}), the box gets none`),
         failed: notSet,

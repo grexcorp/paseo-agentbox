@@ -201,6 +201,9 @@ export function agentToolsConfig(daemonConfig) {
   return { globalOff, providersOff };
 }
 
+/** The change of Paseo's daemon config that turns its agent tools off for every agent, and nothing else (`config.patch`). */
+export const AGENT_TOOLS_OFF = Object.freeze({ tools: Object.freeze({ enabled: false }) });
+
 /**
  * `worktrees.root` of a parsed config as Paseo resolves it (`resolveWorktreesRoot` in its config.js): trimmed, `~` and
  * `~/` the daemon's HOME `home`, a relative path below Paseo's home `paseoHome`, resolved by `resolve` (node's

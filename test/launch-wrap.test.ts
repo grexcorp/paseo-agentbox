@@ -37,7 +37,7 @@ import type { ClaudeSettings } from "../shared/claude-settings";
 import { settingsSchema } from "../shared/settings";
 import { Lifetime } from "../server/lifetime";
 import { hostProfile } from "../server/host-profile";
-import { boxesRpc, setupRpc } from "../shared/rpc";
+import { agentToolsOffRpc, boxesRpc, setupRpc } from "../shared/rpc";
 import {
   createHarness,
   openRequest as harnessOpenRequest,
@@ -77,6 +77,7 @@ import { closedStart, PODMAN_LATE, setupReport } from "../shared/setup-checklist
 import { HOST_FACTS_MS } from "../server/setup-facts";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { tempDir } from "./temp-dir";
+import { LOCAL_HOST } from "./local-host";
 
 /*
  * Invariants LW2 to LW5: the start preparation (server/launches.ts), in built-in mode with the stand-in for Podman
@@ -136,6 +137,8 @@ function start(
     time: clock,
     claudeProbe: async () => ({ status: 200, headers: {} }),
     netGuardPaths,
+    // No distribution of the computer the tests run on.
+    osRelease: async () => "",
     // Asked for by box mode's setup before it reads the user's login shell, and by nothing else.
     hostUser: () => {
       userReads.push(1);
@@ -511,6 +514,7 @@ function launchesIn(
       proxy: { configured: true, failed: false, caReady: true },
       blockOnFailure: false,
     }),
+    git: async () => ({ name: "", email: "" }),
     now,
     log,
     lifetime,
@@ -775,7 +779,7 @@ function boxed(out: { env?: Record<string, string>; wrap: string[] }): Record<st
 
 /** Claude accounts whose active one is `work`, without timed checks; the gateway answers no check here. */
 const CLAUDE = {
-  gatewayUrl: "http://127.0.0.1:9/account/{account}/",
+  gatewayUrl: `http://${LOCAL_HOST}:9/account/{account}/`,
   probe: false,
   accounts: [{ name: "work", label: "", tokenCreated: "", autoSelect: true }],
   activeAccount: "work",
@@ -793,7 +797,7 @@ test("OS8: a Claude agent with an account in a built-in box gets its account's g
   const out = await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
   const inBox = boxed(out);
   assert.equal(inBox.CLAUDE_GATEWAY_ACCOUNT, "work");
-  assert.equal(inBox.ANTHROPIC_BASE_URL, "http://127.0.0.1:9/account/work");
+  assert.equal(inBox.ANTHROPIC_BASE_URL, `http://${LOCAL_HOST}:9/account/work`);
   assert.equal(inBox.ANTHROPIC_AUTH_TOKEN, "placeholder");
   assert.ok(!("ANTHROPIC_API_KEY" in inBox));
 });
@@ -826,7 +830,7 @@ test("OS8: a route or token to Claude in the daemon's or the request's variables
         // An agent without a workspace gets the active account too; one in a workspace Paseo does not know gets none.
         const routed =
           activeAccount !== "" && request.workspaceId !== "ws-unknown" && request.purpose === "interactive";
-        const expected = routed ? ["http://127.0.0.1:9/account/work", "placeholder", undefined] : [];
+        const expected = routed ? [`http://${LOCAL_HOST}:9/account/work`, "placeholder", undefined] : [];
         CLAUDE_ROUTE.forEach((name, i) => {
           assert.equal(inBox[name], expected[i], `${name}: ${where}`);
           // A name without a value of the start's own would take the daemon's in the starter.
@@ -1695,6 +1699,26 @@ test("LW3: in built-in mode the setup tab reads Podman and the image anew at eac
   assert.equal(await image(), "imageMissing");
   writeFileSync(join(run, "podman-images"), `${BOX_IMAGE}\n`);
   assert.equal(await image(), "imageReady");
+});
+
+test("B297: a start refused for Paseo's agent tools goes on once they are turned off, without a restart, and nothing else of Paseo's settings changes", async (t) => {
+  const { h } = builtIn(t);
+  h.providers.push({ provider: "claude", launchWrap: true });
+  h.daemonConfig.value = { tools: { enabled: true, groups: { browser: true } }, other: "kept" };
+  const start = () => h.runHook("agent.open.before", { request: openRequest() });
+  await assert.rejects(start(), (error: Error) => error.message === closedStart("Turn off Paseo's agent tools"));
+  assert.deepEqual(await h.rpc(agentToolsOffRpc.name, {}), { ok: true });
+  assert.deepEqual(h.daemonConfig.value, { tools: { enabled: false, groups: { browser: true } }, other: "kept" });
+  assert.ok((await start())?.wrap);
+});
+
+test("B296: with a saved proxy at localhost a start that needs its services is refused with the reason", async (t) => {
+  const { h } = builtIn(t, { settings: { proxyUrl: "http://localhost:17323", onFailure: "block" } });
+  await assert.rejects(
+    h.runHook("agent.open.before", { request: openRequest() }),
+    /Set a valid proxy URL in the Agent Vault settings \(No box reaches localhost/,
+  );
+  assert.equal((await setupAnswer(h)).find(({ check }) => check === "proxy")?.reason, "proxyNotSetUp");
 });
 
 test("LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for it", async (t) => {

@@ -26,7 +26,7 @@ of a settings document starts no work of the plugin.
 What these start does not happen: no request to Infisical, no file written or deleted, no Claude account checked, no
 Podman started.
 Every Paseo call of the kind "change" in `PASEO_CALLS` (a workspace's metadata or archive; an agent's create, reload,
-message, metadata or archive) and every notification throws "The plugin stopped" at the moment it would be made, whoever
+message, metadata or archive; Paseo's switch for its agent tools) and every notification throws "The plugin stopped" at the moment it would be made, whoever
 makes it (an RPC, a hook or background work under way when the stop began), so no agent is reloaded or sent a message,
 no metadata is written, nothing is created or archived and no notification is sent; the caller's own error path runs,
 and it needs no check of `begun` of its own.

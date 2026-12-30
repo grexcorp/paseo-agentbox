@@ -17,7 +17,7 @@ import {
   type Settings,
 } from "../shared/switchboard/settings";
 import type { Tone } from "./colors";
-import { listedServices } from "./connection-state";
+import { asksToConnect, listedServices } from "./connection-state";
 import { CONNECTION_TEXTS } from "./connections-texts";
 import { count } from "./count";
 import { PHASE_TEXTS, phaseView, type PhaseKey, type PhaseView } from "./sb-phase";
@@ -199,10 +199,11 @@ export const MESSAGES_TEXTS = {
     waits: (tidied: string, n: number) => `${tidied} · ${n} ${n === 1 ? "waits" : "wait"} for first run`,
     notReceived: "Set up, but messages aren't received",
     unknown: "Could not check everything",
-    lastStep: (step: string) => `Not finished. Last step: ${step}. No Agent Vault? Turn it off.`,
-    nextOnly: (step: string) => `Not finished. Next: ${step}. No Agent Vault? Turn it off.`,
-    nextStep: (step: string, more: number) =>
-      `Not finished. Next: ${step}, then ${more} more. No Agent Vault? Turn it off.`,
+    lastStep: (step: string) => `Not finished. Last step: ${step}.`,
+    nextOnly: (step: string) => `Not finished. Next: ${step}.`,
+    nextStep: (step: string, more: number) => `Not finished. Next: ${step}, then ${more} more.`,
+    /** After one of these while Agent Vault isn't set up: messages go through it, so without it they are only in the way. */
+    noVault: "No Agent Vault? Turn it off.",
     step: {
       listener: "set where messages are received",
       address: "tell agents where to send messages",
@@ -253,6 +254,13 @@ export const MESSAGES_TEXTS = {
     hint: "The one Agent Vault adds to every request. Only a fingerprint is kept here.",
     /** Where one is stored already and the form needs none. */
     keep: "Stored. Leave it empty to keep it, or type a new one.",
+    /** *Generate* and what stands in the field's place then. */
+    generate: "Generate",
+    made: "Shown only now. Add it to the messages service in Infisical too.",
+    copy: "Copy",
+    clear: "Clear",
+    copied: "Secret copied",
+    notCopied: "The secret couldn't be copied. Select it and copy it yourself.",
     stored: "Stored; only its fingerprint is kept",
     unset: "Not stored",
     unread: SECRET_UNREAD,
@@ -809,7 +817,7 @@ export function messagesTile(
   return {
     id: "messages",
     title: tabTitle("messages"),
-    line: verdictLine(verdict, values, reads.threads),
+    line: verdictLine(verdict, values, reads),
     tone,
     pill: word,
   };
@@ -820,7 +828,11 @@ const agentScheduleProjects = (values: Settings) =>
   Object.keys(values.agentSchedules).filter((id) => agentScheduleRules(values, id) !== null).length;
 
 /** The tile's one line for the verdict. */
-function verdictLine(verdict: MessagesVerdict, values: Settings, threads: Known<readonly ThreadRow[]>): string {
+function verdictLine(
+  verdict: MessagesVerdict,
+  values: Settings,
+  { vault, threads }: Pick<MessagesReads, "vault"> & { threads: Known<readonly ThreadRow[]> },
+): string {
   const T = MESSAGES_TEXTS.tile;
   switch (verdict.kind) {
     case "off":
@@ -830,7 +842,9 @@ function verdictLine(verdict: MessagesVerdict, values: Settings, threads: Known<
     case "steps": {
       const step = T.step[verdict.next];
       const more = verdict.left - 1;
-      return more > 0 ? T.nextStep(step, more) : verdict.last ? T.lastStep(step) : T.nextOnly(step);
+      const said = more > 0 ? T.nextStep(step, more) : verdict.last ? T.lastStep(step) : T.nextOnly(step);
+      // By the verdict of the Agent Vault row beside it; while that is not read nothing says it is missing.
+      return vault.state === "read" && asksToConnect(vault.value) ? `${said} ${T.noVault}` : said;
     }
     case "checking":
       return T.checking;

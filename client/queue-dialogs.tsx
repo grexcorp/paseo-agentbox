@@ -28,7 +28,7 @@ import {
   type Typed,
 } from "./queue-view";
 import { SPACE } from "./shapes";
-import { Choice, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
+import { Choice, Dialog, DialogButtons, DialogFacts, DialogText, Labelled } from "./visuals";
 import { Field } from "./words";
 
 /*
@@ -94,16 +94,6 @@ function useStep({ read, change, close }: Given, dialog: Parameters<typeof dialo
       );
     },
   };
-}
-
-/** A label over what it names, as near to it as a hint under it. */
-function Labelled({ label, theme, children }: { label: string; theme: PluginTheme; children: ReactNode }) {
-  return (
-    <View style={{ gap: SPACE.xs }}>
-      <DialogText text={label} tone="quiet" theme={theme} />
-      {children}
-    </View>
-  );
 }
 
 const Said = ({ text, theme }: { text: string | null; theme: PluginTheme }) =>

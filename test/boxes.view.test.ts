@@ -111,6 +111,8 @@ import { drawnIn, mounted, type Drawn } from "./source-code";
 import { propertyOptions } from "./property";
 import { boxNote, boxSays, boxShares, moreSays, noticesOf } from "../client/project-sheet-view";
 import {
+  agentToolsDialog,
+  NOTHING_SENT,
   BOX_MODE_BACK_URL,
   boxModeDialog,
   imageBuildDialog,
@@ -119,6 +121,7 @@ import {
   setupLeads,
   setupView,
 } from "../client/setup-view";
+import { gitEntry, gitHint } from "../client/git-identity-view";
 import type { RowLine } from "../client/list";
 import { buttonRoom } from "../client/list-room";
 import { tabTitle } from "../client/nav";
@@ -3825,7 +3828,7 @@ const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", 
 /** A box list as read: Podman answered, so the setup lines show as the daemon judged them. */
 const LISTED = answer([]);
 /** What this tab sent whose job no answer shows yet. */
-const SENT = { build: { build: true, boxMode: false }, boxMode: { build: false, boxMode: true } };
+const SENT = { build: { ...NOTHING_SENT, build: true }, boxMode: { ...NOTHING_SENT, boxMode: true } };
 const SETUP_REASONS_BOX_MODE = (Object.keys(SETUP_SENTENCES) as SetupReason[]).filter((r) => r.startsWith("boxMode"));
 
 test("F23: the overview's Boxes row says Not working while the setup does, else the boxes' counts with the setup's word, or Not working while a box is", () => {
@@ -4056,7 +4059,7 @@ test("one state of the boxes on the Boxes tab: wherever a project's row says tha
   fc.assert(
     fc.property(fc.array(anySetupLine, { maxLength: 4 }), anyBoxList, fc.boolean(), (lines, list, build) => {
       const unknown = boxesView(PROJECTS, list).projects.every((r) => r.line.text === BOX_TEXTS.unread);
-      const sent = { build, boxMode: false };
+      const sent = { ...NOTHING_SENT, build };
       const view = setupView(setupRead(lines), list, sent);
       const both = lines.filter((line) => line.check === "podman" || line.check === "image");
       const judged = setupView(setupRead(lines), LISTED, sent);
@@ -4172,12 +4175,12 @@ test("the setup says what is left to do, a row per step: first what keeps agents
         "danger",
         "Turn off Paseo's agent tools",
         "They let agents reach other projects. Agents can't start until then.",
-        "Show How",
+        "Turn Off…",
       ],
       // Infisical and the proxy ask for the same: one step.
       ["danger", "Connect Agent Vault", "Agents get no services yet", "Connect…"],
       ["warning", "Build the box image", "Takes 10 to 20 minutes. Otherwise the first box builds it.", "Build Image…"],
-      ["warning", "Set a Git name and e-mail", "Commits have no author yet", "Show How"],
+      ["warning", "Set a Git name and e-mail", "Commits in boxes have no author yet", "Enter Name…"],
     ],
   );
   // The first step is the one to do next.
@@ -4199,10 +4202,74 @@ test("the setup says what is left to do, a row per step: first what keeps agents
   // The report has every line, whether it asks for something or not.
   assert.equal(view.report, setupReport(lines, PLUGIN_VERSION));
   // Show How opens the docs at the step's topic.
-  assert.deepEqual(view.steps[0]?.button?.does, {
-    kind: "docs",
-    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.agentTools}`,
+  const wrap = setupView(setupRead([setupLine("wrap", "red", "wrapMissing", true)]), LISTED).steps[0]?.button;
+  assert.deepEqual(wrap, {
+    label: "Show How",
+    does: { kind: "docs", link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.wrap}` },
+    disabled: false,
   });
+});
+
+test("B298: the Git step opens its dialog and says what boxes that are there need; a missing Podman copies the distribution's command, else shows how", () => {
+  const stepOf = (line: SetupLine) => setupView(setupRead([line]), LISTED).steps[0];
+  const git = stepOf(setupLine("gitIdentity", "yellow", "gitIdentityMissing"));
+  assert.deepEqual(git?.button, { label: "Enter Name…", does: { kind: "gitIdentity" }, disabled: false });
+  assert.ok(git.opens && "more" in git.opens && git.opens.more.includes("Set Up Again"));
+  const podman = setupLine("podman", "red", "podmanMissing", true);
+  assert.equal(stepOf(podman)?.button?.label, "Show How");
+  assert.deepEqual(stepOf({ ...podman, podmanFrom: "fedora" })?.button, {
+    label: "Copy Command",
+    does: { kind: "copy", text: "sudo dnf install podman passt" },
+    disabled: false,
+  });
+});
+
+test("B298: the Git dialog saves what is typed without the blanks around it, names what is wrong at its field, and takes both empty only to go back to the computer's own", () => {
+  const none = { name: "", email: "" };
+  const ada = { name: "Ada Example", email: "ada@example.com" };
+  assert.deepEqual(gitEntry({ name: "  Ada Example ", email: "ada@example.com " }, false), { keep: ada });
+  const missing = { name: "Enter a name", email: "Enter an e-mail address" };
+  assert.deepEqual(gitEntry(none, false), { wrong: missing });
+  assert.deepEqual(gitEntry(none, true), { keep: none });
+  // Git keeps none of these characters around a name and refuses each commit with nothing else in it.
+  assert.deepEqual(gitEntry({ ...ada, name: " .,<> " }, true), { wrong: { name: "Enter a name", email: null } });
+  for (const email of ["", "ada", "ada@", "a b@example.com", "<ada@example.com>"])
+    assert.deepEqual(gitEntry({ ...ada, email }, true), { wrong: { name: null, email: "Enter an e-mail address" } });
+  const long = gitEntry({ name: "a".repeat(257), email: ada.email }, false);
+  assert.deepEqual(long, { wrong: { name: "At most 256 characters", email: null } });
+  // The settings take what the form saves, and nothing it refuses.
+  const takes = (gitName: string, gitEmail: string) => boxSettingsSchema.safeParse({ gitName, gitEmail }).success;
+  assert.ok(takes("", "") && takes(ada.name, ada.email));
+  for (const name of [" ", "...", " Ada", "Ada\nx = y"]) assert.ok(!takes(name, ada.email), JSON.stringify(name));
+  assert.ok(!takes(ada.name, "ada"));
+  assert.deepEqual(
+    [gitHint(none), gitHint(ada)],
+    ["This computer's own, where it has them", "Ada Example, ada@example.com"],
+  );
+});
+
+test("B297: the step of Paseo's agent tools asks before it turns them off, names every group of tools that goes, says under its row what came of it, and keeps the way to the docs", () => {
+  const on = (sent = NOTHING_SENT, reason: SetupReason = "agentToolsOn") =>
+    setupView(setupRead([setupLine("agentTools", "red", reason, true)]), LISTED, sent);
+  const link = `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.agentTools}`;
+  const [step] = on().steps;
+  assert.deepEqual(step?.button, { label: "Turn Off…", does: { kind: "agentTools" }, disabled: false });
+  assert.ok(step.opens && "more" in step.opens && step.opens.link === link);
+  const dialog = agentToolsDialog();
+  assert.equal(dialog.confirm, "Turn Off");
+  assert.match(dialog.text, /every agent on this host/);
+  const goes = dialog.facts.find(({ label }) => label === "What goes")?.value ?? "";
+  for (const part of ["other agents", "schedules", "change requests", "browser"]) assert.ok(goes.includes(part), part);
+  // Under way the row says so and its button waits.
+  const [busy] = on({ ...NOTHING_SENT, agentTools: true }).steps;
+  assert.deepEqual([busy?.line.state?.word, busy?.button?.disabled], ["Turning off…", true]);
+  // Each end that isn't "off" stands under the row until dismissed, and goes with the step.
+  const refused = { ...NOTHING_SENT, refused: { agentTools: "Paseo refused." } };
+  assert.deepEqual(on(refused).notes, [{ of: "agentTools", at: "agentTools", text: "Paseo refused." }]);
+  const off = setupView(setupRead([setupLine("agentTools", "green", "agentToolsOff")]), LISTED, refused);
+  assert.deepEqual(off.notes, []);
+  // In box mode it would not open the starts: no button that says so.
+  assert.deepEqual(on(NOTHING_SENT, "agentToolsOnInBoxMode").steps[0]?.button?.does, { kind: "docs", link });
 });
 
 test("the setup leads to the Agent Vault tab where Agent Vault is connected: Connect… opens it, and a connection that does not answer is a row that leads there as a whole; one not answered yet is read again", () => {
@@ -4249,7 +4316,7 @@ test("B293: without Agent Vault the setup has one yellow step that says it is op
   assert.deepEqual([view.pill?.label, view.next], ["Needs a look", null]);
   // Pressed, the row says so at once and the button can't be pressed again; a save that failed is said under the row.
   const pressed = (away: "saving" | "failed") =>
-    setupView(setupRead(line("vaultUnset", "yellow")), LISTED, { build: false, boxMode: false, away });
+    setupView(setupRead(line("vaultUnset", "yellow")), LISTED, { ...NOTHING_SENT, away });
   const [saving] = pressed("saving").steps;
   assert.deepEqual(saving?.line.state, { word: "Saving…", dot: "busy" });
   assert.ok(saving.opens && "more" in saving.opens);
@@ -4269,8 +4336,7 @@ test("why the build or box mode's setup did not start stands under its row until
   const refused = { build: "The image is already being built.", boxMode: "That didn't work. Try again." };
   const at = (lines: SetupLine[] | null) =>
     setupView(lines === null ? { state: "failed" } : setupRead(lines), LISTED, {
-      build: false,
-      boxMode: false,
+      ...NOTHING_SENT,
       refused,
     }).notes.map((n) => [n.of, n.at, n.text]);
   const said = (build: string, boxMode: string) => [

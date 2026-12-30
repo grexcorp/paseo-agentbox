@@ -29,6 +29,15 @@ The plugin refuses other content in credential files the user manages (`server/c
 | Own sessions | `GET /api/v1/agent-vault/sessions?projectId&scope=mine&status=active&metadata=key=value` | `scope=mine` lists the calling identity's sessions; the answer is `{sessions, totalCount}` (live checked 2026-12-02). `metadata` repeats for more pairs, all must match. `scope=all` needs more than Member. |
 | Revoke | `POST /api/v1/agent-vault/sessions/{id}/revoke` | `{session:{id, status:"revoked", …}}` (live checked 2026-12-02). Idempotent; a member may revoke its own sessions. These are all calls on a session Infisical documents: none adds a service to one or takes one out |
 
+## Web app
+
+A page of an Agent Vault project has the address
+`https://<infisical>/organizations/<organization id>/projects/agent-vault/<project id>/<page>`, both IDs UUIDs (read from
+the route tree in Infisical's source, December 2026; not tried in a running Infisical). The connect form reads the
+Infisical URL and the project ID from such an address, also without the organization (`client/infisical-address.ts`).
+Nothing in the API tells the plugin the organization's ID, so it opens only Infisical itself, never a page of the
+project.
+
 ## Errors when fetching a session
 
 The session request is all or nothing. Error bodies are `{reqId, statusCode, message, error}`.

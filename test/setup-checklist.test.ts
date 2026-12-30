@@ -6,6 +6,7 @@ import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import {
+  AGENT_TOOLS_OFF_MS,
   PROVIDERS_LOADING_MS,
   PROVIDERS_POLL_MS,
   SetupChecklist,
@@ -25,6 +26,7 @@ import {
   BOX_MODE_ROOTS_VAR,
   HARDENING_NEXT_URL,
   LEAST_PODMAN,
+  PODMAN_SOURCES,
   PODMAN_LATE,
   SETUP_ANCHORS,
   SETUP_CHECKS,
@@ -41,7 +43,7 @@ import {
   type SetupLine,
   type SetupReason,
 } from "../shared/setup-checklist";
-import { groupNames, HOST_FACTS_MS, providerFacts } from "../server/setup-facts";
+import { groupNames, HOST_FACTS_MS, podmanSource, providerFacts } from "../server/setup-facts";
 import { podmanInfo } from "../server/podman-boxes";
 import { propertyOptions } from "./property";
 import { ROOT } from "./sources";
@@ -67,6 +69,7 @@ function readyHost(): SetupFacts {
       { id: "codex", enabled: true, launchWrap: true, loading: false },
     ],
     podman: { onPath: true, info: { rootless: true, version: "4.9.3" } },
+    podmanFrom: null,
     image: { present: true, askFirst: false, building: false, buildable: true },
     vault: "begun",
     infisical: { configured: true, failed: false, answered: true },
@@ -114,6 +117,9 @@ function checklistOf(
       startRead: () => ({ facts: Promise.resolve(startOf(read())), soFar: () => null }),
     },
     boxMode: {
+      get on() {
+        return read().boxMode.on;
+      },
       start: async (_paseo, offered) => {
         options.offered?.(offered(read().boxMode));
         return null;
@@ -409,7 +415,10 @@ test("Paseo's agent tools: off globally or for each enabled provider is green; o
   ];
   assert.equal((await agentToolsLine({ globalOff: true, providersOff: [] }, providers)).light, "green");
   assert.equal((await agentToolsLine({ globalOff: false, providersOff: ["claude"] }, providers)).light, "green");
-  assert.equal((await agentToolsLine({ globalOff: false, providersOff: ["pi"] }, providers)).reason, "agentToolsOn");
+  assert.equal(
+    (await agentToolsLine({ globalOff: false, providersOff: ["pi"] }, providers)).reason,
+    "agentToolsOnInBoxMode",
+  );
   assert.equal((await agentToolsLine(null, providers)).reason, "agentToolsUnknown");
 });
 
@@ -474,6 +483,7 @@ const factsArb = fc.record<SetupFacts>({
       nil: null,
     }),
   }),
+  podmanFrom: fc.option(fc.constantFrom(...PODMAN_SOURCES), { nil: null }),
   image: fc.record({
     present: fc.option(fc.boolean(), { nil: null }),
     askFirst: fc.boolean(),
@@ -665,6 +675,78 @@ test("Paseo's provider snapshot: off only when it says so, a wrap only when it s
   ]);
 });
 
+/** Paseo's `config` as `turnOffAgentTools` meets it: `patch` answers it, `asked` holds each change it got. */
+function toolsOff(patch: () => Promise<unknown>, inBoxMode = false) {
+  const asked: unknown[] = [];
+  const logs: string[] = [];
+  const manual = manualClock();
+  const host: SetupFacts = { ...readyHost(), ...(inBoxMode ? {} : { boxMode: off({}) }), inBoxMode };
+  const checklist = checklistOf(host, { logs, lifetime: new Lifetime({ clock: manual.clock }) });
+  const config = { patch: (change: unknown) => (asked.push(change), patch()) };
+  return { asked, logs, manual, done: checklist.turnOffAgentTools({ config } as unknown as PaseoCalls) };
+}
+
+test("B297: turning off Paseo's agent tools sends that one switch once, and counts as done only when Paseo's answer has them off", async () => {
+  const done = toolsOff(async () => ({ config: { tools: { enabled: false, groups: { browser: true } } } }));
+  assert.equal(await done.done, null);
+  assert.deepEqual(done.asked, [{ tools: { enabled: false } }]);
+  assert.deepEqual(done.logs, []);
+  assert.equal(await toolsOff(async () => ({ config: { tools: { enabled: true } } })).done, "refused");
+});
+
+test("B297: only an answer of Paseo's is a refusal; a cut connection and no answer in time leave it open, box mode asks nothing, and no log line has Paseo's words", async () => {
+  const failed = (name: string, code?: string) =>
+    Object.assign(new Error("cannot write /home/user/.paseo/config.json"), { name, code });
+  const refused = toolsOff(() => Promise.reject(failed("DaemonRpcError", "access_denied")));
+  assert.equal(await refused.done, "refused");
+  assert.deepEqual(refused.logs, ["turning off Paseo's agent tools failed: error (access_denied)"]);
+  const cut = toolsOff(() => Promise.reject(failed("DaemonConnectionError")));
+  assert.equal(await cut.done, "unanswered");
+  assert.ok(!cut.logs.join().includes("config.json"));
+  const late = toolsOff(() => new Promise(() => undefined));
+  await until(() => late.manual.dueIn().length > 0, "the call waits");
+  late.manual.advance(AGENT_TOOLS_OFF_MS);
+  assert.equal(await late.done, "unanswered");
+  const inBoxMode = toolsOff(async () => ({ config: {} }), true);
+  assert.equal(await inBoxMode.done, "unavailable");
+  assert.deepEqual(inBoxMode.asked, []);
+});
+
+test("B297: in box mode the agent tools' line says config.json, as the button of the setup would not open its starts", async () => {
+  const claude = { id: "claude", enabled: true, launchWrap: true, loading: false };
+  const on = { agentTools: { globalOff: false, providersOff: [] }, providers: [claude] };
+  const reason = async (inBoxMode: boolean) => (await judged("agentTools", { ...on, inBoxMode })).reason;
+  assert.deepEqual([await reason(false), await reason(true)], ["agentToolsOn", "agentToolsOnInBoxMode"]);
+});
+
+test("B298: a missing Podman names the distribution whose packages have it, as only a fixed word, from the version on with a recent enough passt; any other line and system names none", async () => {
+  const release = (id: string, version?: string) =>
+    `PRETTY_NAME="Some Linux"\nID=${id}\n${version === undefined ? "" : `VERSION_ID="${version}"\n`}ID_LIKE=debian\n`;
+  const found: [string, string | undefined, string | null][] = [
+    ["debian", "13", "debian"],
+    ["debian", "12", null],
+    ["debian", undefined, null],
+    ["ubuntu", "26.04", "ubuntu"],
+    ["ubuntu", "24.04", null],
+    ["fedora", "42", "fedora"],
+    ["fedora", "41", null],
+    ["arch", undefined, "arch"],
+    ['"arch"', undefined, "arch"],
+    ["linuxmint", "23", null],
+    ["debian; rm -rf ~", "13", null],
+  ];
+  for (const [id, version, from] of found) assert.equal(podmanSource(release(id, version)), from, `${id} ${version}`);
+  assert.equal(podmanSource(""), null);
+
+  const without = { ...readyHost(), podman: { onPath: false, info: null }, podmanFrom: "debian" as const };
+  const lines = await setupLines(without);
+  assert.equal(light(lines, "podman")?.podmanFrom, "debian");
+  assert.doesNotMatch(setupReport(lines, "2.0.0"), /debian/);
+  for (const line of lines) if (line.check !== "podman") assert.equal(line.podmanFrom, undefined);
+  for (const line of await setupLines({ ...readyHost(), podmanFrom: "debian" }))
+    assert.equal(line.podmanFrom, undefined);
+});
+
 test("a provider Paseo cannot start (status unavailable: its program is not installed) counts as off, so its agent tools close nothing; one loading or in error counts", async () => {
   const facts = providerFacts([
     { provider: "claude", enabled: true, launchWrap: true, status: "ready" },
@@ -721,7 +803,7 @@ test("Paseo's agent tools: a provider still loading that would have them on is r
   );
   assert.deepEqual((await agentToolsLine({ globalOff: true, providersOff: [] }, [claude, copilot])).light, "green");
   const pi = { id: "pi", enabled: true, launchWrap: true, loading: false };
-  assert.deepEqual((await agentToolsLine(tools, [claude, copilot, pi])).reason, "agentToolsOn");
+  assert.deepEqual((await agentToolsLine(tools, [claude, copilot, pi])).reason, "agentToolsOnInBoxMode");
   assert.deepEqual(
     providerFacts([{ provider: "copilot", status: "loading" }]).map((p) => p.loading),
     [true],
@@ -1126,6 +1208,7 @@ test("B149: with a group-writable folder on the daemon's PATH the readers report
     now: Date.now,
     log: (line) => logs.push(line),
     lifetime,
+    git: async () => ({ name: "", email: "" }),
     groups: async () => ["agent"],
   });
   const paseo = { config: { get: async () => ({ config: {} }) } } as unknown as PaseoCalls;
@@ -1218,6 +1301,7 @@ function answeringHost({ agreed = false } = {}) {
     now: manual.clock.now,
     log,
     lifetime,
+    git: async () => ({ name: "", email: "" }),
     groups: async () => ["agent"],
   });
   const paseo = {

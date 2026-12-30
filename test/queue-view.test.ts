@@ -145,7 +145,7 @@ test("QT1: every cause that stops the queue has the design's sentence in the sta
     elsewhere: ["web-shop", "Stopped · The plugin is still being loaded again", null, true],
     unsaved: ["web-shop", "Stopped · The queue can't be saved", "saveAgain", true],
     setup: ["web-shop", "Stopped · Setup keeps chats from starting", null, false],
-    gateway: ["web-shop", "Stopped · The Claude gateway isn't set", null, false],
+    gateway: ["web-shop", "Stopped · The Claude gateway has no valid address", null, false],
     project: ["web-shop", "Stopped · Paseo no longer has its project", null, false],
   };
   assert.deepEqual(
@@ -278,7 +278,7 @@ test("QT2: every reason an entry waits for has the design's sentence", () => {
     [{ why: "stopped", cause: { why: "elsewhere" } }, "The queue has stopped"],
     [{ why: "stopped", cause: { why: "settingsUnread" } }, "The settings can't be read"],
     [{ why: "stopped", cause: { why: "settingsInvalid" } }, "The settings can't be read"],
-    [{ why: "stopped", cause: { why: "gateway" } }, "The Claude gateway isn't set"],
+    [{ why: "stopped", cause: { why: "gateway" } }, "The Claude gateway has no valid address"],
     [{ why: "stopped", cause: { why: "setup" } }, "Setup keeps chats from starting"],
     [{ why: "stopped", cause: { why: "choices" } }, "Its project, model or mode isn't chosen"],
     [{ why: "stopped", cause: { why: "project" } }, "Paseo no longer has its project"],

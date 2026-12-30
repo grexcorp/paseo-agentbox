@@ -64,6 +64,7 @@ import { alive, boundChecked, createHarness, PROCESS_START_MS, until, waitAsLong
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
 import { tempDir } from "./temp-dir";
+import { LOCAL_HOST } from "./local-host";
 
 /*
  * The built-in boxes at their one interface, `Boxes` (server/boxes.ts): invariants B3 to B5, B7, B8, B11 to B16, B20,
@@ -1156,7 +1157,10 @@ test("B197: the setting's number is checked on the daemon: a box gets what is sa
       said,
     );
     const valid = saved === undefined || saved.previews === 1 || saved.previews === 3;
-    const unread = logs.filter((line) => line.includes("the boxes' settings could not be read"));
+    // Said once for the preview, and once more for the box's Git name, which such settings may hold too (B298).
+    const unread = logs.filter((line) =>
+      line.includes("the boxes' settings could not be read; the box gets 1 preview"),
+    );
     assert.equal(unread.length, valid ? 0 : 1, said);
     // The list as Podman gives it with the labels of that run.
     const labels = Object.fromEntries(
@@ -1971,6 +1975,8 @@ test("B41: a settings document from before the weekly update is valid and has it
     idleHours: 0,
     keepRunning: {},
     fileLimitMb: 100,
+    gitName: "",
+    gitEmail: "",
   });
   assert.equal(boxSettingsSchema.safeParse({ previews: 3, updates: "daily" }).success, false);
   const { h, stop } = startPlugin(fullEnv(runDir()));
@@ -1990,7 +1996,10 @@ test("B40: while the proxy can't be reached and its CA was never fetched, a box 
   const dir = runDir();
   writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
   writeFileSync(join(dir, "podman-ps.json"), "live");
-  const { h, stop, logs, advance } = startPlugin(fullEnv(dir), false, { proxyUrl: "http://127.0.0.1:9", caFile: "" });
+  const { h, stop, logs, advance } = startPlugin(fullEnv(dir), false, {
+    proxyUrl: `http://${LOCAL_HOST}:9`,
+    caFile: "",
+  });
   const kept = join(h.dir, "data");
   const project = join(dir, "web");
   for (const folder of [project, join(kept, "boxes", "web", "home")]) mkdirSync(folder, { recursive: true });

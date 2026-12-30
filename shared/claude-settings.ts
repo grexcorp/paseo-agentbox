@@ -2,7 +2,7 @@ import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { cappedArray } from "./capped";
 import { withoutTrailing } from "./outside-text";
-import { canAddProject, MAX_PROJECTS, projectRecord, type Changed } from "./settings";
+import { canAddProject, MAX_PROJECTS, noBoxReaches, onlyHere, projectRecord, type Changed } from "./settings";
 
 /**
  * Claude accounts: which account agents use, where the plugin checks each account's usage, and
@@ -114,7 +114,7 @@ export function gatewayUrlProblem(value: string): string | null {
   if (url.username || url.password) return "Leave credentials out";
   if (url.search || url.hash || value.includes("?") || value.includes("#")) return "Leave out ? and #";
   if (!url.pathname.includes("/name")) return `Put ${ACCOUNT_PLACEHOLDER} in the path`;
-  return null;
+  return onlyHere(url.hostname) ? noBoxReaches("gateway") : null;
 }
 
 /**

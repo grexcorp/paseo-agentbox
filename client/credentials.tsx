@@ -37,6 +37,7 @@ import {
   hostOf,
   NOT_READ,
   pairSource,
+  savedProblem,
   type Addresses,
   type ConnectRow,
   type ConnectSteps,
@@ -48,11 +49,12 @@ import {
   type TypedPair,
 } from "./connection-state";
 import type { Field as SettingName } from "./draft";
+import { infisicalPage, openInfisical, projectAddress, type ProjectAddress } from "./infisical-address";
 import { RowMore, Section } from "./list";
 import { RemoveRow, type RemoveDialog } from "./remove-row";
 import { openDocs, SETUP_GUIDE_URL } from "./setup-view";
 import { ROW_PADDING, SPACE } from "./shapes";
-import { AttentionCard, Button, Facts, usePhone } from "./visuals";
+import { AttentionCard, Button, Facts, LearnMore, Prose, usePhone } from "./visuals";
 import { Field, grow, Words } from "./words";
 
 /** Where the client ID and secret are (`useCredentialStatus`), for what reads it again. */
@@ -164,6 +166,7 @@ export function FieldRow({
   secret = false,
   disabled,
   focus = false,
+  help = null,
   theme,
 }: {
   title: string;
@@ -177,29 +180,34 @@ export function FieldRow({
   disabled: boolean;
   /** Ready to type in as soon as it is drawn. */
   focus?: boolean;
+  /** What tells more about it (`FieldHelp`), under the line. */
+  help?: ReactNode;
   theme: PluginTheme;
 }) {
   const phone = usePhone();
   return (
-    <TypedLine title={title} hint={hint} error={error} under theme={theme}>
-      <View style={{ width: phone ? "100%" : grow(theme).px(FIELD_WIDTH), flexShrink: 1 }}>
-        <Field
-          accessibilityLabel={title}
-          value={value}
-          onChangeText={onChange}
-          placeholder={placeholder}
-          placeholderTextColor={quietTextColor(theme.colors)}
-          secureTextEntry={secret}
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoComplete="off"
-          autoFocus={focus}
-          editable={!disabled}
-          error={error !== null}
-          theme={theme}
-        />
-      </View>
-    </TypedLine>
+    <View>
+      <TypedLine title={title} hint={hint} error={error} under theme={theme}>
+        <View style={{ width: phone ? "100%" : grow(theme).px(FIELD_WIDTH), flexShrink: 1 }}>
+          <Field
+            accessibilityLabel={title}
+            value={value}
+            onChangeText={onChange}
+            placeholder={placeholder}
+            placeholderTextColor={quietTextColor(theme.colors)}
+            secureTextEntry={secret}
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="off"
+            autoFocus={focus}
+            editable={!disabled}
+            error={error !== null}
+            theme={theme}
+          />
+        </View>
+      </TypedLine>
+      {help}
+    </View>
   );
 }
 
@@ -212,7 +220,7 @@ export const SETTING_TEXTS = {
   },
   projectId: {
     title: "Project ID",
-    hint: "In Infisical under Project Settings",
+    hint: "On the project's Settings page in Infisical",
     placeholder: "e.g. 2f9c41d0-1b7e-…",
   },
   proxyUrl: {
@@ -255,25 +263,28 @@ export const SETTING_TEXTS = {
 /** Without TLS the session token can be read on the way; said wherever such a proxy address is typed. */
 const PLAIN_PROXY = "Without TLS the session token can be read on the way; private networks only";
 
-/** The line of a typed setting (`SETTING_TEXTS`). */
+/** The line of a typed setting (`SETTING_TEXTS`); `hint` in place of its own quiet line. */
 export function SettingRow({
   field,
   value,
+  hint = SETTING_TEXTS[field].hint,
   ...rest
 }: {
   field: SettingName;
   value: string;
+  hint?: string;
   onChange(text: string): void;
   error: string | null;
   disabled: boolean;
   focus?: boolean;
+  help?: ReactNode;
   theme: PluginTheme;
 }) {
   const plain = field === "proxyUrl" && value.trim().toLowerCase().startsWith("http://");
   return (
     <FieldRow
       title={SETTING_TEXTS[field].title}
-      hint={plain ? PLAIN_PROXY : SETTING_TEXTS[field].hint}
+      hint={plain ? PLAIN_PROXY : hint}
       placeholder={SETTING_TEXTS[field].placeholder}
       value={value}
       {...rest}
@@ -566,6 +577,8 @@ interface PairLook {
   ownHint: string;
   /** New ones can be typed in place of files the user manages: once connected, beside the lines of their paths. */
   overOwn: boolean;
+  /** What tells more under each field; only the form that connects does. */
+  help?(field: "clientId" | "clientSecret"): ReactNode;
   lock: Lock;
   locked: boolean;
   theme: PluginTheme;
@@ -580,11 +593,13 @@ function thereLine({ there, status }: Pair, ownHint: string): { title: string; h
   return { title, hint: status === null ? NOT_READ : "Loading…" };
 }
 
+const PAIR_TITLES = { clientId: "Client ID", clientSecret: "Client secret" } as const;
+
 /** The lines for the client ID and secret, by where they come from; a list, so the lines between them are drawn. */
 function pairLines(
   pair: Pair,
   connecting: Connecting,
-  { size, ownHint, overOwn, lock, locked, theme }: PairLook,
+  { size, ownHint, overOwn, help, lock, locked, theme }: PairLook,
 ): ReactElement[] {
   const { source, there, status } = pair;
   const typing = source === "typed";
@@ -621,7 +636,7 @@ function pairLines(
       ? [
           <FieldRow
             key={`clientId-${pair.round}`}
-            title="Client ID"
+            title={PAIR_TITLES.clientId}
             hint="Of the machine identity, Universal Auth"
             placeholder="e.g. 2f9c41d0-1b7e-…"
             error={connecting.wrong("clientId")}
@@ -631,11 +646,12 @@ function pairLines(
             }}
             disabled={locked}
             focus={line !== null}
+            help={help?.("clientId")}
             theme={theme}
           />,
           <FieldRow
             key={`clientSecret-${pair.round}`}
-            title="Client secret"
+            title={PAIR_TITLES.clientSecret}
             hint="Kept in a file only the daemon user can read"
             secret
             error={connecting.wrong("clientSecret")}
@@ -644,11 +660,62 @@ function pairLines(
               connecting.touched("clientSecret");
             }}
             disabled={locked}
+            help={help?.("clientSecret")}
             theme={theme}
           />,
         ]
       : []),
   ];
+}
+
+/** What the form that connects says of Infisical: first what has to be there, then at each value where it stands. */
+const CONNECT_TEXTS = {
+  lead: "You need three things in Infisical first: an Agent Vault project, a running proxy, and a machine identity with access to a bundle.",
+  /** The Project ID's quiet line in the form, which takes the project's address too. */
+  projectId: "The ID, or the address of the project in Infisical",
+  /** That of both fields a pasted address filled in. */
+  taken: "Taken from the address you pasted",
+  open: "Open Infisical",
+  notOpened: "The page didn't open. Try again.",
+  help: {
+    infisicalUrl:
+      "The address you open Infisical at, without anything after the host. The cloud has app.infisical.com for the US and eu.infisical.com for the EU.",
+    projectId:
+      "It stands on the project's Settings page. Or copy the address of any page of the project and paste it here, which fills in the URL too.",
+    clientId:
+      "Open the machine identity on the project's Access Control page, then Universal Auth. It needs the role Member and access to a bundle.",
+    clientSecret: "In the same place, press Add Client Secret. Infisical shows it only once.",
+    proxyUrl:
+      "The computer your proxy runs on, with port 17323 unless you changed it. Infisical's Proxies page says whether it runs, not its address.",
+  } satisfies Record<ConnectField, string>,
+} as const;
+
+/**
+ * Where a value stands in Infisical, behind its field's Details row, with the way there. The way is Infisical itself, as
+ * typed: a page of the project has an address only with the organization's ID, which the settings don't know.
+ */
+function FieldHelp({ field, infisicalUrl, theme }: { field: ConnectField; infisicalUrl: string; theme: PluginTheme }) {
+  const toast = useToast();
+  const about = field === "clientId" || field === "clientSecret" ? PAIR_TITLES[field] : SETTING_TEXTS[field].title;
+  return (
+    <LearnMore about={about} theme={theme}>
+      <Prose lines={[CONNECT_TEXTS.help[field]]} theme={theme}>
+        {field === "infisicalUrl" || infisicalPage(infisicalUrl) === null ? null : (
+          <View style={{ flexDirection: "row" }}>
+            <Button
+              size="small"
+              label={CONNECT_TEXTS.open}
+              icon="ExternalLink"
+              onPress={() =>
+                void openInfisical(infisicalUrl, openExternalUrl)?.catch(() => toast.error(CONNECT_TEXTS.notOpened))
+              }
+              theme={theme}
+            />
+          </View>
+        )}
+      </Prose>
+    </LearnMore>
+  );
 }
 
 /** The last line of what is typed: what the button (`children`) does, or what became of the last press. */
@@ -666,6 +733,7 @@ function ConnectLine({ row, theme, children }: { row: ConnectRowView; theme: Plu
  */
 export function ConnectForm({
   addresses,
+  saved,
   edit,
   pair,
   wrongElsewhere,
@@ -676,6 +744,8 @@ export function ConnectForm({
 }: {
   /** As typed. */
   addresses: Addresses;
+  /** The saved ones: one that can't work, such as of an earlier version, is marked before any press. */
+  saved: Addresses;
   edit(field: keyof Addresses): (text: string) => void;
   pair: Pair;
   wrongElsewhere: string | null;
@@ -697,21 +767,41 @@ export function ConnectForm({
     lock,
   });
   const { row, phase, press, wrong, touched } = connecting;
+  // What a pasted address filled in; over with the next edit of either field.
+  const [taken, setTaken] = useState<ProjectAddress | null>(null);
+  const isTaken =
+    taken !== null && taken.infisicalUrl === addresses.infisicalUrl && taken.projectId === addresses.projectId;
+  const help = (field: ConnectField) => <FieldHelp field={field} infisicalUrl={addresses.infisicalUrl} theme={theme} />;
+  const enter = (field: keyof Addresses, text: string) => {
+    const found = field === "proxyUrl" ? null : projectAddress(text);
+    if (field !== "proxyUrl") setTaken(found);
+    if (found === null) {
+      edit(field)(text);
+      touched(field);
+      return;
+    }
+    edit("infisicalUrl")(found.infisicalUrl);
+    edit("projectId")(found.projectId);
+    touched(null);
+  };
+  const hintOf = (field: keyof Addresses) => {
+    if (field !== "proxyUrl" && isTaken) return CONNECT_TEXTS.taken;
+    return field === "projectId" ? CONNECT_TEXTS.projectId : undefined;
+  };
   const address = (field: keyof Addresses) => (
     <SettingRow
       field={field}
       value={addresses[field]}
-      onChange={(text) => {
-        edit(field)(text);
-        touched(field);
-      }}
-      error={wrong(field)}
+      hint={hintOf(field)}
+      onChange={(text) => enter(field, text)}
+      help={help(field)}
+      error={wrong(field) ?? savedProblem(field, addresses, saved)}
       disabled={locked}
       theme={theme}
     />
   );
   const openGuide = () =>
-    void openDocs(SETUP_GUIDE_URL, openExternalUrl)?.catch(() => toast.error("The page didn't open. Try again."));
+    void openDocs(SETUP_GUIDE_URL, openExternalUrl)?.catch(() => toast.error(CONNECT_TEXTS.notOpened));
   return (
     <Section
       title="Connect Agent Vault"
@@ -719,12 +809,14 @@ export function ConnectForm({
       theme={theme}
     >
       <AttentionCard lines="paseo" theme={theme}>
+        <Prose lines={[CONNECT_TEXTS.lead]} theme={theme} />
         {address("infisicalUrl")}
         {address("projectId")}
         {pairLines(pair, connecting, {
           size: "normal",
           ownHint: "Client ID and secret are read from the files named under More settings",
           overOwn: false,
+          help,
           lock,
           locked,
           theme,

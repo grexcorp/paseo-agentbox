@@ -265,8 +265,13 @@ export class Launches {
     incoming: Record<string, string>,
     inBox: boolean,
   ): Promise<ReturnType<typeof buildEnv>> {
-    if (!settings.proxyUrl || proxyUrlProblem(settings.proxyUrl)) {
-      throw new VaultUnavailableError(logLine`Set a valid proxy URL in the Agent Vault settings`);
+    const wrong = settings.proxyUrl ? proxyUrlProblem(settings.proxyUrl) : "";
+    if (wrong !== null) {
+      throw new VaultUnavailableError(
+        wrong === ""
+          ? logLine`Set a valid proxy URL in the Agent Vault settings`
+          : logLine`Set a valid proxy URL in the Agent Vault settings (${outside(wrong)})`,
+      );
     }
     const address = session.ssh.length > 0 ? connectAddress(settings) : null;
     const built = buildEnv(

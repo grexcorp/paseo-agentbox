@@ -122,6 +122,7 @@ function stepReason({ step, field, cause }: FailedStep, at: { infisical: string;
   if (cause === "many-services")
     return `This identity has more than ${MAX_CATALOG} services; grant it fewer in Infisical`;
   if (cause === "other-address") return "This client ID and secret are for another Infisical address; enter both again";
+  if (cause === "own-address") return "This address leads to this computer, where no box reaches the proxy";
   switch (field) {
     case "infisicalUrl":
       return `No Infisical answers at ${at.infisical}`;
@@ -148,6 +149,7 @@ const OUTAGE = "Infisical doesn't answer right now";
  */
 function fixOf({ field, cause }: Pick<FailedStep, "field" | "cause">): StatusDoes | null {
   if (cause === "other-address") return { kind: "credentials" };
+  if (cause === "own-address") return { kind: "change", field: "proxyUrl" };
   if (cause !== null) return null;
   if (field === "infisicalUrl" || field === "proxyUrl" || field === "projectId") return { kind: "change", field };
   return field === "clientSecret" ? { kind: "credentials" } : null;
@@ -385,7 +387,9 @@ export function statusRow({
         ? verdict
         : { reason: verdict.problems[0]!, does: { kind: "change", field: "gitUrls" }, detail: null };
     const saysProxy = does.kind === "change" && does.field === "proxyUrl";
-    const next: StatusDoes = saysProxy && proxyWorked ? { kind: "test" } : does;
+    // One that answers and that no box reaches is put right by its address alone.
+    const unreachable = test?.cause === "own-address";
+    const next: StatusDoes = saysProxy && proxyWorked && !unreachable ? { kind: "test" } : does;
     const button: StatusButton = { label: fixLabel(next), does: next, disabled: busy !== null };
     return { tone: "danger", title: "Not connected", busy, line: reason, look: false, button, detail, saysProxy };
   }
@@ -465,6 +469,15 @@ export type CredentialFiles = Pick<Settings, "clientIdFile" | "clientSecretFile"
 
 /** The addresses a connection needs, as typed. */
 export type Addresses = Pick<Settings, "infisicalUrl" | "projectId" | "proxyUrl">;
+
+/**
+ * Why the saved address in `field` can't work, while the field still shows it: the form then says it without a press. One
+ * that is typed is judged by the press alone.
+ */
+export function savedProblem(field: keyof Addresses, shown: Addresses, saved: Addresses): string | null {
+  if (saved[field] === "" || shown[field] !== saved[field] || field === "projectId") return null;
+  return (field === "proxyUrl" ? proxyUrlProblem : infisicalUrlProblem)(saved[field]);
+}
 
 /**
  * Where the client ID and secret come from: typed now, stored in the app before, or files the user manages, which the

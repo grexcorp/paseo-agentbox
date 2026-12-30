@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { NO_TAB_STATE, type ProjectPart, type TabState } from "./boxes-view";
-import type { SetupSent } from "./setup-view";
+import { NOTHING_SENT, type SetupSent } from "./setup-view";
 
 /*
  * What the app keeps of the boxes between answers beside the actions sent (client/box-list.ts): one store for the whole
@@ -17,7 +17,7 @@ export interface BoxKept {
   writing: ReadonlyMap<string, number>;
 }
 
-const NOTHING_KEPT: BoxKept = { tab: NO_TAB_STATE, setup: { build: false, boxMode: false }, writing: new Map() };
+const NOTHING_KEPT: BoxKept = { tab: NO_TAB_STATE, setup: NOTHING_SENT, writing: new Map() };
 
 /** By host, as each host has boxes and projects of its own. */
 let kept: ReadonlyMap<string, BoxKept> = new Map();

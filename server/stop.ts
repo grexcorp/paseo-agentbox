@@ -147,7 +147,7 @@ export const PASEO_CALLS = {
   workspaces: { list: "read" },
   projects: { list: "read" },
   providers: { snapshot: "read" },
-  config: { get: "read" },
+  config: { get: "read", patch: "change" },
 } as const;
 
 type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;

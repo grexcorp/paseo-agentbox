@@ -12,6 +12,7 @@ import {
   boxImageBuildRpc,
   boxPortsRpc,
   boxUpdateRpc,
+  agentToolsOffRpc,
   boxModeSetupRpc,
   setupRpc,
   catalogRpc,
@@ -56,6 +57,7 @@ import {
   fileWriteRpc,
 } from "../shared/box-files";
 import { boxGroupsDefinition } from "../shared/box-groups";
+import type { ChosenGit } from "../shared/git-identity";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { snapshotsDoRpc, snapshotsRpc } from "../shared/box-snapshots";
 import { paseoHomeOf } from "./paseo-worktrees";
@@ -177,6 +179,8 @@ export interface PluginDeps {
    * `time` events); the registration's own `every` by default.
    */
   upkeep?: (registration: Registration) => Pick<Registration, "every">;
+  /** Replaces the read of `/etc/os-release` (the Podman line's command), for tests. */
+  osRelease?: () => Promise<string>;
   /** Replaces the box mode line's read of the kernel, for tests. */
   boxModeKernel?: () => Promise<KernelFacts>;
   /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
@@ -193,8 +197,8 @@ export interface PluginDeps {
   netGuardPaths?: NetGuardPaths;
 }
 
-/** How long a large file's first part waits for the boxes' settings: with its own runs within the time of a call. */
-const FILE_LIMIT_READ_MS = 1_000;
+/** How long a large file's first part, a new box's Git name and the setup wait for the boxes' settings. */
+const SETTINGS_READ_MS = 1_000;
 
 /** What a time limit is for: a launch, a stop, or the stop's read of the settings. */
 export type TimeLimitPurpose = "start" | "stop" | "stop read";
@@ -339,6 +343,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const state = await boxSettings.read().catch(() => null);
     return state?.status === "ready" ? (state.values as BoxSettings) : null;
   };
+  /** The Git name and e-mail chosen for the boxes, as saved; null where that cannot be read in time. */
+  const gitNow = async (): Promise<ChosenGit | null> => {
+    const choice = await stop.within(SETTINGS_READ_MS, choiceNow(), { resolve: null });
+    return choice === null ? null : { name: choice.gitName, email: choice.gitEmail };
+  };
   const data = new DataFolder(deps.dataDir ?? defaultDataDir(daemonEnv), stop);
   const proxyCa = new ProxyCaStore(data, stop, deps.fetchCa ?? fetchProxyCa, now, log, () =>
     connection && !connection.settings.caFile ? connection.settings.proxyUrl : null,
@@ -356,10 +365,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     lifetime: stop,
     caFile: boxCaFile,
     previews: previewsNow,
+    git: gitNow,
     weekly: weeklyNow,
     memory: choiceNow,
     idle: choiceNow,
-    fileLimit: async () => (await stop.within(FILE_LIMIT_READ_MS, choiceNow(), { resolve: null }))?.fileLimitMb ?? null,
+    fileLimit: async () => (await stop.within(SETTINGS_READ_MS, choiceNow(), { resolve: null }))?.fileLimitMb ?? null,
     cgroups: deps.boxCgroups,
     snapshots: snapshotsNow,
     // One that began while the image was built.
@@ -408,9 +418,11 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     image: boxes.image,
     consent: boxes.image.consent,
     connection: () => setupConnection(connection),
+    git: gitNow,
     now,
     log,
     lifetime: stop,
+    ...(deps.osRelease ? { osRelease: deps.osRelease } : {}),
     ...(deps.boxModeKernel ? { kernel: deps.boxModeKernel } : {}),
     ...(deps.daemonCgroup ? { cgroup: deps.daemonCgroup } : {}),
     ...(deps.netGuardPaths ? { netGuardPaths: deps.netGuardPaths } : {}),
@@ -1190,6 +1202,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         const identity = entered?.identity;
         const result = await runConnectionTest(values, {
           entered: entered !== undefined,
+          boxMode: inBoxMode,
           hostId: manager.hostId,
           lifetime: stop,
           // The CA the test fetched is as good as one fetched in the background; one of an address not saved is not kept.
@@ -1280,6 +1293,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       checklist.setUpBoxMode(paseo),
       timeout(logLine`the box mode setup did not start in time`),
     );
+    return refusal === null ? { ok: true as const } : { ok: false as const, reason: refusal };
+  });
+
+  // *Turn Off…* of Paseo's agent tools: the one change the plugin itself makes in Paseo's settings; the request carries nothing.
+  host.handle(agentToolsOffRpc, async (_input, { paseo }) => {
+    const refusal = await checklist.turnOffAgentTools(paseo);
     return refusal === null ? { ok: true as const } : { ok: false as const, reason: refusal };
   });
 

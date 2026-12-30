@@ -29,6 +29,7 @@ import { useNav } from "./nav";
 import { SettingsRow, SettingsSelect } from "./paseo-rows";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { MESSAGES_KEYS, useMessagesReads } from "./sb-messages-reads";
+import { SecretMaker } from "./sb-secret";
 import { phaseView, phaseWorded } from "./sb-phase";
 import { listenerLine } from "./sb-routes";
 import { dotsHeld } from "./sb-runs-view";
@@ -58,6 +59,8 @@ import {
   type TurnOnField,
   type TurnOnForm,
   type TurnOnRefusal,
+  offeredPort,
+  withOffer,
 } from "./sb-messages-edits";
 import {
   besideForm,
@@ -436,9 +439,10 @@ function SetUpForm({
   const [refused, setRefused] = useState<TurnOnRefusal | null>(null);
   const edited = (field: TurnOnField) => setRefused((now) => (now?.field === field ? null : now));
   const secret = useSecretField(theme);
+  const under = withOffer(values, offeredPort(hostId));
   const form: TurnOnForm = {
-    listenAddress: shownText(entered.draft, values, "listenAddress"),
-    listenPort: shownText(entered.draft, values, "listenPort"),
+    listenAddress: shownText(entered.draft, under, "listenAddress"),
+    listenPort: shownText(entered.draft, under, "listenPort"),
     secretTyped: secret.filled,
     messagesService: entered.service ?? values.messagesService,
   };
@@ -473,7 +477,7 @@ function SetUpForm({
         wrong={said(field) !== null}
         disabled={locked}
         onType={(text) => {
-          setEntered((now) => ({ ...now, draft: withEdit(now.draft, values, field, text) }));
+          setEntered((now) => ({ ...now, draft: withEdit(now.draft, under, field, text) }));
           edited(field);
         }}
         onSubmit={submit}
@@ -491,7 +495,13 @@ function SetUpForm({
       <ValueRow
         key="secret"
         label={MESSAGES_TEXTS.token.label}
-        hint={secretStored(reads.token) ? MESSAGES_TEXTS.token.keep : MESSAGES_TEXTS.token.hint}
+        hint={
+          secret.made
+            ? MESSAGES_TEXTS.token.made
+            : secretStored(reads.token)
+              ? MESSAGES_TEXTS.token.keep
+              : MESSAGES_TEXTS.token.hint
+        }
         problem={said("secret")}
         theme={theme}
       >
@@ -612,35 +622,60 @@ function TypedField({
 /**
  * The secret, write-only: whether one is typed, the field that hides it, and the one call that sends it (`setTokenRpc`).
  * The typed secret is kept in a ref, out of React's state, and goes with the form or the dialog; it is never shown, put
- * into a text or read back. `send` answers null once it is stored, else the server's sentence.
+ * into a text or read back. One made here (*Generate*) takes the field's place until it is cleared, and `SecretMaker`
+ * alone shows it (`made`). `send` answers null once it is stored, else the server's sentence.
  */
 function useSecretField(theme: PluginTheme): {
   filled: boolean;
+  made: boolean;
   field(props: { wrong: boolean; disabled: boolean; onEdit(): void; onSubmit(): void }): ReactNode;
   send(): Promise<string | null>;
 } {
   const setToken = useRpc(setTokenRpc);
   const typed = useRef("");
   const [filled, setFilled] = useState(false);
+  const [made, setMade] = useState(false);
+  // The field is back in the place of the secret that was cleared, and takes the focus the pressed button had.
+  const [cleared, setCleared] = useState(false);
   return {
     filled,
+    made,
     field: ({ wrong, disabled, onEdit, onSubmit }) => (
-      <Field
-        theme={theme}
-        accessibilityLabel={MESSAGES_TEXTS.token.label}
-        secureTextEntry
-        onChangeText={(text) => {
+      <SecretMaker
+        disabled={disabled}
+        onMade={(text) => {
           typed.current = text;
-          setFilled(text.trim() !== "");
+          setFilled(true);
+          setMade(true);
           onEdit();
         }}
-        onSubmitEditing={onSubmit}
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="off"
-        editable={!disabled}
-        error={wrong}
-      />
+        onClear={() => {
+          typed.current = "";
+          setFilled(false);
+          setMade(false);
+          setCleared(true);
+          onEdit();
+        }}
+        theme={theme}
+      >
+        <Field
+          theme={theme}
+          accessibilityLabel={MESSAGES_TEXTS.token.label}
+          secureTextEntry
+          onChangeText={(text) => {
+            typed.current = text;
+            setFilled(text.trim() !== "");
+            onEdit();
+          }}
+          onSubmitEditing={onSubmit}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          autoFocus={cleared}
+          editable={!disabled}
+          error={wrong}
+        />
+      </SecretMaker>
     ),
     send: () => {
       const token = typed.current;
@@ -961,7 +996,7 @@ function SecretDialog({
   };
   return (
     <Dialog title={replace ? K.replace : K.set} close={close}>
-      <DialogText text={K.text} theme={theme} />
+      <DialogText text={secret.made ? MESSAGES_TEXTS.token.made : K.text} theme={theme} />
       {secret.field({ wrong: error !== null, disabled: busy, onEdit: () => setError(null), onSubmit: press })}
       {error === null ? null : <DialogText text={error} tone="wrong" theme={theme} />}
       <DialogButtons

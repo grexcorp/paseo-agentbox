@@ -994,6 +994,13 @@ export function createHost() {
         await take({ op: "config.get" });
         return { requestId: "r", config: structuredClone(daemonConfig.value) as never };
       },
+      async patch(change) {
+        await take({ op: "config.patch" });
+        // Paseo's own merge: a level deep, what the patch leaves out stays.
+        const value = daemonConfig.value as { tools?: object };
+        daemonConfig.value = { ...value, tools: { ...value.tools, ...change.tools } };
+        return { requestId: "r", config: structuredClone(daemonConfig.value) as never };
+      },
     },
   } satisfies FakeCalls;
 

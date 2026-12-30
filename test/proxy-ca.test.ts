@@ -16,6 +16,7 @@ import { MockInfisical } from "./mock-infisical";
 import { createHarness, nth, openRequest, settle, boundChecked, builtInEnv, until } from "./harness";
 import { workspace } from "./fake-host";
 import { tempDir } from "./temp-dir";
+import { OTHER_LOCAL_HOST } from "./local-host";
 
 /** The plugin's folder at `dir`, written to as while the plugin runs. */
 const folder = (dir: string) => new DataFolder(dir, new PluginStop());
@@ -44,7 +45,7 @@ beforeEach(() => {
 function start(settings: Record<string, unknown> = {}, dataDir?: string) {
   const h = createHarness({
     infisicalUrl: mock.url,
-    proxyUrl: mock.url,
+    proxyUrl: mock.proxyUrl,
     caFile: "",
     defaultServices: ["test-b"],
     ...settings,
@@ -308,10 +309,10 @@ test("review 2: a proxy change while a start waits for the CA: that start keeps 
   const pending = h.runHook("agent.open.before", { request: openRequest() });
   // The start has taken its settings with its session; the change comes while the CA still loads.
   await until(() => sessions() > 0, "the start makes its session");
-  const other = mock.url.replace("127.0.0.1", "localhost");
+  const other = mock.url.replace("127.0.0.1", OTHER_LOCAL_HOST);
   h.setSettings({ proxyUrl: other });
   const out = (await pending).env;
-  assert.ok(out.AGENT_VAULT_PROXY.endsWith(`@${new URL(mock.url).host}`), "the proxy of its own settings");
+  assert.ok(out.AGENT_VAULT_PROXY.endsWith(`@${new URL(mock.proxyUrl).host}`), "the proxy of its own settings");
   assert.equal(out.AGENT_VAULT_CA_FILE, undefined, "the old proxy's CA, fetched after the change, is not kept");
   await settle(400);
   const next = (await h.runHook("agent.open.before", { request: openRequest({ agentId: "a2" }) })).env;

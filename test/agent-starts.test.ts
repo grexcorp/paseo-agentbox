@@ -21,6 +21,7 @@ import { alive, boundChecked, builtInEnv, createHarness, nth, openRequest, until
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { MockInfisical } from "./mock-infisical";
 import { tempDir } from "./temp-dir";
+import { LOCAL_HOST } from "./local-host";
 
 const mock = new MockInfisical();
 before(() => mock.start());
@@ -381,7 +382,13 @@ test("S13: a chat whose open took all the time it has asks at its later starts a
   const accounts = [{ name: "a", label: "A", tokenCreated: "", autoSelect: true }];
   const h = createHarness(
     { infisicalUrl: mock.url, defaultServices: ["git"] },
-    { gatewayUrl: `http://127.0.0.1:${port}/{account}`, probe: false, accounts, activeAccount: "a", autoSwitch: true },
+    {
+      gatewayUrl: `http://${LOCAL_HOST}:${port}/{account}`,
+      probe: false,
+      accounts,
+      activeAccount: "a",
+      autoSwitch: true,
+    },
   );
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
   Object.assign(h.agent("a1"), { model: "claude-fable-5", workspaceId: "ws-a" });

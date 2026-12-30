@@ -20,6 +20,7 @@ import {
   type BoxUpdateAnswer,
   type WeeklyLast,
 } from "../shared/box-updates";
+import type { GitKey, GitProblem } from "../shared/git-identity";
 import { GROUP_NAME_MAX, MAX_GROUPS, MAX_MEMBERSHIPS, type GroupNameProblem } from "../shared/box-groups";
 import { count, listOf } from "./count";
 import { asSentence, headCount, quoted, RAN_OUT, SUMMARY_TEXTS, titleCase } from "./ui-texts";
@@ -327,11 +328,37 @@ export const BOX_TEXTS = {
       open: "Reset…",
       title: "Restore the Default Settings?",
       text: [
-        `The number of preview addresses goes back to 1, the weekly update and the hourly snapshots are off, no idle box is stopped, none is set to keep running, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again, and their snapshots.`,
+        `The number of preview addresses goes back to 1, the weekly update and the hourly snapshots are off, no idle box is stopped, none is set to keep running, new boxes get this computer's own Git name, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again, and their snapshots.`,
       ],
       confirm: "Restore Defaults",
       working: "Restoring…",
     },
+  },
+
+  /** The Git name and e-mail of commits in the boxes, chosen here (B298): the setup's step, the settings' row, the dialog. */
+  git: {
+    enter: "Enter Name…",
+    row: "Git name and e-mail",
+    change: "Change…",
+    own: "This computer's own, where it has them",
+    title: "Set a Git Name and E-Mail",
+    text: "Commits in new boxes carry them. They are kept in Agentbox's settings, not in this computer's Git.",
+    /** Only where some are chosen. */
+    clear: "Empty both to go back to this computer's own.",
+    fields: {
+      name: { label: "Name", example: "e.g. Ada Example" },
+      email: { label: "E-mail", example: "e.g. ada@example.com" },
+    },
+    facts: [
+      { label: "Boxes there now", value: "Get them with Set Up Again" },
+      { label: "Commits in Paseo", value: "Use this computer's own Git name" },
+    ],
+    problems: {
+      name: { missing: "Enter a name", long: "At most 256 characters" },
+      email: { missing: "Enter an e-mail address", long: "At most 256 characters" },
+    } satisfies Record<GitKey, Record<GitProblem, string>>,
+    confirm: "Save",
+    working: "Saving…",
   },
 
   /** How much memory a box may use (B44). */
@@ -733,6 +760,29 @@ export const BOX_TEXTS = {
     pageFailed: "The page didn't open. Try again.",
     /** After the box mode line's sentence: the daemon variable whose value box mode does not take. */
     variable: (name: string) => `Variable: ${name}.`,
+    /** The button that turns off Paseo's agent tools, the dialog it opens first, and why they may still be on. */
+    agentTools: {
+      button: "Turn Off…",
+      title: "Turn Off Paseo's Agent Tools",
+      what: "Paseo's tools use one token for all agents and know no boundary between projects. This turns them off for every agent on this host.",
+      goes: {
+        label: "What goes",
+        value: "Paseo's own tools for agents: other agents, schedules, change requests, the browser",
+      },
+      stays: { label: "What stays", value: "Messages between projects and scheduled runs, where you allow them" },
+      back: {
+        label: "Way back",
+        value: "Enable tools in Paseo's settings for this host; no agent starts while they are on",
+      },
+      confirm: "Turn Off",
+      busy: "Turning off…",
+      refusals: {
+        unavailable: "That isn't possible in box mode. The setup shows how.",
+        refused: "Paseo refused. Turn off Enable tools in Paseo's settings for this host.",
+        unanswered: "Paseo didn't answer. The setup shows whether they are off.",
+        error: TRY_AGAIN,
+      },
+    },
     /** The box mode line's button and the dialog it opens before the setup starts. */
     boxMode: {
       button: "Set Up Box Mode…",

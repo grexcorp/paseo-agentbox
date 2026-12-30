@@ -558,7 +558,8 @@ size or line goes, or `TypeScale.title`/`titleLine` read), and no screen takes `
 
 `LearnMore` (`client/visuals.tsx`) has two forms, and no other text of the client says their words: with `href` and
 `about` it is Paseo's `ExternalLink` *Learn More* with ↗, a link out of Paseo; with children it is a *Details* row that
-opens them in place (*Details* closed, *Less* open). The words stand once, in `DISCLOSURE_TEXTS`
+opens them in place (*Details* closed, *Less* open), read with what it is `about` where several stand on one screen, as
+at each value of the form that connects Agent Vault. The words stand once, in `DISCLOSURE_TEXTS`
 (`client/ui-texts.ts`).
 
 **Test:**
@@ -656,7 +657,12 @@ does not try: *Connect* waits until all five values are there, and its row names
 *Test* waits while something typed is not saved, as it reads the saved values, and the status row says so. A new client
 ID and secret drop the last test's result, which was for the ones before, and that of a test still running
 (`forgetTest`, `testBegins`); a failed test is over once the services read after it show that what failed works again
-(`outlived`). What says *Checking* is being checked: the service
+(`outlived`). The address of a page of the project,
+pasted as the URL or the project ID, fills in both (`projectAddress`), and any other text stays as typed. A proxy or gateway at an address that leads each computer to itself (`onlyHere` in `shared/settings.ts`:
+`localhost`, the loopback, no address) counts as none, as no box reaches it: the form says so at its field, also of a
+saved one before any press (`savedProblem`), a start names it, and the saved value stays. Where the proxy's name leads
+to such an address, in box mode to any of this computer's, the connection test fails with that (`own-address`), and the
+status row offers the address, not another try; a name nobody can look up says nothing. What says *Checking* is being checked: the service
 list is asked for again until Infisical has answered, also while the one from before or an error is shown (`waiting` in the plugin's
 answer, `useCatalog` in `client/service-list.ts`); a read that failed just before is that answer, so the asking ends.
 A list read with other settings than those saved now counts as none there (`listFor`; the plugin's answer names them, `readWith`),
@@ -672,6 +678,10 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 
 **Test:**
 
+- In `test/infisical-address.test.ts`: "B299: a pasted address of an Agent Vault project gives its Infisical and its
+  project ID, with or without the organization, whatever page, query or fragment follows", "B299: any other text stays as
+  typed: another product's project, plain http elsewhere, a user name in it, an ID half typed, a path before the project,
+  no address"
 - In `test/connection-state.test.ts`: "the status names what the saved settings lack, not what the service list read
   before them says: with the client ID and secret stored only the proxy URL is left, and with that saved too it is set
   up", "F20: the tab shows the form exactly while the connection test could only fail for what the settings lack; a
@@ -684,7 +694,15 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
   though no setting shows it", "the services of the list Infisical gave: an answer of the plugin before Infisical's first
   one is no empty list", "L25: after a save in another app, a service list the plugin read with the settings before says
   neither Connected nor which address failed: the connection is Checking, and the list is asked for until it was read
-  with those saved now"
+  with those saved now", "B296: a saved proxy at localhost shows as not set up, with the reason at its field until it is
+  edited, and stays as saved", "B296: a proxy that answers at an address of this computer is put right by its address,
+  also once it has answered before"
+- In `test/units.test.ts`: "B296: a proxy at localhost, 127.0.0.1 or [::1] is refused, as no box reaches it"
+- In `test/claude.model.test.ts`: "B296: a gateway at localhost is refused, as no box reaches it"
+- In `test/connection-test.test.ts`: "B296: a proxy whose name leads to this computer alone fails with its own cause: by the
+  loopback everywhere, by any address of it in box mode; a name nobody can look up says nothing"
+- In `test/launch-wrap.test.ts`: "B296: with a saved proxy at localhost a start that needs its services is refused with
+  the reason"
 - In `test/plugin.test.ts`: "the service list names the settings it was read with, those of the connection as it is now"
 - In `test/read-again.test.ts`: "the service list is asked for again while the plugin still waits for Infisical, whose
   answer can take longer than the plugin's; not once it is there, failed or can't be read"

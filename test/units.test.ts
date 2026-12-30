@@ -8,6 +8,7 @@ import {
   assignedServices,
   connectAddress,
   gitUrlProblem,
+  infisicalUrlProblem,
   proxyUrlProblem,
   settingsSchema,
   sshProxyProblem,
@@ -140,6 +141,28 @@ test("url checks", () => {
   assert.ok(proxyUrlProblem("socks5://vault:1"));
   assert.equal(gitUrlProblem("https://git.example/"), null);
   assert.ok(gitUrlProblem("git@github.com:x/y"));
+});
+
+test("B296: a proxy at localhost, 127.0.0.1 or [::1] is refused, as no box reaches it", () => {
+  const said = "No box reaches localhost; enter the proxy's address in your network";
+  const here = ["localhost", "LOCALHOST", "localhost.", "vault.localhost", "127.0.0.1", "127.0.1.1", "127.1"];
+  for (const host of [...here, "0.0.0.0", "[::1]", "[::]", "[::ffff:127.0.0.1]", "[::ffff:0.0.0.0]"]) {
+    assert.equal(proxyUrlProblem(`http://${host}:17323`), said, host);
+    if (host !== "127.1") assert.equal(sshProxyProblem(`${host}:17323`), said, `${host}, for SSH`);
+  }
+  for (const host of [
+    "192.0.2.10",
+    "10.0.0.127",
+    "vault",
+    "localhost.example",
+    "[2001:db8::1]",
+    "[::ffff:192.0.2.1]",
+  ]) {
+    assert.equal(proxyUrlProblem(`http://${host}:17323`), null, host);
+    assert.equal(sshProxyProblem(`${host}:17323`), null, `${host}, for SSH`);
+  }
+  // Infisical itself is asked by the daemon alone.
+  assert.equal(infisicalUrlProblem("http://localhost:8080"), null);
 });
 
 test("credential paths: CREDENTIALS_DIRECTORY and errors without content", async () => {

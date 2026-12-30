@@ -20,6 +20,7 @@ import {
   applyDraft,
   changedFields,
   keptOf,
+  moreIsWrong,
   parseGitUrls,
   restoreDraft,
   toDraft,
@@ -306,12 +307,11 @@ function NotConnected(tab: Tab) {
     <>
       <ConnectForm
         addresses={current}
+        saved={values}
         edit={edit}
         pair={pair}
         wrongElsewhere={
-          problems.gitUrls != null || problems.sessionTtlHours != null || problems.sshProxy != null
-            ? "Fix the marked value under More settings"
-            : null
+          moreIsWrong(problems, { draft: current, changed }) ? "Fix the marked value under More settings" : null
         }
         write={async (files) => {
           // Also the addresses nobody edited: the test passed with these, whatever another client saved meanwhile.

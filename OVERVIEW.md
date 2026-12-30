@@ -43,7 +43,7 @@ systems are untested. Without Podman no agent, terminal or command starts.
 
 1. Open *Settings → Plugins → Agentbox* and the tab *Boxes*. Its *Setup* names what is still missing.
 2. Press *Build Image…* once, or set up box mode there. Nothing is downloaded before you confirm.
-3. Turn off Paseo's agent tools (*Enable tools* in the host's settings). They know no boundary between projects, so
+3. Turn off Paseo's agent tools with *Turn Off…* there. They know no boundary between projects, so
    nothing starts while they are on.
 4. Press *Create Box* next to a project, or start an agent there: the first start creates the box. Sign in to Claude
    Code or Codex once per box, in a terminal of the project.

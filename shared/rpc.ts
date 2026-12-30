@@ -187,9 +187,10 @@ export type ConnectField = (typeof CONNECT_FIELDS)[number];
 /**
  * Why a step of the connection test failed where its field alone does not say it: the daemon host does not trust the
  * certificate at that address (`certificate`), the identity is granted more services than the plugin reads
- * (`many-services`, `MAX_CATALOG`), or the stored pair was entered for another Infisical address (`other-address`).
+ * (`many-services`, `MAX_CATALOG`), the stored pair was entered for another Infisical address (`other-address`), or the
+ * proxy answers the daemon at an address of this computer that no box reaches (`own-address`).
  */
-export const TEST_CAUSES = ["certificate", "many-services", "other-address"] as const;
+export const TEST_CAUSES = ["certificate", "many-services", "other-address", "own-address"] as const;
 export type TestCause = (typeof TEST_CAUSES)[number];
 
 export const connectionTestResultSchema = z.object({
@@ -462,5 +463,22 @@ export const boxModeSetupRpc = defineRpc({
   output: z.discriminatedUnion("ok", [
     z.object({ ok: z.literal(true) }),
     z.object({ ok: z.literal(false), reason: z.enum(BOX_MODE_SETUP_REFUSALS) }),
+  ]),
+});
+
+/**
+ * Why *Turn Off…* did not turn Paseo's agent tools off: not here (box mode, whose starter asks each provider's own
+ * switch), Paseo answered that it doesn't, or no answer of its came, so they may be off all the same.
+ */
+export const AGENT_TOOLS_OFF_REFUSALS = ["unavailable", "refused", "unanswered"] as const;
+export type AgentToolsOffRefusal = (typeof AGENT_TOOLS_OFF_REFUSALS)[number];
+
+/** Turns Paseo's agent tools off for every agent of the host, sent only from the confirm of its dialog (B297). */
+export const agentToolsOffRpc = defineRpc({
+  name: "agentbox.setup.agent-tools-off",
+  input: z.object({}).strict(),
+  output: z.discriminatedUnion("ok", [
+    z.object({ ok: z.literal(true) }),
+    z.object({ ok: z.literal(false), reason: z.enum(AGENT_TOOLS_OFF_REFUSALS) }),
   ]),
 });

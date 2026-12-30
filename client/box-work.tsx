@@ -4,6 +4,7 @@ import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { ExternalLink, useToast } from "@getpaseo/plugin/client/ui";
+import type { ChosenGit } from "../shared/git-identity";
 import type { BoxAction, BoxActionAnswer, Forceable, HomeChoice } from "../shared/box-actions";
 import {
   boxGroupsDefinition,
@@ -14,7 +15,14 @@ import {
 } from "../shared/box-groups";
 import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
-import { boxActionRpc, boxImageBuildRpc, boxModeSetupRpc, boxUpdateRpc, type HomeWithoutRecord } from "../shared/rpc";
+import {
+  agentToolsOffRpc,
+  boxActionRpc,
+  boxImageBuildRpc,
+  boxModeSetupRpc,
+  boxUpdateRpc,
+  type HomeWithoutRecord,
+} from "../shared/rpc";
 import {
   clearGroupsDialog,
   draftsOver,
@@ -64,12 +72,14 @@ import { useCopy } from "./copy";
 import { useDialogWrite } from "./dialog-write";
 import { BOXES_KEY, SETUP_KEY } from "./keys";
 import { loaded } from "./known";
+import { GitIdentityModal } from "./git-identity";
+import { chosenGit } from "./git-identity-view";
 import type { RowAction } from "./list";
 import { useNav } from "./nav";
 import { SettingsSwitch } from "./paseo-rows";
 import { useSettingsUpdater } from "./settings-store";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
-import { boxModeDialog, imageBuildDialog, type SetupRequest, type SetupSent } from "./setup-view";
+import { agentToolsDialog, boxModeDialog, imageBuildDialog, type SetupRequest, type SetupSent } from "./setup-view";
 import { SPACE } from "./shapes";
 import { useTabProjects } from "./tab-projects";
 import { AttentionCard, Button, Choice, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
@@ -105,6 +115,10 @@ type BoxDialog =
   | { kind: "groups" }
   /** Box mode's setup, asked before it starts (what happens, the restart, the way back). */
   | { kind: "boxMode"; unit: string | null }
+  /** Turning off Paseo's agent tools, asked first (what goes, what stays, the way back). */
+  | { kind: "agentTools" }
+  /** The Git name and e-mail of commits in the boxes. */
+  | { kind: "gitIdentity" }
   | null;
 
 function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K, V> {
@@ -129,6 +143,7 @@ export function useBoxWork(
   const askUpdates = useRpc(boxUpdateRpc);
   const buildImage = useRpc(boxImageBuildRpc);
   const setUpBoxMode = useRpc(boxModeSetupRpc);
+  const turnOffAgentTools = useRpc(agentToolsOffRpc);
   /** Whether the groups are being read again, so their row says so until then. */
   const [groupsAgain, setGroupsAgain] = useState(false);
   const [asksFor, setDialog] = useState<BoxDialog>(null);
@@ -275,6 +290,21 @@ export function useBoxWork(
     await queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
     noteAsked("boxMode", false, refusal);
   }
+  /** The one place that turns off Paseo's agent tools: only from its dialog's confirm. */
+  async function sendAgentToolsOff() {
+    const refusals = BOX_TEXTS.setup.agentTools.refusals;
+    noteAsked("agentTools", true);
+    let refusal: string | undefined;
+    try {
+      const result = await turnOffAgentTools({});
+      refusal = result.ok ? undefined : refusals[result.reason];
+    } catch {
+      refusal = refusals.error;
+    }
+    // Also without an answer: they may be off all the same, and the checks then say so.
+    await queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
+    noteAsked("agentTools", false, refusal);
+  }
   /** The next read says what the running boxes made of a new memory limit (B44). */
   const readMemory = () => void queryClient.refetchQueries({ queryKey: BOXES_KEY }).catch(() => undefined);
   /** Saves what was chosen for one box; says so when it could not. Answers true once it is written. */
@@ -286,6 +316,12 @@ export function useBoxWork(
   const changeMemory = async (change: (saved: BoxSettings) => BoxSettings): Promise<boolean> => {
     const ok = await changeSettings(change);
     if (ok) readMemory();
+    return ok;
+  };
+  /** Saves the boxes' Git name and e-mail, and has the setup read again, whose step they are. */
+  const changeGit = async ({ name, email }: ChosenGit): Promise<boolean> => {
+    const ok = await changeSettings((settings) => ({ ...settings, gitName: name, gitEmail: email }));
+    if (ok) void queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
     return ok;
   };
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
@@ -428,6 +464,12 @@ export function useBoxWork(
       {dialog?.kind === "boxMode" ? (
         <BoxModeModal unit={dialog.unit} theme={theme} close={close} setUp={() => void sendBoxMode()} />
       ) : null}
+      {dialog?.kind === "agentTools" ? (
+        <AgentToolsModal theme={theme} close={close} turnOff={() => void sendAgentToolsOff()} />
+      ) : null}
+      {dialog?.kind === "gitIdentity" ? (
+        <GitIdentityModal saved={chosenGit(boxesSet)} write={changeGit} close={close} theme={theme} />
+      ) : null}
     </>
   );
   return {
@@ -442,6 +484,8 @@ export function useBoxWork(
     dismissSetup: (of: SetupRequest) => noteAsked(of, asked[of]),
     openImage: () => setDialog({ kind: "image" }),
     openBoxMode: (unit: string | null) => setDialog({ kind: "boxMode", unit }),
+    openAgentTools: () => setDialog({ kind: "agentTools" }),
+    openGitIdentity: () => setDialog({ kind: "gitIdentity" }),
     /** How often the boxes are read now, for a read that goes with them. */
     pace,
     boxSettings,
@@ -610,6 +654,18 @@ function BoxModeModal({
       <DialogFacts facts={dialog.facts} theme={theme} />
       <ExternalLink href={dialog.back.href}>{dialog.back.label}</ExternalLink>
       <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), setUp())} close={close} theme={theme} />
+    </Dialog>
+  );
+}
+
+/** Turning off Paseo's agent tools, asked first. */
+function AgentToolsModal({ theme, close, turnOff }: { theme: PluginTheme; close(): void; turnOff(): void }) {
+  const dialog = agentToolsDialog();
+  return (
+    <Dialog title={dialog.title} close={close}>
+      <DialogText text={dialog.text} theme={theme} />
+      <DialogFacts facts={dialog.facts} theme={theme} />
+      <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), turnOff())} close={close} theme={theme} />
     </Dialog>
   );
 }

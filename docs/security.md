@@ -255,7 +255,8 @@ daemon user reads the history through the box sets itself, from inside. Deleting
 home with `rm -rf`, which removes a link and never what it points to, and each history link (the project folder's and
 one per worktree a start ran in) only while it points into that home; the project folder is never deleted (what is in it
 can be, from inside the box, on the [*Files* screen](#box-files)). Of the daemon
-user's Git configuration only `user.name` and `user.email` go into the box, never the file, which may hold credential
+user's Git configuration only `user.name` and `user.email` go into the box, where none are chosen in the plugin's settings,
+never the file, which may hold credential
 helpers, includes or addresses with
 tokens. The preview ports are published on `127.0.0.1` only. Through a service in `paseo.json` a box can also hold a free
 port from 1024 up on the host's `127.0.0.1` while that service runs, forwarded into that box alone, and never one that is
@@ -596,8 +597,8 @@ Once the job is this plugin's (MT6) and messages between projects are on, the Sw
 address and port the document names, over plain HTTP: an IP literal of one interface, never `0.0.0.0` or `::`, so the
 listener is reachable only at the address the owner chose; what kind of network that is, the plugin cannot tell ([The
 path to the listener](messages.md#the-path-to-the-listener)). Each agent gets `SWITCHBOARD_BADGE`, an HMAC of its agent
-ID under the part's secret; a request counts only with the service token (stored as its SHA-256 hash, compared in
-constant time), an agent ID and that agent's badge, and the agent as Paseo has it then, not archived and placed in a
+ID under the part's secret; a request counts only with the service token (typed, or made in the app with *Generate* and
+then shown until the form is left; stored as its SHA-256 hash, compared in constant time), an agent ID and that agent's badge, and the agent as Paseo has it then, not archived and placed in a
 project. Every failed check gets the same 404 body, so a request learns nothing of which one failed; the few answers
 told apart, and their statuses, are one table ([Messages](messages.md#status-codes), SL8). The listener closes when the
 plugin's stop begins, when the document is invalid or cannot be read, and when the job is turned off (invariants SL1 to
@@ -1020,7 +1021,9 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   `no-host-start`, also through `extends`, read by the plugin's one reader of Paseo's config) has them on (invariant
   BM26). Paseo turns them off only per provider or for the whole daemon, not per agent. Turned on again while the daemon
   and the plugin run, they close every start of an agent, a terminal or a command until they are off again: the plugin
-  reads Paseo's config anew at each one, also outside box mode ([Setup](setup.md#setup-checklist)). Without the plugin
+  reads Paseo's config anew at each one, also outside box mode ([Setup](setup.md#setup-checklist)). Outside box mode *Turn
+  Off…* in the setup turns them off for the whole daemon, the one change the plugin makes through Paseo in its settings, only after a
+  confirm (invariant LW2); nothing in the plugin turns them on. Without the plugin
   (turned off, reloading, crashed) nothing checks them until the starter's next start: an agent opened then starts in
   the neutral box `none` and can have them.
 - **What runs as the host user** (the starter, the setup, the updater, the CLI wrapper's second half) lies in folders
