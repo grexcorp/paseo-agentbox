@@ -126,7 +126,8 @@ A session is not revoked while every service it holds stayed assigned (`stillAss
 nothing else (an operation, another connection) ended it.
 A stop also ends what a start still asks for after the stop's time ran out.
 A service added, in the settings or to a whole bundle in Infisical, revokes nothing, also when it takes the host of a
-service of another whole bundle: running agents keep their access, and the next launch gets it.
+service of another whole bundle: running agents keep their access until they change over (S11), and the next launch
+gets it.
 *Reopen Agents* for added services fetches a session with them first, also with those assigned while it is fetched: when
 none can be fetched, no agent is reopened.
 A launch waits for a session with what the settings added, and gets none while Infisical gives none; what a bundle
@@ -432,8 +433,11 @@ Agent Vault project the proxy belongs to. Until the proxy accepts one, it is ask
 ### S11
 
 An agent whose session ended gets another by itself once it rests (`server/agent-reopen.ts`), and so does one whose
-session *Renew* in the panel replaced. After *Revoke* in the panel nothing gives it access back but *Reopen Agents*, or
-the next start of its process; that also holds for one whose session had ended before.
+session *Renew Session* replaced or lacks a service added since, in the settings or, once the list was read, to a whole
+bundle in Infisical. For an added service a session with it is fetched first; while there is none, the agent keeps the
+one it has. *Renew Session* reads the service list anew before it fetches; when either fails, nothing changes. After
+*Revoke* in the panel nothing gives it access back but *Reopen Agents*, or the next start of its process; that also
+holds for one whose session had ended before.
 A start of the project that got no session is noted too: without services, before Agent Vault was connected, while it gave
 none, or when its time was up before its project was known. Once the project has services that fit into a session, the agent
 counts as one that needs a restart and gets its first session the same way, but not after *Revoke*. Nothing is ended for a
@@ -483,8 +487,13 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
   changes over while any of its processes has an ended session, whatever session another one got", "S11: without a
   session to be had no agent is opened again, and it is tried again five minutes later", "S11: a reload that fails, or
   changes nothing, is not repeated at every round", "S11: an agent whose session expired is opened again by itself",
-  "S11: Renew in the panel fetches a new session; the old one goes on until its agents changed over", "S11: an agent
-  whose session still works keeps it while Infisical gives none with a service assigned meanwhile", "S11: an agent whose
+  "S11: Renew in the panel fetches a new session; the old one goes on until its agents changed over", "S11: Renew in the
+  panel reads the services anew first, so the new session has what a bundle just gained", "S11: an agent at rest gets a
+  service added since by itself, one at work after its turn", "S11: an agent at rest gets by itself what a whole bundle
+  gained in Infisical, once the list was read", "S11: an agent keeps the session it has while Infisical gives none with a
+  service added since, and it is tried again five minutes later", "S11: a service added after Revoke in the panel gives
+  no agent its access back", "S11: an agent whose session still works keeps it while Infisical gives none with a service
+  assigned meanwhile", "S11: an agent whose
   session still works keeps it while Infisical gives none without a service taken away meanwhile"
 - In `test/agent-starts.test.ts`, with Paseo's own Claude client: "S11: at rest the chat's process is ended by itself,
   with no reload and no failure in the chat, and the next message starts one that works", "S11: a chat at work keeps its

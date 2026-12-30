@@ -906,6 +906,102 @@ test("S11: Renew in the panel fetches a new session; the old one goes on until i
   await stop();
 });
 
+/** Lets the round begin that a change or a turn's end asks for; from its first look on the clock stands, so none of its limits ends. */
+const roundBegins = async ({ looks, soon }: Pick<ReturnType<typeof start>, "looks" | "soon">) => {
+  const before = looks();
+  await until(() => {
+    soon();
+    return looks() > before;
+  }, "a round begins");
+};
+/** Lets the next round begin and end with as many agents reloaded, in all, as `count`. */
+const reloads = async (part: ReturnType<typeof start>, count: number) => {
+  await roundBegins(part);
+  await until(() => part.h.reloaded.length >= count, `${count} changed over`);
+};
+
+test("S11: an agent at rest gets a service added since by itself, one at work after its turn", async () => {
+  const started = start();
+  const { h, agent, open, run, stop } = started;
+  const first = token((await run("rests")).env);
+  await run("works");
+  agent("works").running = true;
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  await reloads(started, 1);
+  for (let i = 0; i < 5; i++) started.soon();
+  assert.deepEqual(h.reloaded, ["rests"], "nothing interrupts the one at work");
+  assert.equal(session(first).revokedAt, null, "which keeps its access");
+  agent("works").running = false;
+  await h.runHook("agent.turn.after", { agent: { id: "works" }, turnId: null, outcome: { kind: "completed" } });
+  await reloads(started, 2);
+  assert.deepEqual(h.reloaded, ["rests", "works"]);
+  const latest = session(token(await open("new")));
+  assert.deepEqual([...latest.services].sort(), ["git", "mail"]);
+  assert.equal(mock.sessions.length, 2, "one session for all of them");
+  await stop();
+});
+
+test("S11: an agent at rest gets by itself what a whole bundle gained in Infisical, once the list was read", async () => {
+  const started = start({ defaultServices: ["bundle:code"] });
+  const { h, open, run, stop } = started;
+  await run();
+  mock.services.push({ name: "wiki", hostPattern: "wiki.example.com", bundles: ["code"] });
+  await h.rpc("agentbox.catalog", { refresh: true });
+  await reloads(started, 1);
+  assert.deepEqual([...session(token(await open("new"))).services].sort(), ["git", "wiki"]);
+  assert.equal(mock.sessions.length, 2);
+  await stop();
+});
+
+test("S11: an agent keeps the session it has while Infisical gives none with a service added since, and it is tried again five minutes later", async () => {
+  const started = start();
+  const { h, advance, logs, looks, run, soon, stop } = started;
+  const first = token((await run()).env);
+  mock.sessionError = "not now";
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  const said = () => logs.filter((l) => l.includes("keep the session they have")).length;
+  await roundBegins(started);
+  await until(() => said() === 1, "the log says why");
+  assert.deepEqual(h.reloaded, []);
+  assert.equal(session(first).revokedAt, null);
+  assert.match((await h.rpc("agentbox.status", { projectId: "prj-a" })).lastError?.message ?? "", /not now/);
+  mock.sessionError = null;
+  const looked = looks();
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  soon();
+  assert.equal(looks(), looked, "not at every round");
+  advance(REOPEN_AGAIN_MS);
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  await reloads(started, 1);
+  await stop();
+});
+
+test("S11: a service added after Revoke in the panel gives no agent its access back", async () => {
+  const { h, run, looks, soon, stop } = start();
+  await run();
+  await h.rpc("agentbox.revoke", { projectId: "prj-a" });
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  const status = () => h.rpc("agentbox.status", { projectId: "prj-a" });
+  await until(async () => (await status()).assigned.length === 2, "the plugin knows of the change");
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  for (let i = 0; i < 5; i++) soon();
+  assert.deepEqual([looks(), h.reloaded], [0, []]);
+  assert.equal((await status()).restartNeeded?.waiting, 0);
+  await stop();
+});
+
+test("S11: Renew in the panel reads the services anew first, so the new session has what a bundle just gained", async () => {
+  const { h, open, run, stop } = start({ defaultServices: ["bundle:code"] });
+  const first = token((await run()).env);
+  mock.services.push({ name: "wiki", hostPattern: "wiki.example.com", bundles: ["code"] });
+  assert.deepEqual(await h.rpc("agentbox.renew", { projectId: "prj-a" }), { agents: 1 });
+  assert.deepEqual([...nth(mock.sessions, -1).services].sort(), ["git", "wiki"]);
+  const second = token(await open("new"));
+  assert.equal(second, nth(mock.sessions, -1).token);
+  assert.equal(session(first).revokedAt, null);
+  await stop();
+});
+
 /**
  * An agent's session was replaced and still works; as it changes over, the project's services become `services` while the
  * next session, with `git` and `mail`, is made, and Infisical makes none after it.

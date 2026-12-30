@@ -93,6 +93,8 @@ export interface AgentToReopen {
   agentId: string;
   /** Why its session no longer serves it. */
   why: string;
+  /** Its session still works and lacks services added since: it changes over only to one that has them. */
+  added: boolean;
 }
 
 interface ProjectState {
@@ -220,8 +222,8 @@ export class SessionManager {
    * session (no answer, a server error), so the plugin can look for it later in that vault.
    */
   onUncertainCreate: (vault: Vault) => void = () => {};
-  /** Called when sessions agents may run with ended early or were replaced (`agentsToReopen`). */
-  onEnded: () => void = () => {};
+  /** Called when agents may have another session to change over to (`agentsToReopen`). */
+  onToReopen: () => void = () => {};
   /** The question to the proxy under way per session ID; starts side by side share it. */
   private readonly asking = new Map<string, Promise<void>>();
   /**
@@ -699,14 +701,23 @@ export class SessionManager {
   }
 
   /**
-   * Fetches a new session for the project though the one in use still seems valid. Those before it are not revoked:
-   * running agents keep them until they change over (`agentsToReopen`), terminals until they expire. Answers how many
-   * agents there are to change over. Throws, and changes nothing, when none can be fetched. `lease` as for `acquire`.
+   * Fetches a new session for the project though the one in use still seems valid, with the services read anew first, so
+   * it has what a whole bundle just gained. Those before it are not revoked: running agents keep them until they change
+   * over (`agentsToReopen`), terminals until they expire. Answers how many agents there are to change over. Throws, and
+   * changes nothing, when the services can't be read or no session can be fetched. `lease` as for `acquire`.
    */
   replace(projectId: string, lease: Lease): Promise<number> {
     const state = this.state(projectId);
-    return state.queue.run(() =>
-      held(lease, async () => {
+    return state.queue.run(async () => {
+      await held(lease, async () => {
+        try {
+          await this.usable().vault.catalog.refresh();
+        } catch (error) {
+          if (error instanceof VaultUnavailableError) throw error;
+          throw new VaultUnavailableError(logLine`Cannot read the service catalog: ${errorText(error)}`);
+        }
+      });
+      return held(lease, async () => {
         const connection = this.usable();
         const entries = assignedServices(connection.settings, projectId);
         if (entries.length === 0) throw new VaultUnavailableError(logLine`This project has no services assigned`);
@@ -714,10 +725,10 @@ export class SessionManager {
         // Asked for by someone who may have put right why the proxy refused the last ones.
         state.refused = false;
         for (const s of state.sessions.values()) if (s !== session) s.replaced = true;
-        this.onEnded();
+        this.onToReopen();
         return this.toReopen(projectId, state).length;
-      }),
-    );
+      });
+    });
   }
 
   /**
@@ -779,7 +790,8 @@ export class SessionManager {
 
   /**
    * Takes sessions out of use in each project's turn, then revokes them outside it. `select` is
-   * called when the turn comes, so it reads the state of then.
+   * called when the turn comes, so it reads the state of then. What the change added counts from then on for the agents
+   * whose session lacks it.
    */
   private async inEachTurn(
     reason: string,
@@ -787,6 +799,7 @@ export class SessionManager {
   ): Promise<Array<{ projectId: string; revoked: number }>> {
     const work = [...this.projects].map(async ([projectId, state]) => {
       const ids = await state.queue.run(() => this.retire(state, { reason, byHand: false }, select(projectId, state)));
+      if (this.toReopen(projectId, state).length > 0) this.onToReopen();
       if (ids.length === 0) return null;
       const r = await this.flushRevokeQueue(ids);
       return { projectId, revoked: r.revoked };
@@ -808,7 +821,7 @@ export class SessionManager {
 
   /**
    * Takes the selected live sessions out of use and queues them for revocation, with a log line each. `tell`: also to
-   * `onEnded`, as agents may run with them.
+   * `onToReopen`, as agents may run with them.
    */
   private retire(state: ProjectState, ended: Ended, which: (s: LiveSession) => boolean, tell = true): string[] {
     const ids: string[] = [];
@@ -822,7 +835,7 @@ export class SessionManager {
     }
     if (state.current && !state.sessions.has(state.current.id)) state.current = null;
     for (const id of ids) state.ended.set(id, ended);
-    if (tell && ids.length > 0) this.onEnded();
+    if (tell && ids.length > 0) this.onToReopen();
     return ids;
   }
 
@@ -1088,26 +1101,35 @@ export class SessionManager {
 
   /**
    * The agents to open again by itself, once they rest (server/agent-reopen.ts): their session ended, but not by
-   * *Revoke* in the panel, another took its place (`replace`), or they started without one and could have one now. Paseo
-   * starts the process of an open chat again with the variables it was opened with, so without this it would go on with
-   * the session that ended, or none (S11).
+   * *Revoke* in the panel, another took its place (`replace`), services were added since (`agentsLacking`), or they
+   * started without one and could have one now. Paseo starts the process of an open chat again with the variables it was
+   * opened with, so without this it would go on with the session it has, or none (S11).
    */
   agentsToReopen(): AgentToReopen[] {
     return [...this.projects].flatMap(([projectId, state]) =>
-      this.toReopen(projectId, state).map(({ agentId, why }) => ({ projectId, agentId, why })),
+      this.toReopen(projectId, state).map(({ agentId, why, added }) => ({ projectId, agentId, why, added })),
     );
   }
 
-  private toReopen(projectId: string, state: ProjectState): Array<{ agentId: string; why: string; dead: boolean }> {
-    const found: Array<{ agentId: string; why: string; dead: boolean }> = [];
+  private toReopen(
+    projectId: string,
+    state: ProjectState,
+  ): Array<Omit<AgentToReopen, "projectId"> & { dead: boolean }> {
+    const found: Array<Omit<AgentToReopen, "projectId"> & { dead: boolean }> = [];
+    if (state.agents.size === 0) return found;
     const without = new Set(this.withoutSession(projectId, state));
+    const lacking = new Set(this.agentsLacking(projectId, state));
     for (const [agentId, sessions] of state.agents) {
       const ids = [...sessions.values()].filter((id) => id !== null);
       const dead = ids.find((id) => this.isDead(state, id) && !state.ended.get(id)?.byHand);
-      if (dead !== undefined) found.push({ agentId, why: state.ended.get(dead)?.reason ?? EXPIRED, dead: true });
+      if (dead !== undefined)
+        found.push({ agentId, why: state.ended.get(dead)?.reason ?? EXPIRED, added: false, dead: true });
       else if (ids.some((id) => !this.isDead(state, id) && state.sessions.get(id)?.replaced))
-        found.push({ agentId, why: "a new session took its place", dead: false });
-      else if (without.has(agentId)) found.push({ agentId, why: STARTED_WITHOUT, dead: true });
+        found.push({ agentId, why: "a new session took its place", added: lacking.has(agentId), dead: false });
+      else if (without.has(agentId)) found.push({ agentId, why: STARTED_WITHOUT, added: false, dead: true });
+      // One of its processes lost its access by *Revoke*: nothing gives that back by itself.
+      else if (lacking.has(agentId) && !ids.some((id) => state.ended.get(id)?.byHand))
+        found.push({ agentId, why: "services were added", added: true, dead: false });
     }
     return found;
   }
@@ -1115,9 +1137,11 @@ export class SessionManager {
   /**
    * Makes sure the project has a session to reopen its agents with: fetched now when none is there, nothing when the
    * project has no services any more. As in `agentsBehind`, what was assigned or taken away meanwhile counts, as far as a
-   * start would fetch another session for it. Whether there is one. Throws as `acquire` does, whose `lease` it takes.
+   * start would fetch another session for it. With `added` the session also has every service added since. Whether there
+   * is one. Throws as `acquire` does, whose `lease` it takes.
    */
-  async ready(projectId: string, lease: Lease): Promise<boolean> {
+  async ready(projectId: string, added: boolean, lease: Lease): Promise<boolean> {
+    if (added) await this.agentsBehind(projectId, lease);
     for (;;) {
       const state = this.projects.get(projectId);
       const granted = await this.confirmed(projectId, state?.projectName ?? null, lease, false);

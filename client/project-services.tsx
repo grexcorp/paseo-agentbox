@@ -32,18 +32,18 @@ const BUNDLES_INFO =
   "its services off picks the rest of it one by one.";
 
 const REVOKE_INFO =
-  "Changes apply right away. Agents and terminals that run keep their access when you add a service; they get it once " +
-  "reopened, new starts at once. Taking out a service they have revokes their session: they lose access within about a " +
-  "minute. Agents get another session once idle, terminals once reopened.";
+  "Changes apply right away. Agents and terminals that run keep their access when you add a service. Taking out a " +
+  "service they have revokes their session: they lose access within about a minute. After either change agents get " +
+  "another session once idle, terminals once reopened, new starts at once.";
 
 const DEFAULTS_INFO =
   "Changes apply right away in every project that follows the defaults. Agents and terminals that run there keep their " +
-  "access when you add a service; they get it once reopened, new starts at once. Taking out a service they have revokes " +
-  "their session: they lose access within about a minute. Agents get another session once idle, terminals once reopened.";
+  "access when you add a service. Taking out a service they have revokes their session: they lose access within about a " +
+  "minute. After either change agents get another session once idle, terminals once reopened, new starts at once.";
 
 /** What a change does to agents that run, over the switches. */
 export const RUNNING_NOTE =
-  "Taking a service out cuts off agents at work until their turn ends; a new one reaches the next start";
+  "Taking a service out cuts off agents at work until their turn ends; a new one reaches them once idle";
 
 /** The list of services could not be read: the switches can't be drawn, what is saved stays. */
 const unread = (error: string): ListRow => ({

@@ -470,6 +470,8 @@ async function runningThrough(before: Record<string, unknown>, change: (h: Retur
   await until(() => listed(mock), "the check for leftovers at start has read its list");
   const opened = await h.runHook("agent.open.before", { request: openIn({ agentId: "a1" }) });
   const process = await agentProcess(opened);
+  // At work, so it doesn't change over by itself (S11) in a test that takes a while.
+  h.agent("a1").running = true;
   await h.runHook("terminal.create.before", {
     request: {
       workspaceId: "ws-a",

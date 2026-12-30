@@ -190,23 +190,18 @@ test("the panel says first what has to be done, then the session, then what is w
     "Reopen Agents doesn't wait: it interrupts a running step and ends what runs in the background.",
   ]);
   assert.match(read(waiting(2, 1)), /^Restart needed /, "one of them only reopens by the button");
-  // Services assigned since the agents started: they go on, and get them once reopened.
+  // Services assigned since the agents started: they go on, and get them once they rest.
   const behind = (agents: number, terminals: number, services: string[]) =>
     panelRows(answered({ behind: { agents, terminals, services } }), false, []);
   const added = behind(2, 1, ["mail", "wiki"]).at(-1)!;
-  assert.equal(
-    read(added),
-    "New services | 2 agents get them once reopened. Reopening interrupts a running step. | Reopen Agents",
-  );
+  assert.equal(read(added), "New services | 2 agents get them once idle | Reopen Agents");
   assert.deepEqual(added.opens, [
     "Assigned since they started: mail and wiki.",
     "Until then they keep the access they have.",
+    "Reopen Agents doesn't wait: it interrupts a running step and ends what runs in the background.",
     "1 terminal started before too. Open a new one to use them.",
   ]);
-  assert.equal(
-    read(behind(1, 0, ["mail"]).at(-1)!),
-    "New service | 1 agent gets it once reopened. Reopening interrupts a running step. | Reopen Agents",
-  );
+  assert.equal(read(behind(1, 0, ["mail"]).at(-1)!), "New service | 1 agent gets it once idle | Reopen Agents");
   assert.deepEqual(
     behind(0, 2, ["mail"]).map((row) => row.key),
     ["session"],

@@ -183,6 +183,8 @@ function ProjectPanel({
   };
   const newSession = async (): Promise<Said> => {
     const { agents } = await renew({ projectId });
+    // The plugin read the service list anew for it.
+    void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
     if (agents === 0) return { tone: "success", text: "Fetched a new session." };
     const change = `${count(agents, "agent")} ${agents === 1 ? "changes" : "change"}`;
     return { tone: "success", text: `Fetched a new session. ${change} over once idle.` };
@@ -215,7 +217,7 @@ function ProjectPanel({
     {
       key: "renew",
       title: "Session in use",
-      line: { text: "Renewing fetches a new one; its agents change over once idle" },
+      line: { text: "Renewing fetches one with the latest services; agents change over once idle" },
       action: {
         label: "Renew",
         disabled: off || !status.data || status.data.assigned.length === 0,

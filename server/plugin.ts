@@ -544,7 +544,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     claude,
     agentStarts,
   });
-  // Agents whose session ended, or was replaced from the panel, get another once they rest.
+  // Agents whose session ended, was replaced from the panel or lacks services added since get another once they rest.
   const reopener = new AgentReopener({
     lifetime: stop.own("begin", () => undefined),
     paseo: () => stop.paseoSeen,
@@ -557,14 +557,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       return untrusted ? null : projectId;
     },
     starts: agentStarts,
-    ready: (projectId) =>
+    ready: (projectId, added) =>
       underStartLimit(async (lease) => {
-        if (await manager.ready(projectId, lease)) await launches.proxyReady();
+        if (await manager.ready(projectId, added, lease)) await launches.proxyReady();
       }),
     now,
     log,
   });
-  manager.onEnded = () => reopener.soon();
+  manager.onToReopen = () => reopener.soon();
   if (inBoxMode) keepNeutral();
   else
     void launches
