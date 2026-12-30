@@ -70,6 +70,8 @@ function stage(
     data: new DataFolder(join(h.dir, "data"), lifetime),
     workspace: async () => ({ projectId: "prj_1", projectName: "Alpha", untrusted: false }),
     probe,
+    changeAccount: () => assert.fail("not reached"),
+    agentOf: () => null,
   });
   /** The chats Paseo has: it registers a new one only after its first open. */
   const chats = new Set<string>();

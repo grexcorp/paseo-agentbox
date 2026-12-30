@@ -9,10 +9,15 @@ account; the plugin points each agent in its box at its account's address there.
 - **Accounts:** a list of the accounts your gateway knows, each with its name, a display name and the day
   `claude setup-token` made its token. One account is **active**: new agents get it. A project can keep its own
   account instead (*Projects* on the *Claude accounts* tab).
-- **The variable:** when an agent of a listed provider opens (`claude` by default), also when Paseo opens it again, the
-  plugin sets the environment variable `CLAUDE_GATEWAY_ACCOUNT` to the account's name, and beside it [the way to the
-  gateway](#built-in-boxes). A running agent keeps its account until it is opened again; the tab counts such agents per
-  account and opens them again on request.
+- **The variable:** each time the process of an agent of a listed provider starts (`claude` by default), the plugin sets
+  the environment variable `CLAUDE_GATEWAY_ACCOUNT` to the account's name, and beside it [the way to the
+  gateway](#built-in-boxes). A running process keeps its account; the tab counts the agents that would get another one by
+  now, and *Reopen Now* gives it to them.
+- **Changing over without a reload:** to give an agent another account the plugin ends its Claude process, and the next
+  message starts another in the same chat, which stays open; a step that runs ends with it. Paseo reloads the chat only
+  while something still runs in its background, for other providers, where its process was started before the plugin was
+  last loaded, and [where later starts can't ask the plugin](limits.md#start-socket). Once the plugin was loaded again,
+  Paseo also opens such a chat anew with its next message.
 - **Usage:** every 10 minutes the plugin checks each account with the smallest possible question through the
   gateway and keeps the share of the 5-hour and the weekly limit used and when each resets. The tab shows them as
   meters, Paseo's usage list as one card per account (*Active* on the active one), and an agent's own account in
@@ -71,9 +76,13 @@ For an agent that gets an account, the plugin sets in its [box](setup.md#built-i
 - `ANTHROPIC_BASE_URL`: the gateway address with the account's name in place, the address of the check without
   `/v1/messages`;
 - `ANTHROPIC_AUTH_TOKEN`: the fixed text `placeholder`, as in the check. The gateway replaces it; no token goes into
-  the box.
+  the box;
+- `CLAUDE_CODE_PROMPT_CACHE_TTL`: `1h`, unless a start's own variables say otherwise. On a subscription Claude Code has the
+  conversation cached for an hour, but behind the placeholder it knows of none and asks for five minutes, so after each
+  longer pause the whole conversation would count as new. The gateway has to pass on the header `anthropic-beta` for it.
+  Subagents keep their five minutes: they rarely pause, and an hour costs more to write.
 
-Without an account, or without a valid gateway address, neither is set, and Claude Code in the box uses its own login
+Without an account, or without a valid gateway address, none is set, and Claude Code in the box uses its own login
 (`/login` there).
 
 - **No variables of the host.** `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` of the daemon or of
@@ -146,7 +155,7 @@ Off by default; *Switch to another account on its own*, under *At the limit* on 
 An account with *Can be chosen automatically* off is never chosen, neither recommended nor switched to, and neither is
 one whose token ends within 7 days. The account you put first, for all or for a project, is where agents start, also with that off.
 
-- **No switching per request.** The plugin only chooses the account when an agent opens.
+- **No switching per request.** The plugin only chooses the account when an agent's process starts.
 - **Which account comes next:** the first one from the top of your order that has room, also where one further down would
   last longer; set it under *At the limit* (*Set Order…*, from three accounts on; up to 10 accounts). While none is set,
   the plugin chooses the one that lasts longest, as the *Recommendation* [above](#what-it-does). Accounts at their limit,
@@ -162,10 +171,10 @@ one whose token ends within 7 days. The account you put first, for all or for a 
 - **An agent that stops at the limit:** when a turn fails, the plugin checks the agent's account at once, and
   with the agent's model. Only if that account is at its limit for that model does it move the agent, to an
   account chosen the same way: the accounts it may move to are checked first in the same way (Paseo may
-  name the model only now), then it sets the new account, opens the agent again and sends it `Continue.`.
+  name the model only now), then it sets the new account, gives the agent a new process with it ([how](#what-it-does)) and sends it `Continue.`.
   The conversation stays.
 - **The project stays:** when an account is at its limit, the whole project moves with the agent that stopped, and its
-  agents get the new account from their next open on, also after a restart and also once the first account has room
+  agents get the new account from the next start of their process on, also after a restart and also once the first account has room
   again. It moves on only when the new account is full too. Its row under *Projects* says where it is and since when, and
   *Back to …* sends it back. Choosing another first account, changing the project's own order, taking the account it is
   on out of the order or no longer letting that one be chosen automatically ends the move too. Taking another account off
@@ -181,8 +190,8 @@ one whose token ends within 7 days. The account you put first, for all or for a 
 - **All accounts full:** nothing moves. A notification says which account is free first, and how long until then. The
   agent **waits**, also while an account that is not in its order has room: as soon as a check shows that the account it would get at its next open is below its limit (mostly
   the check just after a reset; one older than nine minutes is made anew first, for an agent whose model has limits of
-  its own also with that model), the plugin opens it again and sends `Continue.`, and a
-  notification says so; if it has to move to another account for this, it opens on the account the notification names.
+  its own also with that model), the plugin gives it a new process and sends `Continue.`, and a
+  notification says so; if it has to move to another account for this, the notification names it.
   When the agent cannot be opened again, a notification says to open it and send a message.
   When the account it would get is refused, it does not wait for that one without end: the next account is chosen for it
   as for an agent of the project that stops at that moment, in the same order and with the same 30 minutes, and the
@@ -215,7 +224,7 @@ one whose token ends within 7 days. The account you put first, for all or for a 
   has room, and what brings the agent there: choosing it, sending its project back, or for an agent that was moved
   alone closing it and opening it again. The agent does not wait to go on by itself. Agents that wait already stay on the list and go on
   once switching is on again. Switching off also stops a move or a resume the plugin is still checking for: an
-  agent is opened again and told to go on only while the settings it was decided on, and the agent's turns, are
+  agent gets a new process and is told to go on only while the settings it was decided on, and the agent's turns, are
   as they were (any settings change or a message to the agent stops it; after a settings change a
   waiting agent stays on the list).
 - **Times:** notifications and Paseo's usage cards are made on the daemon, whose time zone need not be yours, so

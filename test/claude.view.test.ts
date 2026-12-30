@@ -761,7 +761,7 @@ test("Remove asks first and says who loses the account: its projects go back to 
     ],
     projectAccounts: { p1: "studio" },
   });
-  const KEEP = "Running agents keep it until they are opened again.";
+  const KEEP = "Running agents keep it until they start again.";
   assert.deepEqual(removeAccountDialog(list, "studio"), {
     open: "Remove Account…",
     title: "Remove “Studio”?",

@@ -451,6 +451,7 @@ address without `/v1/messages`), and `ANTHROPIC_AUTH_TOKEN` with the placeholder
 account or without a valid gateway address.
 `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` in the daemon's variables or the request's never
 reach the box, with an account or without (`withClaudeRoute` in `server/own-starter.ts`).
+With the route goes `CLAUDE_CODE_PROMPT_CACHE_TTL`, an hour unless the request says otherwise, and never without it (C18).
 Another plugin's hook may still change the values after the wrap is made: the starter drops both when the token is not
 the placeholder, and an address changed alone goes in.
 

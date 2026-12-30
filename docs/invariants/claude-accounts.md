@@ -368,7 +368,7 @@ moving an agent after a failed turn the accounts it may move to are checked with
 ### C11
 
 At an account's limit the whole project moves (`Place` in `shared/claude-model.ts`, kept in `claude-places.json`): each of
-its agents gets the new account from its next open on, also after a restart and also once the account left has room
+its agents gets the new account from the next start of its process on, also after a restart and also once the account left has room
 again. The project moves on only when the new account is at its limit too. Agents without a project share one place.
 Agents of a project that stop at once move it once: the later ones go to the account the first one moved it to.
 A move ends when the first account or the project's own order is changed, when its account is no longer in the order that
@@ -439,13 +439,13 @@ deletes a count while the plugin runs, so a close or an archive followed by an o
 Paseo 0.21.6 sends an archive of an open agent as agent.archive.after and then agent.close.after (premise
 `archive-then-close`); the agent's own turn that `goOn`'s `Continue.` starts counts nothing, as Paseo 0.21.6 runs
 agent.turn.before for the turn `send` starts before `send` answers (premise `turn-before-send-answers`); a close Paseo
-sends while `goOn` opens the agent again is held apart until Paseo answers, and counts unless Paseo refused the opening,
+sends while `goOn` has the chat reloaded (C18) is held apart until Paseo answers, and counts unless Paseo refused the opening,
 as Paseo 0.21.6 sends a close of its own only for an opening that fails, so a close during one that succeeds is
 someone's (premise `close-only-on-failed-open`); one that does not answer in time holds nothing back after `goOn` gave
 up on it) and the agent's wait, the record itself.
-What acts on it (`move` records a move, `wait` a wait, `goOn` opens the agent again and tells it to go on) takes it and
+What acts on it (`move` records a move, `wait` a wait, `goOn` has the agent start anew and tells it to go on) takes it and
 does nothing once the settings changed, someone wrote to the agent, closed or archived it, or its wait is no longer that
-record (the log names which); `goOn` checks right before opening the agent again and right before telling it, then also
+record (the log names which); `goOn` checks right before its process is ended or its chat reloaded, and right before telling it, then also
 whether the stop has begun (before the reopening, the stop's refusal of the reload, P1, is the call's error).
 The waiting record is written only by compare and set (`ClaudeStore.replaceWaiting`, the store's one writer of it): it
 replaces an agent's wait only while the record there is the one expected, and does nothing when another is there.
@@ -648,3 +648,46 @@ Who looks at the chat before that moment finds a failed turn that nobody sees to
   checked and while it waits for one, and no longer once it is left alone", "C17: whether a gateway is set is not known
   before the settings were read, and no address is none"
 - "C17: a chat of the queue opens with the account that was found to have room for it" in `test/queue.plugin.test.ts`
+
+### C18
+
+An agent changes its Claude account with a new process, not with a reload of its chat.
+Each start of its process asks which account the agent would get now (`accountForOpen`, as an open does), but the one
+Paseo makes with the open goes with the open's, and so does what a provider starts beside the main process.
+While the settings can't be read, the account it had last stays. While Paseo doesn't say where the chat works, the project
+its last start was told decides, never that account alone, as the chat may just have been moved off it.
+`AgentReopener.changeAccount` is the one way there, for a move, a wait that ends and *Reopen Now*: it ends the process and
+waits until Paseo has seen that (`SEEN_MS`), as a message before that goes to the process that is gone.
+Paseo reloads the chat instead
+- where a process may run that never asks, as none has since the chat's last open (the plugin was loaded again, or the
+  first one is still to come): it would go on with its account, and at the limit be told to go on again and again;
+- where Paseo names something in the agent's background, or can't say: there the end would be a failure in the chat;
+- where later starts can't ask, and for other providers, also with no process there: they never start one again.
+
+Right before either it looks once more whether the decision holds, so a message that came meanwhile keeps its turn.
+Paseo doesn't name a subagent that runs on: it ends with the process, and the chat shows that.
+Once the plugin was loaded again, Paseo opens a chat with an account anew before its next message, as one of the
+variables differs at each load (`AGENTBOX_LOADED`, for Paseo alone): its process may have another account than its open got.
+Which account an agent has is noted only from what a start was given. From the end of its process to the next start it has
+none (`AgentRecord.ended`): the tab then counts it with what it would get, and a turn that fails is the plugin's doing.
+The usage card shows that account, not the one in the variables of the open.
+The way to the gateway goes with a cache of an hour for the chat, not for its subagents.
+
+**Test:**
+
+- In `test/agent-starts.test.ts`, with Paseo's own Claude provider:
+  "C18: a chat that stops at the limit goes on with the next account in a new process, with no reload and no failure
+  of its own", "C18: a chat whose limit was reached with work still in its background is reloaded by Paseo, as its
+  process's end would be a failure there", "C18: Reopen Now and a later start give a chat the account it would get
+  then, with no reload; its usage card shows that one", "C18: a chat behind the gateway asks for a cache of an hour,
+  unless its request says otherwise", "C18: the process Paseo makes with the open goes with the open's account, and a
+  later one with today's, also while Paseo doesn't say where the chat works", "C18: a chat moved at the limit starts
+  with the new account also while Paseo doesn't say where it works, so it is told to go on once", "C18: once the
+  plugin was loaded again Paseo opens a chat with an account anew, as its process may have another than its open got",
+  "C18: Reopen Now has Paseo reload an agent of another provider, also one whose process is gone", "C18: a process
+  from before the plugin was loaded again never asks, so Paseo reloads the chat: at the limit once, and with Reopen
+  Now", "C18: Reopen Now before the chat's first process has Paseo reload it, as that one would go with the open's
+  account", "C18: a turn that fails as the plugin ends the process is no failure of the agent: it is told to go on
+  once at the limit, and never after Reopen Now", "C18: a message that comes while Paseo is asked for the agent's
+  background keeps its process and its turn", "C18: where Paseo doesn't say what runs in the agent's background it
+  reloads the chat"

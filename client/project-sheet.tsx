@@ -528,7 +528,7 @@ function newAgents(account: Extract<ClaudeProjectView, { kind: "account" }>, the
 }
 
 /** What a change of the account does to agents that run, said before it. */
-const ACCOUNT_NOTE = "Running agents keep their account until they are opened again";
+const ACCOUNT_NOTE = "Running agents keep their account until they start again";
 
 /** No list of services was ever read: the Agent Vault tab's status says why. */
 const LIST_UNREAD = "Infisical gave no list yet; the Agent Vault tab says why";

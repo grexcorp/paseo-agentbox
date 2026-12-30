@@ -73,6 +73,7 @@ import { InfisicalClient } from "./infisical";
 import { LeftoverChecks } from "./leftovers";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { AgentReopener, goneFromPaseo } from "./agent-reopen";
+import { TICKET_ENV } from "./own-starter";
 import { AgentStarts } from "./agent-starts";
 import { HostLock, SerialQueue, type Lease } from "./host-lock";
 import { askProxy } from "./proxy-session";
@@ -462,6 +463,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       reopener.soon();
       queue.soon();
     },
+    changeAccount: (paseo, agentId, change) => reopener.changeAccount(paseo, agentId, change),
+    agentOf: (env) => agentStarts.agentOf(env[TICKET_ENV]),
     turnBegan: ({ id, workspaceId }) => {
       if (workspaceId) reopener.turnBegan(id, workspaceId);
     },
