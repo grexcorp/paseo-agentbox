@@ -15,6 +15,7 @@ import {
   type HostRead,
   hostsView,
   inSides,
+  resourcesGlance,
   resourcesPace,
   resourcesPlace,
   resourcesView,
@@ -451,4 +452,33 @@ test("L27: what the Resources screen says in a row is short: a title of at most 
     assert.ok(line.length <= 80, line);
     assert.doesNotMatch(line, /\.$/);
   }
+});
+
+test("B308: at a glance the host says its memory, its processor and how many boxes run, with as many figures and bars before the first answer and after a failed one", () => {
+  const read = (answers: Resources[], failed = false): HostRead => ({ answers, none: null, failed });
+  const glance = (of: HostRead) => {
+    const { line, figures } = resourcesGlance(of);
+    // The same height whatever is known.
+    assert.deepEqual(
+      figures.map(({ label, bars, parts }) => [label, bars.length, parts.length]),
+      [
+        [T.memory, BARS, 0],
+        [T.processor, BARS, 0],
+      ],
+    );
+    return [line.look ?? null, line.text ?? null, ...figures.map(({ now }) => now)];
+  };
+  assert.deepEqual(glance(read([])), [null, T.row, T.measuring, T.measuring]);
+  assert.deepEqual(glance(read([], true)), [T.failed, null, T.unknown, T.unknown]);
+  const one = answer(1_000, {}, { a: {}, b: {} });
+  assert.deepEqual(glance(read([one])), [null, "2 boxes running", "20.0 of 64 GB", T.measuring]);
+  // A read that fails later leaves what was read.
+  assert.deepEqual(glance(read([one, answer(2_000, { ran: 2_000 }, { a: {} })], true)), [
+    null,
+    "1 box running",
+    "20.0 of 64 GB",
+    "2.0 of 16 cores",
+  ]);
+  assert.deepEqual(glance(read([answer(1_000, { uses: 60 * GB }, {})])).slice(0, 2), [T.full, T.noBoxes]);
+  assert.equal(glance(read([answer(1_000, {}, null)]))[1], T.noList.title);
 });

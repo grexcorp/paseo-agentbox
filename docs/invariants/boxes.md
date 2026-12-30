@@ -2041,6 +2041,7 @@ The *Resources* screen shows what the host and each running box use, live, and o
   A screen reader hears each figure with what its highest bar is.
 - **Lines.** From 640 px on the boxes stand beside the host, from 1040 on at both sides, with a line to each: the more memory, the thicker, and the more work, the faster its dots move away from the host.
   What a line shows stands in figures at its box too, so nothing is lost on a phone, without the frame (N12) or under Reduce Motion, where the dots stand.
+- **Overview.** The *Overview* has the host's two figures and how many boxes run in its row *Resources*, by the same answers and rules, as long as that part of the page is seen (`resourcesGlance`, `Glance` in `client/overview.tsx`); no other row waits for them, and the row is as high before the first answer and after a failed one.
 - **States.** A box, or the host, is *Memory nearly full* from nine tenths on; after it a box says for a day that memory ran out in it (B44).
   A running box whose numbers can't be read says so, and the boxes' part of the host's numbers is left out then, as the others' would pass for all.
   While Podman fails, the boxes it named last stand for a minute (`RESOURCES_NAMED_MS`), but for one seen to have stopped.
@@ -2080,7 +2081,10 @@ The *Resources* screen shows what the host and each running box use, live, and o
   1040; one box stands at the right, and larger text needs more room", "B45: every line runs from the host's card to its
   box, and its dots away from the host at either side", "B45: the view is worked out in time that grows as the running
   boxes do: 100 and 1000 of them, in answers of three minutes", "B45: the explanation's numbers are those of the bars, and
-  it promises no log line that may not be there"
+  it promises no log line that may not be there", "B308: at a glance the host says its memory, its processor and how many
+  boxes run, with as many figures and bars before the first answer and after a failed one"
+- in `test/overview.view.test.ts`: "B308: the overview leads to Connections and Resources above its tabs, with a line of
+  each, and neither holds back a row"
 - in `test/connections-page.test.ts`: "B45: a curve with a stream is a faint line as wide as that with dots that move at
   its speed; the next picture goes on where they are, and without speed or under Reduce Motion nothing moves"
 

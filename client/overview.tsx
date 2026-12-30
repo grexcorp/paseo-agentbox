@@ -11,7 +11,6 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { List, Section, type ListRow } from "./list";
 import {
   boxesPart,
-  connectionsPart,
   overviewRows,
   OVERVIEW_TEXTS,
   READING_PART,
@@ -33,11 +32,15 @@ import { MESSAGES_KEYS, useMessagesReads } from "./sb-messages-reads";
 import { known, latest } from "./sb-route-reads";
 import { loaded, type Known } from "./known";
 import { messagesTile, runsTile, unreadTiles, type SbTile } from "./sb-messages-view";
-import { useNav } from "./nav";
+import { CONNECTIONS_ICON, RESOURCES_ICON, tabTitle, useNav } from "./nav";
 import { useDeviceSetting, useVaultSettings } from "./settings-store";
 import { connectionState } from "./connection-state";
 import { useConnectionTest } from "./connection-test";
+import { useResources } from "./resources-read";
+import { RESOURCES_TEXTS } from "./resources-texts";
+import { resourcesGlance } from "./resources-view";
 import { SPACE } from "./shapes";
+import { Figures } from "./use-figure";
 import { AttentionCard, Button, Prose } from "./visuals";
 import { messageOf } from "../shared/one-line";
 
@@ -121,6 +124,43 @@ function NextStep({ row, theme }: { row: OverviewRow } & Pick<PluginSurfaceProps
   return <List rows={[line]} next={row.tab} lines="paseo" theme={theme} />;
 }
 
+/**
+ * The two pages that show the whole at once, with a glimpse of each: *Connections*, and *Resources* with this host's use
+ * live (B45). A part of its own, so its reads hold back no row under it, nor those of a folded host.
+ */
+function Glance({ theme, host }: Pick<PluginSurfaceProps, "theme" | "host">) {
+  const nav = useNav();
+  // Folded away, or behind another screen, it has no width: then it asks for nothing.
+  const [seen, setSeen] = useState(true);
+  const { projects } = useTabProjects(host.id);
+  const [read] = useResources([{ id: host.id, title: host.label, own: true, link: "on" }], seen);
+  const { line, figures } = resourcesGlance(read!);
+  const rows: ListRow[] = [
+    {
+      key: "connections",
+      lead: { icon: CONNECTIONS_ICON },
+      title: tabTitle("connections"),
+      line: { text: OVERVIEW_TEXTS.connections(projects.length) },
+      go: () => nav.openTab("connections"),
+    },
+    {
+      key: "resources",
+      lead: { icon: RESOURCES_ICON },
+      title: RESOURCES_TEXTS.title,
+      line,
+      below: <Figures figures={figures} full={false} beside theme={theme} />,
+      go: nav.openResources,
+    },
+  ];
+  return (
+    <View onLayout={(event) => setSeen(event.nativeEvent.layout.width > 0)}>
+      <Section title={OVERVIEW_TEXTS.glance} theme={theme}>
+        <List rows={rows} lines="paseo" theme={theme} />
+      </Section>
+    </View>
+  );
+}
+
 /** Where the query cache keeps that the rows stood (`useStood`); nothing is asked for under it. */
 const STOOD_KEY = ["agentbox", "overview-stood"];
 
@@ -159,7 +199,6 @@ export function useOverview(host: PluginSurfaceProps["host"]): { rows: OverviewR
   const boxes = useBoxList(host.id);
   const boxesNow = steady(boxes.query, boxes.answer);
   const queue = useQueueAsItIs();
-  const { projects } = useTabProjects(host.id);
   const vault = connectionState(
     catalog.data,
     catalog.isError ? messageOf(catalog.error) : null,
@@ -182,7 +221,6 @@ export function useOverview(host: PluginSurfaceProps["host"]): { rows: OverviewR
   const reading = !read && !stood;
   const rows = overviewRows(
     {
-      connections: connectionsPart(projects.length),
       // Until the saved settings are read the connection's state goes by a list that can be older than they are.
       vault: saved.state === "reading" ? READING_PART : vaultPart(vault, saved.state),
       claude: claudeRead ? claudeTile(settings, status.data ?? null, status.data?.now ?? Date.now()) : READING_PART,
@@ -206,7 +244,7 @@ export function useOverview(host: PluginSurfaceProps["host"]): { rows: OverviewR
 
 /**
  * The overview tab: what has to be done next, from the first answer that says that something needed is missing, then the
- * welcome, then one row per tab with what it would say first (F23), how old that is and reading it again in the
+ * welcome, then the two pages that show the whole at once, then one row per tab with what it would say first (F23), how old that is and reading it again in the
  * section's head. The rows are grey until each read they go by has answered or failed once (L28).
  */
 export function Overview({ theme, host }: PluginSurfaceProps) {
@@ -230,14 +268,18 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
     <View style={{ gap: SPACE.xl }}>
       {step === undefined ? null : <NextStep row={step} theme={theme} />}
       {intro.ready && !intro.value && !without ? <Intro onDone={() => intro.change(() => true)} theme={theme} /> : null}
-      <Section
-        title={OVERVIEW_TEXTS.section}
-        action={readAgainHead(again)}
-        reading={reading ? { rows: rows.length, lines: "paseo" } : null}
-        theme={theme}
-      >
-        <List rows={rows.map(rowOf)} lines="paseo" theme={theme} />
-      </Section>
+      {/* Each section brings the room under it. */}
+      <View>
+        <Glance theme={theme} host={host} />
+        <Section
+          title={OVERVIEW_TEXTS.section}
+          action={readAgainHead(again)}
+          reading={reading ? { rows: rows.length, lines: "paseo" } : null}
+          theme={theme}
+        >
+          <List rows={rows.map(rowOf)} lines="paseo" theme={theme} />
+        </Section>
+      </View>
     </View>
   );
 }

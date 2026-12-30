@@ -1,3 +1,5 @@
+import { count } from "./count";
+
 /*
  * The words of the *Resources* screen (invariant B45), its row in the Boxes tab and its entry in the search.
  */
@@ -7,6 +9,8 @@ const gb = (bytes: number, live: boolean): string => {
   const said = (bytes / 1024 ** 3).toFixed(1);
   return live ? said : said.replace(/\.0$/, "");
 };
+
+const NO_BOXES = "No box is running" as const;
 
 export const RESOURCES_TEXTS = {
   /** The screen's title and what opens it. */
@@ -27,7 +31,11 @@ export const RESOURCES_TEXTS = {
   rest: "Everything else",
   full: "Memory nearly full",
   unread: "Can't be read right now",
-  noBoxes: "No box is running",
+  /** On the Overview, in place of a figure, whose row says why. */
+  unknown: "Not known",
+  noBoxes: NO_BOXES,
+  /** On the Overview, how many boxes run. */
+  running: (boxes: number) => (boxes === 0 ? NO_BOXES : `${count(boxes, "box", "boxes")} running`),
   noList: { title: "Boxes not shown", why: "Podman gives no box list; the Boxes tab says why" },
   /** In a host's row, in place of its picture. */
   failed: "Can't be read right now; this page goes on asking",

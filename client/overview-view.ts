@@ -5,19 +5,18 @@ import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
 import type { ConnectionState } from "./connection-state";
 import { count } from "./count";
-import { SETTINGS_TABS, tabTitle, type TabId } from "./nav";
+import { isPage, SETTINGS_TABS, tabTitle, type SettingsTab, type TabId } from "./nav";
 import type { Known, KnownState } from "./known";
 import type { SetupView } from "./setup-view";
 import { sentences, type PillWord } from "./ui-texts";
 
-/** The tabs the overview has a row for: every tab but its own. */
-export type OverviewTab = Exclude<TabId, "settings">;
+/** The tabs the overview has a row for: every tab but its own and Connections, a page that stands above the rows. */
+export type OverviewTab = Exclude<SettingsTab, "settings">;
 
 /** What a tab would say first: one short line and, where the tab has a state, its pill. */
 export interface OverviewPart {
   line: string;
   tone: Tone;
-  /** Null for a tab that shows how things are wired, not a state (Connections). */
   pill: PillWord | null;
 }
 
@@ -57,6 +56,8 @@ export const OVERVIEW_TEXTS = {
   shownOnce: "Shown once on this device",
   gotIt: "Got It",
   section: "Status",
+  /** The section over the rows: the two pages that show how things are wired and what they use. */
+  glance: "At a glance",
   checking: "Checking…",
   /** The one line above the rows, from what to do as a step's title says it: every title begins with its verb. */
   next: (step: string) => `Next: ${step.charAt(0).toLowerCase()}${step.slice(1)}`,
@@ -95,7 +96,7 @@ export function overviewRows(
 ): OverviewRow[] {
   const next = from === null ? null : nextStep(from);
   return SETTINGS_TABS.flatMap((tab) => {
-    if (tab.id === "settings") return [];
+    if (tab.id === "settings" || isPage(tab.id)) return [];
     const { line, tone, pill } = parts[tab.id];
     return [
       {
@@ -199,11 +200,6 @@ export const READING_PART: OverviewPart = { line: OVERVIEW_TEXTS.checking, tone:
 /** The row of a tab whose settings can't be read. */
 export function unreadSettings(tab: "vault" | "claude"): OverviewPart {
   return { line: OVERVIEW_TEXTS.unreadSettings(tab), tone: "danger", pill: "Not working" };
-}
-
-/** The Connections row: how many projects it wires up, without a state of its own. */
-export function connectionsPart(projects: number): OverviewPart {
-  return { line: OVERVIEW_TEXTS.connections(projects), tone: "muted", pill: null };
 }
 
 /**
