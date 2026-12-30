@@ -398,7 +398,8 @@ export function instructionsText(
     ...(targets.length > 0
       ? [
           "Switchboard: only when the user asks, you may message an agent in another Paseo project: " +
-            `POST ${url}/message {"to": "<project>", "subject": "<at most 8 words>", "text": "…"}. Projects: ${targets.join(", ")}.`,
+            `POST ${url}/message {"to": "<project>", "subject": "<at most 8 words>", "text": "…"}. Projects: ${targets.join(", ")}. ` +
+            "The answer comes as a message in this chat after your turn: never wait or ask for it.",
         ]
       : []),
     ...(replies
