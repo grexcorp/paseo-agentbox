@@ -281,12 +281,15 @@ export function proxyUrlProblem(value: string): string | null {
   return onlyHere(url.hostname) ? noBoxReaches("proxy") : null;
 }
 
+/** Whether a proxy URL, also one still being typed, is one without TLS: `http:` in any case, as a URL reads it. */
+export const isPlainHttp = (proxyUrl: string): boolean => /^http:/i.test(proxyUrl.trim());
+
 const HOST_AND_PORT = "Enter host and port, such as agent-vault.internal:17323";
 
 /** Checks the proxy's address for SSH services: a host and a port, as `infisical agent-vault connect` takes it. */
 export function sshProxyProblem(value: string): string | null {
   if (!value) return null;
-  const port = /^(?:\[[0-9a-f:.]+\]|[^\s/?#@:[\]]+):(\d{1,5})$/i.exec(value)?.[1];
+  const port = /^(?:\[[0-9a-f:.]+\]|[^\s/\\?#%@:[\]]+):(\d{1,5})$/i.exec(value)?.[1];
   if (port === undefined) return HOST_AND_PORT;
   if (Number(port) < 1 || Number(port) > 65_535) return "Use a port from 1 to 65535";
   let host: string;

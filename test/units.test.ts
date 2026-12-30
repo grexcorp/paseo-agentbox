@@ -405,6 +405,9 @@ test("the proxy's address for SSH is a host and a port, nothing else", () => {
     "[127.0.0.1]:17323",
     "127.0.0.256:17323",
     "[:::]:17323",
+    // A URL reads another host here than the one handed on.
+    "vault\\localhost:17323",
+    "agent%2Dvault:17323",
   ])
     assert.ok(sshProxyProblem(bad), bad);
 });
