@@ -1600,6 +1600,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/setup-read.ts": ["useSetup"],
     "client/setup-section.tsx": ["SetupSection"],
     "client/setup-view.ts": [
+      "PutAway",
       "SETUP_GUIDE_URL",
       "SetupButton",
       "SetupDoes",

@@ -4199,6 +4199,17 @@ test("B293: without Agent Vault the setup has one yellow step that says it is op
   assert.ok(opens && "more" in opens);
   assert.deepEqual(opens.buttons, [{ label: "Not Needed", does: { kind: "notNeeded" }, disabled: false }]);
   assert.deepEqual([view.pill?.label, view.next], ["Needs a look", null]);
+  // Pressed, the row says so at once and the button can't be pressed again; a save that failed is said under the row.
+  const pressed = (away: "saving" | "failed") =>
+    setupView(setupRead(line("vaultUnset", "yellow")), LISTED, { build: false, boxMode: false, away });
+  const [saving] = pressed("saving").steps;
+  assert.deepEqual(saving?.line.state, { word: "Saving…", dot: "busy" });
+  assert.ok(saving.opens && "more" in saving.opens);
+  assert.equal(saving.opens.buttons?.[0]?.disabled, true);
+  assert.deepEqual(pressed("saving").notes, []);
+  const { steps: failed, notes } = pressed("failed");
+  assert.equal(failed[0]?.line.state, undefined);
+  assert.deepEqual(notes, [{ of: "notNeeded", at: failed[0]?.key, text: "That couldn't be saved. Try again." }]);
   const away = setupView(setupRead(line("vaultNotNeeded", "green")), LISTED);
   assert.deepEqual([away.steps, away.rest?.done, away.pill], [[], true, null]);
   // Begun but not set up is no matter of taste: it stays wrong, without the button.

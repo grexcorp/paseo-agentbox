@@ -6,7 +6,14 @@ import { useCopy } from "./copy";
 import { List, RowMore, Section, type ListRow, type RowAction, type RowNote } from "./list";
 import { useNav } from "./nav";
 import type { ReadAgainView } from "./read-again";
-import { openDocs, type SetupButton, type SetupDoes, type SetupRequest, type SetupView } from "./setup-view";
+import {
+  openDocs,
+  type PutAway,
+  type SetupButton,
+  type SetupDoes,
+  type SetupRequest,
+  type SetupView,
+} from "./setup-view";
 import { Facts, StatusPill } from "./visuals";
 
 /*
@@ -33,8 +40,8 @@ export function SetupSection({
   onSetUpBoxMode(): void;
   /** Saves that this computer needs no Agent Vault. */
   onNotNeeded(): void;
-  /** Puts away why the build or box mode's setup did not start. */
-  onDismiss(of: SetupRequest): void;
+  /** Puts away why the build or box mode's setup did not start, or that *Not Needed* wasn't saved. */
+  onDismiss(of: SetupRequest | PutAway): void;
 }) {
   const nav = useNav();
   const toast = useToast();

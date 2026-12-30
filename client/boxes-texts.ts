@@ -653,6 +653,7 @@ export const BOX_TEXTS = {
     connect: "Connect…",
     /** Puts away a step nothing needs, for this computer. */
     notNeeded: "Not Needed",
+    puttingAway: "Saving…",
     notPutAway: "That couldn't be saved. Try again.",
     again: "Try Again",
     /** Copies a command to run on this computer. */

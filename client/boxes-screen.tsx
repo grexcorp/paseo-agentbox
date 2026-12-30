@@ -1,8 +1,7 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { useToast } from "@getpaseo/plugin/client/ui";
 import { useServers } from "./box-ports-read";
 import { BoxSettingsSection } from "./box-settings";
 import { useBoxWork } from "./box-work";
@@ -62,14 +61,15 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const nav = useNav();
   const checks = useSetup();
   const again = useReadAgain(BOXES_TAB_KEYS);
-  const setup = setupView(checks.answer, answer, asked);
+  /** How *Not Needed* goes (B293): said in its step, which goes once the checks are read again. */
+  const [away, setAway] = useState<"saving" | "failed" | null>(null);
+  const setup = setupView(checks.answer, answer, { ...asked, away });
   const updateVault = useSettingsUpdater(useVaultSettings());
-  const toast = useToast();
-  /** Agent Vault is not needed on this computer (B293): saved, then the checks are read again, which say so. */
   const putVaultAway = async () => {
-    if (!(await updateVault((values) => ({ ...values, notNeeded: true }))))
-      return void toast.error(BOX_TEXTS.setup.notPutAway);
+    setAway("saving");
+    if (!(await updateVault((values) => ({ ...values, notNeeded: true })))) return setAway("failed");
     await checks.query.refetch();
+    setAway(null);
   };
 
   const saidRow = ({ key, tone, title, line, button }: SaidRow): ListRow => ({
@@ -139,7 +139,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       onBuild={work.openImage}
       onSetUpBoxMode={() => work.openBoxMode(setup.boxModeUnit)}
       onNotNeeded={() => void putVaultAway()}
-      onDismiss={work.dismissSetup}
+      onDismiss={(of) => (of === "notNeeded" ? setAway(null) : work.dismissSetup(of))}
     />
   );
   const boxesPart = (
