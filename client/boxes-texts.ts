@@ -564,6 +564,11 @@ export const BOX_TEXTS = {
   /** In box mode, a box that mounts Paseo's attachment folders as they no longer are. */
   attachmentsOld: (name: string, inPlace: boolean) =>
     `Files attached in the app don't reach ${quoted(name)}. ${setUpToFix(inPlace)}`,
+  /** A box without the proxy's certificate, such as one made before Agent Vault was connected. */
+  caMissing: (name: string, inPlace: boolean) =>
+    `${quoted(name)} reaches no service of Agent Vault, as the proxy's certificate isn't in it. ${setUpToFix(inPlace)}`,
+  /** The same in the Overview's row, for `n` boxes. */
+  caMissingCount: (n: number) => `${count(n, "box reaches", "boxes reach")} no service`,
 
   /** *Create Box* where a home of this name is there that no record gives to a project (B29): asked first, nothing chosen. */
   createAsk: "Create Box…",

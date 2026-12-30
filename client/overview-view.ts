@@ -215,9 +215,14 @@ export function boxesPart(setup: SetupView, setupState: KnownState, answer: Know
   if (setup.closes) return { line: setup.summary, tone: "danger", pill: "Not working" };
   if (answer.state !== "read" || list !== "read")
     return { line: BOX_TEXTS.noOverview, tone: "danger", pill: "Not working" };
-  const line = sentences([boxCounts(answer.value.boxes), setup.summary]);
+  const { boxes, caMissing } = answer.value;
   // A box that is not working outweighs a step that is only worth doing: never Needs a look beside it.
-  if (setup.pill?.tone !== "danger" && answer.value.boxes.some((b) => boxLine(b, null)?.dot === "bad"))
+  if (setup.pill?.tone !== "danger" && caMissing.length > 0) {
+    const line = sentences([boxCounts(boxes), BOX_TEXTS.caMissingCount(caMissing.length)]);
+    return { line, tone: "danger", pill: BOX_TEXTS.broken };
+  }
+  const line = sentences([boxCounts(boxes), setup.summary]);
+  if (setup.pill?.tone !== "danger" && boxes.some((b) => boxLine(b, null)?.dot === "bad"))
     return { line, tone: "danger", pill: BOX_TEXTS.broken };
   return setup.pill !== null
     ? { line, tone: setup.pill.tone, pill: setup.pill.label }

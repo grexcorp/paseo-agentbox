@@ -183,7 +183,11 @@ const NO_SESSION_PART = [
   "",
   "No Agent Vault session for this start: no service of the project is reachable through the proxy. Say so; do not " +
     `look for credentials or another way. Once \`${SERVICES_ENV}\` is set, the project has got the services it names ` +
-    "since: they are reached once the user opens a new chat, which gets these notes with how.",
+    "since. Reach them through the proxy in `AGENT_VAULT_PROXY`, with the CA file in `AGENT_VAULT_CA_FILE` if that is " +
+    'set: `curl --proxy "$AGENT_VAULT_PROXY" ${AGENT_VAULT_CA_FILE:+--cacert "$AGENT_VAULT_CA_FILE"} <url>`, without ' +
+    "credentials, which the proxy " +
+    "adds. Set the proxy only on the process that calls a service, and never print its value: it holds a session token. A " +
+    "new chat gets these notes in full.",
 ].join("\n");
 
 function previewPart(port: number | null): string {

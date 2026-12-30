@@ -763,42 +763,42 @@ the daemon user's history of its working folder into the box's home as creation 
 made only where nothing else is and not for a name Claude would shorten (each a log line). A worktree Paseo removes
 leaves its link, which still points only into the box's home, until *Delete Box* with data.
 
-In box mode (`AGENTBOX_BOX_HOMES` set by box mode's starter; docs/setup.md, "Box mode: built-in boxes") every
-Podman call of the built-in way gets the daemon's `CONTAINER_HOST` when it is `unix://` with an absolute path, and with
-it the daemon's `HOME` and `TMPDIR` (`BOX_MODE_PODMAN_ENV`: rootless Podman fails without a folder for its
-configuration, and without `TMPDIR` when another user owns `/tmp/storage-run-<uid>`), and
-outside box mode none of them. *Create Box*, and *Delete Box* with data, first check the box
-homes' folder: an absolute folder reached without links, neither the daemon's `HOME`, Paseo's home, the data folder
-nor another data root (`BOX_MODE_GIT_ROOTS`, which leaves the box homes' folder out), nor in or above one; else the
-job ends as *could not start* with nothing made, removed or run. A project folder must lie inside a data root and
-not in the box homes' folder, else `no project folder`. Paseo's worktrees folder is mounted only inside a data root,
-not in Paseo's home and not in, at or above the box homes' folder; else none, with a log line.
-The home is `<box homes>/<name>`, made by the daemon itself
-(0700); no `unshare` runs and no rights `exec`; of Paseo's home only its two attachment folders are mounted (invariant
-BM28).
-Outside box mode `uploads` is made when it is missing at a creation or *Set Up Again*.
-There and at each start group and others lose the right to list it and nothing else (mode `0755` becomes `0711`): a box
-reads there as another user than the daemon, so it opens a file only by its path.
-A link, no folder or another owner's folder in its place is neither followed nor changed nor mounted, with one log line;
-one that keeps its mode is mounted all the same, with a log line that every box can list it when others may read it.
-The launches' CA file
-a setting names is never mounted itself, in box mode or outside it: every connected app can set its path, so a box gets only the
-certificates read from it (`server/ca-file.ts`), each parsed and written anew. The file is read where it really lies
-(links resolved), without following a link. Text between the certificates is passed over, as in curl's `cacert.pem` and the output of
-`openssl x509 -text`, and so is a certificate put out of use with a `#` before each line; one with a block that is no readable certificate (a private key too), without a certificate or larger than 1 MiB (box mode: 64 KiB), and one a setting names in the
-plugin's data folder, gives the box no CA, with a log line that says why and never what the file holds. Outside box mode
-the certificates are written to `box-proxy-ca.pem` (0644) in the data folder, which the box mounts read-only on the CA
-file's path; a copy that can't be written ends the job `failed` as *could not start* (at *Set Up Again* with the box left
-as it was). Only the CA the plugin fetched itself, which it writes as a certificate alone, is mounted there from its own
-file, so a renewed one reaches the box with its next start. In box mode, when the file lies outside every data root and the box homes' folder, and the folder
-`proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither Paseo's home, a data root
-nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=none
---label=paseo-agentbox.helper --user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c <script> sh <folder> <CA text>`
-runs before the box's `run` (at *Set Up Again* before its `stop`), writes the text as `proxy-ca.pem` there (0644, the
-folder 0755, through a rename from a `mktemp` file of its own), and the box mounts that copy read-only on the CA file's path; else no CA, with a log
-line. So no other mount lies in or above Paseo's home. Delete with data
-runs only the same `rm` and removes the home itself, renamed to `<box homes>/.removed-<name>` first (B33), following no
-link, read-only folders in it too, within the job's limit.
+In box mode (`AGENTBOX_BOX_HOMES` set by box mode's starter; docs/setup.md, "Box mode: built-in boxes") every Podman
+call of the built-in way gets the daemon's `CONTAINER_HOST` when it is `unix://` with an absolute path, and with it the
+daemon's `HOME` and `TMPDIR` (`BOX_MODE_PODMAN_ENV`: rootless Podman fails without a folder for its configuration, and
+without `TMPDIR` when another user owns `/tmp/storage-run-<uid>`), and outside box mode none of them. *Create Box*, and
+*Delete Box* with data, first check the box homes' folder: an absolute folder reached without links, neither the
+daemon's `HOME`, Paseo's home, the data folder nor another data root (`BOX_MODE_GIT_ROOTS`, which leaves the box homes'
+folder out), nor in or above one; else the job ends as *could not start* with nothing made, removed or run. A project
+folder must lie inside a data root and not in the box homes' folder, else `no project folder`. Paseo's worktrees folder
+is mounted only inside a data root, not in Paseo's home and not in, at or above the box homes' folder; else none, with a
+log line. The home is `<box homes>/<name>`, made by the daemon itself (0700); no `unshare` runs and no rights `exec`; of
+Paseo's home only its two attachment folders are mounted (invariant BM28). Outside box mode `uploads` is made when it is
+missing at a creation or *Set Up Again*. There and at each start group and others lose the right to list it and nothing
+else (mode `0755` becomes `0711`): a box reads there as another user than the daemon, so it opens a file only by its
+path. A link, no folder or another owner's folder in its place is neither followed nor changed nor mounted, with one log
+line; one that keeps its mode is mounted all the same, with a log line that every box can list it when others may read
+it. The launches' CA file a setting names is never mounted itself, in box mode or outside it: every connected app can
+set its path, so a box gets only the certificates read from it (`server/ca-file.ts`), each parsed and written anew. The
+file is read where it really lies (links resolved), without following a link. Text between the certificates is passed
+over, as in curl's `cacert.pem` and the output of `openssl x509 -text`, and so is a certificate put out of use with a
+`#` before each line; one with a block that is no readable certificate (a private key too), without a certificate or
+larger than 1 MiB (box mode: 64 KiB), and one a setting names in the plugin's data folder, gives the box no CA, with a
+log line that says why and never what the file holds. Outside box mode the certificates are written to
+`box-proxy-ca.pem` (0644) in the data folder, which the box mounts read-only on the CA file's path; a copy that can't be
+written ends the job `failed` as *could not start* (at *Set Up Again* with the box left as it was). Only the CA the
+plugin fetched itself, which it writes as a certificate alone, is mounted there from its own file, so a renewed one
+reaches the box with its next start. A box that mounts nothing at the path launches name for the CA reaches no service:
+while a box made now would get it, the answer names such a box in `caMissing` when its project gets services, by
+Podman's list alone (`boxListFromPodman`). In box mode, when the file lies outside every data root and the box homes'
+folder, and the folder `proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither
+Paseo's home, a data root nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=none
+--label=paseo-agentbox.helper --user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c
+<script> sh <folder> <CA text>` runs before the box's `run` (at *Set Up Again* before its `stop`), writes the text as
+`proxy-ca.pem` there (0644, the folder 0755, through a rename from a `mktemp` file of its own), and the box mounts that
+copy read-only on the CA file's path; else no CA, with a log line. So no other mount lies in or above Paseo's home.
+Delete with data runs only the same `rm` and removes the home itself, renamed to `<box homes>/.removed-<name>` first
+(B33), following no link, read-only folders in it too, within the job's limit.
 
 A box made outside box mode has its home in its state folder still (`<data folder>/boxes/<name>/home`). In box mode
 *Set Up Again* and *Create Box* take a copy of it over, only while the box's record is there and names its project,
@@ -952,6 +952,10 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   an own folder, fail as no project folder" (`test/built-in-boxes.test.ts`)
 - "B29: in the daemon user's home a project folder may lie anywhere but in a hidden folder directly in it"
   (`test/built-in-boxes.test.ts`)
+- "B29: the answer names the boxes without the proxy's CA whose project gets services, not while a new box would get none
+  either" (`test/boxes-interface.test.ts`), "B29: a box without the proxy's certificate says on its row that it reaches no
+  service, and to set it up again" (`test/boxes.view.test.ts`), "F23: boxes that reach no service make the Boxes row say
+  so, also beside a step that is only worth doing" (`test/overview.view.test.ts`)
 - "B29: a box record that is not one of the plugin's ends the job, never leaves it running"
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step;

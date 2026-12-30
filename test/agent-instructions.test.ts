@@ -66,9 +66,17 @@ test("AI1: the part uploads says where an attached file comes from, that it is r
 
 test("AI1: without a session there is no proxy, CA or Git part, and the text says no service is reachable", () => {
   const text = agentInstructions(instructionFacts(null, [], null));
-  for (const absent of ["AGENT_VAULT_CA_FILE", "GIT_CONFIG", "HTTPS_PROXY", "PREVIEW_URL"])
-    assert.ok(!text.includes(absent), absent);
+  for (const absent of ["GIT_CONFIG", "HTTPS_PROXY", "PREVIEW_URL"]) assert.ok(!text.includes(absent), absent);
   assert.match(text, /No Agent Vault session/);
+  // A later process of the chat may get a session, and these notes stay as they are: they say how, for then alone.
+  const [now, later, ...more] = text.split("Once `AGENTBOX_SERVICES` is set");
+  assert.ok(!now!.includes("AGENT_VAULT_CA_FILE"));
+  assert.match(
+    later!,
+    /`curl --proxy "\$AGENT_VAULT_PROXY" \$\{AGENT_VAULT_CA_FILE:\+--cacert "\$AGENT_VAULT_CA_FILE"\} <url>`/,
+  );
+  assert.match(later!, /never print its value/);
+  assert.equal(more.length, 0);
   assert.match(text, /Uploaded file/);
 });
 

@@ -364,6 +364,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     profile,
     lifetime: stop,
     caFile: boxCaFile,
+    getsServices: (projectId) => connection !== null && assignedServices(connection.settings, projectId).length > 0,
     previews: previewsNow,
     git: gitNow,
     weekly: weeklyNow,
@@ -516,11 +517,13 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   });
   // Every start of the three launch hooks, prepared in one order (server/launches.ts); the own starter of the built-in
   // boxes behind it, while Podman is on the daemon's PATH.
+  const afterStarts = stop.own("begin", () => undefined);
   const launches = new Launches({
     data,
     daemonEnv,
     profile,
     boxes,
+    background: (work) => afterStarts.background(work),
     log,
     ...(deps.netGuardPaths ? { netGuardPaths: deps.netGuardPaths } : {}),
     lifetime: stop,
@@ -546,7 +549,10 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       return untrusted ? null : projectId;
     },
     starts: agentStarts,
-    ready: (projectId) => underStartLimit((lease) => manager.ready(projectId, lease)),
+    ready: (projectId) =>
+      underStartLimit(async (lease) => {
+        if (await manager.ready(projectId, lease)) await launches.proxyReady();
+      }),
     now,
     log,
   });
@@ -624,6 +630,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       .then((list) => {
         for (const r of list)
           log(logLine`assignment of project ${outside(r.projectId)} changed; revoked ${outside(r.revoked)} session(s)`);
+        // Agents that started without a session may get one now.
+        reopener.soon();
       })
       .catch((error: unknown) => log(logLine`could not revoke after an assignment change: ${failure(error)}`));
   }
@@ -692,6 +700,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     connection = makeConnection(next, vault, key);
     // Checks still pending for the old vault stay and run with its retired client.
     if (vault) leftovers.note(vault, "now");
+    // Agents that started before there was a connection may get a session now.
+    reopener.soon();
   }
 
   function createVault(s: Settings): Vault {

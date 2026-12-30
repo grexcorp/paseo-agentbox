@@ -21,6 +21,8 @@ export interface BoxSourceOptions {
    * `CONTAINERFILE_UNREAD` when only that is not known, and then the list calls no box out of date.
    */
   currentImage?: (failed: (why: LogText) => void) => Promise<CurrentImage>;
+  /** The path a box has the proxy's CA at when it is made now (`BuiltInBoxes.caPath`); null when it would get none. */
+  caPath?: () => Promise<string | null>;
   log: (text: LogText) => void;
   now?: () => number;
   /** Replaces the 5 s limit of a run, for tests. */
@@ -85,7 +87,7 @@ export class BoxSource {
       this.failed = line;
     };
     const previewBase = command.previewBase();
-    const none = { available: false, boxes: [], skipped: 0, checkedAt, previewBase };
+    const none = { available: false, boxes: [], skipped: 0, caMissing: [], checkedAt, previewBase };
     const limits: RunLimits = {
       timeoutMs: this.options.timeoutMs ?? BOX_TIMEOUT_MS,
       maxBytes: MAX_BOX_OUTPUT_BYTES,
@@ -116,7 +118,8 @@ export class BoxSource {
       return none;
     }
     const containerfileUnread = image === CONTAINERFILE_UNREAD;
-    const list = boxListFromPodman(outcome.stdout, previewBase, containerfileUnread ? undefined : image);
+    const ca = (await this.options.caPath?.()) ?? null;
+    const list = boxListFromPodman(outcome.stdout, previewBase, containerfileUnread ? undefined : image, ca);
     if (!list.ok) {
       log(logLine`box list: ${outside(list.reason)}`);
       return none;
@@ -128,6 +131,7 @@ export class BoxSource {
       available: true,
       boxes: list.boxes,
       skipped: list.skipped,
+      caMissing: list.caMissing,
       checkedAt,
       previewBase,
     };

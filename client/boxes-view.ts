@@ -458,12 +458,18 @@ function updateFailed(name: string, { reason, port, at }: BoxUpdateFailure, inPl
   return { key: `update:${name}:${at}`, tone: "danger", text };
 }
 
+/** The boxes that lack something until they are set up again, as the daemon's answer names them. */
+interface SetUpAgain {
+  attachmentsOld: ReadonlySet<string>;
+  caMissing: ReadonlySet<string>;
+}
+
 /** `inPlace`: the box has no project, so its row opens in the list; a project's opens the project's sheet. */
 function activityOf(
   name: string,
   read: BoxesRead,
   tab: TabState,
-  attachmentsOld: ReadonlySet<string>,
+  { attachmentsOld, caMissing }: SetUpAgain,
   box: Box | null,
   inPlace: boolean,
 ): Activity {
@@ -501,6 +507,8 @@ function activityOf(
     notices.push({ key: `preview:${name}:${unopened}`, tone: "danger", text: BOX_TEXTS.previewFailed });
   if (box !== null && boxNoNetwork(box))
     notices.push({ key: `network:${name}`, tone: "danger", text: BOX_TEXTS.noNetworkNotice(called(name)) });
+  if (caMissing.has(name))
+    notices.push({ key: `ca:${name}`, tone: "danger", text: BOX_TEXTS.caMissing(called(name), inPlace) });
   if (attachmentsOld.has(name))
     notices.push({
       key: `attachments:${name}`,
@@ -1153,7 +1161,7 @@ export function boxesView(
     idle: new Map(list.idleStopped.map((one) => [one.name, one])),
   };
   const read = states.value;
-  const attachmentsOld = new Set(list.attachmentsOld);
+  const again = { attachmentsOld: new Set(list.attachmentsOld), caMissing: new Set(list.caMissing) };
   const asks = asksOf(list);
   const updateOf = (box: Box | null): RowUpdate =>
     box === null
@@ -1168,7 +1176,7 @@ export function boxesView(
     const project = projects[index]!;
     const base = projectBase(project);
     if (name === null) return told(plainRow(base, { text: hint }), project.id);
-    const activity = activityOf(name, read, tab, attachmentsOld, box, false);
+    const activity = activityOf(name, read, tab, again, box, false);
     const row = boxRow(
       base,
       hint,
@@ -1191,7 +1199,7 @@ export function boxesView(
       box.name === NO_BOX ? BOX_TEXTS.sharedHint : BOX_TEXTS.noProject,
       box.name,
       box,
-      activityOf(box.name, read, tab, attachmentsOld, box, true),
+      activityOf(box.name, read, tab, again, box, true),
       list.previewBase,
       null,
       false,
@@ -1207,7 +1215,7 @@ export function boxesView(
   const known = [...read.jobs.keys(), ...tab.pending.keys(), ...tab.refusals.keys()];
   for (const name of new Set(known)) {
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
-    const activity = activityOf(name, read, tab, attachmentsOld, null, true);
+    const activity = activityOf(name, read, tab, again, null, true);
     if (activity.busy === null && activity.notices.length === 0) continue;
     others.push(boxRow(boxBase(name), null, name, null, activity, list.previewBase));
   }
