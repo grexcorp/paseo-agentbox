@@ -242,7 +242,14 @@ box writes as the daemon's user, so the same is done there, in the worktrees fol
   `find <project folder> -xdev -type f -links +1` names such files; replace the copy outside the project.
 - A file a program changes in the very moment its copy takes its place can lose that change in the project folder.
 
-Once the box is made the plugin changes no owner and no rights in its folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files
+[Taking a project back](setup.md#take-a-project-back) is the way back for the project folder alone, never for the home: once
+no container that mounts the folder is there, `chown -R -P -h --from=<the box's user>` gives you what that user owns
+there. It follows no link, so a link an agent left changes nothing where it leads. A hard link is one file with its other
+links, so in the cases of the four limits above such a file becomes yours in its other place too, also where that is
+another box's project. What agents wrote then runs as you when you run it, Git hooks and Git settings included, and Git
+no longer warns of another owner (invariant B52).
+
+While the box is there the plugin changes no owner and no rights in its folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files
 (a [restored snapshot](#box-snapshots) brings back a file's rights too, as the box's user in a container that has nothing of the host's). The rights the
 daemon user reads the history through the box sets itself, from inside. Deleting a box with its chats removes its
 home with `rm -rf`, which removes a link and never what it points to, and each history link (the project folder's and
@@ -631,7 +638,10 @@ The page reads no data of another plugin.
 Other rows of that sheet show more, each what the tab it comes from shows: *Services*, the *Agent Vault* tab's own
 editor, names the host and port each service reaches, and *Box* and *More* show the *Boxes* tab's facts of the project's
 box, with its preview addresses, its last error and the project's folder. For *Box* the sheet also reads the project's
-status with how many of its agents work (`agentbox.status`), once a minute while it is open.
+status with how many of its agents work (`agentbox.status`), once a minute while it is open, and for *Sign in* whether
+Claude Code and Codex have a login in the box (`agentbox.logins`), every 5 seconds while that row is open and once a
+minute while it is not: the daemon looks only whether the file is there, never into it, and follows no link of the box
+(invariant B51).
 
 The curves between its cards are drawn in a frame of Paseo's (`HtmlFrame`), whose page is a fixed text of the plugin's
 and may reach no address: it gets numbers and colours, never a name (invariant N12). The lines of the *Resources* screen are

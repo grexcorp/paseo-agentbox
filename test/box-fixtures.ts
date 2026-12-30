@@ -1,4 +1,13 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { hostProfile } from "../server/host-profile";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -113,6 +122,22 @@ export function agreeToBuilds(dataDir: string): void {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const note = { agreedAt: "2026-12-25T00:00:00.000Z" };
   writeFileSync(join(dataDir, BUILD_CONSENT_FILE), `${JSON.stringify(note)}\n`, { mode: 0o600 });
+}
+
+/** Who the stand-in's `unshare chown` gave a folder to last, in the user namespace (`1001` or `0`); null for none. */
+export function givenTo(runtimeDir: string, folder: string): string | null {
+  const last = notedLines(join(runtimeDir, "podman-owners")).findLast(
+    (line) => line.slice(line.indexOf(" ") + 1) === folder,
+  );
+  return last?.split(" ")[0] ?? null;
+}
+
+/** `BuiltInBoxesOptions.ownerOf` for the stand-in, which changes no owner: the box's user is another than the tests'. */
+export function ownerIn(runtimeDir: string): (folder: string) => Promise<number> {
+  return async (folder) => {
+    const { uid } = lstatSync(folder);
+    return givenTo(runtimeDir, folder) === "1001" ? uid + 100_000 : uid;
+  };
 }
 
 /**

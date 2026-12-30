@@ -105,6 +105,7 @@ test("one helper writes the device settings: every tab goes through it, it says 
     "client/boxes-screen.tsx",
     "client/overview.tsx",
     "client/sb-threads-screen.tsx",
+    "client/sign-in.ts",
   ]);
   const store = readFileSync(join(ROOT, "client/settings-store.ts"), "utf8");
   const start = store.indexOf("export function useDeviceSetting<");

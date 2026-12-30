@@ -213,7 +213,7 @@ The page reads, and writes only from the project's sheet and where it changes a 
 (`client/connections-changing.tsx`); it keeps nothing on the device.
 Across its whole local import graph and that of the sheet's parts that change what the page shows (its services, its
 account, its messages), however deep (the sheet's box is changed as the Boxes tab does it, and that tab's checks hold
-it, B51): no daemon code; no request but the box list
+it, B51, with the row *Sign in*, which reads whether the box has a login and keeps on this device that it was put away): no daemon code; no request but the box list
 (`useRpc(boxesRpc)` and its query, only in `client/box-list.ts`; Paseo's `ProjectIcon` loads a project's icon through
 Paseo's own cache, which is Paseo's read, not a plugin request), the two reads of a route's state
 (`useRpc(pairNotesRpc)`, `useRpc(listenerStatusRpc)` and their queries, only in `client/sb-route-reads.ts`, called

@@ -98,6 +98,7 @@ import {
   NO_UNIT,
   nodeFolder,
   notes,
+  ownerIn,
   podmanFolder,
   SCOPE_OPTIONS,
   systemdRunFolder,
@@ -114,7 +115,7 @@ import { tempDir } from "./temp-dir";
  * Invariant B29: creating and deleting a box in built-in mode (`server/built-in-boxes.ts`), at seam 1 with
  * test/fixtures/podman.mjs as `podman` and test/fixtures/git.mjs as `git` on the PATH. The Podman stand-in notes every
  * start in $XDG_RUNTIME_DIR/podman-runs and removes the folder `unshare rm -rf` names, as Podman in the host user's
- * namespace would; it changes no owner. Every folder lies in a fresh temp folder of the test.
+ * namespace would; it changes no owner, but notes the one each folder would have (`ownerIn`). Every folder lies in a fresh temp folder of the test.
  */
 
 const PATH = `${podmanFolder()}:${nodeFolder()}`;
@@ -214,6 +215,7 @@ function world(
     daemonEnv,
     profile: profileOf(daemonEnv),
     caFile: async () => ({ path: ca, fetched: false }),
+    ownerOf: ownerIn(run),
     ...(previews === undefined ? {} : { previews: async () => previews() }),
     endBackground: more.endBackground,
     lookAgainMs: more.lookAgainMs ?? 0,
@@ -1470,11 +1472,10 @@ test("B29: Delete Box without data removes only the container; Create Box again 
   const again = await w.act({ action: "new", name: "web", project: "prj_web" });
   assert.equal(again.state, "done");
   const runs = w.podmanRuns();
-  // Owners go only to what is still the daemon user's: here both, as the stand-in changes no owner; on a host the
-  // home and the project folder are the box's after the first creation and are left out.
+  // Owners go only to what is still the daemon user's: the home and the project folder are the box's since the first.
   assert.deepEqual(
-    runs.find((argv) => argv[0] === "unshare"),
-    ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", w.boxHome("web"), web],
+    runs.filter((argv) => argv[0] === "unshare"),
+    [],
   );
   assert.ok(runs.find((argv) => argv[0] === "run")?.includes("--publish=127.0.0.1:27500:27500"));
 });
@@ -2251,9 +2252,13 @@ test("B29: a step that failed is made up for on the next Create Box: the home st
   rmSync(join(w.run, "podman-fail"));
   w.podmanRuns();
   assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  // What the step that failed may have given of the project comes back first, so its files are given as at the first time (B52).
   assert.deepEqual(
-    w.podmanRuns().find((argv) => argv[0] === "unshare"),
-    ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", w.boxHome("web"), web],
+    w.podmanRuns().filter((argv) => argv[0] === "unshare"),
+    [
+      ["unshare", "chown", "-R", "-P", "-h", "--from=1001", "0:0", "--", web],
+      ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", w.boxHome("web"), web],
+    ],
   );
 });
 

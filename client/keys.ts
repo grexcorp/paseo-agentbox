@@ -5,6 +5,8 @@ export const CONNECTION_TEST_KEY = ["agentbox", "connection-test"];
 /** Every project's status; `statusKey` is one project's. */
 export const STATUS_KEY = ["agentbox", "status"];
 export const statusKey = (projectId: string) => [...STATUS_KEY, projectId];
+/** Whether the agents of a project's box are signed in, for its sheet, while the box is there. */
+export const signInKey = (projectId: string, there: boolean) => ["agentbox", "sign-in", projectId, there];
 export const CLAUDE_STATUS_KEY = ["agentbox", "claude-status"];
 export const BOXES_KEY = ["agentbox", "boxes"];
 /** What listens in a box, for its opened row in the Boxes tab. */

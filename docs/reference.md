@@ -239,6 +239,8 @@ Paseo does not remove it when you uninstall the plugin.
   Q17). It is removed as the plugin stops; one of a process that was killed is removed by the next that takes the queue.
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, before each start written anew unless it is as it should be
   ([Setup](setup.md#built-in-boxes)). In box mode `neutral-start.sh` beside it is how box mode's guard reaches it.
+- `project-owners/<hash>.json` (mode 600): per project folder outside box mode, whether its files are being given to a box,
+  are the box's, or are being taken back (invariant B52); gone once they are yours again.
 - `box-seccomp.json`: the boxes' [seccomp profile](security.md#box-seccomp).
 - `image-build-allowed.json` (mode 600): when you agreed to the box image's build, which downloads software
   ([Setup](setup.md#image-build-allowed)).
@@ -388,10 +390,11 @@ project's, how to get the update, what it waits for, and when and why the last o
 as Podman reported it where the row's word does not say it, and the last error. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Preview on Other Devices…* where the preview base is a name in your tailnet ([Setup](setup.md#built-in-boxes)), *Files* for a box that runs
 ([The files of a box](#the-files-of-a-box)), *Snapshots* ([The snapshots of a box](#the-snapshots-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
-row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…* and *Delete
-Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
+row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…*, *Take Project Back…*
+for a project without a box whose files are not yours ([Setup](setup.md#take-a-project-back)) and *Delete Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete the box's chats and settings* is the only way the tab deletes them, and the box's snapshots with them; with it on, *Delete Box and Chats*
-stays disabled until the box name is typed exactly (case counts, no spaces trimmed).
+stays disabled until the box name is typed exactly (case counts, no spaces trimmed). Outside box mode, while the project's files are the box's, a second option,
+*Also take the project back*, makes them yours again in the same job.
 
 An action answers at once; the row's line then shows the job under way, its button keeps its word and can't be pressed,
 until a list read that began after the job ended, so the state never jumps back. How often the tab reads the list:
@@ -407,7 +410,7 @@ the list, with the same facts and actions.
 
 A press on a project opens the same sheet from the *Boxes*, *Agent Vault* and *Claude accounts* tabs, and *Change…* does
 on the *Connections* page, under the project's
-name with its icon. It holds six rows, each of which opens in place; the one it was opened for stands open already. Every
+name with its icon. It holds six rows, seven while something is left to sign in, each of which opens in place; the one it was opened for stands open already. Every
 change is saved at once, and *Done* or the X closes the sheet also while something still works or is saved: how the box's
 job ended, and a change of the services, the account, the messages or the schedules that was not saved, then stands at the project's row in *Boxes*,
 until a change of the same part is saved, wherever it is made. *Keep Running* and *Stop When Idle* say it in a toast alone.
@@ -415,6 +418,10 @@ until a change of the same part is saved, wherever it is made. *Keep Running* an
 - **Box:** its state as in the list, how many of the project's agents are at work while the box runs, and the button for what comes next. Opened:
   the box's facts and *Preview*, *Files*, *Snapshots*, *Stop*, *Restart* and *Update…*. Closing its dialogs leads back to
   the sheet.
+- **Sign in:** only while Claude Code or Codex has no login in the project's box, or that isn't known: which one lacks it,
+  and opened the commands to copy. It opens by itself for a box made while the sheet stands and goes by itself once the login is there; *Got It* puts it
+  away on this device until the box gets a new home. An agent Paseo doesn't start on this host is not named, nor is Claude where
+  the project's account comes over the gateway. Each project's box has a home, so a login, of its own.
 - **Claude account:** which account the project's new agents get and why, with its limits, the choice of another one, and
   *Set Own Order…*. Left out while no account is set up.
 - **Services:** how many of the host's services the project gets (*2 of 5 chosen*). Opened: a switch for each service, on

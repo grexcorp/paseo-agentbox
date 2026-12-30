@@ -332,7 +332,7 @@ export const SESSION_MARK_ENV = "AGENTBOX_SESSION";
 /** The starter's sentences, each after "Agentbox: "; `<port>` stands for the service's port. */
 export const OWN_STARTER_SENTENCES = Object.freeze({
   usage: "the box starter got arguments it does not take, so nothing starts.",
-  busy: "the box is being set up again, restarted, stopped or deleted, so nothing starts. Try again once that is done.",
+  busy: "the box is being set up again, restarted, stopped or deleted, or its project taken back, so nothing starts. Try again once that is done.",
   lock: "the box's lock could not be taken, so nothing starts.",
   slow: "the start took too long, so nothing starts. The computer may be busy: try again in a moment.",
   start: "the box could not start (or its image is missing), so nothing starts. Open the Boxes tab to set it up again.",
@@ -1039,7 +1039,7 @@ export const BUILT_IN_REFUSED = Object.freeze({
   otherBox: logLine`Agentbox: the box of this name was made for another project folder, so nothing starts.`,
   sharedHistory: logLine`Agentbox: Claude names this worktree's folder like another box's project folder, so their chats would mix and nothing starts.`,
   worktreesInProject: outside(`Agentbox: ${OWN_STARTER_SENTENCES.worktreesInProject}`),
-  busy: logLine`Agentbox: the box is being set up again, restarted, stopped or deleted, so nothing starts. Try again once that is done.`,
+  busy: logLine`Agentbox: the box is being set up again, restarted, stopped or deleted, or its project taken back, so nothing starts. Try again once that is done.`,
   notCreated: logLine`Agentbox: the box could not be created, so nothing starts. The daemon log says why.`,
   imageFailed: logLine`Agentbox: the box image could not be built, so nothing starts. The setup list in the Boxes tab says why: press Build Image there.`,
   buildNotAllowed: outside(BUILD_IMAGE_FIRST),

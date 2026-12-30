@@ -110,7 +110,7 @@ Then:
    and know no project boundary, so nothing starts while they are on.
 5. **Press** *Create Box* next to a project, or just start an agent there: the first start creates the box. The
    project's files then belong to the box: you no longer write them yourself, and files only their owner may read, such
-   as an `.env`, are closed to you ([how to take a project
+   as an `.env`, are closed to you. *Take Project Back…* makes them yours again ([how to take a project
    back](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#take-a-project-back)).
 6. **Sign in once per box:** open a terminal of the project in Paseo, it runs in the box, and sign in to Claude Code or
    Codex ([how](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/setup.md#sign-in-in-a-box)). From

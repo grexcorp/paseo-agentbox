@@ -5,6 +5,7 @@ import { cappedArray, cappedRecord } from "../shared/capped";
 import { QUEUE_PUSH_KIND } from "../shared/queue-rpc";
 import { SCHEDULE_PUSH_KIND } from "../shared/switchboard/rpc";
 import { collapsedSchema } from "./collapsed";
+import { signInPutAwaySchema } from "./sign-in-away";
 
 /** The Connections page's ID and Lucide icon: a screen of Paseo's main window, not a settings tab. */
 export const CONNECTIONS_SCREEN = "connections";
@@ -234,6 +235,7 @@ export const MAX_THREADS_HOSTS = 100;
 const DEVICE_FIELDS = {
   introDone: z.boolean().catch(false).default(false),
   collapsedGroups: collapsedSchema,
+  signInPutAway: signInPutAwaySchema,
   /** The hosts whose sidebar showed *Threads* last (`ThreadsSidebarRow`), so the row stands there before they answer. */
   threadsHosts: cappedArray(z.string().max(128), MAX_THREADS_HOSTS).catch([]).default([]),
 };

@@ -43,6 +43,7 @@ import {
   type Settings,
 } from "../shared/settings";
 import { UNTRUSTED_KEY } from "../shared/settings";
+import { signInRpc, type SignIn } from "../shared/sign-in";
 import { LOG_LINE_MAX } from "../shared/one-line";
 import {
   fileChangeRpc,
@@ -92,6 +93,8 @@ import type { HostUser } from "./login-path";
 import { createSwitchboard } from "./switchboard/index";
 import type { CheckAnswer } from "../shared/claude-model";
 
+/** Whether a box is signed in, while nothing says it: never "there", and never "missing" either. */
+const SIGN_IN_UNKNOWN: SignIn = { home: null, claude: "unknown", codex: "unknown" };
 const HOOK_BUDGET_MS = 10_000;
 /**
  * How long a refresh of the service list waits for a settings change under way and its own read: past the read's own
@@ -1065,6 +1068,20 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     };
   });
 
+  // Only a hint for the project's sheet (B294): a login that can't be told is unknown, never there and never missing.
+  host.handle(signInRpc, async ({ projectId }, { paseo }) => {
+    const read = async (): Promise<SignIn | null> => {
+      const [folders, starts] = await Promise.all([projectFolders(paseo), checklist.startsHere(paseo)]);
+      const project = folders.find(({ id }) => id === projectId);
+      if (project === undefined) return SIGN_IN_UNKNOWN;
+      const said = await boxes.signedIn(project.rootPath);
+      if (said === null) return null;
+      const { home, claude, codex } = said;
+      return { home, claude: starts("claude") ? claude : "off", codex: starts("codex") ? codex : "off" };
+    };
+    return stop.within(5_000, read(), timeout(logLine`timeout`)).catch(() => SIGN_IN_UNKNOWN);
+  });
+
   host.handle(revokeRpc, async ({ projectId }) => {
     // In the project's turn: sessions of the project being fetched now are revoked too, and
     // launches of other projects go on.
@@ -1198,7 +1215,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.seeApps(connectedSubscription);
 
   // Never an error: without a box list the answer says it is not available, and the log says why.
-  host.handle(boxesRpc, () => boxes.answer());
+  host.handle(boxesRpc, (_input, { paseo }) => boxes.answer(() => projectFolders(paseo)));
   host.handle(resourcesRpc, () => boxes.resourcesNow());
   host.handle(boxPortsRpc, ({ name }) => boxes.portsOf(name));
 

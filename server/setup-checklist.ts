@@ -24,7 +24,7 @@ import { BoxModeSetup, type BoxModeSetupOptions } from "./box-mode-setup";
 import type { Deadline } from "./deadline";
 import type { Lifetime } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import { SetupReader, type SetupReaderOptions } from "./setup-facts";
+import { readProviders, SetupReader, type SetupReaderOptions } from "./setup-facts";
 import { VaultUnavailableError } from "./sessions";
 import { RpcError, type PaseoCalls } from "./stop";
 import type { AgentToolsConfig } from "../shared/paseo-config.mjs";
@@ -522,6 +522,12 @@ export class SetupChecklist {
   /** The checklist's lines for the tab, every fact read anew. */
   async lines(paseo: PaseoCalls): Promise<SetupLine[]> {
     return setupLines(await this.parts.reader.facts(paseo));
+  }
+
+  /** Whether Paseo may start the agents of the provider `id` here; also where its list can't be read. Never throws. */
+  async startsHere(paseo: PaseoCalls): Promise<(id: string) => boolean> {
+    const providers = await readProviders(paseo);
+    return (id) => providers === null || providers.some((p) => p.id === id && p.enabled);
   }
 
   /**

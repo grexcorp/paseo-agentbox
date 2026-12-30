@@ -444,6 +444,10 @@ export class BoxUpdates {
       if (action === "rm" || action === "new") this.forget(name);
       else if (action === "update") this.updated(name, mine);
       else if (action === "renew") this.updated(name, null);
+    } else if ("deleted" in outcome && outcome.deleted === true) {
+      // Only the project's files did not all come back (B52): the box itself is gone.
+      this.wantCa.delete(name);
+      this.forget(name);
     } else if (action === "rm" && outcome.kind !== "inUse" && !this.registration.begun) {
       // A delete that ended halfway: no update takes its place, neither in the box nor in the job list.
       this.leave(name);
