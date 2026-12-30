@@ -405,7 +405,7 @@ the list, with the same facts and actions.
 
 A press on a project opens the same sheet from the *Boxes*, *Agent Vault* and *Claude accounts* tabs, and *Change…* does
 on the *Connections* page, under the project's
-name with its icon. It holds six rows, each of which opens in place; the one it was opened for stands open already. Every
+name with its icon. It holds six rows, seven while something is left to sign in, each of which opens in place; the one it was opened for stands open already. Every
 change is saved at once, and *Done* or the X closes the sheet also while something still works or is saved: how the box's
 job ended, and a change of the services, the account, the messages or the schedules that was not saved, then stands at the project's row in *Boxes*,
 until a change of the same part is saved, wherever it is made. *Keep Running* and *Stop When Idle* say it in a toast alone.
@@ -413,6 +413,10 @@ until a change of the same part is saved, wherever it is made. *Keep Running* an
 - **Box:** its state as in the list, how many of the project's agents are at work while the box runs, and the button for what comes next. Opened:
   the box's facts and *Preview*, *Files*, *Snapshots*, *Stop*, *Restart* and *Update…*. Closing its dialogs leads back to
   the sheet.
+- **Sign in:** only while Claude Code or Codex has no login in the project's box, or that isn't known: which one lacks it,
+  and opened the commands to copy. It opens by itself for a box made while the sheet stands and goes by itself once the login is there; *Got It* puts it
+  away on this device until the box gets a new home. An agent Paseo doesn't start on this host is not named, nor is Claude where
+  the project's account comes over the gateway. Each project's box has a home, so a login, of its own.
 - **Claude account:** which account the project's new agents get and why, with its limits, the choice of another one, and
   *Set Own Order…*. Left out while no account is set up.
 - **Services:** how many of the host's services the project gets (*2 of 5 chosen*). Opened: a switch for each service, on

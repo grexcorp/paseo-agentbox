@@ -5,6 +5,7 @@ import { cappedRecord } from "../shared/capped";
 import { QUEUE_PUSH_KIND } from "../shared/queue-rpc";
 import { SCHEDULE_PUSH_KIND } from "../shared/switchboard/rpc";
 import { collapsedSchema } from "./collapsed";
+import { signInPutAwaySchema } from "./sign-in-away";
 
 /** The Connections page's ID and Lucide icon: a screen of Paseo's main window, not a settings tab. */
 export const CONNECTIONS_SCREEN = "connections";
@@ -169,6 +170,7 @@ export type DeviceDocument = z.output<typeof deviceSettings.schema>;
 const DEVICE_FIELDS = {
   introDone: z.boolean().catch(false).default(false),
   collapsedGroups: collapsedSchema,
+  signInPutAway: signInPutAwaySchema,
 };
 export type DeviceKey = keyof typeof DEVICE_FIELDS;
 export type DeviceValue<K extends DeviceKey> = z.output<(typeof DEVICE_FIELDS)[K]>;

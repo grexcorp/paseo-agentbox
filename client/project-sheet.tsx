@@ -14,14 +14,17 @@ import { assignedServices, type Changed, type Settings } from "../shared/setting
 import { useAssigned } from "./assigned-services";
 import { projectWrite, useProjectWriting } from "./box-kept";
 import { useServers } from "./box-ports-read";
+import { boxListState } from "./box-state";
 import { useBoxWork, type BoxWork } from "./box-work";
 import { BOX_TEXTS } from "./boxes-texts";
+import { gatewaySet } from "./claude-account";
 import { claudeProjectView, type BoxRow, type ClaudeProjectView, type RowButton, type TabProject } from "./boxes-view";
 import { useClaudeStatus } from "./claude-status";
 import { projectRows } from "./claude-view";
 import type { CardLines } from "./colors";
 import { listedServices } from "./connection-state";
 import { CONNECTION_TEXTS } from "./connections-texts";
+import { useCopy } from "./copy";
 import { statusKey } from "./keys";
 import { loaded } from "./known";
 import { List, RowMore, type ListRow, type RowAction, type RowLead } from "./list";
@@ -42,9 +45,12 @@ import {
 } from "./project-sheet-view";
 import { useServices } from "./services";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
+import { useSignIn } from "./sign-in";
+import type { SignInCommand, SignInStep } from "./sign-in-view";
 import { SETTINGS_TEXTS, updateChanged } from "./settings-update";
 import { AccountPiece, Dialog, DialogDone, DialogPage, Facts, Meter, Notice, ProjectMark, type Fact } from "./visuals";
 import { asWritten } from "./ui-texts";
+import { Words } from "./words";
 
 /*
  * The one sheet of a project: its box, its Claude account, its services, whom its agents may message and the schedules
@@ -183,6 +189,7 @@ export function ProjectSheet({ hostId, sheet, work, lines, theme }: SheetProps) 
           updateVault={updateVault}
           documents={documents}
           accounts={accounts}
+          accountsLoading={claude.status === "loading"}
           saveAccount={saveAccount(project.id)}
           order={() => setOrdering(project)}
           lines={lines}
@@ -228,6 +235,7 @@ function Sheet({
   updateVault,
   documents,
   accounts,
+  accountsLoading,
   saveAccount,
   order,
   lines,
@@ -242,7 +250,9 @@ function Sheet({
   vault: Settings | null;
   updateVault(change: (values: Settings) => Settings): Promise<boolean>;
   documents: MessagesDocuments;
+  /** Null while they load (`accountsLoading`) or can't be read. */
   accounts: ClaudeSettings | null;
+  accountsLoading: boolean;
   saveAccount(change: (values: ClaudeSettings) => Changed<ClaudeSettings>): Promise<boolean>;
   order(): void;
   lines: CardLines;
@@ -291,6 +301,17 @@ function Sheet({
     </RowMore>
   );
   const note = boxNote(box.buttons, working);
+  // Not known while the accounts load; ones that can't be read say of no gateway, so Claude is named.
+  const gateway = accountsLoading ? null : accounts !== null && account?.kind === "account" && gatewaySet(accounts);
+  const { step, putAway } = useSignIn(hostId, id, { there: row.there, open: parts.has("signIn"), gateway });
+  // A box made while the sheet stands is what the step is about: it opens by itself, once.
+  const made = useRef(false);
+  if (!row.there && boxListState(work.last) === "read") made.current = true;
+  useEffect(() => {
+    if (step === null || !made.current) return;
+    made.current = false;
+    if (!parts.has("signIn")) sheet.toggle("signIn");
+  }, [step === null]);
   const part = (
     key: SheetPart,
     lead: RowLead,
@@ -320,6 +341,14 @@ function Sheet({
         <BoxOpened row={{ ...row, ...box }}>{(served) => share(served, note)}</BoxOpened>
       ),
     ),
+    step === null
+      ? null
+      : part(
+          "signIn",
+          { icon: "LogIn" },
+          { title: BOX_TEXTS.signIn.title, line: { text: step.text } },
+          <SignInOpened step={step} putAway={putAway} theme={theme} />,
+        ),
     account === null || accounts === null
       ? null
       : part(
@@ -446,6 +475,49 @@ function useProjectStatus(
     placeholderData: (previous) => previous,
   });
   return { status: data, working: isError || isPlaceholderData ? null : (data?.working ?? null) };
+}
+
+/** The step *Sign in* opened: each agent's command, to select or to copy, and *Got It*, which puts the step away. */
+function SignInOpened({
+  step: { home, commands },
+  putAway,
+  theme,
+}: {
+  step: SignInStep;
+  putAway(home: string): void;
+  theme: PluginTheme;
+}) {
+  const copy = useCopy();
+  const words = BOX_TEXTS.signIn;
+  const actions = commands.map(({ of, command }): RowAction => ({
+    label: of === "claude" ? words.copyClaude : words.copyCodex,
+    onPress: () => copy(command, words.copied, words.notCopied),
+  }));
+  if (home !== null) actions.push({ label: words.putAway, onPress: () => putAway(home) });
+  return (
+    <RowMore notes={[words.where]} actions={actions} theme={theme}>
+      <Facts facts={commands.map((command) => signInFact(command, theme))} theme={theme} />
+    </RowMore>
+  );
+}
+
+/** What signs one agent in: its command as code, to select, and what is typed after. */
+function signInFact({ label, command, then }: SignInCommand, theme: PluginTheme): Fact {
+  const code = (text: string) => (
+    <Words theme={theme} size="code" line="code" selectable style={{ flexShrink: 1, color: theme.colors.foreground }}>
+      {text}
+    </Words>
+  );
+  const value = (
+    <>
+      {code(command)}
+      <Words theme={theme} size="small" line="small">
+        {BOX_TEXTS.signIn.then}
+      </Words>
+      {code(then!)}
+    </>
+  );
+  return { label, value: then === null ? code(command) : value };
 }
 
 /** The account a project's new agents get, its mark before its name (L4), and why it is this one. */

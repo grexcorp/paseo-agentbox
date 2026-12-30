@@ -29,6 +29,7 @@ import { BoxSnapshots, type SnapshotSettings } from "./snapshots";
 import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
 import { BoxWeekly } from "./box-weekly";
+import type { SignedIn } from "./box-sign-in";
 import { boxesFolder, boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
 import type { CaFileNow } from "./ca-file";
 import type { DataFolder } from "./data-dir";
@@ -370,6 +371,16 @@ export class Boxes {
   /** What the box `name` may use and uses of its memory now, or why that is not known. Changes nothing. Never throws. */
   memoryNow(name: string): Promise<BoxMemoryNow> {
     return this.memory.now(name);
+  }
+
+  /**
+   * Whether Claude Code and Codex are signed in in the box of the project folder `rootPath` (B294); null without a box
+   * of this project. Never throws.
+   */
+  async signedIn(rootPath: string): Promise<SignedIn | null> {
+    const name = boxNameOf(rootPath);
+    const own = name === null ? null : await this.builtIn.ofProject(name, rootPath);
+    return own === null || "notThis" in own || own.record === null ? null : this.builtIn.signedIn(own);
   }
 
   /** What listens in the box `name` now, for its opened row. Never throws. */

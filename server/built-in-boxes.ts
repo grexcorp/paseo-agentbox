@@ -75,6 +75,7 @@ import type { BoxLease } from "./box-work";
 import { BOX_TIMEOUT_MS, type BoxSource } from "./box-source";
 import { boxSwapText, parseBoxSwap, SWAP_FILE, type BoxSwap } from "./box-swap";
 import { BOX_CA_FILE, readCertificates, type CaFileNow } from "./ca-file";
+import { signedIn, type SignedIn } from "./box-sign-in";
 import { SECCOMP_MISSING, writeSeccompProfile, type SeccompProfilePath } from "./box-seccomp";
 import { NotOwnFile, type DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
@@ -856,6 +857,11 @@ export class BuiltInBoxes {
     if (record === null && project !== null && !chosen && (await exists(this.homePath(name))))
       return { notThis: "keptWithoutRecord", why: KEPT_WHY };
     return { name, project, record } as ProjectBox;
+  }
+
+  /** Whether Claude Code and Codex have a login in the box's home (`server/box-sign-in.ts`), only a hint. Never throws. */
+  signedIn(box: ProjectBox): Promise<SignedIn> {
+    return signedIn(this.homePath(box.name));
   }
 
   /**

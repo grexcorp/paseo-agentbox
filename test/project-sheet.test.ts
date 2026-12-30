@@ -22,14 +22,17 @@ import {
   SHEET_PARTS,
   type SheetPart,
 } from "../client/project-sheet-view";
+import { gatewaySet } from "../client/claude-account";
 import type { BoxWork } from "../client/box-work";
 import type { SheetState } from "../client/project-sheet";
+import { signInStep } from "../client/sign-in-view";
 import { resetOffered, SETTINGS_TEXTS, updateChanged } from "../client/settings-update";
 import { asWritten } from "../client/ui-texts";
 import { EMPTY_GROUPS } from "../shared/box-groups";
 import { DEFAULT_BOX_SETTINGS } from "../shared/box-settings";
 import { accountOrder, claudeSettingsSchema, setAccountOrder, setProjectAccount } from "../shared/claude-settings";
 import { assignedServices, settingsSchema } from "../shared/settings";
+import type { SignIn } from "../shared/sign-in";
 import { until } from "./harness";
 import { drawnIn, functionIn, initializers, jsxIn, mounted, nodesIn, printed, type Drawn } from "./source-code";
 
@@ -401,6 +404,86 @@ test("B51: the number of agents at work holds for the box's state it was read in
   client.clear();
 });
 
+/** What the sheet's step *Sign in* needs, with nothing known of a login. */
+const NO_SIGN_IN = {
+  ...{ gatewaySet, boxListState: (list: unknown) => list ?? "none" },
+  useSignIn: () => ({ step: null }),
+};
+
+test("B294: a box made while the sheet stands opens the step Sign in by itself, once; it copies the commands, and Got It puts it away for this home", () => {
+  let said: SignIn | undefined;
+  let there = false;
+  let list = "read";
+  let open = new Set<SheetPart>(["box"]);
+  const away: string[] = [];
+  const copied: string[] = [];
+  const none = () => null;
+  const draw = mounted<[object], Drawn>(FILE, "Sheet", {
+    ...{ BOX_TEXTS, boxShares, boxNote, boxSays, moreSays, noticesOf, accountSays, servicesSay, asWritten },
+    ...{ CONNECTION_TEXTS, SETTINGS_UNREAD: "", ACCOUNT_NOTE: "", LIST_UNREAD: "" },
+    ...NO_SIGN_IN,
+    useProjectStatus: () => ({ status: undefined, working: null }),
+    useSignIn: (_host: string, _id: string, { there: is, gateway }: { there: boolean; gateway: boolean | null }) => ({
+      step: is ? signInStep(said, gateway, (home) => away.includes(home)) : null,
+      putAway: (home: string) => away.push(home),
+    }),
+    useProjectWriting: () => false,
+    useClaudeStatus: () => ({}),
+    useWayBack: () => none,
+    useServices: none,
+    listedServices: () => ({ state: "read", value: [] }),
+    useAssigned: () => ({ view: { chosen: 0, total: 0, gone: [] } }),
+    assignedServices: () => [],
+    claudeProjectView: none,
+    projectRows: none,
+    useProjectMessages: () => ({ messages: {}, schedules: {}, question: null }),
+  });
+  const row = () => {
+    const sheet = { toggle: (part: SheetPart) => void (open = new Set([...open, part])) };
+    const project = { projectId: "p1", notices: [], button: null, line: {}, facts: [], buttons: [], there };
+    const drawn = draw({
+      ...{ open: true, hostId: "h", project: PROJECT, sheet, parts: open, accounts: null, accountsLoading: false },
+      work: { view: { projects: [project] }, notesOf: () => [], last: list },
+      vault: settingsSchema.parse({}),
+      documents: { vault: { state: "read" } },
+      theme: {},
+    });
+    const rows = drawnIn(drawn, "List")[0]!.props.rows as ListRow[];
+    return rows.find(({ key }) => key === "signIn") ?? null;
+  };
+  assert.equal(row(), null, "no box");
+  there = true;
+  assert.equal(row(), null, "not read yet");
+  said = { home: "1-1", claude: "missing", codex: "missing" };
+  row();
+  assert.ok(open.has("signIn"), "opened by itself");
+  const step = row()!;
+  assert.equal(step.line?.text, "Claude Code and Codex have no login in this box yet");
+  const opened = mounted<[object], Drawn>(FILE, "SignInOpened", {
+    BOX_TEXTS,
+    signInFact: ({ label }: { label: string }) => ({ label, value: "" }),
+    useCopy: () => (command: string) => void copied.push(command),
+  })((step.more as unknown as Drawn).props);
+  const { actions } = opened.props as { actions: RowAction[] };
+  assert.deepEqual(
+    actions.map(({ label }) => label),
+    ["Copy Claude Command", "Copy Codex Command", "Got It"],
+  );
+  for (const { onPress } of actions) onPress();
+  assert.deepEqual(copied, ["claude", "codex login --device-auth"]);
+  assert.equal(row(), null, "put away");
+  // Folded by the user it stays folded; a box that was there before its list was read opens nothing by itself either.
+  away.length = 0;
+  open = new Set(["box"]);
+  assert.notEqual(row(), null);
+  assert.ok(!open.has("signIn"));
+  [there, list] = [false, "none"];
+  row();
+  [there, list] = [true, "read"];
+  row();
+  assert.ok(!open.has("signIn"));
+});
+
 test("the sheet's row Box opens only what there is: without a box, or while the list can't be read, it has no chevron", () => {
   const none = () => null;
   const ROW = { line: {}, opens: {} };
@@ -409,6 +492,7 @@ test("the sheet's row Box opens only what there is: without a box, or while the 
       ...{ BOX_TEXTS, boxShares, boxNote, boxSays, moreSays, noticesOf, accountSays, servicesSay, asWritten },
       ...{ CONNECTION_TEXTS, SETTINGS_UNREAD: "", ACCOUNT_NOTE: "", LIST_UNREAD: "" },
       useProjectStatus: () => ({ status: undefined, working }),
+      ...NO_SIGN_IN,
       useProjectWriting: () => false,
       useClaudeStatus: () => ({}),
       useWayBack: () => none,
@@ -484,6 +568,7 @@ function sheetWith(question: object | null) {
     ...{ BOX_TEXTS, boxShares, boxNote, boxSays, moreSays, noticesOf, accountSays, servicesSay, asWritten },
     ...{ CONNECTION_TEXTS, SETTINGS_UNREAD: "", ACCOUNT_NOTE: "", LIST_UNREAD: "" },
     useProjectStatus: () => ({ status: undefined, working: null }),
+    ...NO_SIGN_IN,
     useProjectWriting: () => false,
     useClaudeStatus: () => ({}),
     useWayBack: () => none,

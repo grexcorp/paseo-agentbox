@@ -210,6 +210,24 @@ export const BOX_TEXTS = {
   previewFailed: "The preview didn't open. Try again.",
   /** An opened row's line for the box's preview `nth`, the first one's without a number. */
   previewLine: (nth: number) => (nth === 1 ? "Preview address" : `Preview address ${nth}`),
+  /** The step of a project's sheet while an agent of its box has no login (B294). */
+  signIn: {
+    title: "Sign in",
+    claude: "Claude Code",
+    codex: "Codex",
+    missing: (names: readonly string[]) =>
+      `${names.join(" and ")} ${names.length === 1 ? "has" : "have"} no login in this box yet`,
+    unknown: (names: readonly string[]) =>
+      `It isn't known whether ${names.join(" and ")} ${names.length === 1 ? "is" : "are"} signed in`,
+    where: "Open a terminal in this project, which runs in its box, and sign in once. The login stays in the box.",
+    /** Between a command and what is typed once it runs. */
+    then: "then type",
+    copyClaude: "Copy Claude Command",
+    copyCodex: "Copy Codex Command",
+    copied: "Command copied. Run it in a terminal of this project.",
+    notCopied: "The command couldn't be copied. Select it in the row instead.",
+    putAway: "Got It",
+  },
   /** Under each preview address of a running box: what listens at its port there (B49). */
   servers: {
     line: (nth: number) => (nth === 1 ? "Server" : `Server ${nth}`),

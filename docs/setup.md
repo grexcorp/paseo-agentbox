@@ -509,7 +509,8 @@ They name variables, never their values (invariants AI1 to AI3, `server/agent-in
 
 ### Sign in in a box
 
-A box begins without your logins. Open a terminal of the project in Paseo (it runs in the project's box) and sign in
+A box begins without your logins, and [its project's sheet](reference.md#a-projects-sheet) says so in the row *Sign in*, with
+the commands to copy. Open a terminal of the project in Paseo (it runs in the project's box) and sign in
 once; the login lies in the box's home and stays there with *Set Up Again*:
 
 - **Claude Code:** start `claude` and type `/login`.

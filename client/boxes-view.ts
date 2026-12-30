@@ -242,6 +242,8 @@ export interface BoxRow {
    */
   button: RowButton | null;
   notices: RowNotice[];
+  /** Whether the box is there, running or not. */
+  there: boolean;
   /** In the opened row: only what the row does not say already. */
   facts: RowFact[];
   /** In the opened row: what else can be done with the box. */
@@ -554,6 +556,7 @@ function plainRow({ move, rootPath, ...base }: RowBase, line: RowLine): BoxRow {
     name: null,
     line,
     button: null,
+    there: false,
     notices: [],
     facts: rootPath === null ? [] : [{ label: BOX_TEXTS.facts.folder, value: rootPath }],
     buttons: move === null ? [] : [move],
@@ -710,6 +713,7 @@ function boxRow(
     ...plain,
     name: acts ? name : null,
     button,
+    there: box !== null,
     notices,
     facts: [
       ...plain.facts,

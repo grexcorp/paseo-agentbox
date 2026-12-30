@@ -225,7 +225,7 @@ export class SetupReader {
   }
 }
 
-async function readProviders(paseo: PaseoCalls): Promise<ProviderFact[] | null> {
+export async function readProviders(paseo: PaseoCalls): Promise<ProviderFact[] | null> {
   try {
     return providerFacts((await paseo.providers.snapshot()).entries);
   } catch {

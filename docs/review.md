@@ -167,7 +167,7 @@ Severity:
   client/sb-job-reads.ts) and the sheet's (`agentbox.sb.lists`, `agentbox.sb.agent-schedules`,
   `agentbox.sb.instructions` and `agentbox.sb.agent-schedules.delete`,
   through client/connections-sheet-reads.ts, `agentbox.catalog`, through
-  client/service-list.ts, `agentbox.status` for the sheet's box, in client/project-sheet.tsx, and the same once before a
+  client/service-list.ts, `agentbox.status` for the sheet's box, in client/project-sheet.tsx, and `agentbox.logins`, in client/sign-in.ts, and the same once before a
   service is taken from a project, for how many agents work there, in client/connections-changing.tsx), decides where the
   job of messages is other than by `phaseView` (client/sb-phase.ts), changes anything but a project's
   routes, messages within it, its rules for schedules set by agents and what is left of one Paseo no longer lists

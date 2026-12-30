@@ -631,7 +631,9 @@ The page reads no data of another plugin.
 Other rows of that sheet show more, each what the tab it comes from shows: *Services*, the *Agent Vault* tab's own
 editor, names the host and port each service reaches, and *Box* and *More* show the *Boxes* tab's facts of the project's
 box, with its preview addresses, its last error and the project's folder. For *Box* the sheet also reads the project's
-status with how many of its agents work (`agentbox.status`), once a minute while it is open.
+status with how many of its agents work (`agentbox.status`), once a minute while it is open, and for *Sign in* whether
+Claude Code and Codex have a login in the box (`agentbox.logins`), every 5 seconds while that row is open: the daemon
+looks only whether the file is there, never into it, and follows no link of the box (invariant B51).
 
 The curves between its cards are drawn in a frame of Paseo's (`HtmlFrame`), whose page is a fixed text of the plugin's
 and may reach no address: it gets numbers and colours, never a name (invariant N12). The lines of the *Resources* screen are

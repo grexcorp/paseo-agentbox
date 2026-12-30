@@ -2315,7 +2315,7 @@ With several hosts in the app the *Resources* screen shows every one of them, or
 
 A project has one sheet, the same from the Boxes, Agent Vault and Claude accounts tabs and the Connections page: a list
 of six rows (*Box*, *Claude account*, *Services*, *May message*, *Schedules set by agents*, *More*), each of which opens
-in place. What the rows of its messages offer is N14 ([connections.md](connections.md)).
+in place, and *Sign in* after *Box* while an agent has no login in the box. What the rows of its messages offer is N14 ([connections.md](connections.md)).
 
 - **Nothing lost.** Every fact and every action the view model gives a project's box in a state stands in the sheet in
   that state, once, as the same object: what is needed day by day in the row *Box*, what is set up once in the row
@@ -2333,10 +2333,23 @@ in place. What the rows of its messages offer is N14 ([connections.md](connectio
   schedule goes, is drawn the sheet waits, its rows as they were. One whose settings can't be read any more is dropped (`dialogShown`), so the sheet stands again. A project that goes away closes its sheet without an error.
 - **Agents that run.** The row *Box* says how many of the project's agents are at work, only while the box runs and where
   the number is known (S15). The number holds for the box's state it was read in: with the next state it is read anew.
+- **Sign in.** A login is told by one thing: whether its file (`.claude/.credentials.json`, `.codex/auth.json`) stands in
+  the box's home. `server/box-sign-in.ts` never opens the file, reaches it folder by folder without following a link, and
+  its answer is a hint for the user alone: nothing is allowed or refused by it, as the box can put any file there. What
+  can't be told is unknown and never counts as signed in. It holds for the project's own box (`ofProject`).
 - **Nothing to open.** The row *Box* has no chevron while it has no fact and no action, as without a box (L26).
 
 **Test:**
 
+- "B294: a login counts as there by its file's being there alone, never read: also one nobody may read, below folders
+  others may only pass through", "B294: no folder, no file or an empty one is no login; a link, a folder or anything that
+  can't be looked at in its place is unknown, and nothing at a link's other end counts", "B294: the daemon says it of the
+  project's own box alone, leaves out an agent Paseo doesn't start here, and what it can't tell is unknown", "B294: the
+  sheet says how to sign in until each agent Paseo starts has a login; what isn't known never counts as one", "B294: with
+  a Claude account over the gateway, and while the accounts load, Claude is not named", "B294: put away, the step stays
+  away for this home on this device and comes back for a new one; the device keeps the newest" (`test/sign-in.test.ts`)
+- "B294: a box made while the sheet stands opens the step Sign in by itself, once; it copies the commands, and Got It
+  puts it away for this home" (`test/project-sheet.test.ts`)
 - "B51: every fact and every action a project's opened row had in a state stands in its sheet in the same state, once, in
   the row Box or the row More", "B51: what is needed day by day stands in the row Box, what is set up once in the row
   More", "the sheet's row Box says how many of the project's agents run, and what Stop does to them, only where the
