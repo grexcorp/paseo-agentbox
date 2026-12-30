@@ -668,9 +668,11 @@ test("C18: a turn that fails as the plugin ends the process is no failure of the
   const ended = until(() => !alive(pid), "its process ends").then(() => failedTurn(paseo, "t2"));
   await failedTurn(paseo);
   await ended;
-  await until(() => shop.starts().length === 2, "it goes on");
-  const { switches } = await paseo.h.rpc("agentbox.claude.status", {});
-  assert.deepEqual([sent, switches.length], [["Continue."], 1]);
+  const moves = () => paseo.logs.filter((l) => l.includes("moved from Claude account full to free")).length;
+  await until(() => moves() > 0, "it moved");
+  // A second one would end the new process and wait a second before it tells the agent.
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  assert.deepEqual([sent, moves()], [["Continue."], 1]);
 
   const other = await withAccounts({ autoSwitch: true });
   const busy = await chat(other);
