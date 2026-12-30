@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { PluginHookPayload, PluginHookResult, PluginLaunchWrap } from "@getpaseo/plugin/server";
 import { connectAddress, proxyUrlProblem, type Settings } from "../shared/settings";
 import { agentInstructions, instructionFacts, servicesValue } from "./agent-instructions";
@@ -108,6 +109,9 @@ interface Granted {
 /** How long after an open its account still is that of the process Paseo starts with it: a box may be made or started first. */
 const WITH_OPEN_MS = 60_000;
 
+/** Which load of the plugin answered a chat's open (`Launches.loadedFor`). */
+const LOADED_ENV = "AGENTBOX_LOADED";
+
 /** What every start of an agent's process shares (`Launches.openAgent`). */
 interface AgentBase {
   wrap: FinishWrap;
@@ -141,6 +145,8 @@ export interface AppGitReady {
 /** Prepares every start of the three launch hooks, and the app's git commands. */
 export class Launches {
   private readonly starter: OwnStarter;
+  /** Another one at each load of the plugin (`loadedFor`). */
+  private readonly loaded: string = randomUUID();
 
   constructor(private readonly options: LaunchesOptions) {
     const { data, daemonEnv, profile, boxes, log, netGuardPaths } = options;
@@ -418,7 +424,7 @@ export class Launches {
     try {
       return {
         ...request,
-        env: ask ? { ...env, [TICKET_ENV]: ask.ticket } : env,
+        env: ask ? { ...env, [TICKET_ENV]: ask.ticket, ...(await this.loadedFor(env, kind)) } : env,
         wrap: start.wrap(env, ask?.socket),
         ...instructions,
       };
@@ -427,6 +433,14 @@ export class Launches {
       vault.manager.untrackAgent(request.agentId, null);
       throw error;
     }
+  }
+
+  /**
+   * What makes Paseo open a chat with a Claude account anew once the plugin was loaded again: its process may have
+   * another account than its open got, which this load can't know. For Paseo alone, no box gets it.
+   */
+  private async loadedFor(env: Record<string, string>, kind: Promise<StartKind>): Promise<Record<string, string>> {
+    return ACCOUNT_ENV in env && (await kind) === "claude" ? { [LOADED_ENV]: this.loaded } : {};
   }
 
   /**

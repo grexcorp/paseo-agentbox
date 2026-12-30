@@ -807,7 +807,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       try {
         const change = deps.changeAccount(paseo, agentId, {
           // One that took too long is told as failed: the agent is left as it is then.
-          holds: () => reopened.open() && staleBecause(decision, true) === null,
+          holds: () => reopened.open() && staleBecause(decision) === null,
           ends: () => endsOn(agentId),
         });
         const watched = change.catch((error: unknown) => {
@@ -1190,19 +1190,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     // account is decided with what is known then; a lookup or a check not begun by then is not begun at all, so
     // nothing of this open is left to run later.
     const bound = lifetime.deadline(Math.min(OPEN_ACCOUNT_MS, by.left()));
-    /** The start goes with the account the agent had, whatever was noted since. */
-    const keep = (had: OpenAccount): OpenAccount => {
-      const record = agents.get(request.agentId);
-      if (record) agents.set(request.agentId, { ...record, account: had.account, ended: false });
-      return had;
-    };
     try {
       const read = await step(
         "open: settings",
         lifetime.wait(() => ready, bound, OPEN_LATE),
       );
       // Not read in time: no account is known but the one it had.
-      if (last && (read === TIME_UP || lifetime.begun)) return keep(last);
+      if (last && (read === TIME_UP || lifetime.begun)) return last;
       if (
         read === TIME_UP ||
         lifetime.begun ||
@@ -1219,13 +1213,17 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           "open: workspace",
           lifetime.wait(() => deps.workspace(paseo, workspaceId), bound, OPEN_LATE),
         );
-        // Not told in time, as when it cannot be told.
-        if (last && known(last.account) && (found === TIME_UP || !found)) return keep(last);
-        if (found === TIME_UP || !found || found.untrusted) {
+        // Not told in time, as when it cannot be told: a later start goes by what its open was told, never by the account
+        // alone, as the agent may just have been moved off it.
+        const told = found === TIME_UP ? null : found;
+        const noted = last === null ? undefined : agents.get(request.agentId);
+        if (told?.untrusted || (!told && !noted)) {
           agents.delete(request.agentId);
           return null;
         }
-        facts = { ...found, projectName: found.projectName?.slice(0, PROJECT_NAME_KEPT) ?? null };
+        facts = told
+          ? { ...told, projectName: told.projectName?.slice(0, PROJECT_NAME_KEPT) ?? null }
+          : { projectId: noted?.projectId ?? null, projectName: noted?.projectName ?? null, untrusted: false };
       }
       const learned = await step(
         "open: model",
@@ -1627,7 +1625,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     await Promise.all(
       ids.map(async (id) => {
         try {
-          await deps.changeAccount(paseo, id, { holds: () => !lifetime.begun, ends: () => endsOn(id) });
+          await deps.changeAccount(paseo, id, { holds: () => true, ends: () => endsOn(id) });
         } catch {
           failed++;
         }

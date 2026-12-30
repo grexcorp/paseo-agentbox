@@ -529,11 +529,18 @@ function answers({ h }: Paseo, method: "refresh", by: (own: () => Promise<unknow
     return Object.assign(Object.create(own), { [method]: () => by(() => own[method]()) });
   };
 }
-/** The plugin is loaded again, and Paseo keeps the chat's process, as its variables are the same. */
-async function loadedAgain(paseo: Paseo): Promise<void> {
+/** Paseo no longer says of what project a workspace is. */
+function silentOnWorkspaces({ h }: Paseo): void {
+  const { workspaces } = h.paseo;
+  const ref = workspaces.ref.bind(workspaces);
+  workspaces.ref = (id) =>
+    Object.assign(Object.create(ref(id)), { refresh: () => Promise.reject(new Error("no answer")) });
+}
+/** The plugin is loaded again; Paseo keeps the chat's process while something runs in its background. */
+async function loadedAgain(paseo: Paseo): Promise<{ env: Record<string, string> }> {
   await paseo.stop();
   paseo.run();
-  await paseo.h.runHook("agent.open.before", {
+  return paseo.h.runHook("agent.open.before", {
     request: openRequest({ agentId: "a1", provider: "claude", cwd: paseo.project, reason: "refresh" }),
   });
 }
@@ -613,7 +620,7 @@ test("C18: a chat behind the gateway asks for a cache of an hour, unless its req
   assert.equal(nth(plain.starts(), 0).env.CLAUDE_CODE_PROMPT_CACHE_TTL, undefined, "Claude Code decides by itself");
 });
 
-test("C18: the process Paseo makes with the open goes with the open's account, and a later start that can't be decided with the last one", async () => {
+test("C18: the process Paseo makes with the open goes with the open's account, and a later one with today's, also while Paseo doesn't say where the chat works", async () => {
   let past = 0;
   const time = { ...REAL_CLOCK, wall: () => new Date(Date.now() + past) };
   const paseo = await withAccounts({ activeAccount: "free" }, {}, time);
@@ -623,14 +630,52 @@ test("C18: the process Paseo makes with the open goes with the open's account, a
   assert.deepEqual([accountAt(shop, 0), (await agentShown(paseo)).account], ["free", "free"]);
   assert.deepEqual(await reopenNow(paseo), { reopened: 1, failed: 0 });
   assert.equal((await agentShown(paseo)).account, "full", "no process runs with the last one");
-  // Paseo no longer says where the chat works, and what it said last is too old.
+  // What Paseo said last is too old.
   past = 5 * 60_000;
-  const { workspaces } = paseo.h.paseo;
-  const refOf = workspaces.ref.bind(workspaces);
-  workspaces.ref = (id) =>
-    Object.assign(Object.create(refOf(id)), { refresh: () => Promise.reject(new Error("no answer")) });
+  silentOnWorkspaces(paseo);
+  await shop.say("again").catch(() => undefined);
+  assert.deepEqual([accountAt(shop, 1), (await agentShown(paseo)).account], ["full", "full"]);
+});
+
+test("C18: a chat moved at the limit starts with the new account also while Paseo doesn't say where it works, so it is told to go on once", async () => {
+  let past = 0;
+  const time = { ...REAL_CLOCK, wall: () => new Date(Date.now() + past) };
+  const paseo = await withAccounts({ autoSwitch: true }, {}, time);
+  const shop = await chat(paseo);
+  const sent = sendsTo(paseo, shop);
+  await shop.say("hello").catch(() => undefined);
+  past = 5 * 60_000;
+  silentOnWorkspaces(paseo);
+  await failedTurn(paseo);
+  await until(() => paseo.logs.some((l) => l.includes("moved from Claude account full to free")), "it moved");
+  assert.deepEqual([accountAt(shop, 1), sent], ["free", ["Continue."]]);
+});
+
+test("C18: once the plugin was loaded again Paseo opens a chat with an account anew, as its process may have another than its open got", async () => {
+  const paseo = await withAccounts({ activeAccount: "free" }, { defaultServices: [] });
+  const shop = await chat(paseo);
+  await shop.say("hello");
+  const again = await loadedAgain(paseo);
+  const { XDG_RUNTIME_DIR: _, ...opened } = shop.env;
+  assert.notDeepEqual(again.env, opened);
+  assert.deepEqual(Object.keys(again.env), Object.keys(opened));
+  await endProcess(shop);
   await shop.say("again");
-  assert.deepEqual([accountAt(shop, 1), (await agentShown(paseo)).account], ["free", "free"]);
+  for (const { env } of shop.starts()) assert.equal(env.AGENTBOX_LOADED, undefined, "no box gets what differs");
+});
+
+test("C18: Reopen Now has Paseo reload an agent of another provider, also one whose process is gone", async () => {
+  const paseo = await withAccounts({ activeAccount: "free", providers: ["claude", "other"] });
+  const { env } = await paseo.h.runHook("agent.open.before", {
+    request: openRequest({ agentId: "a1", provider: "other", cwd: paseo.project }),
+  });
+  await new Promise<void>((resolve) => {
+    const client = connect(paseo.socket, () => client.write(`${JSON.stringify({ ticket: env[TICKET_ENV] })}\n`));
+    client.once("data", () => client.destroy()).once("close", () => resolve());
+  });
+  await choose(paseo, "full");
+  assert.deepEqual(await reopenNow(paseo), { reopened: 1, failed: 0 });
+  assert.deepEqual(paseo.h.reloaded, ["a1"]);
 });
 
 test("C18: a process from before the plugin was loaded again never asks, so Paseo reloads the chat: at the limit once, and with Reopen Now", async () => {
@@ -670,8 +715,8 @@ test("C18: a turn that fails as the plugin ends the process is no failure of the
   await ended;
   const moves = () => paseo.logs.filter((l) => l.includes("moved from Claude account full to free")).length;
   await until(() => moves() > 0, "it moved");
-  // A second one would end the new process and wait a second before it tells the agent.
-  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  // The stop waits for what a second one would still do.
+  await paseo.stop();
   assert.deepEqual([sent, moves()], [["Continue."], 1]);
 
   const other = await withAccounts({ autoSwitch: true });

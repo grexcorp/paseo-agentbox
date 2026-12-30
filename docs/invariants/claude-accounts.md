@@ -654,17 +654,20 @@ Who looks at the chat before that moment finds a failed turn that nobody sees to
 An agent changes its Claude account with a new process, not with a reload of its chat.
 Each start of its process asks which account the agent would get now (`accountForOpen`, as an open does), but the one
 Paseo makes with the open goes with the open's, and so does what a provider starts beside the main process.
-While the settings or the workspace can't be read, the account it had last stays, unless it is no longer on the list.
+While the settings can't be read, the account it had last stays. While Paseo doesn't say where the chat works, the project
+its last start was told decides, never that account alone, as the chat may just have been moved off it.
 `AgentReopener.changeAccount` is the one way there, for a move, a wait that ends and *Reopen Now*: it ends the process and
 waits until Paseo has seen that (`SEEN_MS`), as a message before that goes to the process that is gone.
 Paseo reloads the chat instead
 - where a process may run that never asks, as none has since the chat's last open (the plugin was loaded again, or the
   first one is still to come): it would go on with its account, and at the limit be told to go on again and again;
 - where Paseo names something in the agent's background, or can't say: there the end would be a failure in the chat;
-- where later starts can't ask, and for other providers.
+- where later starts can't ask, and for other providers, also with no process there: they never start one again.
 
 Right before either it looks once more whether the decision holds, so a message that came meanwhile keeps its turn.
 Paseo doesn't name a subagent that runs on: it ends with the process, and the chat shows that.
+Once the plugin was loaded again, Paseo opens a chat with an account anew before its next message, as one of the
+variables differs at each load (`AGENTBOX_LOADED`, for Paseo alone): its process may have another account than its open got.
 Which account an agent has is noted only from what a start was given. From the end of its process to the next start it has
 none (`AgentRecord.ended`): the tab then counts it with what it would get, and a turn that fails is the plugin's doing.
 The usage card shows that account, not the one in the variables of the open.
@@ -678,9 +681,13 @@ The way to the gateway goes with a cache of an hour for the chat, not for its su
   process's end would be a failure there", "C18: Reopen Now and a later start give a chat the account it would get
   then, with no reload; its usage card shows that one", "C18: a chat behind the gateway asks for a cache of an hour,
   unless its request says otherwise", "C18: the process Paseo makes with the open goes with the open's account, and a
-  later start that can't be decided with the last one", "C18: a process from before the plugin was loaded again never
-  asks, so Paseo reloads the chat: at the limit once, and with Reopen Now", "C18: Reopen Now before the chat's first
-  process has Paseo reload it, as that one would go with the open's account", "C18: a turn that fails as the plugin
-  ends the process is no failure of the agent: it is told to go on once at the limit, and never after Reopen Now",
-  "C18: a message that comes while Paseo is asked for the agent's background keeps its process and its turn", "C18:
-  where Paseo doesn't say what runs in the agent's background it reloads the chat"
+  later one with today's, also while Paseo doesn't say where the chat works", "C18: a chat moved at the limit starts
+  with the new account also while Paseo doesn't say where it works, so it is told to go on once", "C18: once the
+  plugin was loaded again Paseo opens a chat with an account anew, as its process may have another than its open got",
+  "C18: Reopen Now has Paseo reload an agent of another provider, also one whose process is gone", "C18: a process
+  from before the plugin was loaded again never asks, so Paseo reloads the chat: at the limit once, and with Reopen
+  Now", "C18: Reopen Now before the chat's first process has Paseo reload it, as that one would go with the open's
+  account", "C18: a turn that fails as the plugin ends the process is no failure of the agent: it is told to go on
+  once at the limit, and never after Reopen Now", "C18: a message that comes while Paseo is asked for the agent's
+  background keeps its process and its turn", "C18: where Paseo doesn't say what runs in the agent's background it
+  reloads the chat"

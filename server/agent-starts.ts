@@ -152,6 +152,11 @@ export class AgentStarts {
     return this.tickets.get(ticket ?? "")?.start.agentId ?? null;
   }
 
+  /** Whether Paseo starts the agent's process again by itself, so its next one asks. */
+  startsAgain(agentId: string): boolean {
+    return this.agents.get(agentId)?.start.startsAgain === true;
+  }
+
   /** Whether no process of the agent is known, nor any has asked since its last open: one may run that never will. */
   silent(agentId: string): boolean {
     const held = this.agents.get(agentId);

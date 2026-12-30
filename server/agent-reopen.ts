@@ -90,7 +90,7 @@ export interface AgentReopenerOptions {
   noteOlder: (agentId: string, projectId: string | null) => void;
   /** The project whose sessions the agents of a workspace get; null when they get none. */
   projectOf: (paseo: PaseoCalls, workspaceId: string) => Promise<string | null>;
-  starts: Pick<AgentStarts, "way" | "end" | "silent">;
+  starts: Pick<AgentStarts, "way" | "end" | "silent" | "startsAgain">;
   /** Makes sure the project has a session to give its agents, or none assigned any more. */
   ready: (projectId: string) => Promise<void>;
   now: () => number;
@@ -219,12 +219,14 @@ export class AgentReopener {
    */
   async changeAccount(paseo: PaseoCalls, agentId: string, change: AccountChange): Promise<void> {
     const { lifetime, noteOlder, starts } = this.options;
-    if (starts.way(agentId) === "reload" || starts.silent(agentId) || (await this.worksBehind(paseo, agentId))) {
+    // Without a process nothing tells `way` of one that never starts again.
+    if (!starts.startsAgain(agentId) || starts.silent(agentId) || (await this.worksBehind(paseo, agentId))) {
       if (!change.holds()) return;
       await paseo.agents.ref(agentId).reload();
       return noteOlder(agentId, null);
     }
-    if (!change.holds()) return;
+    // Paseo refuses a reload once the stop has begun (P1); the end of a process nobody refuses.
+    if (lifetime.begun || !change.holds()) return;
     change.ends();
     // Its next process asks by itself.
     if (starts.way(agentId) === "asks") return;

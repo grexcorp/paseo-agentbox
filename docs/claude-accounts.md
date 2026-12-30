@@ -16,7 +16,8 @@ account; the plugin points each agent in its box at its account's address there.
 - **Changing over without a reload:** to give an agent another account the plugin ends its Claude process, and the next
   message starts another in the same chat, which stays open; a step that runs ends with it. Paseo reloads the chat only
   while something still runs in its background, for other providers, where its process was started before the plugin was
-  last loaded, and [where later starts can't ask the plugin](limits.md#start-socket).
+  last loaded, and [where later starts can't ask the plugin](limits.md#start-socket). Once the plugin was loaded again,
+  Paseo also opens such a chat anew with its next message.
 - **Usage:** every 10 minutes the plugin checks each account with the smallest possible question through the
   gateway and keeps the share of the 5-hour and the weekly limit used and when each resets. The tab shows them as
   meters, Paseo's usage list as one card per account (*Active* on the active one), and an agent's own account in
