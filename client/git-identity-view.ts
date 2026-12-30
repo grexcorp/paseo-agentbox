@@ -16,21 +16,21 @@ export const chosenGit = (saved: Pick<BoxSettings, "gitName" | "gitEmail"> | nul
 });
 
 /**
- * What a press on *Save* does with what is typed: the values to save, without the blanks around them, or what is wrong
+ * What a press on *Save* does with what is typed: the values to keep, without the blanks around them, or what is wrong
  * at each field. Both left empty go back to this computer's own, which only one who chose some (`chosen`) can mean.
  */
 export function gitEntry(
   typed: ChosenGit,
   chosen: boolean,
-): { save: ChosenGit } | { wrong: Readonly<Record<GitKey, string | null>> } {
+): { keep: ChosenGit } | { wrong: Readonly<Record<GitKey, string | null>> } {
   const values = { name: typed.name.trim(), email: typed.email.trim() };
-  if (chosen && values.name === "" && values.email === "") return { save: values };
+  if (chosen && values.name === "" && values.email === "") return { keep: values };
   const wrong = (key: GitKey) => {
     const problem = gitProblem(key, values[key]);
     return problem === null ? null : BOX_TEXTS.git.problems[key][problem];
   };
   const found = { name: wrong("name"), email: wrong("email") };
-  return found.name === null && found.email === null ? { save: values } : { wrong: found };
+  return found.name === null && found.email === null ? { keep: values } : { wrong: found };
 }
 
 /** The quiet line of the settings' row: what is chosen, else whose the boxes get. */

@@ -177,17 +177,19 @@ export function newSecret(): string {
 
 /**
  * Where the form's port comes from until one is saved: below the ports Linux hands out by itself (32768) and apart from
- * the proxy's own (17323) and the previews' (27100 to 27599), so one picked here is as good as never taken. The
+ * the proxy's own (17323) and the previews' (27100 to 27599), so one from here is as good as never taken. The
  * listener's own bind alone finds out, and the tab says so then; nothing relies on it (docs/classes/free-port-race.md).
  */
 const OFFERED_PORTS = { from: 20_000, count: 7_000 };
-const offeredPorts = new Map<string, number>();
 
-/** The port the form offers on the host `hostId`: picked once, so it stays while the tab is closed. */
-export function offeredPort(hostId: string, pick: () => number = Math.random): number {
-  const port = offeredPorts.get(hostId) ?? OFFERED_PORTS.from + Math.floor(pick() * OFFERED_PORTS.count);
-  offeredPorts.set(hostId, port);
-  return port;
+/**
+ * The port the form offers on the host `hostId`: made from its ID, so it is the same on every device and after a reload.
+ * The messages service in Infisical has to name it before the form can be sent.
+ */
+export function offeredPort(hostId: string): number {
+  let sum = 0;
+  for (const char of hostId) sum = (sum * 31 + char.codePointAt(0)!) % 1_000_003;
+  return OFFERED_PORTS.from + (sum % OFFERED_PORTS.count);
 }
 
 /**

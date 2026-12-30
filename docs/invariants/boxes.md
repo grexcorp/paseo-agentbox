@@ -1435,7 +1435,7 @@ translation `server/podman-boxes.ts`, and the seams of the list, the jobs, the s
 host's own files, the agent rules, the attachment folders and the seccomp profile) import the runner and the seams;
 every other shipped file imports only the interface. Fixed exceptions, each with its reason in the test, keep the
 runner for the host's own programs: `server/setup-facts.ts` (`podman info`, with its argv and reader from Podman's
-translation), `server/box-mode-setup.ts` (the setup's host programs) and `server/login-path.ts` (the host user's login
+translation), `server/git-identity.ts` (the host user's Git name and e-mail), `server/box-mode-setup.ts` (the setup's host programs) and `server/login-path.ts` (the host user's login
 shell for it); `server/host-profile.ts` takes the pure path
 check `mountable` from the translation, as the boxes read the host profile and an import of the interface would close a
 circle. Outside the translation no shipped code names

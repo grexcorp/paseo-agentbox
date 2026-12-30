@@ -57,6 +57,11 @@ const EXCEPTIONS: readonly { file: string; target: string; why: string }[] = [
     why: "the argv of `podman info` and the reader of its answer, next to the other Podman argvs",
   },
   {
+    file: "server/git-identity.ts",
+    target: "server/box-command.ts",
+    why: "the boxes' Git identity is asked of the host's own Git through the runner, no box; the setup checklist asks the same",
+  },
+  {
     file: "server/box-mode-setup.ts",
     target: "server/box-command.ts",
     why: "box mode's setup runs host programs (the setup script) through the runner, no box",

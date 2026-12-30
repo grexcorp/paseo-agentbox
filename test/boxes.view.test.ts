@@ -4227,10 +4227,10 @@ test("B298: the Git step opens its dialog and says what boxes that are there nee
 test("B298: the Git dialog saves what is typed without the blanks around it, names what is wrong at its field, and takes both empty only to go back to the computer's own", () => {
   const none = { name: "", email: "" };
   const ada = { name: "Ada Example", email: "ada@example.com" };
-  assert.deepEqual(gitEntry({ name: "  Ada Example ", email: "ada@example.com " }, false), { save: ada });
+  assert.deepEqual(gitEntry({ name: "  Ada Example ", email: "ada@example.com " }, false), { keep: ada });
   const missing = { name: "Enter a name", email: "Enter an e-mail address" };
   assert.deepEqual(gitEntry(none, false), { wrong: missing });
-  assert.deepEqual(gitEntry(none, true), { save: none });
+  assert.deepEqual(gitEntry(none, true), { keep: none });
   // Git keeps none of these characters around a name and refuses each commit with nothing else in it.
   assert.deepEqual(gitEntry({ ...ada, name: " .,<> " }, true), { wrong: { name: "Enter a name", email: null } });
   for (const email of ["", "ada", "ada@", "a b@example.com", "<ada@example.com>"])

@@ -68,6 +68,19 @@ export function changedFields(state: DraftState | null): Field[] {
   return state ? DRAFT_FIELDS.filter((k) => state.draft[k] !== state.base[k]) : [];
 }
 
+/**
+ * Whether a wrong value under *More settings* keeps *Connect* from testing and saving. A saved address for SSH that
+ * nobody edits counts only where it is used (`connectAddress`), so not beside an `http://` proxy.
+ */
+export function moreIsWrong(
+  problems: Partial<Record<Field, string | null>>,
+  { draft, changed }: { draft: Draft; changed: readonly Field[] },
+): boolean {
+  if (problems.gitUrls != null || problems.sessionTtlHours != null) return true;
+  const used = changed.includes("sshProxy") || !draft.proxyUrl.trim().toLowerCase().startsWith("http://");
+  return problems.sshProxy != null && used;
+}
+
 function pick(d: Draft, fields: readonly Field[]): Partial<Draft> {
   return Object.fromEntries(fields.map((k) => [k, d[k]]));
 }

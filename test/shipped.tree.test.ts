@@ -157,7 +157,18 @@ function reachesOutput(file: string, node: ts.Node): boolean {
  * write to the daemon's output by default, `util`, whose `debuglog` writes to its error output, `vm`, which runs code
  * made from a text, and `module`, which makes a `require`. `child_process` is allowed only in `CHILD_RUN`.
  */
-const SHIPPED_BUILTINS = new Set(["crypto", "fs", "fs/promises", "http", "https", "net", "os", "path", "zlib"]);
+const SHIPPED_BUILTINS = new Set([
+  "crypto",
+  "dns/promises",
+  "fs",
+  "fs/promises",
+  "http",
+  "https",
+  "net",
+  "os",
+  "path",
+  "zlib",
+]);
 /**
  * The packages (a module name that is neither the plugin's own, `./` or `../`, nor a built-in) the shipped code may
  * import values from, by their exact name: those it uses. Any other only by `import type` or `export type`: so not
@@ -532,7 +543,7 @@ const SHIPPED_FILES = [
 test("source check of the shipped code: a Node built-in only from the allowlist, child_process only in server/child-run.ts as a named spawn", () => {
   const breaks = (code: string, file = "server/x.ts") => shippedCodeBreaks(file, code).length;
   // The built-ins the plugin uses, by either name and any form, in any file.
-  const allowed = ["crypto", "fs", "fs/promises", "http", "https", "net", "os", "path", "zlib"];
+  const allowed = ["crypto", "dns/promises", "fs", "fs/promises", "http", "https", "net", "os", "path", "zlib"];
   for (const file of SHIPPED_FILES) {
     assert.equal(
       breaks(
@@ -551,6 +562,8 @@ test("source check of the shipped code: a Node built-in only from the allowlist,
       file,
     );
     assert.equal(breaks('import { BlockList, isIP } from "node:net";', file), 0, file);
+    // The connection test asks where the proxy's name leads (B296).
+    assert.equal(breaks('import { lookup } from "node:dns/promises";', file), 0, file);
   }
   // Every other built-in Node has, by either name and any import form: so also cluster and worker_threads, whose
   // workers write to the daemon's output, util, whose debuglog writes to its error output, vm, wasi and module.

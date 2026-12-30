@@ -1310,6 +1310,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "applyDraft",
       "changedFields",
       "keptOf",
+      "moreIsWrong",
       "parseGitUrls",
       "restoreDraft",
       "toDraft",

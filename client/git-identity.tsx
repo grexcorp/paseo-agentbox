@@ -28,7 +28,7 @@ export function GitIdentityModal({
   const entry = gitEntry(typed, chosen);
   const save = () => {
     setPressed(true);
-    if ("save" in entry) send(() => write(entry.save));
+    if ("keep" in entry) send(() => write(entry.keep));
   };
   return (
     <Dialog title={T.title} close={close}>

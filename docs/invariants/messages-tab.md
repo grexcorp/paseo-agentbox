@@ -381,16 +381,16 @@ While they are off the form stands alone, but for what is wrong with the job its
 What was typed stays after a refusal, and the form stays until messages are on. The address, the port and the service
 chosen stay also while the tab is closed (`keepTyped`: per host, as long as the plugin is loaded), since the form itself
 leads to Agent Vault; the secret does not, it is typed again.
-Until a port is saved, the form shows one it offers (`offeredPort`: random from 20000 to 26999, the same per host as long
-as the plugin is loaded); it is saved only with *Turn On*, and whether it is free only the listener's bind tells.
+Until a port is saved, the form shows one it offers (`offeredPort`: from 20000 to 26999, made from the
+host's ID, so the same on every device and after a reload); it is saved only with *Turn On*, and whether it is free only the listener's bind tells.
 The listen address is taken exactly where the listener takes it (one IP address of one interface).
 The messages service is chosen from Agent Vault's list alone (`serviceNames`): while there is nothing to choose from,
 the field says why and leads to Agent Vault.
 
 **Test:**
 
-- "B301: the form offers a port of its own per host until one is saved; one saved elsewhere goes before it, one emptied
-  stays empty, and nothing of it is an edit"
+- "B301: the form offers each host a port, the same on every device and after a reload, until one is saved; one saved
+  elsewhere goes before it, one emptied stays empty, and nothing of it is an edit"
 - "the form to turn messages on shows while the address, the port, the secret or the service is missing, and a secret
   not read yet is not called missing"
 - "the form asks for exactly what messages can't do without, each with what is wrong with it at its own field, and has

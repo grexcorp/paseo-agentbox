@@ -2797,20 +2797,16 @@ test("what became of a write stands where it was asked for, never in a toast; th
   );
 });
 
-test("B301: the form offers a port of its own per host until one is saved; one saved elsewhere goes before it, one emptied stays empty, and nothing of it is an edit", () => {
-  const lowest = offeredPort("offer-a", () => 0);
-  assert.equal(lowest, 20_000);
-  assert.equal(
-    offeredPort("offer-b", () => 0.999999),
-    26_999,
-  );
-  assert.equal(
-    offeredPort("offer-a", () => 0.5),
-    lowest,
-    "it stays while the plugin is loaded",
-  );
-  assert.equal(problemOf("listenPort", String(lowest)), null);
+test("B301: the form offers each host a port, the same on every device and after a reload, until one is saved; one saved elsewhere goes before it, one emptied stays empty, and nothing of it is an edit", () => {
+  // Made from the host's ID alone, so a reload and another device show the one the service in Infisical names.
+  assert.equal(offeredPort("srv_example-a"), 26634);
+  assert.equal(offeredPort("srv_example-b"), 26635);
+  const offered = Array.from({ length: 300 }, (_, i) => offeredPort(`srv_${i}`));
+  assert.ok(offered.every((port) => Number.isInteger(port) && port >= 20_000 && port < 27_000));
+  assert.ok(new Set(offered).size > 200, "hosts get ports of their own");
 
+  const lowest = 20_000;
+  assert.equal(problemOf("listenPort", String(lowest)), null);
   const none = settingsSchema.parse({ listenPort: null });
   const under = withOffer(none, lowest);
   assert.equal(shownText({}, under, "listenPort"), "20000");
