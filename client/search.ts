@@ -13,6 +13,9 @@ import { THREADS_TEXTS } from "./sb-threads-view";
 /** The word that finds every entry of the plugin. */
 export const PLUGIN_WORD = "agentbox";
 
+/** How often the entry *Threads* asks again by itself. */
+export const THREADS_ASK_MS = 5 * 60_000;
+
 type Client = Pick<PluginClientContext, "addCommandCenterItem" | "rpc">;
 /** What ends an entry; Paseo's may answer with a promise. */
 type Remove = ReturnType<Client["addCommandCenterItem"]>;
@@ -48,13 +51,13 @@ export interface ThreadsEntry {
 }
 
 /**
- * The entry *Threads*: there while messages are on or a thread of the last days is left (B304). It asks once itself, as
- * the sidebar's row, which tells it from then on, is not drawn where the user has hidden it. Until something is known
- * there is none, and a read that fails changes nothing.
+ * The entry *Threads*: there while messages are on or a thread of the last days is left (B304). The sidebar's row
+ * tells it at once; as that is not drawn where the user has hidden it, the entry also asks by itself, now and every
+ * `THREADS_ASK_MS`. Until something is known there is none, and a read that fails changes nothing.
  */
 export function threadsInSearch(client: Client): ThreadsEntry {
   let remove: Remove | null = null;
-  let told = false;
+  let told = 0;
   let stopped = false;
   const show = (there: boolean): ReturnType<Remove> => {
     if (stopped || there === (remove !== null)) return undefined;
@@ -74,17 +77,23 @@ export function threadsInSearch(client: Client): ThreadsEntry {
     return undefined;
   };
   const set = (there: boolean): void => void Promise.resolve(show(there)).catch(() => undefined);
-  void client.rpc(threadsThereRpc, {}).then(
-    // What the row was told meanwhile is newer.
-    ({ there }) => (told ? undefined : set(there)),
-    () => undefined,
-  );
+  const ask = (): void => {
+    const before = told;
+    void client.rpc(threadsThereRpc, {}).then(
+      // What the row was told meanwhile is newer.
+      ({ there }) => (told === before ? set(there) : undefined),
+      () => undefined,
+    );
+  };
+  ask();
+  const again = setInterval(ask, THREADS_ASK_MS);
   return {
     set: (there) => {
-      told = true;
+      told++;
       set(there);
     },
     stop: () => {
+      clearInterval(again);
       const gone = show(false);
       stopped = true;
       return gone;

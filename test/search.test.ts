@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chosenTab, isPage, SETTINGS_PAGE, SETTINGS_TABS } from "../client/nav";
-import { addToSearch, PLUGIN_WORD, threadsInSearch } from "../client/search";
+import { addToSearch, PLUGIN_WORD, THREADS_ASK_MS, threadsInSearch } from "../client/search";
 
 type Client = Parameters<typeof threadsInSearch>[0];
 interface Entry {
@@ -42,7 +42,7 @@ test("B302: every tab has an entry in Paseo's search that opens exactly that tab
   const { client, entries, answers } = search();
   const chosen = chosenTab();
   const removes = addToSearch(client, chosen);
-  threadsInSearch(client);
+  const threads = threadsInSearch(client);
   await answers(true);
   for (const { keywords, id } of entries.values()) assert.ok(keywords.includes(PLUGIN_WORD), id);
   for (const { id, title } of SETTINGS_TABS) {
@@ -61,9 +61,11 @@ test("B302: every tab has an entry in Paseo's search that opens exactly that tab
   assert.deepEqual(finds("container"), ["boxes"]);
   for (const remove of removes) void remove();
   assert.deepEqual([...entries.keys()], ["threads"]);
+  void threads.stop();
 });
 
-test("B304: Threads is in the search only while there is something to show: asked once by itself, then as the sidebar's row hears it; a failed read and an end change nothing", async () => {
+test("B304: Threads is in the search only while there is something to show: asked by itself now and again and as the sidebar's row hears it; a failed read and an end change nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const one = search();
   const entry = threadsInSearch(one.client);
   assert.deepEqual(one.ids(), [], "nothing is known yet");
@@ -90,4 +92,15 @@ test("B304: Threads is in the search only while there is something to show: aske
   void threadsInSearch(four.client).stop();
   await four.answers(true);
   assert.deepEqual(four.ids(), []);
+  // Where the row is hidden nobody tells it, so it asks again by itself; an answer older than what it was told is dropped.
+  const five = search();
+  const hidden = threadsInSearch(five.client);
+  await five.answers(false);
+  t.mock.timers.tick(THREADS_ASK_MS);
+  await five.answers(true);
+  assert.deepEqual(five.ids(), ["threads"]);
+  t.mock.timers.tick(THREADS_ASK_MS);
+  hidden.set(false);
+  await five.answers(true);
+  assert.deepEqual(five.ids(), []);
 });

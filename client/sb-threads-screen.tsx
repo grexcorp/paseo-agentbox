@@ -46,7 +46,8 @@ function useThreadsThere(): boolean | null {
     queryFn: () => getThere({}),
     placeholderData: (previous) => previous,
     refetchInterval: THERE_MS,
-    enabled: settings.status === "ready",
+    // Settings that can't be read turn nothing on, but the threads left still count: only the daemon tells.
+    enabled: settings.status !== "loading",
   });
   return data?.there ?? null;
 }

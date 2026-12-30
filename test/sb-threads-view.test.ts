@@ -461,6 +461,21 @@ test("B304: Threads stands in the sidebar only while there is something to show;
   assert.deepEqual(threadsHostsWith(["h", "a"], "h", true), ["a", "h"]);
 });
 
+test("B304: the sidebar's row asks the host also while the messages settings can't be read, as threads may be left; only while they load it waits", () => {
+  const asks = (status: string) => {
+    let enabled: boolean | undefined;
+    const there = mounted<[], boolean | null>("client/sb-threads-screen.tsx", "useThreadsThere", {
+      ...{ settingsDefinition: {}, threadsThereRpc: {}, SB_THREADS_THERE_KEY: ["there"], THERE_MS: 1 },
+      useSettings: () => ({ status, revision: "1" }),
+      useRpc: () => () => Promise.resolve({ there: true }),
+      useQuery: (query: { enabled: boolean }) => ({ data: (enabled = query.enabled) ? { there: true } : undefined }),
+    })();
+    assert.equal(there, enabled === true ? true : null);
+    return enabled;
+  };
+  assert.deepEqual(["loading", "ready", "invalid", "error"].map(asks), [false, true, true, true]);
+});
+
 /**
  * The screen and the Messages tab's card on `n` threads Paseo lists (its list has no cap, so the sizes go far past any
  * real host), in every state, created in no order, with as many of the document's schedules and routes, grown past
