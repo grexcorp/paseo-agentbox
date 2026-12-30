@@ -452,7 +452,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     at the end of the tab) go into the box's `~/.gitconfig`. One that isn't chosen comes from your `user.name` and
     `user.email`, each read with `git config --global --get`; the plugin never writes those, and nothing else of your Git
     configuration goes into the box. A value that is not set gets no entry and a
-    log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
+    log line. A box made on a home that was kept keeps the name it had there until *Set Up Again*. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
 - **Delete Box** removes the box's container (`podman rm --force`), also an old one of this box *Set Up Again* put aside. With *Also delete the box's chats and settings* it
   also removes its [snapshots](#snapshots) (`podman volume rm`), its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
