@@ -434,6 +434,9 @@ Agent Vault project the proxy belongs to. Until the proxy accepts one, it is ask
 An agent whose session ended gets another by itself once it rests (`server/agent-reopen.ts`), and so does one whose
 session *Renew* in the panel replaced. After *Revoke* in the panel nothing gives it access back but *Reopen Agents*, or
 the next start of its process; that also holds for one whose session had ended before.
+A start of the project that got no session is noted too: without services, before Agent Vault was connected, or while it
+gave none. Once the project has services the agent counts as one that needs a restart and gets its first session the same
+way. A start in a workspace that is not trusted, or of no project, is not noted.
 Each process of an agent counts with its own session (`ProjectState.agents` in `server/sessions.ts`): some providers start
 others beside the main one, and one of them with a new session hides nothing.
 An agent rests when nothing of its own runs, waits for an answer or comes next, and its workspace neither runs, needs
@@ -467,7 +470,10 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
 **Test:**
 
 - In `test/rejected-sessions.test.ts`: "S11: an agent at rest whose session ended is opened again by itself, with the
-  next session", "S11: an agent is never opened again while it or anything it started still works", "S11: after Revoke
+  next session", "S11: an agent that started while its project had no services gets a session by itself once it has some",
+  "S11: an agent that started before Agent Vault was connected gets a session by itself once it is", "S11: an agent whose
+  services were all taken away and given back while it rested has access again", "S11: an agent that started while Infisical
+  gave no session gets one by itself once it does", "S11: an agent is never opened again while it or anything it started still works", "S11: after Revoke
   in the panel nothing gives agents their access back but someone's press", "S11: Revoke in the panel also holds for an
   agent whose session had ended before, by itself or by a change", "S11: an agent changes over while any of its processes
   has an ended session, whatever session another one got", "S11: without a session to be had no agent is

@@ -327,10 +327,13 @@ export class Launches {
       within: Deadline,
       by: AgentProcess | null,
     ): Promise<Granted | null> => {
-      const granted = await this.grant(paseo, request.workspaceId, given, within, wrap.inBox, by?.gone);
+      let without: string | null = null;
+      const none = (projectId: string) => (without = projectId);
+      const granted = await this.grant(paseo, request.workspaceId, given, within, wrap.inBox, by?.gone, none);
       if (by?.gone.aborted) throw new Error("its process is gone");
       this.logStart(logLine`agent ${outside(request.agentId)} (${outside(what)})`, granted?.session ?? null);
-      const of = granted && { projectId: granted.projectId, sessionId: granted.session.id };
+      const projectId = granted?.projectId ?? without;
+      const of = projectId === null ? null : { projectId, sessionId: granted?.session.id ?? null };
       vault.manager.trackAgent(request.agentId, by, of);
       return granted;
     };
@@ -553,11 +556,14 @@ export class Launches {
     inBox: boolean,
     /** Aborts once the process that asks is gone: then this throws, and says nothing under the project. */
     gone?: AbortSignal,
+    /** Told the project when the start goes on without a session it could have had with other services or another answer. */
+    none?: (projectId: string) => void,
   ): Promise<Granted | null> {
     if (!workspaceId) return null;
     const { hookBudgetMs, lifetime, log, vault } = this.options;
     const limit = this.options.startLimit(sooner);
     let projectId: string | null = null;
+    let couldHave: string | null = null;
     // Set once the settings are loaded; decides what a failure does.
     let entry: Connection | null = null;
     try {
@@ -573,6 +579,7 @@ export class Launches {
           projectId = ws.projectId;
           // Without a project there is no session to give: the start goes on without one.
           if (ws.untrusted || ws.projectId === null) return null;
+          couldHave = ws.projectId;
           // Not configured: the plugin stays out of the way. The vault cannot change while the lease is held.
           if (!vault.current()?.vault) return null;
           const granted = await vault.manager.acquire(ws.projectId, ws.projectName, lease);
@@ -590,7 +597,10 @@ export class Launches {
             logLine`Agent Vault did not answer within ${outside(Math.round(hookBudgetMs / 1000))} s`,
           ),
       });
-      if (!result) return null;
+      if (!result) {
+        if (couldHave !== null) none?.(couldHave);
+        return null;
+      }
       const { built } = result;
       if (built.warning) vault.manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };
@@ -599,6 +609,7 @@ export class Launches {
       if (projectId) vault.manager.recordError(projectId, errorText(error));
       log(logLine`no session for workspace ${outside(workspaceId)}: ${failure(error)}`);
       if (entry?.settings.onFailure === "block") throw new RpcError(logLine`Agentbox: ${errorText(error)}`);
+      if (couldHave !== null) none?.(couldHave);
       return null;
     } finally {
       limit.release();

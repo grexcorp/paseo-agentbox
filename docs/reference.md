@@ -33,7 +33,9 @@
   agents and terminals of the project lose access within about a minute. An agent at rest then gets another session by
   itself, one at work as soon as its turn has ended (after a failed turn once someone has looked at the chat); the panel shows *Access ended* until then. *Reopen Agents* there
   doesn't wait: it interrupts a running step. A background agent changes over when Paseo ends its process after an hour
-  without work (not with `agents.idleRuntimeCleanup` off in Paseo's config), or with *Reopen Agents*. After *Revoke* they stay without access until you press it or their
+  without work (not with `agents.idleRuntimeCleanup` off in Paseo's config), or with *Reopen Agents*. An agent that started
+  without a session, because its project had no services then, Agent Vault was not connected yet or gave none, gets one the
+  same way once there is one for it. After *Revoke* they stay without access until you press it or their
   process starts again; the panel shows *Restart needed*. It shows that also for a chat that goes on with its old process
   after the plugin was loaded again ([Limits](limits.md)). Reopen terminals yourself.
 - **How an agent changes over:** Claude's process is ended, and Paseo starts another with your next message; the chat stays

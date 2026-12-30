@@ -625,6 +625,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       .then((list) => {
         for (const r of list)
           log(logLine`assignment of project ${outside(r.projectId)} changed; revoked ${outside(r.revoked)} session(s)`);
+        // Agents that started without a session may get one now.
+        reopener.soon();
       })
       .catch((error: unknown) => log(logLine`could not revoke after an assignment change: ${failure(error)}`));
   }
@@ -693,6 +695,8 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     connection = makeConnection(next, vault, key);
     // Checks still pending for the old vault stay and run with its retired client.
     if (vault) leftovers.note(vault, "now");
+    // Agents that started before there was a connection may get a session now.
+    reopener.soon();
   }
 
   function createVault(s: Settings): Vault {

@@ -310,6 +310,67 @@ test("S11: an agent at rest whose session ended is opened again by itself, with 
   await stop();
 });
 
+/** The rest of an agent that started without a session: no hint while its project has nothing to give, then one by itself. */
+const getsItsFirst = async ({ h, logs, soon, stop }: ReturnType<typeof start>, give: () => void) => {
+  const restart = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded;
+  soon();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(await restart(), null, "another start would get none either");
+  assert.equal(h.reloaded.length, 0);
+  const before = mock.sessions.length;
+  give();
+  await until(async () => (await restart()) !== null, "the panel says that it has no access");
+  assert.deepEqual(await restart(), { agents: 1, waiting: 1, terminals: 0, reason: "it started without services" });
+  soon();
+  await until(() => h.reloaded.length === 1, "the agent is opened again");
+  await until(async () => (await restart()) === null, "it has one");
+  assert.equal(mock.sessions.length, before + 1);
+  assert.deepEqual(nth(mock.sessions, -1).services, ["git"]);
+  assert.ok(logs.includes("agent a1 opened again by itself: it started without services"));
+  await stop();
+};
+
+test("S11: an agent that started while its project had no services gets a session by itself once it has some", async () => {
+  const part = start({ defaultServices: [] });
+  assert.equal("AGENT_VAULT_PROXY" in (await part.run()).env, false);
+  await getsItsFirst(part, () => part.h.setSettings({ defaultServices: ["git"] }));
+});
+
+test("S11: an agent that started before Agent Vault was connected gets a session by itself once it is", async () => {
+  const part = start({ infisicalUrl: "" });
+  assert.equal("AGENT_VAULT_PROXY" in (await part.run()).env, false);
+  await getsItsFirst(part, () => part.h.setSettings({ infisicalUrl: mock.url }));
+});
+
+test("S11: an agent whose services were all taken away and given back while it rested has access again", async () => {
+  const { h, run, soon, stop } = start();
+  await run();
+  h.setSettings({ defaultServices: [] });
+  await until(() => mock.sessions.some((s) => s.revokedAt), "its session is revoked");
+  soon();
+  await until(() => h.reloaded.length === 1, "it is opened again, without a session");
+  h.setSettings({ defaultServices: ["git"] });
+  const restart = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded;
+  await until(async () => (await restart()) !== null, "the panel says that it has no access");
+  soon();
+  await until(() => h.reloaded.length === 2, "it is opened again");
+  await until(async () => (await restart()) === null, "it has one");
+  await stop();
+});
+
+test("S11: an agent that started while Infisical gave no session gets one by itself once it does", async () => {
+  const { h, round, run, stop } = start({ onFailure: "start-without" }, { pruneIntervalMs: UPKEEP_MS });
+  const restart = async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded;
+  mock.failAll = 503;
+  assert.equal("AGENT_VAULT_PROXY" in (await run()).env, false);
+  assert.equal((await restart())?.agents, 1);
+  mock.failAll = null;
+  await round();
+  await until(() => h.reloaded.length === 1, "it is opened again at the next round of the upkeep");
+  await until(async () => (await restart()) === null, "it has one");
+  await stop();
+});
+
 test("S11: an agent is never opened again while it or anything it started still works", async () => {
   const { h, advance, agent, looks, run, soon, stop } = start();
   await run();
