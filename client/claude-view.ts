@@ -835,13 +835,13 @@ export function panelRows(
     const without = `${count(agents, "agent")} ${agents === 1 ? "has" : "have"} no access.`;
     rows.push({
       key: "restart",
-      title: byThemselves ? "Access ended" : "Restart needed",
+      title: byThemselves ? "No access" : "Restart needed",
       line: {
         text:
           agents === 0
             ? ended
             : byThemselves
-              ? `${without} ${agents === 1 ? "It gets" : "They get"} it back once idle.`
+              ? `${count(agents, "agent")} ${agents === 1 ? "has none. It gets" : "have none. They get"} it once idle.`
               : `${without} Reopening interrupts a running step.`,
       },
       button: { label: agents > 0 ? "Reopen Agents" : "Dismiss", act: "reopen" },

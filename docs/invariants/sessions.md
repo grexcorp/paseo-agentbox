@@ -434,9 +434,10 @@ Agent Vault project the proxy belongs to. Until the proxy accepts one, it is ask
 An agent whose session ended gets another by itself once it rests (`server/agent-reopen.ts`), and so does one whose
 session *Renew* in the panel replaced. After *Revoke* in the panel nothing gives it access back but *Reopen Agents*, or
 the next start of its process; that also holds for one whose session had ended before.
-A start of the project that got no session is noted too: without services, before Agent Vault was connected, or while it
-gave none. Once the project has services the agent counts as one that needs a restart and gets its first session the same
-way. A start in a workspace that is not trusted, or of no project, is not noted.
+A start of the project that got no session is noted too: without services, before Agent Vault was connected, while it gave
+none, or when its time was up before its project was known. Once the project has services that fit into a session, the agent
+counts as one that needs a restart and gets its first session the same way, but not after *Revoke*. Nothing is ended for a
+session while there is no proxy to send it to. A start in a workspace that is not trusted, or of no project, is not noted.
 Each process of an agent counts with its own session (`ProjectState.agents` in `server/sessions.ts`): some providers start
 others beside the main one, and one of them with a new session hides nothing.
 An agent rests when nothing of its own runs, waits for an answer or comes next, and its workspace neither runs, needs
@@ -470,18 +471,21 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
 **Test:**
 
 - In `test/rejected-sessions.test.ts`: "S11: an agent at rest whose session ended is opened again by itself, with the
-  next session", "S11: an agent that started while its project had no services gets a session by itself once it has some",
-  "S11: an agent that started before Agent Vault was connected gets a session by itself once it is", "S11: an agent whose
-  services were all taken away and given back while it rested has access again", "S11: an agent that started while Infisical
-  gave no session gets one by itself once it does", "S11: an agent is never opened again while it or anything it started still works", "S11: after Revoke
-  in the panel nothing gives agents their access back but someone's press", "S11: Revoke in the panel also holds for an
-  agent whose session had ended before, by itself or by a change", "S11: an agent changes over while any of its processes
-  has an ended session, whatever session another one got", "S11: without a session to be had no agent is
-  opened again, and it is tried again five minutes later", "S11: a reload that fails, or changes nothing, is not repeated
-  at every round", "S11: an agent whose session expired is opened again by itself", "S11: Renew in the panel fetches a new
-  session; the old one goes on until its agents changed over", "S11: an agent whose session still works keeps it while
-  Infisical gives none with a service assigned meanwhile", "S11: an agent whose session still works keeps it while
-  Infisical gives none without a service taken away meanwhile"
+  next session", "S11: an agent that started while its project had no services gets a session by itself once it has
+  some", "S11: an agent that started before Agent Vault was connected gets a session by itself once it is", "S11: an
+  agent whose services were all taken away and given back while it rested has access again", "S11: an agent that started
+  while Infisical gave no session gets one by itself once it does", "S11: Revoke in the panel gives no agent access that
+  ran without a session then", "S11: an agent without access is left alone while another start would get none either: no
+  proxy to send a session to, or services that clash", "S11: an agent whose process got no session as its time was up
+  before its project was known gets one by itself", "S11: an agent is never opened again while it or anything it started
+  still works", "S11: after Revoke in the panel nothing gives agents their access back but someone's press", "S11:
+  Revoke in the panel also holds for an agent whose session had ended before, by itself or by a change", "S11: an agent
+  changes over while any of its processes has an ended session, whatever session another one got", "S11: without a
+  session to be had no agent is opened again, and it is tried again five minutes later", "S11: a reload that fails, or
+  changes nothing, is not repeated at every round", "S11: an agent whose session expired is opened again by itself",
+  "S11: Renew in the panel fetches a new session; the old one goes on until its agents changed over", "S11: an agent
+  whose session still works keeps it while Infisical gives none with a service assigned meanwhile", "S11: an agent whose
+  session still works keeps it while Infisical gives none without a service taken away meanwhile"
 - In `test/agent-starts.test.ts`, with Paseo's own Claude client: "S11: at rest the chat's process is ended by itself,
   with no reload and no failure in the chat, and the next message starts one that works", "S11: a chat at work keeps its
   process; Reopen Agents ends it at once, and it is no reload either"

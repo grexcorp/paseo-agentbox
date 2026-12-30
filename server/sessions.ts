@@ -139,6 +139,8 @@ interface ProjectState {
    * that got none, as the project had no services then or none could be fetched.
    */
   agents: Map<string, Map<AgentProcess | null, string | null>>;
+  /** Those that ran without a session at *Revoke* in the panel: none is given one but by a press or its next start. */
+  keptOut: Set<string>;
   /**
    * The agents that go on with a process from before the plugin was loaded (server/agent-reopen.ts), whose session ended
    * with its stop. Paseo opens each anew by itself once nothing holds it back, so nothing here does.
@@ -169,7 +171,7 @@ export const ASK_IN_USE_MS = 5 * 60_000;
 export const REFUSED_AGAIN_MS = 60 * 60_000;
 const REFUSED_BY_PROXY = "the proxy refused the session";
 const EXPIRED = "the session expired";
-const STARTED_WITHOUT = "it started without services";
+const STARTED_WITHOUT = "it started without access";
 const STARTED_AGAIN = "the plugin was started again while something ran in the background";
 const REFUSES_ALL = logLine`The proxy refuses this project's sessions, new ones too. Check in Infisical that the proxy belongs to the Agent Vault project set here`;
 /** 4xx answers that say a gateway or server stopped waiting, not that Infisical refused. */
@@ -635,10 +637,20 @@ export class SessionManager {
       this.untrackAgent(agentId, null);
       this.noteOlder(agentId, null);
     }
+    for (const { keptOut } of this.projects.values()) keptOut.delete(agentId);
     if (!of) return;
     const { agents } = this.state(of.projectId);
     const sessions = agents.get(agentId) ?? new Map<AgentProcess | null, string | null>();
     agents.set(agentId, sessions.set(by, of.sessionId));
+  }
+
+  /**
+   * As `trackAgent` for a start that got no session, once its project is known only later: nothing where a later start
+   * of the agent is recorded, or where that process is gone.
+   */
+  noteWithout(agentId: string, by: AgentProcess | null, projectId: string): void {
+    if (by?.gone.aborted || [...this.projects.values()].some(({ agents }) => agents.has(agentId))) return;
+    this.trackAgent(agentId, by, { projectId, sessionId: null });
   }
 
   /** Records that the agent's process `by`, or its open (null), is gone; without `by`, that all of the agent is. */
@@ -648,7 +660,9 @@ export class SessionManager {
       if (by !== undefined) sessions?.delete(by);
       if (by === undefined || sessions?.size === 0) agents.delete(agentId);
     }
-    if (by === undefined) this.noteOlder(agentId, null);
+    if (by !== undefined) return;
+    for (const { keptOut } of this.projects.values()) keptOut.delete(agentId);
+    this.noteOlder(agentId, null);
   }
 
   /** Records that the agent, of the project, goes on with a process from before the plugin was loaded; null, that it doesn't. */
@@ -677,6 +691,8 @@ export class SessionManager {
       for (const id of usedByAgents(state))
         if (this.isDead(state, id))
           state.ended.set(id, { reason: state.ended.get(id)?.reason ?? EXPIRED, byHand: true });
+      for (const [agentId, sessions] of state.agents)
+        if ([...sessions.values()].includes(null)) state.keptOut.add(agentId);
       return this.retire(state, byHand, () => true);
     });
     return this.flushRevokeQueue(ids, { projectId });
@@ -1055,7 +1071,11 @@ export class SessionManager {
     const connection = this.connection();
     if (!connection?.vault) return [];
     const services = this.reachNow(projectId)?.reach ?? assignedServices(connection.settings, projectId);
-    if (services.length === 0) return [];
+    if (services.length === 0 || services.length > MAX_SESSION_SERVICES) return [];
+    // Services that clash fit into no session, which the panel says by itself.
+    const chosen = new Set(services);
+    if (findConflicts(connection.vault.catalog.snapshot().services.filter(({ name }) => chosen.has(name))).length > 0)
+      return [];
     return [...state.agents]
       .filter(([agentId, sessions]) => !state.older.has(agentId) && [...sessions.values()].includes(null))
       .map(([agentId]) => agentId);
@@ -1087,7 +1107,8 @@ export class SessionManager {
       if (dead !== undefined) found.push({ agentId, why: state.ended.get(dead)?.reason ?? EXPIRED, dead: true });
       else if (ids.some((id) => !this.isDead(state, id) && state.sessions.get(id)?.replaced))
         found.push({ agentId, why: "a new session took its place", dead: false });
-      else if (without.has(agentId)) found.push({ agentId, why: STARTED_WITHOUT, dead: true });
+      else if (without.has(agentId) && !state.keptOut.has(agentId))
+        found.push({ agentId, why: STARTED_WITHOUT, dead: true });
     }
     return found;
   }
@@ -1095,15 +1116,15 @@ export class SessionManager {
   /**
    * Makes sure the project has a session to reopen its agents with: fetched now when none is there, nothing when the
    * project has no services any more. As in `agentsBehind`, what was assigned or taken away meanwhile counts, as far as a
-   * start would fetch another session for it. Throws as `acquire` does, whose `lease` it takes.
+   * start would fetch another session for it. Whether there is one. Throws as `acquire` does, whose `lease` it takes.
    */
-  async ready(projectId: string, lease: Lease): Promise<void> {
+  async ready(projectId: string, lease: Lease): Promise<boolean> {
     for (;;) {
       const state = this.projects.get(projectId);
       const granted = await this.confirmed(projectId, state?.projectName ?? null, lease, false);
       const now = this.reachNow(projectId);
-      if (!state || !granted || !now) return;
-      if (!holdsMore(granted.session, now.reach) && !this.startWaits(state, granted.session, now.reach)) return;
+      if (!state || !granted || !now) return !!granted;
+      if (!holdsMore(granted.session, now.reach) && !this.startWaits(state, granted.session, now.reach)) return true;
     }
   }
 
@@ -1165,6 +1186,7 @@ export class SessionManager {
         found: null,
         agents: new Map(),
         older: new Set(),
+        keptOut: new Set(),
         terminals: new Map(),
         ended: new Map(),
       };

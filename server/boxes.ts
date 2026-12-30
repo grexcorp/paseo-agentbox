@@ -31,7 +31,7 @@ import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
 import { BoxWeekly } from "./box-weekly";
 import type { SignedIn } from "./box-sign-in";
-import { boxesFolder, boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
+import { boxesFolder, boxStateFolder, BuiltInBoxes, inside, OWNERS_MS, type ProjectFolder } from "./built-in-boxes";
 import type { CaFileNow } from "./ca-file";
 import type { DataFolder } from "./data-dir";
 import type { HostProfile } from "./host-profile";
@@ -395,9 +395,13 @@ export class Boxes {
   ): Promise<string[]> {
     const { getsServices } = this.options;
     if (names.length === 0 || getsServices === undefined) return [];
-    const uses = new Set<string | null>();
-    for (const { id, rootPath } of await projects().catch(() => []))
-      if (getsServices(id)) uses.add(boxNameOf(rootPath));
+    const left = this.command.deadline(OWNERS_MS);
+    // Not told in time, as when it can't be read: the box list waits for nobody.
+    const listed = await left
+      .run(left.ms, projects)
+      .catch(() => [])
+      .finally(() => left.release());
+    const uses = new Set(listed.filter(({ id }) => getsServices(id)).map(({ rootPath }) => boxNameOf(rootPath)));
     return names.filter((name) => uses.has(name));
   }
 

@@ -2065,6 +2065,8 @@ test("B29: the answer names the boxes without the proxy's CA whose project gets 
   assert.deepEqual((await boxes.answer(projects)).caMissing, ["without", "asleep"]);
   // Paseo doesn't say which projects there are: nothing is claimed.
   assert.deepEqual((await boxes.answer(() => Promise.reject(new Error("no answer")))).caMissing, []);
+  const silent = await boxes.answer(() => new Promise(() => undefined));
+  assert.deepEqual([silent.available, silent.caMissing], [true, []], "nor does the box list wait for it");
   // No CA by the settings, or a file that is none: Set Up Again would change nothing.
   given.path = null;
   assert.deepEqual((await boxes.answer(projects)).caMissing, []);
