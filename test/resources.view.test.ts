@@ -456,10 +456,10 @@ test("L27: what the Resources screen says in a row is short: a title of at most 
 
 test("B308: at a glance the host says its memory, its processor and how many boxes run, with as many figures and bars before the first answer and after a failed one", () => {
   const read = (answers: Resources[], failed = false): HostRead => ({ answers, none: null, failed });
-  const glance = (of: HostRead, link: "on" | "coming" | "off" = "on") => {
-    const { line, figures } = resourcesGlance({ id: "a", title: "server-a", own: true, link }, of);
+  const glance = (of: HostRead) => {
+    const { line, figures } = resourcesGlance(of);
     // The same height whatever is known: as many figures and bars, and a line that fits a phone's width in one.
-    assert.ok(`${line.look ?? ""}${line.state?.word ?? ""}${line.text ?? ""}`.length <= 40);
+    assert.ok(`${line.look ?? ""}${line.text ?? ""}`.length <= 40);
     assert.deepEqual(
       figures.map(({ label, bars, parts }) => [label, bars.length, parts.length]),
       [
@@ -471,9 +471,6 @@ test("B308: at a glance the host says its memory, its processor and how many box
   };
   assert.deepEqual(glance(read([])), [null, T.measuring, T.measuring, T.measuring]);
   assert.deepEqual(glance(read([], true)), [T.unread, null, T.unknown, T.unknown]);
-  // A host the app has no connection with is not being measured.
-  for (const link of ["coming", "off"] as const)
-    assert.deepEqual(glance(read([]), link), [null, null, T.unknown, T.unknown]);
   const one = answer(1_000, {}, { a: {}, b: {} });
   assert.deepEqual(glance(read([one])), [null, "2 boxes running", "20.0 of 64 GB", T.measuring]);
   const two = [one, answer(2_000, { ran: 2_000 }, { a: {} })];

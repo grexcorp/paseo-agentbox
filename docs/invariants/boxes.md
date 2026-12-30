@@ -2034,7 +2034,7 @@ The *Resources* screen shows what the host and each running box use, live, and o
 - **How busy** the processor is comes from two answers: each counts the time the processor worked, and the app divides what was added by the time between them.
   A count that went back, as after a restart, and a time in which nobody asked say nothing, never a wrong number.
   Each start of the plugin marks its answers (`start`), and only answers with one mark are compared.
-- **Bars.** The last 3 minutes, one bar per 6 seconds, held by the app only while the screen is there.
+- **Bars.** The last 3 minutes, one bar per 6 seconds, held by the app only while the screen or the *Overview* is there.
   A bar stands for its time whatever comes after it, so the bars only move to the left.
   A box's memory is drawn against its limit, the host's against all it has, and the processors of all boxes on one scale, of one core at least; only that scale changes bars of before, when the highest of them all comes or goes.
   A processor bar of the host has its two parts where both are known over all of its time, a memory bar where its last answer says both; else it stands in one, as an outline, as while a box comes, goes or can't be read.

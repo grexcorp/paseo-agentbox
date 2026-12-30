@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useHosts, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { View } from "react-native";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { schedulesRpc } from "../shared/switchboard/rpc";
@@ -36,9 +36,9 @@ import { CONNECTIONS_ICON, RESOURCES_ICON, tabTitle, useNav } from "./nav";
 import { useDeviceSetting, useVaultSettings } from "./settings-store";
 import { connectionState } from "./connection-state";
 import { useConnectionTest } from "./connection-test";
-import { useHostsTried, useResources } from "./resources-read";
+import { useResources } from "./resources-read";
 import { RESOURCES_TEXTS } from "./resources-texts";
-import { hostsView, resourcesGlance } from "./resources-view";
+import { resourcesGlance } from "./resources-view";
 import { SPACE } from "./shapes";
 import { Figures } from "./use-figure";
 import { AttentionCard, Button, Prose } from "./visuals";
@@ -133,9 +133,9 @@ function Glance({ theme, host }: Pick<PluginSurfaceProps, "theme" | "host">) {
   // Folded away, or behind another screen, it has no width: then it asks for nothing.
   const [seen, setSeen] = useState(true);
   const { projects } = useTabProjects(host.id);
-  const { shown } = hostsView(useHostsTried(useHosts(), seen), host, host.id);
-  const reads = useResources(shown, seen);
-  const { line, figures } = resourcesGlance(shown[0]!, reads[0]!);
+  // The app draws this page from this host; one it loses meanwhile fails to answer, which the row says.
+  const [read] = useResources([{ id: host.id, title: host.label, own: true, link: "on" }], seen);
+  const { line, figures } = resourcesGlance(read!);
   const rows: ListRow[] = [
     {
       key: "connections",
