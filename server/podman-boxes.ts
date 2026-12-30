@@ -247,8 +247,9 @@ export function onlyIdles(stdout: string): boolean {
 }
 
 /** Whether Podman has a container of the box `name`, or one put aside, also a stopped one: exit 0 yes, 1 no. Pure. */
-export function podmanContainerExistsArgv(name: string, which: "box" | "aside" = "box"): PodmanArgv {
-  return podman(["container", "exists", which === "box" ? containerName(name) : asideName(name)]);
+export function podmanContainerExistsArgv(name: string, which: "box" | "aside" | "snapshots" = "box"): PodmanArgv {
+  const container = { box: containerName, aside: asideName, snapshots: snapshotsName }[which];
+  return podman(["container", "exists", container(name)]);
 }
 
 /**
@@ -708,6 +709,36 @@ export function fileAnswer<K extends keyof typeof FILE_ANSWERS>(stdout: string, 
 export function podmanChownArgv(paths: readonly string[]): PodmanArgv {
   for (const path of paths) if (!mountable(path)) throw new Error("not a mountable path");
   return podman(["unshare", "chown", "-R", "-P", "-h", BOX_USER_IN_NAMESPACE, "--", ...paths]);
+}
+
+/**
+ * Gives what the box user owns in the project folder `project` back to the host user, who is `0:0` in his namespace, as
+ * `podmanChownArgv` gave it. Only that (`--from`): what another user owns there stays theirs, such as the data of a
+ * rootless database made since. A `chown` without `--from` refuses it all before it changes anything. Pure.
+ */
+export function podmanTakeBackArgv(project: string): PodmanArgv {
+  if (!mountable(project)) throw new Error("not a mountable path");
+  const from = `--from=${BOX_USER_IN_NAMESPACE.split(":")[0]}`;
+  return podman(["unshare", "chown", "-R", "-P", "-h", from, "0:0", "--", project]);
+}
+
+/**
+ * Gives what the host user owns in `paths` his own group. `podmanChownArgv` is refused at a file with a group the
+ * namespace doesn't have, as `docker` or a team's, though it is the host user's; its owner may change that. Pure.
+ */
+export function podmanOwnGroupArgv(paths: readonly string[]): PodmanArgv {
+  for (const path of paths) if (!mountable(path)) throw new Error("not a mountable path");
+  return podman(["unshare", "chgrp", "-R", "-P", "-h", "0", "--", ...paths]);
+}
+
+/**
+ * Looks whether anything in the project folder `project` still belongs to the box user: `find` prints the first such
+ * entry and ends. Told so and not by the exit of `podmanTakeBackArgv`, which is the same for one that left another
+ * user's folder alone and one that changed nothing. Follows no link. Pure.
+ */
+export function podmanStillOfBoxArgv(project: string): PodmanArgv {
+  if (!mountable(project)) throw new Error("not a mountable path");
+  return podman(["unshare", "find", "-P", project, "-user", BOX_USER_IN_NAMESPACE.split(":")[0]!, "-print", "-quit"]);
 }
 
 /** Removes the box home `home` the box user owns, inside the host user's namespace; `rm` follows no link. Pure. */

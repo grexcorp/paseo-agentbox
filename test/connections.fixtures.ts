@@ -57,6 +57,7 @@ export const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<Bo
     weekly: null,
     memory: { host: 64 * GB, running: [], moving: false },
     idleStopped: [],
+    projectOwners: null,
     previewBase: DEFAULT_PREVIEW_BASE,
     ...patch,
   },

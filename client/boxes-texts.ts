@@ -11,6 +11,7 @@ import {
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_BUILD_USUALLY, type ImageJobFailure } from "../shared/box-image";
 import type { IdleHours } from "../shared/box-idle";
 import { DEFAULT_BOX_MEMORY } from "../shared/box-memory";
+import type { ProjectOwner } from "../shared/project-owner";
 import type { BoxSettings } from "../shared/box-settings";
 import {
   WEEKLY_AFTER_START_MS,
@@ -186,6 +187,7 @@ export const BOX_TEXTS = {
     start: "Starting…",
     restart: "Restarting…",
     rm: "Deleting…",
+    takeBack: "Taking back…",
     update: "Updating…",
   } satisfies Record<BoxJobAction, string>,
   /** The verb of an action in "Couldn't VERB". */
@@ -196,6 +198,7 @@ export const BOX_TEXTS = {
     start: "start",
     restart: "restart",
     rm: "delete",
+    takeBack: "take back",
     update: "update",
   } satisfies Record<BoxJobAction, string>,
 
@@ -211,6 +214,24 @@ export const BOX_TEXTS = {
   previewFailed: "The preview didn't open. Try again.",
   /** An opened row's line for the box's preview `nth`, the first one's without a number. */
   previewLine: (nth: number) => (nth === 1 ? "Preview address" : `Preview address ${nth}`),
+  /** The step of a project's sheet while an agent of its box has no login (B294). */
+  signIn: {
+    title: "Sign in",
+    claude: "Claude Code",
+    codex: "Codex",
+    missing: (names: readonly string[]) =>
+      `${names.join(" and ")} ${names.length === 1 ? "has" : "have"} no login in this box yet`,
+    unknown: (names: readonly string[]) =>
+      `It isn't known whether ${names.join(" and ")} ${names.length === 1 ? "is" : "are"} signed in`,
+    where: "Open a terminal in this project, which runs in its box, and sign in once. The login stays in the box.",
+    /** Between a command and what is typed once it runs. */
+    then: "then type",
+    copyClaude: "Copy Claude Command",
+    copyCodex: "Copy Codex Command",
+    copied: "Command copied. Run it in a terminal of this project.",
+    notCopied: "The command couldn't be copied. Select it in the row instead.",
+    putAway: "Got It",
+  },
   /** Under each preview address of a running box: what listens at its port there (B49). */
   servers: {
     line: (nth: number) => (nth === 1 ? "Server" : `Server ${nth}`),
@@ -383,6 +404,8 @@ export const BOX_TEXTS = {
 
   facts: {
     folder: "Project folder",
+    /** Whose the project's files are outside box mode (B52). */
+    files: "Project's files",
     name: "Box name",
     update: "Update",
     /** Its last update, which failed, where `update` says something else. */
@@ -576,11 +599,53 @@ export const BOX_TEXTS = {
   setUpTitle: (name: string) => `Set Up ${quoted(name)} Again`,
   setUpConfirm: "Set Up Again",
   removeTitle: (name: string) => `Delete ${quoted(name)}?`,
+  /** *Create Box* outside box mode, while the project's files are not the box's yet (B52). */
+  giveWhat: "The project's files are given to the box's user. You no longer write them yourself.",
+  giveFacts: [
+    { label: "You can read", value: "Only what everyone may read; an .env only its owner may read is closed to you" },
+    { label: "Still open to you", value: "Every file, under Files while the box runs" },
+    { label: "Way back", value: "Delete the box and take the project back" },
+  ],
+
+  takeBack: "Take Project Back…",
+  takeBackTitle: (name: string) => `Take Back ${quoted(name)}`,
+  takeBackWhat:
+    "The project's files become yours again. The next agent or terminal you start here makes a box and gives it the files again.",
+  takeBackFacts: [
+    { label: "Stays", value: "What agents changed, also Git hooks and settings: check them before you use Git there" },
+    { label: "Takes", value: "Up to a few minutes with very many files" },
+    { label: "If it stops midway", value: "Choose it again to finish" },
+  ],
+  takeBackConfirm: "Take Project Back",
+  /** Whose the files are, in the row without a box and in the opened one (B52); `box` with a box says what that means. */
+  filesLine: {
+    box: "No box, but the files still belong to one",
+    partly: "Some of the files may still belong to a box",
+    other: "The files belong to another user",
+  } satisfies Record<Exclude<ProjectOwner, "yours">, string>,
+  filesOfBox: "Belong to the box; you read only what everyone may read",
+  /** Why the files are not back: a box that has them, something that still changes them, or no box's at all (B52). */
+  boxStillThere: (name: string) =>
+    `Couldn't take ${quoted(name)} back: a box still has its files. Delete that box first. If its row shows none, choose Create Box, then Delete Box….`,
+  filesInChange: (verb: string, name: string) =>
+    `Couldn't ${verb} ${quoted(name)}: something still changes the owner or the content of its files. Wait a few minutes, then try again.`,
+  filesOfOthers: (name: string) =>
+    `Couldn't take ${quoted(name)} back: its files belong to another user of the computer, not to a box. Nothing was changed.`,
+  /** It stopped midway; `deleted`: after *Delete Box* with the project, whose box is gone. */
+  notAllBack: (name: string, deleted: boolean) =>
+    `${deleted ? `${quoted(name)} is deleted, but` : `Couldn't finish taking ${quoted(name)} back:`} some of the project's files may still belong to the box. Open its row and choose Take Project Back… to go on.`,
+
   /** What goes, with the option off and on (BX5): the project folder always stays, the option takes the box's chats and settings. */
   removeWhat: "The box is removed. Your files and chats stay.",
   removeAllWhat: "The box, its chats, its settings and its snapshots are deleted. Your project folder stays.",
   removeData: "Also delete the box's chats and settings",
   removeDataHint: "This can't be undone",
+  /** Outside box mode, where the project's files are the box's (B52). */
+  removeFiles: { label: "Project's files", value: "Still belong to the box's user until you take them back" },
+  /** The same where it is not known whose they are, or whose project Paseo doesn't list: the box can't give them back. */
+  removeFilesMaybe: { label: "Project's files", value: "May still belong to the box's user afterwards" },
+  removeBack: "Also take the project back",
+  removeBackHint: "Its files are yours again once the box is deleted",
   removeTypeName: (name: string) => `Type ${quoted(name)} to delete its chats and settings.`,
   removeTypeNameLabel: "Box name to confirm",
   removeConfirm: "Delete Box",

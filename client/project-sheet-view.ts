@@ -11,7 +11,7 @@ import { count } from "./count";
  */
 
 /** The rows of the sheet, in their order. */
-export const SHEET_PARTS = ["box", "account", "services", "messages", "schedules", "more"] as const;
+export const SHEET_PARTS = ["box", "signIn", "account", "services", "messages", "schedules", "more"] as const;
 export type SheetPart = (typeof SHEET_PARTS)[number];
 
 export type BoxShare = Pick<BoxRow, "facts" | "buttons">;

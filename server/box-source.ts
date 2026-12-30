@@ -56,6 +56,7 @@ export class BoxSource {
       | "weekly"
       | "memory"
       | "idleStopped"
+      | "projectOwners"
     >
   > {
     return this.shared.latest();
@@ -73,6 +74,7 @@ export class BoxSource {
       | "weekly"
       | "memory"
       | "idleStopped"
+      | "projectOwners"
     >
   > {
     const checkedAt = new Date(this.now()).toISOString();

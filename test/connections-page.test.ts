@@ -702,6 +702,7 @@ function drawnSheet(vault: object, listed: object): { row: ListRow; opened: Draw
     ...{ ...texts, boxShares, boxNote, boxSays, moreSays, servicesSay, noticesOf: () => [], asWritten: String },
     ...{ accountSays: none, claudeProjectView: none, projectRows: none, assignedServices: () => [] },
     useProjectStatus: () => ({ status: undefined, working: null }),
+    ...{ gatewaySet: none, boxListState: none, useSignIn: () => ({ step: null }) },
     useProjectWriting: () => false,
     useClaudeStatus: () => ({}),
     useWayBack: () => none,

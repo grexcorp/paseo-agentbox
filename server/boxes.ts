@@ -30,6 +30,7 @@ import { BoxSnapshots, type SnapshotSettings } from "./snapshots";
 import { BoxSource } from "./box-source";
 import { BoxUpdates } from "./box-updates";
 import { BoxWeekly } from "./box-weekly";
+import type { SignedIn } from "./box-sign-in";
 import { boxesFolder, boxStateFolder, BuiltInBoxes, inside, type ProjectFolder } from "./built-in-boxes";
 import type { CaFileNow } from "./ca-file";
 import type { DataFolder } from "./data-dir";
@@ -114,6 +115,8 @@ export interface BoxesOptions {
   npm?: typeof fetch;
   log: (line: LogText) => void;
   now?: () => number;
+  /** The user id a folder belongs to (`BuiltInBoxesOptions.ownerOf`), for tests. */
+  ownerOf?: ((folder: string) => Promise<number>) | undefined;
   /** `/proc/self/cgroup`'s text, for the scope of a box's network (`podmanScope`); read by default. */
   cgroup?: (() => Promise<string>) | undefined;
 }
@@ -192,6 +195,9 @@ export function projectAt(
   return found && { project: found.project, box: found.box, cwd: join(found.folder, real.slice(found.at.length)) };
 }
 
+/** Without Paseo's projects nobody knows whose their files are. */
+const notListed = () => Promise.reject(new Error("no project list"));
+
 /** The built-in boxes: one object, made once by the plugin. */
 export class Boxes {
   /** The one runner of Podman; only the setup's host programs get it from here. */
@@ -257,6 +263,7 @@ export class Boxes {
       },
       endBackground: options.endBackground,
       dropSnapshots: (name, drop) => this.snapshots.drop(name, drop),
+      ownerOf: options.ownerOf,
       log,
       own,
     });
@@ -322,14 +329,16 @@ export class Boxes {
 
   /**
    * The Boxes tab's answer. Never an error: without a box list the answer says it is not available, and the log says
-   * why. The jobs stand as the list saw them, so an action that ended shows only with a list it left.
+   * why. The jobs stand as the list saw them, so an action that ended shows only with a list it left. `projects` lists
+   * Paseo's projects, for whose their files are (B52).
    */
-  async answer(): Promise<BoxesResult> {
+  async answer(projects: () => Promise<readonly ProjectFolder[]> = notListed): Promise<BoxesResult> {
     const { ends } = this.actions;
-    const [list, builtIn, image] = await Promise.all([
+    const [list, builtIn, image, projectOwners] = await Promise.all([
       this.source.read(),
       podmanOnPath(this.options.daemonEnv.PATH).catch(() => false),
       this.image.read(),
+      this.builtIn.projectOwners(projects),
     ]);
     // In built-in mode the Stage 1 line shows only with the box list, which runs the same Podman check as each start:
     // with a Podman the check refuses nothing starts, and the tab says there is no box overview instead.
@@ -363,6 +372,7 @@ export class Boxes {
       weekly,
       memory,
       idleStopped,
+      projectOwners,
     };
   }
 
@@ -374,6 +384,19 @@ export class Boxes {
   /** What the box `name` may use and uses of its memory now, or why that is not known. Changes nothing. Never throws. */
   memoryNow(name: string): Promise<BoxMemoryNow> {
     return this.memory.now(name);
+  }
+
+  /**
+   * Whether Claude Code and Codex are signed in in the box of the project folder `rootPath` (B294); null without a box
+   * of this project, unknown for a box whose record can't be read. Never throws.
+   */
+  async signedIn(rootPath: string): Promise<SignedIn | null> {
+    const name = boxNameOf(rootPath);
+    const own = name === null ? null : await this.builtIn.ofProject(name, rootPath);
+    if (own === null) return null;
+    if ("notThis" in own)
+      return own.notThis === "keptWithoutRecord" ? { home: null, claude: "unknown", codex: "unknown" } : null;
+    return own.record === null ? null : this.builtIn.signedIn(own);
   }
 
   /** What listens in the box `name` now, for its opened row. Never throws. */

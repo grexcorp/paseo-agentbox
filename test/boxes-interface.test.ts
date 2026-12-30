@@ -307,7 +307,7 @@ test("B11: a plan is the request's own action, name, data (only for rm) and forc
       assert.match(name, BOX_NAME_PATTERN);
       assert.ok(data !== true || action === "rm");
       assert.ok(force === undefined || action === "stop" || action === "restart");
-      // Nothing beyond the fields the input allows (`project` and `home` only with new).
+      // Nothing beyond the fields the input allows (`home` only with new).
       assert.deepEqual(
         Object.keys(input as object).filter((k) => !["action", "name", "data", "force", "project", "home"].includes(k)),
         [],
@@ -316,13 +316,18 @@ test("B11: a plan is the request's own action, name, data (only for rm) and forc
       const home = own(input, "home");
       assert.ok(home === undefined || (action === "new" && (home === "takeOver" || home === "setAside")));
       assert.equal(out.home, home ?? null);
+      // The project it is for only with these three: with rm its files are taken back too, and takeBack is nothing without.
+      const project = own(input, "project");
+      assert.ok(project === undefined || (project === "prj_a" && ["new", "rm", "takeBack"].includes(action)));
+      assert.ok(action !== "takeBack" || project === "prj_a");
+      assert.equal(out.project, project ?? null);
       assert.deepEqual([out.action, out.name, out.data, out.force], [action, name, data === true, force === true]);
     }),
     params,
   );
 });
 
-test("B11: rm of none is always refused, data with any action but rm, and force with any but stop and restart", () => {
+test("B11: rm and takeBack of none are always refused, data with any action but rm, and force with any but stop and restart", () => {
   fc.assert(
     fc.property(
       fc.constantFrom(...BOX_ACTIONS),
@@ -335,9 +340,10 @@ test("B11: rm of none is always refused, data with any action but rm, and force 
           name,
           ...(data === undefined ? {} : { data }),
           ...(force === undefined ? {} : { force }),
+          ...(action === "takeBack" ? { project: "prj_a" } : {}),
         };
         const refused =
-          (action === "rm" && name === NO_BOX) ||
+          ((action === "rm" || action === "takeBack") && name === NO_BOX) ||
           (data === true && action !== "rm") ||
           (force !== undefined && action !== "stop" && action !== "restart");
         // A well-formed request is refused for these three rules only.
@@ -365,6 +371,10 @@ test("B11: examples", () => {
     { action: "rm", name: "none", data: true },
     { action: "start", name: "web-shop", data: true },
     { action: "rm", name: "web-shop", force: true },
+    { action: "takeBack", name: "web-shop" },
+    { action: "takeBack", name: "web-shop", project: "" },
+    { action: "takeBack", name: "web-shop", project: "prj_a", data: true },
+    { action: "stop", name: "web-shop", project: "prj_a" },
     { action: "stop", name: "web-shop", force: "--force" },
     { action: "restart", name: "web-shop", data: true, force: true },
     { action: "rm", name: "web-shop", data: "--data" },
@@ -473,7 +483,7 @@ test("B12: a request the builder refuses starts nothing", async () => {
 });
 
 test("B14: each outcome gives its kind; neither answer nor job holds Podman's output, the log only why Podman refused", async () => {
-  // The limits B14 names: 15 minutes for new and renew, 4 for a restart, 2 for the others.
+  // The limits B14 names: 15 minutes for new, renew and takeBack, 4 for a restart, 2 for the others.
   assert.deepEqual(BOX_ACTION_TIMEOUT_MS, {
     new: 15 * 60_000,
     renew: 15 * 60_000,
@@ -481,6 +491,7 @@ test("B14: each outcome gives its kind; neither answer nor job holds Podman's ou
     start: 120_000,
     restart: 240_000,
     rm: 120_000,
+    takeBack: 15 * 60_000,
   });
   const dir = runDir();
   const cases: Array<[string, BoxJob["state"], BoxJob["reason"], string]> = [
@@ -534,9 +545,11 @@ test("B15: a second action for a box with a job under way is busy and starts not
     const started = Date.now();
     assert.deepEqual(boxes.act({ action: "stop", name: "hang-web-shop" }, noProjects), { ok: true });
     for (const action of BOX_ACTIONS) {
-      // A new box is made only for a project.
+      // A new box is made only for a project, and one is taken back.
       const request =
-        action === "new" ? { action, name: "hang-web-shop", project: "prj-web" } : { action, name: "hang-web-shop" };
+        action === "new" || action === "takeBack"
+          ? { action, name: "hang-web-shop", project: "prj-web" }
+          : { action, name: "hang-web-shop" };
       assert.deepEqual(boxes.act(request, noProjects), { ok: false, reason: "busy" }, action);
     }
     for (const name of ["hang-a", "hang-b", "hang-c"])
@@ -2037,6 +2050,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       weekly: { last: null, next: new Date(weeklyAfter(Date.parse("2026-01-01T00:00:00Z"))).toISOString() },
       memory: { host: totalmem(), running: [], moving: false },
       idleStopped: [],
+      projectOwners: { read: true, projects: [] },
       previewBase: DEFAULT_PREVIEW_BASE,
     },
   );

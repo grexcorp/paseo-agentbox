@@ -10,6 +10,7 @@ import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
 import { cappedArray } from "./capped";
 import { type PreviewBase, previewBase } from "./preview-base";
 import type { LogText } from "./log-text";
+import { projectOwnersSchema } from "./project-owner";
 import { resourcesSchema } from "./resources";
 import { SETUP_CHECKS, setupLineSchema } from "./setup-checklist";
 
@@ -375,6 +376,7 @@ export const boxesRpc = defineRpc({
       weekly: boxWeeklySchema.nullable(),
       memory: boxMemoryViewSchema,
       idleStopped: idleStoppedSchema,
+      projectOwners: projectOwnersSchema,
       previewBase: previewBaseSchema,
     })
     .refine(({ boxes, previewBase }) => previewsSafe(boxes, previewBase), "a preview not safe at the preview base"),

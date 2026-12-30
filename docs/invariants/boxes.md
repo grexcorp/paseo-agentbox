@@ -184,11 +184,12 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
 ### B11
 
 For any input, the plan builder (`boxActionPlan`) refuses or gives the request's own `action` (one of `new`, `renew`,
-`stop`, `start`, `restart`, `rm`) and `name` (matching the box name pattern), with `data` true only for `rm` asked with
-data, `force` true only for `stop` and `restart` asked with it (B47), and the project and what becomes of a home without a record (`home`, B29) only for `new`. Only a plain object's own properties count (an object with another prototype is refused,
+`stop`, `start`, `restart`, `rm`, `takeBack`) and `name` (matching the box name pattern), with `data` true only for `rm` asked with
+data, `force` true only for `stop` and `restart` asked with it (B47), what becomes of a home without a record (`home`, B29) only for `new`,
+and the project only for `new`, for `takeBack`, which is refused without one, and for an `rm` that takes its files back too (B52). Only a plain object's own properties count (an object with another prototype is refused,
 so an inherited `data` or `force` never sets one); an input with any other key, `__proto__` too, is
 refused, and so is one that throws when looked at (a revoked proxy, a proxy trap that throws).
-`rm none` is always refused, with or without `data`, and so are `data` (true) with
+`rm none` is always refused, with or without `data`, as is `takeBack none`, and so are `data` (true) with
 any action but `rm` and `force` with any but `stop` and `restart`; any other well-formed request is accepted. The interface's action (`Boxes.act`) gives its
 input to the builder as it came: it answers `invalid` for every input the builder refuses, and of the ones it takes
 only for a new box for a project under the neutral box's name.
@@ -197,7 +198,7 @@ only for a new box for a project under the neutral box's name.
 
 - "B11: a plan is the request's own action, name, data (only for rm) and force (only for stop and restart), or the
   request is refused"
-- "B11: rm of none is always refused, data with any action but rm, and force with any but stop and restart"
+- "B11: rm and takeBack of none are always refused, data with any action but rm, and force with any but stop and restart"
 - "B11: examples"
 - "B11: the interface refuses as invalid the inputs the plan builder refuses, and only those"
 
@@ -230,7 +231,8 @@ No setting reaches the program or its arguments.
 ### B14
 
 An action's outcome is a kind, for every action alike: exit 0 `done`; a box in use (B32) `inUse`; any other exit
-`refused`; a signal, a timeout (15 minutes for `new` and `renew`, 4 for `restart`, 2 for the others; in built-in mode *Set Up Again*
+`refused`; a signal, a timeout (15 minutes for `new`, `renew` and `takeBack`, 4 for `restart`, 2 for the others, and for an `rm` that takes
+the files back too then `takeBack`'s; in built-in mode *Set Up Again*
 has B30's limit, and the image build *Create Box* may run first one of its own, B29) or a program that cannot start
 `failed` with that fixed reason.
 Output past 64 KiB is dropped, not a failure.
@@ -274,10 +276,11 @@ A job under way is killed with its process group and ends `failed` with `stopped
 ### B17
 
 Every request the tab can send (a row's button, *Stop* and *Restart* in the opened row, the Create Box, Set Up Again,
-Force Stop, Force Restart and Delete dialogs), for any box list, jobs, projects and state of the tab, is
+Force Stop, Force Restart, Take Project Back and Delete dialogs), for any box list, jobs, projects and state of the tab, is
 one `boxActionPlan` accepts, frozen, with exactly `action` and `name`, for the delete dialog with its option on also
 `data: true`, for the dialogs of a force `force: true` (B47), for *Create Box* in a project's row also `project`, the
-id of the project whose box name it is (B29), and from its dialog also the choice made there as `home`; `data` and `force` come from nothing else.
+id of the project whose box name it is (B29), as for *Take Project Back* and for the delete dialog with its option to
+take the files back too (B52), and from the dialog of a kept home also the choice made there as `home`; `data` and `force` come from nothing else.
 No request removes `none`: the shared box's opened row offers no Delete, and that dialog for it does not exist.
 The tab makes a box only for a project, from the project's own row; a box of another name is made by no request of it.
 
@@ -710,7 +713,8 @@ from `git config --global --get`, which is never written, and nothing else; whil
 computer's, with a log line; quoted and escaped, into the new home's `.gitconfig`, written beside it and renamed; a missing one gets no entry and a log line; a home an earlier
 creation left before its identity was in it, empty and of a box that never ran, gets it now, any other keeps what it has), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
-user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
+user's (so a creation that failed before is made up for; after a change of owner that was cut off B52's `unshare chown
+--from` first, and after a refused one its `unshare chgrp` and the `chown` once more), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
 --label=paseo-agentbox.run=<UUID> --label=paseo-agentbox.preview-port=<port>` (the UUID the creation's own, B27; when an
 earlier one was cut off in its `run`, before the port is chosen `ps --all --quiet --no-trunc --filter label=paseo-agentbox.run=<UUID>` and,
 for what it names, `rm --force --ignore <id>`, B33),
@@ -1452,7 +1456,8 @@ comments too.
 A box gets no file outside the folders it was given through a hard link in them (ticket B188).
 Before *Create Box*, or a start that creates the box, makes the home, the record or the box or changes an owner, every
 regular file with more than one link becomes a copy of its own (`DataFolder.ownFiles`): in the project folder outside
-box mode while it is still the daemon user's, as the `chown` (B29) gives the box's user every inode in it; in box mode in the project
+box mode while it is still the daemon user's, as the `chown` (B29) gives the box's user every inode in it (what a
+change of owner that was cut off left the box's comes back before that, B52: to the daemon user, who had it); in box mode in the project
 folder and in Paseo's worktrees folder the box mounts, as the daemon is the boxes' user there.
 The copy is written beside the file (mode 0600 until it is whole), gets its content, mode and times, is on the disk
 before it takes the file's name, so a power cut leaves no empty file, and is renamed
@@ -2323,7 +2328,7 @@ With several hosts in the app the *Resources* screen shows every one of them, or
 
 A project has one sheet, the same from the Boxes, Agent Vault and Claude accounts tabs and the Connections page: a list
 of six rows (*Box*, *Claude account*, *Services*, *May message*, *Schedules set by agents*, *More*), each of which opens
-in place. What the rows of its messages offer is N14 ([connections.md](connections.md)).
+in place, and *Sign in* after *Box* while an agent has no login in the box. What the rows of its messages offer is N14 ([connections.md](connections.md)).
 
 - **Nothing lost.** Every fact and every action the view model gives a project's box in a state stands in the sheet in
   that state, once, as the same object: what is needed day by day in the row *Box*, what is set up once in the row
@@ -2341,10 +2346,23 @@ in place. What the rows of its messages offer is N14 ([connections.md](connectio
   schedule goes, is drawn the sheet waits, its rows as they were. One whose settings can't be read any more is dropped (`dialogShown`), so the sheet stands again. A project that goes away closes its sheet without an error.
 - **Agents that run.** The row *Box* says how many of the project's agents are at work, only while the box runs and where
   the number is known (S15). The number holds for the box's state it was read in: with the next state it is read anew.
+- **Sign in.** A login is told by one thing: whether its file (`.claude/.credentials.json`, `.codex/auth.json`) stands in
+  the box's home. `server/box-sign-in.ts` never opens the file, reaches it folder by folder without following a link, and
+  its answer is a hint for the user alone: nothing is allowed or refused by it, as the box can put any file there. What
+  can't be told is unknown and never counts as signed in. It holds for the project's own box (`ofProject`).
 - **Nothing to open.** The row *Box* has no chevron while it has no fact and no action, as without a box (L26).
 
 **Test:**
 
+- "B294: a login counts as there by its file's being there alone, never read: also one nobody may read, below folders
+  others may only pass through", "B294: no folder, no file or an empty one is no login; a link, a folder or anything that
+  can't be looked at in its place is unknown, and nothing at a link's other end counts", "B294: the daemon says it of the
+  project's own box alone, leaves out an agent Paseo doesn't start here, and what it can't tell is unknown", "B294: the
+  sheet says how to sign in until each agent Paseo starts has a login; what isn't known never counts as one", "B294: with
+  a Claude account over the gateway, and while the accounts load, Claude is not named", "B294: put away, the step stays
+  away for this home on this device and comes back for a new one; the device keeps the newest" (`test/sign-in.test.ts`)
+- "B294: a box made while the sheet stands opens the step Sign in by itself, once; it copies the commands, and Got It
+  puts it away for this home" (`test/project-sheet.test.ts`)
 - "B51: every fact and every action a project's opened row had in a state stands in its sheet in the same state, once, in
   the row Box or the row More", "B51: what is needed day by day stands in the row Box, what is set up once in the row
   More", "the sheet's row Box says how many of the project's agents run, and what Stop does to them, only where the
@@ -2367,3 +2385,68 @@ in place. What the rows of its messages offer is N14 ([connections.md](connectio
   part, and while it runs every control is locked in a sheet opened meanwhile" (`test/connections.sheet.test.ts`)
 - "one sheet for a project: Boxes opens it at its box, Agent Vault at its services, Claude accounts at its account, the
   Connections page at what Change… stands at" (`test/project-sheet.tree.test.ts`)
+
+### B52
+
+Whose a project's files are, outside box mode. *Create Box* gives them to the box's user, and *Take Project Back*, or
+*Delete Box* with that option, gives them back (`BuiltInBoxes.takeBack`): only what the box's user owns in the project
+folder (`chown --from`), following no link, never the box's kept home. The app says whose they are (`projectOwners` in
+the boxes answer): the user's, the box's, partly, or another user's.
+
+- **A change cut off is known.** One `chown` of a whole folder may end halfway, and the folder's own owner does not tell.
+  A note per project folder (`server/project-owner.ts`) stands from before the change until it ended well, so what
+  is not known to be whole is said as partly, never as the user's. Without the note no owner changes. The next *Take
+  Project Back* finishes it; the next *Create Box* first takes everything back and then gives it anew.
+- **What can't be changed keeps no box from being made.** `chown` ends 1 at a file of another user and at one of the
+  user's own whose group the namespace doesn't have (`docker`, a team's), and goes on with the rest, the folder itself
+  last. So after a refusal the user's own files get his own group (`chgrp`) and `chown` runs once more; when that is
+  refused too and the folder is the box's, what is left stays as it is, with a log line. Taking back, `find` looks after a
+  refusal whether anything is still the box's: with nothing left the project is back; else, or when nobody can tell, partly.
+- **A project in another one.** Giving the inner one back makes the note of the outer one, while that is its box's, say
+  that not all is, so the next *Create Box* there gives it all anew. One in a folder whose change was cut off gets its
+  files anew as well; only the outer one's row says that some files may be a box's.
+- **Never beside a box.** Nothing is taken back while a container that mounts the folder is there, running or not, also
+  one put aside, while a snapshot is brought back, while another `chown` or `chgrp` on the folder runs (one of the plugin's outlives a daemon
+  that is killed), or while nobody can tell. A container of another project's box of that name doesn't count.
+- **Nothing comes between.** The folder is held from the first check to the end of the job: a start is refused as busy,
+  and no other box takes a folder in or above it, also once the deleted box's record is gone. *Delete Box* looks whether
+  the project can come back before it deletes anything; when only the files fail, its job says that the box is gone.
+- **No box without its files.** *Set Up Again* makes no container where there is none for a project that was given back,
+  in part or by hand too.
+- **Said before it is deleted.** *Delete Box* says whose the files are after it, also where that is not known, as for a
+  box whose project Paseo doesn't list.
+- **Another user's folder** with nothing that says why, as after box mode was turned off, is said as that. What a box's
+  user has in it comes back, as the boxes of box mode have the same one; where that is nothing, it says so and leaves no
+  note.
+- **Box mode** changes no owner: nothing is said, noted or taken back.
+
+**Test:**
+
+- "B52: Take Project Back gives the project folder alone to the daemon's user, only what is the box's, and the app says before and after whose the files are"
+- "B52: nothing is taken back while a container that mounts the project is there, also one put aside, nor while Podman does not say"
+- "B52: another project's box of the same name does not keep a project from being taken back, and Delete Box with it is refused before anything is deleted"
+- "B52: a take back that is refused halfway or whose note can't be cleared stays said as partly, and the next one finishes it"
+- "B52: Create Box after a change of owner that was cut off, in either direction or with a note that says nothing, first takes all back, then gives it anew"
+- "B52: without a note that can be written no owner changes, neither to a box nor back"
+- "B52: Delete Box with the project in the same job lets no start in between, and says when only the files did not come back"
+- "B52: Delete Box that fails gives nothing back and says so of the box"
+- "B52: a project folder of another user is said as that, and taking it back changes nothing and leaves no note"
+- "B52: a box made before the notes were kept is known by its home, and its files stay the box's after Delete Box with data"
+- "B52: Set Up Again of a project that was given back makes no box that could not write its files"
+- "B52: files of the user's own whose group Podman doesn't know get his group first, so the box is made at once with all of them"
+- "B52: a project in one whose take back was cut off gets its files anew too; one outside is the user's again by hand and stays said so"
+- "B52: Set Up Again makes no box for a project that was taken back only partly, or by hand"
+- "B52: what another user of the computer has in the project keeps no box from being made and nothing from coming back"
+- "B52: once a project inside it was taken back, Create Box gives the outer project's files anew"
+- "B52: in box mode nothing is said of the files, and nothing is taken back, also with a note of before"
+- "B52: no owner changes while a chown that outlived the daemon, or a snapshot brought back, still works on the project"
+- "B52: a chown counts by the folders it names, and when the process list can't be read it counts as running"
+- "B52: a note is one project folder's own: a link, a cut file or another project's note says partly, never yours"
+- "B52: through any order of creating, deleting, taking back and steps that fail, the app never says yours while the last
+  change of owner did not end well, and no file is taken back beside a container" (`test/take-back.test.ts`)
+- "B52: outside box mode Create Box says first that the project's files go to the box, unless they are the box's or another user's; its button keeps its word while the box is made"
+- "B52: a project without a box whose files are not the user's says whose they are and offers Take Project Back; with its box the sheet says it, and Delete Box can take them back"
+- "B52: what became of a take back is said with the way on: midway, after the box is gone, and where nothing changed" (`test/boxes.view.test.ts`)
+- "B52: Take Project Back gives back what the box's user owns, also in folders nobody may enter, follows no link and
+  leaves another user's file theirs"
+- "B52: a file of the user's own with another of his groups refuses the change of owner until it has his own group, and what follows goes on past it" (`test/box-mode/project-owners.test.ts`)
