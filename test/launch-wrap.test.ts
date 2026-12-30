@@ -137,6 +137,8 @@ function start(
     time: clock,
     claudeProbe: async () => ({ status: 200, headers: {} }),
     netGuardPaths,
+    // No distribution of the computer the tests run on.
+    osRelease: async () => "",
     // Asked for by box mode's setup before it reads the user's login shell, and by nothing else.
     hostUser: () => {
       userReads.push(1);
@@ -512,6 +514,7 @@ function launchesIn(
       proxy: { configured: true, failed: false, caReady: true },
       blockOnFailure: false,
     }),
+    git: async () => ({ name: "", email: "" }),
     now,
     log,
     lifetime,

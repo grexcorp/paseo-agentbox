@@ -26,6 +26,7 @@ import {
   BOX_MODE_ROOTS_VAR,
   HARDENING_NEXT_URL,
   LEAST_PODMAN,
+  PODMAN_SOURCES,
   PODMAN_LATE,
   SETUP_ANCHORS,
   SETUP_CHECKS,
@@ -42,7 +43,7 @@ import {
   type SetupLine,
   type SetupReason,
 } from "../shared/setup-checklist";
-import { groupNames, HOST_FACTS_MS, providerFacts } from "../server/setup-facts";
+import { groupNames, HOST_FACTS_MS, podmanSource, providerFacts } from "../server/setup-facts";
 import { podmanInfo } from "../server/podman-boxes";
 import { propertyOptions } from "./property";
 import { ROOT } from "./sources";
@@ -68,6 +69,7 @@ function readyHost(): SetupFacts {
       { id: "codex", enabled: true, launchWrap: true, loading: false },
     ],
     podman: { onPath: true, info: { rootless: true, version: "4.9.3" } },
+    podmanFrom: null,
     image: { present: true, askFirst: false, building: false, buildable: true },
     vault: "begun",
     infisical: { configured: true, failed: false, answered: true },
@@ -481,6 +483,7 @@ const factsArb = fc.record<SetupFacts>({
       nil: null,
     }),
   }),
+  podmanFrom: fc.option(fc.constantFrom(...PODMAN_SOURCES), { nil: null }),
   image: fc.record({
     present: fc.option(fc.boolean(), { nil: null }),
     askFirst: fc.boolean(),
@@ -714,6 +717,34 @@ test("B297: in box mode the agent tools' line says config.json, as the button of
   const on = { agentTools: { globalOff: false, providersOff: [] }, providers: [claude] };
   const reason = async (inBoxMode: boolean) => (await judged("agentTools", { ...on, inBoxMode })).reason;
   assert.deepEqual([await reason(false), await reason(true)], ["agentToolsOn", "agentToolsOnInBoxMode"]);
+});
+
+test("B298: a missing Podman names the distribution whose packages have it, as only a fixed word, from the version on with a recent enough passt; any other line and system names none", async () => {
+  const release = (id: string, version?: string) =>
+    `PRETTY_NAME="Some Linux"\nID=${id}\n${version === undefined ? "" : `VERSION_ID="${version}"\n`}ID_LIKE=debian\n`;
+  const found: [string, string | undefined, string | null][] = [
+    ["debian", "13", "debian"],
+    ["debian", "12", null],
+    ["debian", undefined, null],
+    ["ubuntu", "26.04", "ubuntu"],
+    ["ubuntu", "24.04", null],
+    ["fedora", "42", "fedora"],
+    ["fedora", "41", null],
+    ["arch", undefined, "arch"],
+    ['"arch"', undefined, "arch"],
+    ["linuxmint", "23", null],
+    ["debian; rm -rf ~", "13", null],
+  ];
+  for (const [id, version, from] of found) assert.equal(podmanSource(release(id, version)), from, `${id} ${version}`);
+  assert.equal(podmanSource(""), null);
+
+  const without = { ...readyHost(), podman: { onPath: false, info: null }, podmanFrom: "debian" as const };
+  const lines = await setupLines(without);
+  assert.equal(light(lines, "podman")?.podmanFrom, "debian");
+  assert.doesNotMatch(setupReport(lines, "2.0.0"), /debian/);
+  for (const line of lines) if (line.check !== "podman") assert.equal(line.podmanFrom, undefined);
+  for (const line of await setupLines({ ...readyHost(), podmanFrom: "debian" }))
+    assert.equal(line.podmanFrom, undefined);
 });
 
 test("a provider Paseo cannot start (status unavailable: its program is not installed) counts as off, so its agent tools close nothing; one loading or in error counts", async () => {
@@ -1177,6 +1208,7 @@ test("B149: with a group-writable folder on the daemon's PATH the readers report
     now: Date.now,
     log: (line) => logs.push(line),
     lifetime,
+    git: async () => ({ name: "", email: "" }),
     groups: async () => ["agent"],
   });
   const paseo = { config: { get: async () => ({ config: {} }) } } as unknown as PaseoCalls;
@@ -1269,6 +1301,7 @@ function answeringHost({ agreed = false } = {}) {
     now: manual.clock.now,
     log,
     lifetime,
+    git: async () => ({ name: "", email: "" }),
     groups: async () => ["agent"],
   });
   const paseo = {

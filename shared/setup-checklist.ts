@@ -107,6 +107,20 @@ export const LEAST_NOSYMFOLLOW = Object.freeze([5, 10] as const);
 export const PROFILE_FILES = [".bash_profile", ".bash_login", ".profile", ".zprofile"] as const;
 export type ProfileFile = (typeof PROFILE_FILES)[number];
 
+/**
+ * The distributions whose packages have Podman and a pasta of the release the boxes need (docs/setup.md, "Built-in
+ * boxes"), each from its version `least` on, and the command that installs both. The daemon names one of them and the app
+ * makes the command, so no text of the host reaches a command.
+ */
+export const PODMAN_SOURCES = ["debian", "ubuntu", "fedora", "arch"] as const;
+export type PodmanSource = (typeof PODMAN_SOURCES)[number];
+export const PODMAN_FROM: Readonly<Record<PodmanSource, { least: number | null; command: string }>> = Object.freeze({
+  debian: { least: 13, command: "sudo apt install podman passt" },
+  ubuntu: { least: 26.04, command: "sudo apt install podman passt" },
+  fedora: { least: 42, command: "sudo dnf install podman passt" },
+  arch: { least: null, command: "sudo pacman -S podman passt" },
+});
+
 /** The folder of box mode's files below the home folder (LIB in box-mode/setup.sh). */
 export const BOX_MODE_LIB = ".local/lib/paseo-box";
 
@@ -186,8 +200,8 @@ export const SETUP_SENTENCES = Object.freeze({
   adminGroupNone: "The daemon user is in no admin group.",
   adminGroupMember: `The daemon user is in an admin group (${orList(ADMIN_GROUPS)}).`,
   adminGroupUnknown: "The daemon user's groups couldn't be read.",
-  gitIdentityReady: "The daemon user has a Git name and e-mail for the boxes.",
-  gitIdentityMissing: "The daemon user has no Git name or e-mail: commits in boxes carry none.",
+  gitIdentityReady: "Boxes get a Git name and e-mail.",
+  gitIdentityMissing: "Boxes get no Git name or e-mail: commits in them carry none.",
   boxModeOn: "Paseo runs in box mode.",
   boxModeHostFilesOld:
     "Paseo runs in box mode, but box mode's files on this computer are older than the plugin: run setup.sh update on this computer.",
@@ -235,12 +249,24 @@ export type SetupReason = keyof typeof SETUP_SENTENCES;
 /**
  * What a step comes with: a button that opens the docs at the step's topic, the Agent Vault tab (`connect`, where it is
  * connected), the build dialog or the box mode dialog, that copies a command to run on this computer (`copyPath`,
- * `copyOff`, `copyUpdate`), that opens the dialog which turns off Paseo's agent tools, or that reads the checks again (Infisical too, the setup's call
+ * `copyOff`, `copyUpdate`; `copyPodman`, the docs where the daemon names no distribution), that opens the dialog which
+ * turns off Paseo's agent tools or takes the boxes' Git name, or that reads the checks again (Infisical too, the setup's call
  * asks it anew); or no button and a row that leads to the Agent Vault tab (`look`), which says why a connection does
  * not answer.
  */
 export type SetupStepAct =
-  "copyPath" | "copyOff" | "copyUpdate" | "docs" | "connect" | "look" | "build" | "boxMode" | "agentTools" | "again";
+  | "copyPath"
+  | "copyOff"
+  | "copyUpdate"
+  | "copyPodman"
+  | "docs"
+  | "connect"
+  | "look"
+  | "build"
+  | "boxMode"
+  | "agentTools"
+  | "gitIdentity"
+  | "again";
 
 /** What an open check asks for, as the tab says it: short, in plain words, what is exact in its sentence and the docs. */
 export interface SetupStep {
@@ -307,7 +333,12 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
     act: "docs",
   },
   podmanReady: NO_STEP,
-  podmanMissing: { title: "Install Podman", why: "It isn't on the daemon's PATH", act: "docs" },
+  podmanMissing: {
+    title: "Install Podman",
+    why: "It isn't on the daemon's PATH",
+    more: `Boxes need rootless Podman ${LEAST_PODMAN.join(".")} or later and a recent passt, its network helper.`,
+    act: "copyPodman",
+  },
   podmanUnreadable: noAnswer(SETUP_SENTENCES.podmanUnreadable),
   podmanLate: {
     title: "Try Podman again in a minute",
@@ -393,7 +424,12 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   adminGroupMember: NO_STEP,
   adminGroupUnknown: NO_STEP,
   gitIdentityReady: NO_STEP,
-  gitIdentityMissing: { title: "Set a Git name and e-mail", means: "Commits have no author yet", act: "docs" },
+  gitIdentityMissing: {
+    title: "Set a Git name and e-mail",
+    means: "Commits in boxes have no author yet",
+    more: "Boxes that are there get them with Set Up Again. Commits you make in Paseo itself use this computer's own Git name.",
+    act: "gitIdentity",
+  },
   boxModeOn: NO_STEP,
   boxModeHostFilesOld: {
     title: "Update box mode's files",
@@ -545,6 +581,8 @@ export const setupLineSchema = z.object({
     .optional(),
   /** The box mode line only, `boxModeNoCliPath`: the profile its command adds a line to. */
   profile: z.enum(PROFILE_FILES).optional(),
+  /** The Podman line only, `podmanMissing`: the distribution whose packages have it, for the command. */
+  podmanFrom: z.enum(PODMAN_SOURCES).optional(),
 });
 export type SetupLine = z.output<typeof setupLineSchema>;
 

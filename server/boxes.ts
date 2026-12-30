@@ -1,3 +1,4 @@
+import type { ChosenGit } from "../shared/git-identity";
 import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
 import type { FileLimitMb } from "../shared/box-files";
 import type { IdleChoice } from "../shared/box-idle";
@@ -91,6 +92,8 @@ export interface BoxesOptions {
   caFile: () => Promise<CaFileNow>;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
+  /** The Git name and e-mail chosen for the boxes, as saved now; null while that can't be read. Never rejects. */
+  git?: (() => Promise<ChosenGit | null>) | undefined;
   /** How much memory the boxes may use, as saved now; null, or left out, while that can't be read. Never rejects. */
   memory?: (() => Promise<MemoryChoice | null>) | undefined;
   /** When an idle box is stopped, as saved now; null, or left out, while that can't be read. Never rejects. */
@@ -212,7 +215,7 @@ export class Boxes {
   private swaps: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: BoxesOptions) {
-    const { data, daemonEnv, profile, lifetime, caFile, previews, log, now } = options;
+    const { data, daemonEnv, profile, lifetime, caFile, previews, git, log, now } = options;
     const timing = now === undefined ? {} : { now };
     this.command = new BoxCommand({ daemonEnv, profile, lifetime, cgroup: options.cgroup });
     const command = this.command;
@@ -247,6 +250,7 @@ export class Boxes {
       profile,
       caFile,
       previews,
+      git,
       memory: async (name) => {
         const chosen = await choice();
         return chosen === null ? DEFAULT_BOX_MEMORY : memoryOf(chosen, name);

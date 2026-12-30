@@ -133,7 +133,7 @@ Built-in boxes run in rootless Podman, 4.2.0 or later, found on the daemon's `PA
 than running agents outside a box.
 
 **To put it right.** Install Podman and pasta from your system's packages (on Debian and Ubuntu: `sudo apt install podman
-passt`), so that `podman` is on the daemon's `PATH`. The checklist does not check pasta, which has a
+passt`; the step's *Copy Command* has it for the systems it knows), so that `podman` is on the daemon's `PATH`. The checklist does not check pasta, which has a
 [least release](setup.md#built-in-boxes) of its own. `podman --version` says which version it is, and run as the daemon's
 user, `podman info --format '{{.Host.Security.Rootless}}'` answers `true` where it runs without root: a daemon that runs
 as root itself gets no rootless Podman, so give it [a user of its own](#simple-own-user-or-vm).
@@ -170,11 +170,13 @@ CA that cannot be fetched lets starts go on without it.
 
 ### The Git identity of built-in boxes
 
-A built-in box gets the daemon user's Git `user.name` and `user.email`, these two values only, never the file
-([Setup](setup.md#built-in-boxes)). Without them commits in the box carry no author; *Setup* names it as a step and
+A built-in box gets the Git name and e-mail chosen in the plugin, or else the daemon user's Git `user.name` and
+`user.email`, these two values only, never the file ([Setup](setup.md#built-in-boxes)). Without them commits in the box carry no author; *Setup* names it as a step and
 closes nothing.
 
-**To put it right.** Run as the daemon's user:
+**To put it right.** Press *Enter Name…* in the *Setup*. The two are kept in the plugin's settings, and your Git
+configuration stays as it is: commits made in Paseo itself, not in a box, still take their author from there. To set them
+for both, run as the daemon's user:
 
 ```bash
 git config --global user.name "Your Name"

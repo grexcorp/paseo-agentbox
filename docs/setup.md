@@ -444,8 +444,10 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     box mode fails as above).
     A worktree Paseo removes leaves its link in `~/.claude/projects`: it still points only into the box's home and
     goes with *Delete Box* with the chats.
-  - **Git identity.** Your `user.name` and `user.email`, each read with `git config --global --get`, go into the
-    box's `~/.gitconfig`, and nothing else of your Git configuration. A value that is not set gets no entry and a
+  - **Git identity.** The Git name and e-mail chosen in the plugin (*Enter Name…* in the *Setup*, or *Git name and e-mail*
+    at the end of the tab) go into the box's `~/.gitconfig`. One that isn't chosen comes from your `user.name` and
+    `user.email`, each read with `git config --global --get`; the plugin never writes those, and nothing else of your Git
+    configuration goes into the box. A value that is not set gets no entry and a
     log line. In box mode they are the daemon's own values, which its starter takes from yours; one you no longer
     set stays ([Box mode: the Git identity](#box-mode-the-git-identity)).
 - **Delete Box** removes the box's container (`podman rm --force`), also an old one of this box *Set Up Again* put aside. With *Also delete the box's chats and settings* it
@@ -455,9 +457,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
 - **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined),
   then replaces the box's container with one from the new image: the same project folder, home and preview port,
   and Paseo's `uploads` folder, the CA file and Paseo's worktrees folder of the project as they are now. It reads
-  your Git `user.name` and `user.email`
+  the Git name and e-mail chosen in the plugin, or else your Git `user.name` and `user.email`,
   again and sets them inside the box with `git config --global` (a value that is not set, in box mode not set for the daemon, is removed there; one Git
-  cannot read, or an empty one or one with control characters, is left as the box has it); the rest of the box's Git configuration stays. It changes no owner and no rights, and the history link stays, with two exceptions for a
+  cannot read, or an empty one or one with control characters, is left as the box has it, as are both while the plugin's settings can't be read); the rest of the box's Git configuration stays. It changes no owner and no rights, and the history link stays, with two exceptions for a
   box whose creation failed after the box ran: the step inside the box that lets Paseo read the chat history runs
   then, unless it ran once, and a missing history link is made (a file or folder in its place stays). A build that
   fails ends it as *build failed* and leaves the box as it was. The old container goes only once the new one runs: until
@@ -673,7 +675,8 @@ changes something is a button, and each asks first: *Build Image…*, *Set Up Bo
 Paseo's agent tools for every agent of this host and nothing else in Paseo's settings. The checks: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0 or later), the
 box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off, the daemon user without
 admin group, the Git identity, and box mode (with the button *Set Up Box Mode…*, [Box mode: set up from the
-app](#box-mode-set-up-from-the-app)). The admin group, and box mode that is merely off, never become a step: they only
+app](#box-mode-set-up-from-the-app)). Without Podman its step copies the command that installs it, on Debian from 13,
+Ubuntu from 26.04, Fedora from 42 and Arch, whose packages have a recent enough pasta; elsewhere it leads here. The admin group, and box mode that is merely off, never become a step: they only
 make this host harder to break into. A provider counts in these checks while Paseo may start it: enabled and its program
 found (Paseo lists its providers as enabled until told otherwise, installed or not, [these
 too](limits.md#boxes-what-paseo-runs-on-the-host); one it reports `unavailable` counts as off).

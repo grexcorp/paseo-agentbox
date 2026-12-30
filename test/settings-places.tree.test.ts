@@ -92,6 +92,8 @@ const DOCUMENTS = {
       "ownMemory",
       "snapshots",
       "snapshotGb",
+      "gitName",
+      "gitEmail",
       "idleHours",
       "keepRunning",
       "fileLimitMb",

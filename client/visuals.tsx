@@ -1030,6 +1030,16 @@ export function DialogDone({ says, close, theme }: { says: string; close(): void
   );
 }
 
+/** A dialog's label over what it names, as near to it as a hint under it. */
+export function Labelled({ label, theme, children }: { label: string; theme: PluginTheme; children: ReactNode }) {
+  return (
+    <View style={{ gap: SPACE.xs }}>
+      <DialogText text={label} tone="quiet" theme={theme} />
+      {children}
+    </View>
+  );
+}
+
 /**
  * The end of every dialog that does something (F24): *Cancel*, always there to press, then the verb, in the accent or,
  * where something goes for good, red, which says so while the dialog stays open for what it does (`work`). `aside` is a

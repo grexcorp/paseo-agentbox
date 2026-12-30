@@ -4,6 +4,7 @@ import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { ExternalLink, useToast } from "@getpaseo/plugin/client/ui";
+import type { ChosenGit } from "../shared/git-identity";
 import type { BoxAction, BoxActionAnswer, Forceable, HomeChoice } from "../shared/box-actions";
 import {
   boxGroupsDefinition,
@@ -67,6 +68,8 @@ import { useCopy } from "./copy";
 import { useDialogWrite } from "./dialog-write";
 import { BOXES_KEY, SETUP_KEY } from "./keys";
 import { loaded } from "./known";
+import { GitIdentityModal } from "./git-identity";
+import { chosenGit } from "./git-identity-view";
 import type { RowAction } from "./list";
 import { useNav } from "./nav";
 import { SettingsSwitch } from "./paseo-rows";
@@ -108,6 +111,8 @@ type BoxDialog =
   | { kind: "boxMode"; unit: string | null }
   /** Turning off Paseo's agent tools, asked first (what goes, what stays, the way back). */
   | { kind: "agentTools" }
+  /** The Git name and e-mail of commits in the boxes. */
+  | { kind: "gitIdentity" }
   | null;
 
 function withEntry<K, V>(map: ReadonlyMap<K, V>, key: K, value: V | null): Map<K, V> {
@@ -307,6 +312,12 @@ export function useBoxWork(
     if (ok) readMemory();
     return ok;
   };
+  /** Saves the boxes' Git name and e-mail, and has the setup read again, whose step they are. */
+  const changeGit = async ({ name, email }: ChosenGit): Promise<boolean> => {
+    const ok = await changeSettings((settings) => ({ ...settings, gitName: name, gitEmail: email }));
+    if (ok) void queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
+    return ok;
+  };
   const dismiss = (key: string) => setTab((t) => ({ ...t, dismissed: new Set([...t.dismissed, key]) }));
   const readGroups = async () => {
     setGroupsAgain(true);
@@ -439,6 +450,9 @@ export function useBoxWork(
       {dialog?.kind === "agentTools" ? (
         <AgentToolsModal theme={theme} close={close} turnOff={() => void sendAgentToolsOff()} />
       ) : null}
+      {dialog?.kind === "gitIdentity" ? (
+        <GitIdentityModal saved={chosenGit(boxesSet)} write={changeGit} close={close} theme={theme} />
+      ) : null}
     </>
   );
   return {
@@ -454,6 +468,7 @@ export function useBoxWork(
     openImage: () => setDialog({ kind: "image" }),
     openBoxMode: (unit: string | null) => setDialog({ kind: "boxMode", unit }),
     openAgentTools: () => setDialog({ kind: "agentTools" }),
+    openGitIdentity: () => setDialog({ kind: "gitIdentity" }),
     /** How often the boxes are read now, for a read that goes with them. */
     pace,
     boxSettings,

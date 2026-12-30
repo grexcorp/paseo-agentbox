@@ -2,6 +2,9 @@ import { readFile } from "node:fs/promises";
 import { boxCommandEnv, ProgramAnswer, type BoxCommand, type RunLimits } from "./box-command";
 import type { BoxImage } from "./boxes";
 import { agentToolsConfig } from "../shared/paseo-config.mjs";
+import { PODMAN_FROM, PODMAN_SOURCES, type PodmanSource } from "../shared/setup-checklist";
+import type { ChosenGit } from "../shared/git-identity";
+import { gitIdentityOf } from "./git-identity";
 import { PODMAN_INFO_ARGV, podmanInfo, podmanOnPath } from "./podman-boxes";
 import type {
   AgentToolsConfig,
@@ -81,6 +84,20 @@ async function daemonGroups(): Promise<readonly string[] | null> {
   }
 }
 
+const osRelease = () => readFile("/etc/os-release", "utf8");
+
+/**
+ * The distribution whose packages have Podman and a pasta the boxes take (`PODMAN_FROM`), by `/etc/os-release`'s text;
+ * null for every other, also one made from these, an older one or one that names no version. Pure.
+ */
+export function podmanSource(text: string): PodmanSource | null {
+  const field = (name: string) => new RegExp(`^${name}=(["']?)([a-z0-9.]+)\\1\\s*$`, "m").exec(text)?.[2];
+  const id = PODMAN_SOURCES.find((source) => source === field("ID"));
+  if (id === undefined) return null;
+  const { least } = PODMAN_FROM[id];
+  return least === null || Number(field("VERSION_ID")) >= least ? id : null;
+}
+
 export interface SetupReaderOptions {
   daemonEnv: NodeJS.ProcessEnv;
   command: Pick<BoxCommand, "podman" | "gitGlobal">;
@@ -88,6 +105,10 @@ export interface SetupReaderOptions {
   /** Infisical, the proxy and "block on failure" as the plugin has them now. */
   connection: () => Pick<SetupFacts, "vault" | "infisical" | "proxy" | "blockOnFailure">;
   now: () => number;
+  /** The Git name and e-mail chosen for the boxes; null while that can't be read. Never rejects. */
+  git: () => Promise<ChosenGit | null>;
+  /** The text of `/etc/os-release`; read there by default. */
+  osRelease?: () => Promise<string>;
   /** The daemon user's group names; by default from the process and `/etc/group`. */
   groups?: () => Promise<readonly string[] | null>;
   /** Whether Paseo runs in box mode (`BoxModeSetup.on`). */
@@ -145,14 +166,15 @@ export class SetupReader {
 
   /** Every fact of the checklist, for the tab. */
   async facts(paseo: PaseoCalls): Promise<SetupFacts> {
-    const [start, groups, git, boxMode] = await Promise.all([
+    const [start, groups, git, podmanFrom, boxMode] = await Promise.all([
       this.startRead(paseo, true).facts,
       (this.options.groups ?? daemonGroups)().catch(() => null),
       this.git(),
+      (this.options.osRelease ?? osRelease)().then(podmanSource, () => null),
       this.options.boxMode(paseo),
     ]);
     // The line's own facts, read once more for the tab, stand over the start's (the same while box mode is on).
-    return { ...start, ...this.options.connection(), groups, git, boxMode };
+    return { ...start, ...this.options.connection(), groups, git, podmanFrom, boxMode };
   }
 
   /** Podman and the image: the last read that closes nothing while it is fresh, else a read (shared meanwhile); with
@@ -211,9 +233,10 @@ export class SetupReader {
         failed: () => null,
         answer: (value) => !!value,
       }) ?? null;
+    const chosen = await this.options.git();
     const [name, email] = await Promise.all([
-      this.options.command.gitGlobal("user.name").catch(() => null),
-      this.options.command.gitGlobal("user.email").catch(() => null),
+      gitIdentityOf("name", chosen, this.options.command).catch(() => null),
+      gitIdentityOf("email", chosen, this.options.command).catch(() => null),
     ]);
     return { name: set(name), email: set(email) };
   }

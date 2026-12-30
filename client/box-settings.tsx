@@ -12,6 +12,7 @@ import type { useBoxSettings } from "./box-settings-read";
 import { BOX_TEXTS } from "./boxes-texts";
 import { unreadSettingsHint } from "./boxes-view";
 import { useDialogWrite } from "./dialog-write";
+import { chosenGit, gitHint } from "./git-identity-view";
 import { ReadingSection, Section } from "./list";
 import { SettingsRow, SettingsSelect } from "./paseo-rows";
 import { RemoveRow } from "./remove-row";
@@ -41,6 +42,7 @@ export function BoxSettingsSection({
   updatesHint,
   hostMemory,
   memorySaved,
+  changeGit,
   theme,
 }: ReturnType<typeof useBoxSettings> & {
   /** What stands under *Update boxes automatically*, by its choice (`weeklyHint`). */
@@ -49,6 +51,8 @@ export function BoxSettingsSection({
   hostMemory: number | null;
   /** Called once a new limit is saved, which the daemon gives the running boxes. */
   memorySaved(): void;
+  /** Opens the dialog that takes the boxes' Git name and e-mail. */
+  changeGit(): void;
   theme: PluginTheme;
 }) {
   const toast = useToast();
@@ -86,7 +90,7 @@ export function BoxSettingsSection({
     const snapshotGb = SNAPSHOT_LIMITS_GB.find((gb) => String(gb) === value);
     if (snapshotGb !== undefined) void choose({ snapshotGb });
   };
-  if (saved.state === "reading") return <ReadingSection title={T.title} rows={7} lines="strong" theme={theme} />;
+  if (saved.state === "reading") return <ReadingSection title={T.title} rows={8} lines="strong" theme={theme} />;
   return (
     <Section title={T.title} theme={theme}>
       <AttentionCard lines="strong" theme={theme}>
@@ -152,6 +156,9 @@ export function BoxSettingsSection({
               options={SNAPSHOT_SPACES}
               onValueChange={chooseSpace}
             />,
+            <SettingsRow key="git" label={BOX_TEXTS.git.row} hint={gitHint(chosenGit(saved.value))}>
+              <Button size="small" label={BOX_TEXTS.git.change} onPress={changeGit} theme={theme} />
+            </SettingsRow>,
           ]
         ) : (
           <SettingsRow label={T.unread} hint={unreadSettingsHint(resetOffer)}>

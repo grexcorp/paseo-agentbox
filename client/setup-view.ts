@@ -7,6 +7,7 @@ import {
   HARDENING_NEXT_URL,
   HARDENING_PAGE_URL,
   linesThatAsk,
+  PODMAN_FROM,
   setupCloses,
   setupLink,
   setupReport,
@@ -47,7 +48,7 @@ export type SetupDoes =
   | { kind: "docs"; link: string }
   | { kind: "copy"; text: string }
   | { kind: "tab"; tab: TabId }
-  | { kind: SetupRequest | PutAway | "again" };
+  | { kind: SetupRequest | PutAway | "gitIdentity" | "again" };
 
 /** What the setup asks the daemon for, each through its dialog: the image's build, box mode's setup, no agent tools. */
 export type SetupRequest = "build" | "boxMode" | "agentTools";
@@ -375,22 +376,29 @@ const notNeeded = (saving: boolean): SetupButton => ({
   disabled: saving,
 });
 
-/** The button of a step: a command to copy, for the profile the line names, or what `buttonOf` makes. */
+/** The button of a step: a command to copy, for the profile or the distribution the line names, or what `buttonOf` makes. */
 function stepButton(line: SetupLine, act: Exclude<SetupStepAct, "look">, disabled: boolean, link: string) {
   const copy = (text: string): SetupButton => ({ label: BOX_TEXTS.setup.copy, does: { kind: "copy", text }, disabled });
   if (act === "copyOff") return copy(BOX_MODE_OFF_COMMAND);
   if (act === "copyUpdate") return copy(BOX_MODE_UPDATE_COMMAND);
+  if (act === "copyPodman")
+    return line.podmanFrom === undefined
+      ? buttonOf("docs", disabled, link)
+      : copy(PODMAN_FROM[line.podmanFrom].command);
   if (act !== "copyPath") return buttonOf(act, disabled, link);
   return line.profile === undefined ? null : copy(cliPathCommand(line.profile));
 }
 
 /** The word of each button of a step, by what it does (`SetupStepAct`). */
-const LABELS: Readonly<Record<Exclude<SetupStepAct, "look" | "copyPath" | "copyOff" | "copyUpdate">, string>> = {
+const LABELS: Readonly<
+  Record<Exclude<SetupStepAct, "look" | "copyPath" | "copyOff" | "copyUpdate" | "copyPodman">, string>
+> = {
   docs: BOX_TEXTS.setup.show,
   connect: BOX_TEXTS.setup.connect,
   build: BOX_TEXTS.image.build,
   boxMode: BOX_TEXTS.setup.boxMode.button,
   agentTools: BOX_TEXTS.setup.agentTools.button,
+  gitIdentity: BOX_TEXTS.git.enter,
   again: BOX_TEXTS.setup.again,
 };
 

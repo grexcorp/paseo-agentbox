@@ -1188,7 +1188,8 @@ each start the starter reads `user.name` and `user.email` with the host user's H
 link the boxes' user put there leads no write of the host user's. A value that is not set, empty or holds a control
 character leaves the daemon's as it is; one that cannot be read or written is one sentence without the value, and the
 daemon starts. The plugin's own question for the two values (`BoxCommand.gitGlobal`) passes the git wrapper its
-variables in box mode, also one the plugin refuses, and outside box mode none of them.
+variables in box mode, also one the plugin refuses, and outside box mode none of them. A name or e-mail chosen in the
+plugin's settings goes before these in the boxes (B29), in box mode too, and never into the daemon's own.
 
 **Test:**
 

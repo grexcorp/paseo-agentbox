@@ -1144,7 +1144,8 @@ test("B197: the setting's number is checked on the daemon: a box gets what is sa
       said,
     );
     const valid = saved === undefined || saved.previews === 1 || saved.previews === 3;
-    const unread = logs.filter((line) => line.includes("the boxes' settings could not be read"));
+    // Said once for the preview, and once more for the box's Git name, which such settings may hold too (B298).
+    const unread = logs.filter((line) => line.includes("the boxes' settings could not be read; the box gets 1 preview"));
     assert.equal(unread.length, valid ? 0 : 1, said);
     // The list as Podman gives it with the labels of that run.
     const labels = Object.fromEntries(
@@ -1959,6 +1960,8 @@ test("B41: a settings document from before the weekly update is valid and has it
     idleHours: 0,
     keepRunning: {},
     fileLimitMb: 100,
+    gitName: "",
+    gitEmail: "",
   });
   assert.equal(boxSettingsSchema.safeParse({ previews: 3, updates: "daily" }).success, false);
   const { h, stop } = startPlugin(fullEnv(runDir()));

@@ -16,6 +16,7 @@ import {
   setupCloses,
   type SetupLight,
   type SetupLine,
+  type PodmanSource,
   type ProfileFile,
   type SetupReason,
 } from "../shared/setup-checklist";
@@ -168,6 +169,8 @@ export interface SetupFacts {
   inBoxMode: boolean;
   /** `info` is `refused` when the program check refused Podman, `late` when it did not answer in time. */
   podman: { onPath: boolean; info: PodmanInfo | Refused | Late | null };
+  /** The distribution a missing Podman can be installed from by a known command; null for any other. */
+  podmanFrom: PodmanSource | null;
   /** The image line of the boxes answer: present (null unknown), a build under way, whether the user is to be asked first, and whether one could run (`late` when Podman did not say in time). */
   image: Pick<BoxImageLine, "present" | "askFirst"> & { building: boolean; buildable: boolean | Late };
   /** What this computer does with Agent Vault, by the saved settings. */
@@ -178,7 +181,7 @@ export interface SetupFacts {
   /** The daemon user's group names, or null when they could not be read. */
   groups: readonly string[] | null;
   /**
-   * Whether `user.name` and `user.email` of the daemon user are set; null when Git could not say, `refused` when the
+   * Whether boxes get a Git name and e-mail: chosen in the settings, else the daemon user's `user.name` and `user.email`; null when Git could not say, `refused` when the
    * program check refused Git.
    */
   git: { name: boolean | Refused | null; email: boolean | Refused | null };
@@ -433,7 +436,10 @@ function startLines(facts: StartFacts): SetupLine[] {
  * without a session or without the CA.
  */
 function setupLines(facts: SetupFacts): SetupLine[] {
-  const lines = startLines(facts);
+  const { podmanFrom } = facts;
+  const lines = startLines(facts).map((line) =>
+    line.reason === "podmanMissing" && podmanFrom !== null ? { ...line, podmanFrom } : line,
+  );
   const unused = judgeVaultUse(facts.vault);
   const infisical = unused ?? judgeInfisical(facts.infisical);
   const proxy = unused ?? judgeProxy(facts.proxy);

@@ -702,8 +702,9 @@ preview port (the
 box's own from its record `boxes/<name>/box.json`, one of `PREVIEW_PORTS` or, from an earlier version, of `OLDER_PREVIEW_PORTS`;
 else the lowest of `PREVIEW_PORTS` whose place in its range, its slot, no record's port has in its own range; a record whose port lies
 outside both ranges counts as none; a box that ran once keeps its port also while another program holds it), the home
-`boxes/<name>/home`, the Git identity (only `user.name` and `user.email` from `git config --global --get`, quoted and
-escaped, into the new home's `.gitconfig`, written beside it and renamed; a missing one gets no entry and a log line; a home an earlier
+`boxes/<name>/home`, the Git identity (the name and e-mail chosen in the plugin's settings, `gitIdentityOf`, each else `user.name` or `user.email`
+from `git config --global --get`, which is never written, and nothing else; while the settings can't be read the
+computer's, with a log line; quoted and escaped, into the new home's `.gitconfig`, written beside it and renamed; a missing one gets no entry and a log line; a home an earlier
 creation left before its identity was in it, empty and of a box that never ran, gets it now, any other keeps what it has), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
 user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
@@ -1047,8 +1048,8 @@ and leaves the box as it was (with an own Containerfile both of B28's builds). T
 is there instead (`RenewImage`; the tab's *Set Up Again* always builds): `there` builds only while it is missing, as
 B29 does, `recent` also when it was built 24 hours ago or earlier; from here on the box is held alone (B32); in box mode B29's copy of the CA,
 which, unless it ends 0, ends the job `refused` with the box left as it was; B29's agent rules, read anew and in box
-mode copied anew, which leave the box as it was when they cannot be used; then the swap, below; then one `exec` as the box user that sets the daemon
-user's `user.name` and `user.email`, read again with `git config --global --get`, with `git config --global` in the
+mode copied anew, which leave the box as it was when they cannot be used; then the swap, below; then one `exec` as the box user that sets the Git name and e-mail
+of B29, read again (while the settings can't be read neither, with a log line), with `git config --global` in the
 box, each value as an argument after `--` and never part of the script, and removes one that is not set (Git's exit
 1); a key Git could not read otherwise, or whose value a new box would not get either, is left as the box has it,
 with a log line, and with neither key to change no `exec` runs. The box mounts Paseo's worktrees folder as B29 finds
@@ -1109,7 +1110,11 @@ the note of a run (B33) ends as done: only what ended an earlier cut was cut off
 - "B214: a box is set on the image that is there without a build; a recent one is taken, one of a day ago is built anew"
   (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again builds the image anew, then replaces the box with the same port, folders and history link and
-  writes the Git identity again inside the box, changing no owner and no right" (`test/built-in-boxes.test.ts`)
+  writes the Git identity again inside the box, changing no owner and no right", "B298: the Git name of the settings goes
+  into a new box and into one that is there with Set Up Again; one that isn't chosen comes from the computer's Git, and
+  settings that can't be read leave a box as it is" (`test/built-in-boxes.test.ts`), "B298: the Git dialog saves what is
+  typed without the blanks around it, names what is wrong at its field, and takes both empty only to go back to the
+  computer's own" (`test/boxes.view.test.ts`)
 - "B29 B76: Create Box and Set Up Again start from the own image; a changed own Containerfile makes every box Update
   available" (`test/own-files.test.ts`)
 - "B29 box mode: a helper container that fails ends Create Box refused before the box runs, and Set Up Again with the

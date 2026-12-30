@@ -20,7 +20,7 @@ import { Facts, StatusPill } from "./visuals";
  * The setup checklist in the Boxes tab (S5, "Setup checklist"): what it shows comes from `setupView`. Its checks only
  * read; the requests that change something, each after its dialog but the last, are the image build, sent by the tab's build dialog (`onBuild` opens it),
  * box mode's setup, sent by the tab's box mode dialog (`onSetUpBoxMode` opens it), turning off Paseo's agent tools
- * (`onTurnOffAgentTools` opens its dialog), and the saved setting that this
+ * (`onTurnOffAgentTools` opens its dialog), the boxes' Git name (`onGitIdentity` opens its dialog), and the saved setting that this
  * computer needs no Agent Vault (`onNotNeeded`).
  */
 
@@ -31,6 +31,7 @@ export function SetupSection({
   onBuild,
   onSetUpBoxMode,
   onTurnOffAgentTools,
+  onGitIdentity,
   onNotNeeded,
   onDismiss,
 }: {
@@ -41,6 +42,7 @@ export function SetupSection({
   onBuild(): void;
   onSetUpBoxMode(): void;
   onTurnOffAgentTools(): void;
+  onGitIdentity(): void;
   /** Saves that this computer needs no Agent Vault. */
   onNotNeeded(): void;
   /** Puts away why the build or box mode's setup did not start, that the agent tools weren't turned off, or that *Not Needed* wasn't saved. */
@@ -59,6 +61,7 @@ export function SetupSection({
     if (does.kind === "build") return onBuild();
     if (does.kind === "boxMode") return onSetUpBoxMode();
     if (does.kind === "agentTools") return onTurnOffAgentTools();
+    if (does.kind === "gitIdentity") return onGitIdentity();
     if (does.kind === "notNeeded") return onNotNeeded();
     return again.press();
   };

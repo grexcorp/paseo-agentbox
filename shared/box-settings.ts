@@ -5,6 +5,7 @@ import { boxMemorySchema, DEFAULT_BOX_MEMORY, ownMemorySchema } from "./box-memo
 import { PREVIEWS_MAX } from "./box-record";
 import { DEFAULT_FILE_LIMIT_MB, fileLimitSchema } from "./box-files";
 import { SNAPSHOT_LIMITS_GB } from "./box-snapshots";
+import { gitProblem, type GitKey } from "./git-identity";
 
 /*
  * What the owner chooses for the built-in boxes: a settings document of its own, which the Boxes tab writes and the
@@ -13,6 +14,10 @@ import { SNAPSHOT_LIMITS_GB } from "./box-snapshots";
  * at the boxes nothing runs in (`server/box-idle.ts`), and where a large file is uploaded or downloaded. Paseo's daemon
  * checks it with this schema, whatever an app sends.
  */
+
+/** A Git value as the form saves it: none, or one it takes. */
+const gitSchema = (key: GitKey) =>
+  z.string().refine((value) => value === "" || (gitProblem(key, value) === null && value === value.trim()));
 
 export const boxSettingsSchema = z.object({
   /** How many preview addresses a box gets (`previewPorts` in shared/box-record.ts). */
@@ -30,6 +35,9 @@ export const boxSettingsSchema = z.object({
   keepRunning: keepRunningSchema.default({}),
   /** The largest file the Files screen uploads or downloads, in MB; not in a document from before it. */
   fileLimitMb: fileLimitSchema.default(DEFAULT_FILE_LIMIT_MB),
+  /** The Git name and e-mail of commits in the boxes; empty for the daemon user's own (`shared/git-identity.ts`). */
+  gitName: gitSchema("name").default(""),
+  gitEmail: gitSchema("email").default(""),
 });
 export type BoxSettings = z.output<typeof boxSettingsSchema>;
 

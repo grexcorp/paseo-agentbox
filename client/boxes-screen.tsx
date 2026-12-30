@@ -148,6 +148,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       onBuild={work.openImage}
       onSetUpBoxMode={() => work.openBoxMode(setup.boxModeUnit)}
       onTurnOffAgentTools={work.openAgentTools}
+      onGitIdentity={work.openGitIdentity}
       onNotNeeded={() => void putVaultAway()}
       onDismiss={(of) => (of === "notNeeded" ? setAway(null) : work.dismissSetup(of))}
     />
@@ -201,6 +202,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         updatesHint={(updates) => weeklyHint(updates, answer)}
         hostMemory={work.hostMemory}
         memorySaved={work.readMemory}
+        changeGit={work.openGitIdentity}
         theme={theme}
       />
       <ProjectSheet hostId={host.id} sheet={sheet} work={work} lines="strong" theme={theme} />

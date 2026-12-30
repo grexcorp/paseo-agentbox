@@ -45,6 +45,8 @@ once Paseo finds it not installed; still loading then, it is refused and the log
 call with that one switch, and starts go on without a restart of the daemon. Only an answer of Paseo's is a refusal; any
 other end (a cut connection, no answer within `AGENT_TOOLS_OFF_MS`) says that it isn't known, and the checks are read again
 after each. In box mode, whose starter asks each provider's own switch, the line has no button and the call changes nothing.
+A missing Podman's line names the distribution where its packages have Podman and a recent enough pasta (`podmanSource`,
+`PODMAN_FROM`, B298), one fixed word by which the app makes the command to copy; every other host gets the docs.
 Agent Vault is optional (B293): with nothing of it entered (`vaultUse` in `shared/settings.ts`) its two lines are yellow
 and close nothing, and fine once the user pressed *Not Needed*, which holds for the whole computer (`notNeeded` in the
 settings). As soon as something of it is entered, what is missing or fails is red again.
@@ -76,6 +78,10 @@ place of a late one, and a late one that closes is not kept: the next start asks
   agent tools' line says config.json, as the button of the setup would not open its starts"
   (`test/setup-checklist.test.ts`), "B297: the step of Paseo's agent tools asks before it turns them off, names every group
   of tools that goes, says under its row what came of it, and keeps the way to the docs" (`test/boxes.view.test.ts`)
+- "B298: a missing Podman names the distribution whose packages have it, as only a fixed word, from the version on with a
+  recent enough passt; any other line and system names none" (`test/setup-checklist.test.ts`), "B298: the Git step opens
+  its dialog and says what boxes that are there need; a missing Podman copies the distribution's command, else shows how"
+  (`test/boxes.view.test.ts`)
 - "B305: a closed start names the Boxes tab, and the step where only one closes starts, as the tab does"
   (`test/setup-checklist.test.ts`)
 - "B293: Agent Vault is optional: never touched it is yellow and closes nothing, put away it is fine; begun but not set

@@ -248,7 +248,8 @@ daemon user reads the history through the box sets itself, from inside. Deleting
 home with `rm -rf`, which removes a link and never what it points to, and each history link (the project folder's and
 one per worktree a start ran in) only while it points into that home; the project folder is never deleted (what is in it
 can be, from inside the box, on the [*Files* screen](#box-files)). Of the daemon
-user's Git configuration only `user.name` and `user.email` go into the box, never the file, which may hold credential
+user's Git configuration only `user.name` and `user.email` go into the box, where none are chosen in the plugin's settings,
+never the file, which may hold credential
 helpers, includes or addresses with
 tokens. The preview ports are published on `127.0.0.1` only. Through a service in `paseo.json` a box can also hold a free
 port from 1024 up on the host's `127.0.0.1` while that service runs, forwarded into that box alone, and never one that is

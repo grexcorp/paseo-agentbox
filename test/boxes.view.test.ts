@@ -115,6 +115,7 @@ import {
   setupLeads,
   setupView,
 } from "../client/setup-view";
+import { gitEntry, gitHint } from "../client/git-identity-view";
 import type { RowLine } from "../client/list";
 import { buttonRoom } from "../client/list-room";
 import { tabTitle } from "../client/nav";
@@ -4131,7 +4132,7 @@ test("the setup says what is left to do, a row per step: first what keeps agents
       // Infisical and the proxy ask for the same: one step.
       ["danger", "Connect Agent Vault", "Agents get no services yet", "Connect…"],
       ["warning", "Build the box image", "Takes 10 to 20 minutes. Otherwise the first box builds it.", "Build Image…"],
-      ["warning", "Set a Git name and e-mail", "Commits have no author yet", "Show How"],
+      ["warning", "Set a Git name and e-mail", "Commits in boxes have no author yet", "Enter Name…"],
     ],
   );
   // The first step is the one to do next.
@@ -4153,10 +4154,50 @@ test("the setup says what is left to do, a row per step: first what keeps agents
   // The report has every line, whether it asks for something or not.
   assert.equal(view.report, setupReport(lines, PLUGIN_VERSION));
   // Show How opens the docs at the step's topic.
-  assert.deepEqual(view.steps[3]?.button?.does, {
-    kind: "docs",
-    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.gitIdentity}`,
+  const wrap = setupView(setupRead([setupLine("wrap", "red", "wrapMissing", true)]), LISTED).steps[0]?.button;
+  assert.deepEqual(wrap, {
+    label: "Show How",
+    does: { kind: "docs", link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.wrap}` },
+    disabled: false,
   });
+});
+
+test("B298: the Git step opens its dialog and says what boxes that are there need; a missing Podman copies the distribution's command, else shows how", () => {
+  const stepOf = (line: SetupLine) => setupView(setupRead([line]), LISTED).steps[0];
+  const git = stepOf(setupLine("gitIdentity", "yellow", "gitIdentityMissing"));
+  assert.deepEqual(git?.button, { label: "Enter Name…", does: { kind: "gitIdentity" }, disabled: false });
+  assert.ok(git.opens && "more" in git.opens && git.opens.more.includes("Set Up Again"));
+  const podman = setupLine("podman", "red", "podmanMissing", true);
+  assert.equal(stepOf(podman)?.button?.label, "Show How");
+  assert.deepEqual(stepOf({ ...podman, podmanFrom: "fedora" })?.button, {
+    label: "Copy Command",
+    does: { kind: "copy", text: "sudo dnf install podman passt" },
+    disabled: false,
+  });
+});
+
+test("B298: the Git dialog saves what is typed without the blanks around it, names what is wrong at its field, and takes both empty only to go back to the computer's own", () => {
+  const none = { name: "", email: "" };
+  const ada = { name: "Ada Example", email: "ada@example.com" };
+  assert.deepEqual(gitEntry({ name: "  Ada Example ", email: "ada@example.com " }, false), { save: ada });
+  const missing = { name: "Enter a name", email: "Enter an e-mail address" };
+  assert.deepEqual(gitEntry(none, false), { wrong: missing });
+  assert.deepEqual(gitEntry(none, true), { save: none });
+  // Git keeps none of these characters around a name and refuses each commit with nothing else in it.
+  assert.deepEqual(gitEntry({ ...ada, name: " .,<> " }, true), { wrong: { name: "Enter a name", email: null } });
+  for (const email of ["", "ada", "ada@", "a b@example.com", "<ada@example.com>"])
+    assert.deepEqual(gitEntry({ ...ada, email }, true), { wrong: { name: null, email: "Enter an e-mail address" } });
+  const long = gitEntry({ name: "a".repeat(257), email: ada.email }, false);
+  assert.deepEqual(long, { wrong: { name: "At most 256 characters", email: null } });
+  // The settings take what the form saves, and nothing it refuses.
+  const takes = (gitName: string, gitEmail: string) => boxSettingsSchema.safeParse({ gitName, gitEmail }).success;
+  assert.ok(takes("", "") && takes(ada.name, ada.email));
+  for (const name of [" ", "...", " Ada", "Ada\nx = y"]) assert.ok(!takes(name, ada.email), JSON.stringify(name));
+  assert.ok(!takes(ada.name, "ada"));
+  assert.deepEqual(
+    [gitHint(none), gitHint(ada)],
+    ["This computer's own, where it has them", "Ada Example, ada@example.com"],
+  );
 });
 
 test("B297: the step of Paseo's agent tools asks before it turns them off, names every group of tools that goes, says under its row what came of it, and keeps the way to the docs", () => {
