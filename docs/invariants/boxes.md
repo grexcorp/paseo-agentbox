@@ -2421,3 +2421,5 @@ the boxes answer): the user's, the box's, partly, or another user's.
 - "B52: outside box mode Create Box says first that the project's files go to the box, unless they are the box's or another user's; its button keeps its word while the box is made"
 - "B52: a project without a box whose files are not the user's says whose they are and offers Take Project Back; with its box the sheet says it, and Delete Box can take them back"
 - "B52: what became of a take back is said with the way on: midway, after the box is gone, and where nothing changed" (`test/boxes.view.test.ts`)
+- "B52: Take Project Back gives back what the box's user owns, also in folders nobody may enter, follows no link and
+  leaves another user's file theirs" (`test/box-mode/take-back.test.ts`)
