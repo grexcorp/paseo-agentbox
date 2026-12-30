@@ -231,7 +231,10 @@ test("B296: a saved localhost address for SSH keeps Connect from saving only whe
     moreIsWrong(wrong, { draft: { ...toDraft(DEFAULT_SETTINGS), sshProxy: "localhost:17323", proxyUrl }, changed });
   assert.equal(at("http://agent-vault.internal:17323"), false);
   assert.equal(at(" HTTP://agent-vault.internal:17323"), false);
+  // A URL without its slashes is read as one with them.
+  assert.equal(at("http:192.0.2.10:17323"), false);
   assert.equal(at("https://agent-vault.internal"), true);
+  assert.equal(at("agent-vault.internal"), true);
   assert.equal(at("http://agent-vault.internal:17323", ["sshProxy"]), true);
   const draft = toDraft(DEFAULT_SETTINGS);
   assert.equal(moreIsWrong({}, { draft, changed: [] }), false);

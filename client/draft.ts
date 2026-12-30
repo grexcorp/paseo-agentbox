@@ -68,6 +68,15 @@ export function changedFields(state: DraftState | null): Field[] {
   return state ? DRAFT_FIELDS.filter((k) => state.draft[k] !== state.base[k]) : [];
 }
 
+/** The protocol of a typed URL, however it is spelled; null while it is none. */
+function protocolOf(typed: string): string | null {
+  try {
+    return new URL(typed.trim()).protocol;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Whether a wrong value under *More settings* keeps *Connect* from testing and saving. A saved address for SSH that
  * nobody edits counts only where it is used (`connectAddress`), so not beside an `http://` proxy.
@@ -77,7 +86,7 @@ export function moreIsWrong(
   { draft, changed }: { draft: Draft; changed: readonly Field[] },
 ): boolean {
   if (problems.gitUrls != null || problems.sessionTtlHours != null) return true;
-  const used = changed.includes("sshProxy") || !draft.proxyUrl.trim().toLowerCase().startsWith("http://");
+  const used = changed.includes("sshProxy") || protocolOf(draft.proxyUrl) !== "http:";
   return problems.sshProxy != null && used;
 }
 
