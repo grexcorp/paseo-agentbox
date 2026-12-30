@@ -17,6 +17,7 @@ import { boxSettingsSchema } from "../shared/box-settings";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import * as transfer from "../client/box-files-transfer";
 import {
+  AGAIN_TIMES,
   alreadyThere,
   doEach,
   download,
@@ -382,7 +383,11 @@ test("B43: of several uploads a file that is refused holds up none after it, and
         return Promise.resolve(answer === undefined ? { ok: true } : { ok: false, why: answer });
       },
       drop: () => Promise.resolve({ ok: true }),
-      ...{ put: () => assert.fail("no folder goes up"), there: () => assert.fail("nothing is looked up") },
+      ...{
+        put: () => assert.fail("no folder goes up"),
+        there: () => assert.fail("nothing is looked up"),
+        pause: noPause,
+      },
     };
     const ended = await uploadEach(
       calls,
@@ -397,7 +402,10 @@ test("B43: of several uploads a file that is refused holds up none after it, and
     ended: { did: 4, stayed: [{ name: "b", why: "exists" }], early: null },
   });
   assert.deepEqual(await run({}, "c"), { wrote: ["a", "b"], ended: { did: 2, stayed: [], early: "cancelled" } });
-  assert.deepEqual(await run({ b: "lost" }), { wrote: ["a", "b"], ended: { did: 1, stayed: [], early: "unread" } });
+  assert.deepEqual(await run({ b: "lost" }), {
+    wrote: ["a", ...Array<string>(AGAIN_TIMES + 1).fill("b")],
+    ended: { did: 1, stayed: [], early: "unread" },
+  });
 });
 
 const NAMES = ["a", "b", "c", "d"];
@@ -1146,6 +1154,8 @@ test("B43: the largest file is one of a few sizes, 100 MB unless chosen, and wha
   assert.ok(fileLimit.length <= 40 && fileLimitHint.length <= 80 && !fileLimitHint.endsWith("."));
 });
 
+/** An upload waits before it sends a part again: no time passes for that here. */
+const noPause = () => Promise.resolve();
 /** A file of this device with `bytes`. */
 const picked = (name: string, bytes: Uint8Array): PickedFile => ({
   name,
@@ -1182,7 +1192,11 @@ function boxOf(
       answer("drop");
       return { ok: true };
     },
-    ...{ put: () => assert.fail("no folder goes up"), there: () => assert.fail("nothing is looked up") },
+    ...{
+      put: () => assert.fail("no folder goes up"),
+      there: () => assert.fail("nothing is looked up"),
+      pause: noPause,
+    },
   };
   return { calls, made, whole: () => Buffer.concat(parts) };
 }
@@ -1243,6 +1257,75 @@ test("B43: an upload that is refused, given up or fails leaves nothing of it in 
   assert.deepEqual(none.made, []);
 });
 
+/** A connection that is gone from call number `from` on, for `times` calls, which the box did or did not get. */
+function lossy(calls: TransferCalls, from: number, times: number, got: boolean, why?: "late") {
+  const sent: { offset: number; again: unknown }[] = [];
+  const pauses: number[] = [];
+  const write: TransferCalls["write"] = async (input) => {
+    sent.push({ offset: input.offset, again: input.again });
+    const gone = sent.length >= from && sent.length < from + times;
+    if (!gone) return { ok: true, mark: `m${sent.length}` };
+    if (got) await calls.write(input);
+    if (why !== undefined) return { ok: false, why };
+    throw new Error("offline");
+  };
+  return { sent, pauses, calls: { ...calls, write, pause: async (ms: number) => void pauses.push(ms) } };
+}
+
+test("B43: an upload whose connection is lost, or whose box had no time, waits, says so and goes on at the same part, and Cancel ends the wait", async () => {
+  const bytes = some(3 * FILE_PART_BYTES);
+  for (const why of [undefined, "late"] as const) {
+    const box = lossy(boxOf().calls, 2, 3, false, why);
+    const told: [number, boolean][] = [];
+    const how = { given: () => false, progress: (share: number, waits = false) => void told.push([share, waits]) };
+    assert.deepEqual(await upload(box.calls, TO, picked("a", bytes), false, how), { ok: true, value: null });
+    const second = { offset: FILE_PART_BYTES, again: { mark: "m1" } };
+    assert.deepEqual(box.sent, [
+      { offset: 0, again: undefined },
+      { ...second, again: undefined },
+      ...[second, second, second],
+      { offset: 2 * FILE_PART_BYTES, again: undefined },
+    ]);
+    // One second, then two, then three.
+    assert.deepEqual(box.pauses, Array(6).fill(1_000));
+    const third = 1 / 3;
+    assert.deepEqual(told, [
+      [third, false],
+      ...Array.from({ length: 3 }, () => [third, true] as [number, boolean]),
+      [2 * third, false],
+      [1, false],
+    ]);
+  }
+  const box = boxOf();
+  const gone = lossy(box.calls, 1, Infinity, false);
+  let given = false;
+  const pause = async () => void (given = true);
+  const how = { given: () => given, progress: () => undefined };
+  assert.deepEqual(await upload({ ...gone.calls, pause }, TO, picked("a", bytes), false, how), {
+    ok: false,
+    why: "cancelled",
+  });
+  assert.deepEqual([gone.sent.length, box.made], [1, ["drop"]]);
+});
+
+test("B43: folders that go up while the connection is lost go on with the same batch, told that some of it may be there", async () => {
+  const tree = treeOf({ "shop/a": some(5), "shop/b": some(5) });
+  const { box, has } = treeBox();
+  const asked: unknown[] = [];
+  const put: TransferCalls["put"] = async (input) => {
+    asked.push(input.again);
+    if (asked.length < 3) throw new Error("offline");
+    return box.put(input);
+  };
+  assert.deepEqual(await uploadTree({ ...box, put }, tree, OPEN, new Set(), going()), {
+    did: 2,
+    stayed: [],
+    early: null,
+  });
+  assert.deepEqual(asked, [undefined, { mark: null }, { mark: null }]);
+  assert.deepEqual([...has.keys()], ["open/shop", "open/shop/a", "open/shop/b"]);
+});
+
 test("B43: a download gives nothing when a part is refused, is not the size the box said, or it is given up", async () => {
   const bytes = some(2 * FILE_PART_BYTES);
   const changed = boxOf(bytes, (_, n) => (n === 2 ? "changed" : null));
@@ -1282,6 +1365,7 @@ function treeBox(refuse: Record<string, FileRefusal | "lost"> = {}, most = Infin
   const box: TransferCalls = {
     read: () => assert.fail("nothing is read"),
     drop: async () => ({ ok: true }),
+    pause: noPause,
     write: async ({ path, offset, size, data }) => {
       const name = path.join("/");
       calls.push({ does: `write ${name}`, count: 1, bytes: size });

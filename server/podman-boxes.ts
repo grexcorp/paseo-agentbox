@@ -5,7 +5,7 @@ import { posix } from "node:path";
 import { z } from "zod";
 import {
   fileChangedSchema,
-  fileDoneSchema,
+  fileWrittenSchema,
   fileEachSchema,
   fileListSchema,
   filePartSchema,
@@ -679,7 +679,7 @@ export function podmanFilesArgv(name: string, limitMs: number): PodmanArgv {
 const FILE_ANSWERS = {
   list: fileListSchema,
   part: filePartSchema,
-  done: fileDoneSchema,
+  written: fileWrittenSchema,
   changed: fileChangedSchema,
   each: fileEachSchema,
   tree: fileTreeSchema,

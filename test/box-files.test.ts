@@ -7,6 +7,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readFileSync,
@@ -125,6 +126,12 @@ function programIn(root: string, home = false) {
 const writeEmpty = (path: string) => (writeFileSync(path, ""), path);
 
 const DONE = { ok: true };
+/** A part that is not the last: done, with the mark of the file it went into. */
+const mark = (answer: Answer): string => {
+  assert.deepEqual(Object.keys(answer), ["ok", "mark"]);
+  assert.match(answer.mark, /^\d+-\d+-\d+$/);
+  return answer.mark;
+};
 const no = (why: string) => ({ ok: false, why });
 
 test("B43: the program for a box's files is server/box-files.mjs as it is, and imports only Node's own modules", () => {
@@ -233,7 +240,7 @@ test("B43: a file is read in parts, each from the same file as the first, and on
 test("B43: an upload shows under its name only once all of it is there, and takes a file's place only when asked to", async () => {
   const root = tempDir("av-files-");
   const files = programIn(root);
-  assert.deepEqual(await files.write(["new"], "abc", { size: 5 }), DONE);
+  mark(await files.write(["new"], "abc", { size: 5 }));
   assert.deepEqual(readdirSync(root), [UPLOAD]);
   assert.deepEqual(await files.write(["new"], "de", { offset: 3, size: 5 }), DONE);
   assert.deepEqual(readdirSync(root), ["new"]);
@@ -246,7 +253,7 @@ test("B43: an upload shows under its name only once all of it is there, and take
   assert.equal(lstatSync(join(root, "new")).mode & 0o777, 0o750, "with the rights of the file it replaced");
   // One only its owner may read is not open to others while its next content comes in.
   chmodSync(join(root, "new"), 0o600);
-  assert.deepEqual(await files.write(["new"], "abc", { size: 5, replace: true }), DONE);
+  mark(await files.write(["new"], "abc", { size: 5, replace: true }));
   assert.equal(lstatSync(join(root, UPLOAD)).mode & 0o777, 0o600);
   // The file it was to replace is gone by the end: the new one is a file as any other.
   rmSync(join(root, "new"));
@@ -262,7 +269,7 @@ test("B43: an upload shows under its name only once all of it is there, and take
 test("B43: a file made under the name while its upload ran stays, and the upload is refused without a rest", async () => {
   const root = tempDir("av-files-");
   const files = programIn(root);
-  assert.deepEqual(await files.write(["new"], "abc", { size: 5 }), DONE);
+  mark(await files.write(["new"], "abc", { size: 5 }));
   writeFileSync(join(root, "new"), "mine");
   assert.deepEqual(await files.write(["new"], "de", { offset: 3, size: 5 }), no("exists"));
   assert.equal(readFileSync(join(root, "new"), "utf8"), "mine");
@@ -276,7 +283,7 @@ test("B43: a part that does not follow the ones before it ends the upload, also 
   writeFileSync(join(outer, "secret"), "abc");
   const root = tempDir("av-files-");
   const files = programIn(root);
-  assert.deepEqual(await files.write(["new"], "abc", { size: 9 }), DONE);
+  mark(await files.write(["new"], "abc", { size: 9 }));
   assert.deepEqual(await files.write(["new"], "ghi", { offset: 6, size: 9 }), no("changed"));
   assert.deepEqual(readdirSync(root), []);
   assert.deepEqual(await files.write(["new"], "def", { offset: 3, size: 6 }), no("gone"));
@@ -287,6 +294,72 @@ test("B43: a part that does not follow the ones before it ends the upload, also 
   unlinkSync(join(root, UPLOAD));
   execFileSync("mkfifo", [join(root, UPLOAD)]);
   assert.deepEqual(await files.write(["new"], "def", { offset: 3, size: 6 }), no("otherKind"));
+});
+
+test("B43: a part sent again, as its answer was lost, is taken whether the box had none, some or all of it, and the late first of the two ends nothing", async () => {
+  const root = tempDir("av-files-");
+  const files = programIn(root);
+  const beside = join(root, UPLOAD);
+  const first = { size: 9 };
+  const again = (mark: string | null) => ({ again: { mark } });
+  // The box had none of it, all of it, and a piece of it.
+  const m = mark(await files.write(["new"], "abc", { ...first, ...again(null) }));
+  assert.equal(mark(await files.write(["new"], "abc", { ...first, ...again(null) })), m);
+  const second = { offset: 3, size: 9 };
+  writeFileSync(beside, "abcd");
+  assert.equal(mark(await files.write(["new"], "def", { ...second, ...again(m) })), m);
+  assert.equal(mark(await files.write(["new"], "def", { ...second, ...again(m) })), m);
+  assert.equal(mark(await files.write(["new"], "abc", { offset: 0, size: 9, ...again(null) })), m, "a late one");
+  assert.equal(readFileSync(beside, "utf8"), "abcdef");
+  assert.equal(mark(await files.write(["new"], "def", second)), m, "the first of the two");
+  const last = { offset: 6, size: 9, ...again(m) };
+  assert.deepEqual(await files.write(["new"], "ghi", last), DONE);
+  assert.deepEqual(await files.write(["new"], "ghi", last), DONE, "it was in its place already");
+  assert.deepEqual([readdirSync(root), readFileSync(join(root, "new"), "utf8")], [["new"], "abcdefghi"]);
+  // Ended between its two names.
+  linkSync(join(root, "new"), beside);
+  assert.deepEqual(await files.write(["new"], "ghi", last), DONE);
+  assert.deepEqual(readdirSync(root), ["new"]);
+});
+
+test("B43: a last part sent again takes no other file for its own, whatever that holds", async () => {
+  const root = tempDir("av-files-");
+  const files = programIn(root);
+  const m = mark(await files.write(["new"], "abc", { size: 6 }));
+  // The upload was given up or refused, and a file of the same end and length is there.
+  unlinkSync(join(root, UPLOAD));
+  writeFileSync(join(root, "new"), "xyzdef");
+  const last = { offset: 3, size: 6, again: { mark: m } };
+  assert.deepEqual(await files.write(["new"], "def", last), no("exists"));
+  assert.deepEqual(await files.write(["new"], "def", { ...last, replace: true }), no("gone"));
+  assert.deepEqual(await files.write(["new"], "abcdef", { again: { mark: null } }), no("exists"));
+  assert.equal(readFileSync(join(root, "new"), "utf8"), "xyzdef");
+  symlinkSync(join(root, "new"), join(root, "link"));
+  assert.deepEqual(await files.write(["link"], "xyzdef", { again: { mark: null } }), no("exists"));
+});
+
+test("B43: an upload of one part and folders sent again say what is there already is done, also while the first call is still at it", async () => {
+  const root = tempDir("av-files-");
+  const files = programIn(root);
+  const again = { again: { mark: null } };
+  assert.deepEqual(await files.write(["one"], "text"), DONE);
+  assert.deepEqual(await files.write(["one"], "text", again), DONE);
+  assert.deepEqual(await files.write(["one"], "text"), no("exists"), "without it nothing takes a file's place");
+  const text = "x".repeat(200_000);
+  const both = await Promise.all(Array.from({ length: 6 }, () => files.write(["two"], text, again)));
+  assert.deepEqual(both, Array(6).fill(DONE));
+  assert.equal(readFileSync(join(root, "two"), "utf8"), text);
+  const things = [
+    { kind: "folder", path: ["shop"] },
+    { kind: "file", path: ["shop", "a"], size: 3, replace: false },
+    { kind: "file", path: ["shop", "b"], size: 3, replace: false },
+  ];
+  const put = (more: object) => files.ask({ does: "put", path: [], things, ...more }, Buffer.from("onetwo"));
+  assert.deepEqual(await put({}), { ok: true, did: 3, stayed: [] });
+  rmSync(join(root, "shop", "b"));
+  assert.deepEqual(await put(again), { ok: true, did: 3, stayed: [] });
+  assert.equal(readFileSync(join(root, "shop", "b"), "utf8"), "two");
+  assert.deepEqual(readdirSync(root).sort(), ["one", "shop", "two"]);
 });
 
 test("B43: what a cut-off upload left goes at the next one in its folder, a day later at the earliest", async () => {
@@ -1012,7 +1085,7 @@ test("B43: what a box prints that is no answer is none, and why nothing ran is t
   // A box can answer that it refused, but only in the plugin's own words.
   assert.deepEqual(fileAnswer('{"ok":false,"why":"denied"}', "list"), no("denied"));
   assert.equal(fileAnswer('{"ok":false,"why":"<b>call us</b>"}', "list"), null);
-  assert.deepEqual(fileAnswer('{"ok":true,"more":"planted"}', "done"), DONE);
+  assert.deepEqual(fileAnswer('{"ok":true,"more":"planted"}', "written"), DONE);
 });
 
 test("B43: what an archive lacks reaches the app only in its form and bounds, never the log; an answer without it is whole", async () => {
@@ -1148,8 +1221,14 @@ test("B43: a large file goes both ways in full parts; one over the limit the box
   for (let offset = 0; offset < whole.length; offset += FILE_PART_BYTES) {
     const data = whole.subarray(offset, offset + FILE_PART_BYTES).toString("base64");
     const part = { ...at, path: ["big"], id: ID, offset, size: whole.length, replace: false, data };
-    assert.deepEqual(await files.write(part), DONE);
+    const wrote = (await files.write(part)) as Answer;
+    // The mark reaches the app, which sends it back with a part it has to send again.
+    if (offset + FILE_PART_BYTES < whole.length) mark(wrote);
+    else assert.deepEqual(wrote, DONE);
   }
+  const last = { offset: 2 * FILE_PART_BYTES, size: whole.length, replace: false, data: "" };
+  const again = { ...at, ...last, path: ["big"], id: ID, data: whole.subarray(last.offset).toString("base64") };
+  assert.deepEqual(await files.write({ ...again, again: { mark: "1-1-1" } }), no("exists"));
   assert.ok(readFileSync(join(project, "big")).equals(whole));
   const parts: Buffer[] = [];
   let stamp: string | null = null;

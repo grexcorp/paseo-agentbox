@@ -1841,6 +1841,12 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   by part, into a file of its own beside its place (`.agentbox-upload-…`) and takes its name in one step once it is whole, over a plain
   file only with `replace`, which the app sends only for files its dialog named; what is to replace one is mode 0600 until then. An upload given up is removed at once, one cut off at
   the next upload into that folder a day later.
+- **An upload goes on over a lost connection** (`untilAnswered`). A part that got no answer, or for which the box had no time, is
+  sent again with a pause before it, `AGAIN_TIMES` times at most, and the screen says that it waits; *Cancel* ends that too. The call
+  before may have done nothing, a part of it or all, or still be at it: marked as sent `again`, a part is written over what is there of
+  it, and one that is there already is done. A last part finds its file in its place by the mark the part before was answered with
+  (device, number and the time it was made), one that is the whole upload by what the file holds; any other file there stays another's.
+  The late first of the two ends nothing. Any other refusal ends the upload at once.
 - **A file is read as it was at the first part:** another file, size or time at a later part ends the download, as does a size
   over `FILE_MAX_BYTES`.
 - **The largest file** is chosen in the boxes' settings (`FILE_LIMITS_MB`, 100 MB unless set). The daemon decides at a file's first
@@ -1870,6 +1876,9 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: an upload shows under its name only once all of it is there, and takes a file's place only when asked to"
   - "B43: a file made under the name while its upload ran stays, and the upload is refused without a rest"
   - "B43: a part that does not follow the ones before it ends the upload, also one a link took the place of"
+  - "B43: a part sent again, as its answer was lost, is taken whether the box had none, some or all of it, and the late first of the two ends nothing"
+  - "B43: a last part sent again takes no other file for its own, whatever that holds"
+  - "B43: an upload of one part and folders sent again say what is there already is done, also while the first call is still at it"
   - "B43: what a cut-off upload left goes at the next one in its folder, a day later at the earliest"
   - "B43: folders and small files go up in one request, each on its own: a folder that is there is filled, a file is replaced only when asked to, and no link is gone through"
   - "B43: what is there of the paths asked for is told with its kind, and nothing behind a link"
@@ -1934,6 +1943,8 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: the largest file is one of a few sizes, 100 MB unless chosen, and what is over it names the setting as it stands in Boxes"
   - "B43: a file goes up and comes down part by part, unchanged, an empty one too"
   - "B43: an upload that is refused, given up or fails leaves nothing of it in the box; a refused name or size is never sent"
+  - "B43: an upload whose connection is lost, or whose box had no time, waits, says so and goes on at the same part, and Cancel ends the wait"
+  - "B43: folders that go up while the connection is lost go on with the same batch, told that some of it may be there"
   - "B43: a download gives nothing when a part is refused, is not the size the box said, or it is given up"
   - "B43: each upload has a number of its own, in the form the box takes"
   - "B43: folders go up with all in them, many small files in one call, a large one part by part, each unchanged"

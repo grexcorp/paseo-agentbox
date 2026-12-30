@@ -114,6 +114,8 @@ async function place(from, to) {
   try {
     await unlink(from);
   } catch (error) {
+    // Another call for the same upload took it away already: it is in its place alone.
+    if (error?.code === "ENOENT") return;
     // It may not leave where it is, so it is not in both.
     await unlink(to).catch(() => undefined);
     throw error;
@@ -165,28 +167,62 @@ async function read({ file, offset, stamp, max, part }) {
   }
 }
 
+/** What tells a file from every other, under whatever name; the time it was made, as a number is given again. */
+const markOf = ({ dev, ino, birthtimeNs }) => `${dev}-${ino}-${birthtimeNs}`;
+
+/**
+ * Whether the last part of an upload, sent again, had put its file in its place before, and its answer was lost: by the
+ * mark the part before was answered with, or, where all of it is in this part, by what the file holds.
+ */
+async function isPlaced({ beside, file, offset, size, data, again }) {
+  if (!again || offset + data.length !== size) return false;
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
+  if (handle === null) return false;
+  try {
+    const stat = await handle.stat({ bigint: true });
+    if (!stat.isFile() || stat.size !== BigInt(size)) return false;
+    const up = await lstat(beside, { bigint: true }).catch(() => null);
+    if (up !== null && markOf(up) !== markOf(stat)) return false;
+    if (offset > 0 ? again.mark !== markOf(stat) : !(await handle.readFile()).equals(data)) return false;
+    // Ended between its two names.
+    if (up !== null) await unlink(beside).catch(() => undefined);
+    return true;
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * One part of an upload, into a file beside its place; the last part puts it there in one step. Over a file that is
  * there only with `replace`, whose rights it takes over, and until then only the box's user reads what came in; never
- * over anything else. `tidied`: the folders looked through already for uploads that were cut off.
+ * over anything else. `again`: the part was sent before, without an answer, so some of it, all of it or nothing may be
+ * there, and the call before may still be at it, with the same bytes. `tidied`: the folders looked through already for
+ * uploads that were cut off.
  */
-async function write({ folder, file, id, offset, size, replace, data, now, umask, tidied = new Set() }) {
+async function write(part) {
+  const { folder, file, id, offset, size, replace, data, now, umask, again = null, tidied = new Set() } = part;
   const beside = `${folder}/.agentbox-upload-${id}`;
+  const mine = { beside, file, offset, size, data, again };
+  if (await isPlaced(mine)) return {};
   const there = await lstat(file).catch(() => null);
   if (there !== null && !replace) throw new Refusal("exists");
   if (there !== null && !there.isFile()) throw new Refusal("otherKind");
   if (offset === 0 && !tidied.has(folder)) await endCutOff(folder, now);
   tidied.add(folder);
-  const begin = offset === 0 ? constants.O_CREAT | constants.O_EXCL : 0;
+  const begin = offset > 0 ? 0 : again ? constants.O_CREAT : constants.O_CREAT | constants.O_EXCL;
   const flags = constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | begin;
   const handle = await open(beside, flags, there === null ? 0o666 : 0o600);
+  let mark;
   try {
     try {
-      const stat = await handle.stat();
-      if (!stat.isFile() || stat.size !== offset) throw new Refusal("changed");
+      const stat = await handle.stat({ bigint: true });
+      mark = markOf(stat);
+      if (!stat.isFile() || stat.size < offset || stat.size > size) throw new Refusal("changed");
+      // There already: this one was sent again, or is the first of the two and late.
+      if (offset + data.length < size && stat.size >= offset + data.length) return { mark };
       for (let done = 0; done < data.length;)
         done += (await handle.write(data, done, data.length - done, offset + done)).bytesWritten;
-      if (offset + data.length < size) return {};
+      if (offset + data.length < size) return { mark };
       // The rights of the file it replaces; a new file's if that one is gone by now.
       if (replace) await handle.chmod(there === null ? 0o666 & ~umask : there.mode & 0o777);
     } finally {
@@ -196,6 +232,7 @@ async function write({ folder, file, id, offset, size, replace, data, now, umask
     else await place(beside, file);
     return {};
   } catch (error) {
+    if (await isPlaced(mine)) return {};
     await unlink(beside).catch(() => undefined);
     throw error;
   }
@@ -375,7 +412,7 @@ async function there({ root, path, home, paths, ...world }) {
 }
 
 /** Puts folders and whole files into the folder `path` and folders of it; a folder that is there already is as good as made. */
-async function put({ root, path, home, things, data, umask, ...world }) {
+async function put({ root, path, home, things, data, umask, again, ...world }) {
   const { far, now } = world;
   const tidied = new Set();
   let at = 0;
@@ -391,7 +428,7 @@ async function put({ root, path, home, things, data, umask, ...world }) {
       const file = `${folder}/${whole.at(-1)}`;
       if (kind === "file") {
         const id = randomBytes(8).toString("hex");
-        return write({ folder, file, id, offset: 0, size, replace, data: mine, now, umask, tidied });
+        return write({ folder, file, id, offset: 0, size, replace, data: mine, now, umask, again, tidied });
       }
       await mkdir(file).catch(async (error) => {
         if (error?.code !== "EEXIST") throw error;

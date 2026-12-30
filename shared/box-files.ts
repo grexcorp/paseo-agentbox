@@ -154,6 +154,12 @@ export const filePartSchema = z.object({
   data: z.base64().max(2 * FILE_PART_BYTES),
 });
 export const fileDoneSchema = z.object({ ok: z.literal(true) });
+/** What tells the file an upload's parts go into from every other, once it is in its place too. */
+const uploadMark = z.string().max(100);
+/** `mark`: none after the last part (nor from a daemon from before it). */
+export const fileWrittenSchema = fileDoneSchema.extend({ mark: uploadMark.optional() });
+/** Of a call sent again, as its answer did not come: what it asks for may be done, in part or whole. */
+const again = z.object({ mark: uploadMark.nullable() }).strict().optional();
 /** The most names of an archive's lacks an answer holds for each reason, the rest counted; and how much of the end of each. */
 export const PACK_NAMED_MAX = 5;
 export const PACK_NAME_CHARS = 300;
@@ -258,10 +264,12 @@ export const fileWriteRpc = defineRpc({
       size: bytes,
       /** Whether it takes the place of a file of its name; without it that file stays and the upload is refused. */
       replace: z.boolean(),
+      /** With the mark the part before was answered with. */
+      again,
       data: z.base64().max(2 * FILE_PART_BYTES),
     })
     .strict(),
-  output: z.union([fileDoneSchema, refused]),
+  output: z.union([fileWrittenSchema, refused]),
 });
 
 /** Which of `paths`, each from the folder `path` on, are there; none behind a link is. */
@@ -299,6 +307,7 @@ export const filePutRpc = defineRpc({
         )
         .min(1)
         .max(TREE_MAX),
+      again,
       /** The files' bytes, one after the other, together at most one part. */
       data: z.base64().max(2 * FILE_PART_BYTES),
     })

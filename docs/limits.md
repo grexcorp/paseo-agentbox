@@ -349,7 +349,9 @@ What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
 - **Paseo's phone app** gives a plugin no way to pick or save a file: there the screen lists, renames, moves, compresses and deletes,
   and says that uploads and downloads need Paseo in a browser.
 - **A box that is stopped** shows no files: the box itself reads them, so it has to run.
-- **An upload cut off half way** (the app closed, the connection lost) leaves a hidden file `.agentbox-upload-…` beside its place. The
+- **An upload whose connection is lost** waits and goes on at the same part once Paseo answers again, for about an hour. The page
+  has to stay open: a closed or reloaded one can't go on, and a new upload begins at the start.
+- **An upload cut off half way** (the page closed, no connection for too long) leaves a hidden file `.agentbox-upload-…` beside its place. The
   next upload into that folder a day later or more removes it; you can delete it sooner. The same goes for an archive.
 - **A name that is no readable text** (not UTF-8) is only counted. Rename such a file in a terminal of the box.
 - **More than 1000 entries in one folder:** the first 1000 are listed, folders first, then by name. *Select All* marks only those.

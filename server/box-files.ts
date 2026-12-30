@@ -122,7 +122,7 @@ export class BoxFiles {
     return answer.ok && rest.offset === 0 && (await this.tooBig(answer.size)) ? refused("tooBig") : answer;
   }
 
-  async write(input: unknown): Promise<FileAnswer<"done">> {
+  async write(input: unknown): Promise<FileAnswer<"written">> {
     const asked = fileWriteRpc.input.safeParse(input);
     if (!asked.success) return NOT_ONE;
     const { box, place, data: text, ...rest } = asked.data;
@@ -131,7 +131,7 @@ export class BoxFiles {
     // Every part full but the last: what an upload costs follows from the file's size alone.
     if (end > rest.size || (end < rest.size && data.length !== FILE_PART_BYTES)) return NOT_ONE;
     const over = rest.offset === 0 && (await this.tooBig(rest.size));
-    const answer = over ? refused("tooBig") : await this.run(box, place, "done", { does: "write", ...rest }, data);
+    const answer = over ? refused("tooBig") : await this.run(box, place, "written", { does: "write", ...rest }, data);
     if (!answer.ok || end === rest.size) this.note(box, place, "write", answer);
     return answer;
   }
@@ -206,7 +206,7 @@ export class BoxFiles {
   }
 
   /** Runs the program in the box for one request; every name in it goes in on the program's input. */
-  private async run<K extends "list" | "part" | "done" | "changed" | "each" | "tree" | "there">(
+  private async run<K extends "list" | "part" | "written" | "changed" | "each" | "tree" | "there">(
     box: string,
     place: FilePlace,
     kind: K,
@@ -242,7 +242,7 @@ export class BoxFiles {
     return states.box === "running" ? "running" : "notRunning";
   }
 
-  private note(box: string, place: FilePlace, does: keyof typeof DONE, answer: FileAnswer<"done">): void {
+  private note(box: string, place: FilePlace, does: keyof typeof DONE, answer: FileAnswer<"written">): void {
     const what = logLine`box files: ${outside(box)}: ${outside(DONE[does])} ${outside(IN_PLACE[place])}`;
     this.options.log(answer.ok ? what : logLine`${what}: refused (${outside(answer.why)})`);
   }

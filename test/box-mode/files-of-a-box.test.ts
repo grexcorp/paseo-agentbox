@@ -150,7 +150,7 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
   };
   const full = randomBytes(FILE_PART_BYTES);
   const upload = { does: "write", id, offset: 0, size: full.length, replace: false };
-  assert.deepEqual(fileAnswer(remote(upload, full), "done"), DONE);
+  assert.deepEqual(fileAnswer(remote(upload, full), "written"), DONE);
   const reading = { does: "read", offset: 0, stamp: null, max: FILE_MAX_BYTES, part: FILE_PART_BYTES };
   // Again and again: an answer cut off at the run's end would show only now and then.
   for (let i = 0; i < 10; i++) {
