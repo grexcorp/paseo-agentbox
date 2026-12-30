@@ -86,16 +86,18 @@ async function daemonGroups(): Promise<readonly string[] | null> {
 
 const osRelease = () => readFile("/etc/os-release", "utf8");
 
+const OS_ID = /^ID=(["']?)([a-z0-9.]+)\1\s*$/m;
+const OS_VERSION = /^VERSION_ID=(["']?)([a-z0-9.]+)\1\s*$/m;
+
 /**
  * The distribution whose packages have Podman and a pasta the boxes take (`PODMAN_FROM`), by `/etc/os-release`'s text;
  * null for every other, also one made from these, an older one or one that names no version. Pure.
  */
 export function podmanSource(text: string): PodmanSource | null {
-  const field = (name: string) => new RegExp(`^${name}=(["']?)([a-z0-9.]+)\\1\\s*$`, "m").exec(text)?.[2];
-  const id = PODMAN_SOURCES.find((source) => source === field("ID"));
+  const id = PODMAN_SOURCES.find((source) => source === OS_ID.exec(text)?.[2]);
   if (id === undefined) return null;
   const { least } = PODMAN_FROM[id];
-  return least === null || Number(field("VERSION_ID")) >= least ? id : null;
+  return least === null || Number(OS_VERSION.exec(text)?.[2]) >= least ? id : null;
 }
 
 export interface SetupReaderOptions {

@@ -701,15 +701,17 @@ function FieldHelp({ field, infisicalUrl, theme }: { field: ConnectField; infisi
     <LearnMore about={about} theme={theme}>
       <Prose lines={[CONNECT_TEXTS.help[field]]} theme={theme}>
         {field === "infisicalUrl" || infisicalPage(infisicalUrl) === null ? null : (
-          <Button
-            size="small"
-            label={CONNECT_TEXTS.open}
-            icon="ExternalLink"
-            onPress={() =>
-              void openInfisical(infisicalUrl, openExternalUrl)?.catch(() => toast.error(CONNECT_TEXTS.notOpened))
-            }
-            theme={theme}
-          />
+          <View style={{ flexDirection: "row" }}>
+            <Button
+              size="small"
+              label={CONNECT_TEXTS.open}
+              icon="ExternalLink"
+              onPress={() =>
+                void openInfisical(infisicalUrl, openExternalUrl)?.catch(() => toast.error(CONNECT_TEXTS.notOpened))
+              }
+              theme={theme}
+            />
+          </View>
         )}
       </Prose>
     </LearnMore>

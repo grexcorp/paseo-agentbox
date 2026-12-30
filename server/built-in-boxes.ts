@@ -1599,8 +1599,8 @@ export class BuiltInBoxes {
 
   /**
    * Sets the box `name` up again (B30): the image `from` says, by default built anew (`BoxImage.fresh`), then the box's container replaced by
-   * one of the same port, project folder, home and mounts, from the new image, and the daemon user's Git identity read
-   * again and written inside the box. Paseo's worktrees folder is taken as it is now (`worktreesFolder`), and the
+   * one of the same port, project folder, home and mounts, from the new image, and the Git identity (chosen, else the
+   * daemon user's) read again and written inside the box. Paseo's worktrees folder is taken as it is now (`worktreesFolder`), and the
    * record names it. Then what a creation that failed after its box ran left undone: the rights step, inside the box,
    * while its mark is there (`RIGHTS_FILE`), and a missing history link, as creation makes them. Owners, the rest of
    * the record, rights set once and a history link that is there stay as they are: the plugin never changes them from
@@ -2217,8 +2217,8 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The Git identity *Set Up Again* writes again: each key with the daemon user's value, or null when it is not set
-   * there (removed in the box, as a new box gets no entry). A key Git could not read, or whose value the box would not
+   * The Git identity *Set Up Again* writes again: each key with the chosen value, else the daemon user's, or null when it is
+   * set in neither (removed in the box, as a new box gets no entry). A key Git could not read, or whose value the box would not
    * take, is left out, so the box keeps its own; each such key and each unset one gets a log line, which names a Git the
    * program check refused with its path and why.
    */

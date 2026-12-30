@@ -694,12 +694,13 @@ where it is not fine, its word, the stage the boxes stand at (invariant LW4), an
 the same.
 
 Behind the steps stand the plugin's checks, each with a light (green, yellow, red). They only read; what
-changes something is a button, and each asks first: *Build Image…*, *Set Up Box Mode…*, and *Turn Off…*, which turns off
-Paseo's agent tools for every agent of this host and nothing else in Paseo's settings. The checks: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0 or later), the
+changes something on this computer is a button that asks first: *Build Image…*, *Set Up Box Mode…*, and *Turn Off…*,
+which turns off Paseo's agent tools for every agent of this host and nothing else in Paseo's settings. *Enter Name…* and
+*Not Needed* change only the plugin's own settings. The checks: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0 or later), the
 box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off, the daemon user without
 admin group, the Git identity, and box mode (with the button *Set Up Box Mode…*, [Box mode: set up from the
 app](#box-mode-set-up-from-the-app)). Without Podman its step copies the command that installs it, on Debian from 13,
-Ubuntu from 26.04, Fedora from 42 and Arch, whose packages have a recent enough pasta; elsewhere it leads here. The admin group, and box mode that is merely off, never become a step: they only
+Ubuntu from 26.04, Fedora from 42 and Arch, whose packages have a recent enough pasta; elsewhere it leads to [Standard: rootless Podman](hardening.md#standard-rootless-podman). The admin group, and box mode that is merely off, never become a step: they only
 make this host harder to break into. A provider counts in these checks while Paseo may start it: enabled and its program
 found (Paseo lists its providers as enabled until told otherwise, installed or not, [these
 too](limits.md#boxes-what-paseo-runs-on-the-host); one it reports `unavailable` counts as off).

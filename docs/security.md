@@ -1022,7 +1022,7 @@ boundary, because a box reaches the daemon by no way that uid alone opens:
   BM26). Paseo turns them off only per provider or for the whole daemon, not per agent. Turned on again while the daemon
   and the plugin run, they close every start of an agent, a terminal or a command until they are off again: the plugin
   reads Paseo's config anew at each one, also outside box mode ([Setup](setup.md#setup-checklist)). Outside box mode *Turn
-  Off…* in the setup turns them off for the whole daemon, the one change the plugin makes in Paseo's settings, only after a
+  Off…* in the setup turns them off for the whole daemon, the one change the plugin makes through Paseo in its settings, only after a
   confirm (invariant LW2); nothing in the plugin turns them on. Without the plugin
   (turned off, reloading, crashed) nothing checks them until the starter's next start: an agent opened then starts in
   the neutral box `none` and can have them.

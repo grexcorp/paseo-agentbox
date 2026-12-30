@@ -328,7 +328,7 @@ export const BOX_TEXTS = {
       open: "Reset…",
       title: "Restore the Default Settings?",
       text: [
-        `The number of preview addresses goes back to 1, the weekly update and the hourly snapshots are off, no idle box is stopped, none is set to keep running, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. New boxes get this computer's own Git name. Your boxes keep their addresses until they are set up again, and their snapshots.`,
+        `The number of preview addresses goes back to 1, the weekly update and the hourly snapshots are off, no idle box is stopped, none is set to keep running, new boxes get this computer's own Git name, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again, and their snapshots.`,
       ],
       confirm: "Restore Defaults",
       working: "Restoring…",
