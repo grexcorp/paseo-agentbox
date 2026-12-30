@@ -6,6 +6,7 @@ import {
   cliPathCommand,
   HARDENING_NEXT_URL,
   HARDENING_PAGE_URL,
+  linesThatAsk,
   setupCloses,
   setupLink,
   setupReport,
@@ -154,9 +155,6 @@ const PODMAN_FOUND: ReadonlySet<SetupReason> = new Set([
   "podmanOld",
 ]);
 
-/** What the image says only because Podman is not ready: beside Podman's own step it asks for nothing. */
-const FOR_PODMAN: ReadonlySet<SetupReason> = new Set(["imageNotBuildable", "noBoxOverview"]);
-
 /**
  * The lines as the tab shows them: the Podman and image lines red while Podman did not answer the box list, those that
  * say what is wrong with Podman as they are; the image being built while the tab's own call is under way or the box list
@@ -297,7 +295,7 @@ const UNREAD = {
 /**
  * The steps of the open lines: those that close every start first, then the red ones (after `others`, red steps no line
  * stands for), then the yellow ones, each in the checks' order. Lines that ask for the same are one step, with the worst
- * of their lights; the image asks for nothing of its own while only Podman keeps it (`FOR_PODMAN`).
+ * of their lights; the image asks for nothing of its own while only Podman keeps it (`linesThatAsk`).
  */
 function stepsOf(
   open: readonly SetupLine[],
@@ -305,16 +303,12 @@ function stepsOf(
   sent: SetupSent,
   others: readonly SetupStepView[] = [],
 ): SetupStepView[] {
-  // A Podman that is only late keeps nothing: what the image says beside it is a reason of its own (B238).
-  const podman = open.some((line) => line.check === "podman" && line.reason !== "podmanLate");
   const found = [
     ...others.map((view) => ({ weight: 1, view })),
-    ...open
-      .filter((line) => !(podman && line.check === "image" && FOR_PODMAN.has(line.reason)))
-      .map((line) => ({
-        weight: line.closes ? 0 : isRed(line) ? 1 : 2,
-        view: stepView(line, setupStep(line)!, list, sent),
-      })),
+    ...linesThatAsk(open).map((line) => ({
+      weight: line.closes ? 0 : isRed(line) ? 1 : 2,
+      view: stepView(line, setupStep(line)!, list, sent),
+    })),
   ].sort((a, b) => a.weight - b.weight);
   const byTitle = new Map<string, SetupStepView>();
   for (const { view } of found) if (!byTitle.has(view.title)) byTitle.set(view.title, view);

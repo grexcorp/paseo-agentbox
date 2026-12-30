@@ -30,6 +30,8 @@ import {
   SETUP_CHECKS,
   BUILD_IMAGE_FIRST,
   SETUP_NOT_COMPLETE,
+  closedStart,
+  closedStartBy,
   SETUP_SENTENCES,
   setupCloses,
   setupLineSchema,
@@ -168,7 +170,8 @@ async function gateOf(facts: SetupFacts): Promise<{ open: true } | { open: false
     const closing = line.slice(prefix.length);
     // B191: the image's first build alone sends the user to its button.
     const only = closing === "image (imageNotAllowed)";
-    assert.equal((error as Error).message, only ? BUILD_IMAGE_FIRST : SETUP_NOT_COMPLETE, closing);
+    const lines = (await setupLines(facts)).filter((l) => l.closes && l.check !== "infisical" && l.check !== "proxy");
+    assert.equal((error as Error).message, only ? BUILD_IMAGE_FIRST : closedStartBy(lines), closing);
     return { open: false, closing };
   }
 }
@@ -597,6 +600,32 @@ const loadingArb = fc
     boxMode: readyHost().boxMode,
   }));
 
+test("B305: a closed start names the Boxes tab, and the step where only one is left, as the tab does", async () => {
+  const heard = async (over: Partial<SetupFacts>) => {
+    const refused = checklistOf({ ...readyHost(), ...over }).gate("terminal.create.before", NO_DEADLINE, PASEO);
+    return refused.then(
+      () => null,
+      (error: Error) => error.message,
+    );
+  };
+  const tools = { agentTools: { globalOff: false, providersOff: [] } };
+  const where = "Open the Boxes tab in Agentbox's settings";
+  assert.equal(
+    await heard(tools),
+    `Agentbox: setup is not complete, so nothing starts. One step is left: Turn off Paseo's agent tools. ${where} to do it.`,
+  );
+  // Without Podman the image can't be built either: the tab shows one step, and so does the start.
+  const none = {
+    podman: { onPath: false, info: null },
+    image: { present: null, askFirst: false, building: false, buildable: false },
+  };
+  assert.match((await heard(none))!, /One step is left: Install Podman\./);
+  assert.equal(
+    await heard({ ...tools, ...none }),
+    `Agentbox: setup is not complete, so nothing starts. ${where} to see what is missing.`,
+  );
+});
+
 test("the lines a start asks are the checklist's lines that close, apart from Infisical and the proxy", async () => {
   // Providers still loading included: the gate then waits on the manual clock, and its outcome is that of the lines.
   await fc.assert(
@@ -615,7 +644,7 @@ test("the lines a start asks are the checklist's lines that close, apart from In
       }
       // B38: a start only the image's first build closes is sent to its button.
       const only = closing.every((l) => l.reason === "imageNotAllowed");
-      const sentence = only ? BUILD_IMAGE_FIRST : SETUP_NOT_COMPLETE;
+      const sentence = only ? BUILD_IMAGE_FIRST : closedStartBy(closing);
       assert.ok(!outcome.ok && (outcome.error as Error).message === sentence, JSON.stringify(outcome));
       // One log line, naming each closing line with its reason in the tab's order.
       assert.deepEqual(logs, [
@@ -998,7 +1027,10 @@ test("LW2: while a provider with Paseo's agent tools on is still loading, a star
 
 test("LW2: a provider with Paseo's agent tools on that is still loading after the wait closes the start, and the log names loading", async () => {
   const { outcome, logs } = await gateWhileLoading(() => loadingHost());
-  assert.ok(!outcome.ok && (outcome.error as Error).message === SETUP_NOT_COMPLETE, JSON.stringify(outcome));
+  assert.ok(
+    !outcome.ok && (outcome.error as Error).message === closedStart("Wait for Paseo to find its providers"),
+    JSON.stringify(outcome),
+  );
   assert.ok(
     logs.includes("terminal.create.before: setup is not complete, nothing starts: agentTools (agentToolsLoading)"),
     logs.join(" | "),
@@ -1290,7 +1322,12 @@ test("B238: what is known to be wrong goes before a late answer, also while Podm
     const w = answeringHost();
     assert.equal(await w.start(), null);
     Object.assign(w.answers, wrong);
-    assert.equal(await w.start(), SETUP_NOT_COMPLETE, `${JSON.stringify(wrong)}: ${w.logs.join(" | ")}`);
+    // What is wrong, never that Podman is only late; the step is named where it is the only one.
+    const heard = (await w.start()) ?? "";
+    assert.ok(
+      heard.startsWith(closedStart(null).split(" Open ")[0]!),
+      `${JSON.stringify(wrong)}: ${heard} ${w.logs.join(" | ")}`,
+    );
   }
 });
 
@@ -1320,7 +1357,7 @@ test("B238: a Podman that goes from the PATH while it is asked, or comes anew an
   void info.then(() => rmSync(join(w.bin, "podman")));
   w.answers.info = info;
   assert.equal(await w.start(), PODMAN_LATE);
-  assert.equal(await w.start(), SETUP_NOT_COMPLETE, "gone");
+  assert.equal(await w.start(), closedStart("Install Podman"), "gone");
   writeFileSync(join(w.bin, "podman"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   w.answers.info = LATE;
   assert.equal(await w.start(), PODMAN_LATE, "another Podman, which has not said yet how it runs");

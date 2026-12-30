@@ -11,6 +11,7 @@ import {
   BUILD_IMAGE_FIRST,
   PODMAN_LATE,
   SETUP_NOT_COMPLETE,
+  closedStartBy,
   setupCloses,
   type SetupLight,
   type SetupLine,
@@ -525,8 +526,9 @@ export class SetupChecklist {
 
   /**
    * The gate of one start of `hook`: while a line that closes starts is red (`startLines`), nothing starts and Paseo
-   * hears `SETUP_NOT_COMPLETE`, or `BUILD_IMAGE_FIRST` while the image's first build is all that closes; so too when the lines cannot be read within `deadline`. Infisical and the proxy close
-   * through "block on failure" in the session's grant, not here. While the only reason is a provider still loading in
+   * hears where to look, and the step where only one is left (`closedStartBy`), or `BUILD_IMAGE_FIRST` while the image's
+   * first build is all that closes; `SETUP_NOT_COMPLETE` when the lines cannot be read within `deadline`. Infisical and
+   * the proxy close through "block on failure" in the session's grant, not here. While the only reason is a provider still loading in
    * Paseo's snapshot (`agentToolsLoading`, as right after the daemon starts), it reads again every
    * `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` of the deadline, then refuses. While all that closes is that
    * Podman did not answer in time, also by `deadline` and also beside a provider still loading, Paseo hears
@@ -571,7 +573,7 @@ export class SetupChecklist {
       }
       if (!setupCloses(lines)) return;
       const closes = lines.filter((line) => line.closes);
-      if (closes.every((line) => line.reason === "imageNotAllowed")) sentence = BUILD_IMAGE_FIRST;
+      sentence = closes.every((line) => line.reason === "imageNotAllowed") ? BUILD_IMAGE_FIRST : closedStartBy(closes);
       // What is known to be wrong goes before what is only late; a provider still loading is not known to be wrong.
       if (closes.some(isLate) && setupRoom(lines) === "unknown")
         [sentence, why] = [PODMAN_LATE, "Podman did not answer in time"];

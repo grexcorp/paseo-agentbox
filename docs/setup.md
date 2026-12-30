@@ -698,8 +698,9 @@ identity; `setpriv`, `systemctl`, `systemd-run` or `paseo` for box mode) says so
 then, in the opened last row) and in the report: most often a folder of the daemon's `PATH` group or others can
 write ([umask 002](#umask-002)). Neither the tab nor the report names the folder; the daemon log does.
 
-A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete. Open Setup to see
-what is missing.", and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable, or missing before you agreed to its [first build](#image-build-allowed); while that alone closes, the start names *Build Image* instead); Paseo's agent tools,
+A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete, so nothing starts. Open
+the Boxes tab in Agentbox's settings to see what is missing.", with the step's name where only one is left ("One step is
+left: Turn off Paseo's agent tools."), and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable, or missing before you agreed to its [first build](#image-build-allowed); while that alone closes, the start names *Build Image* instead); Paseo's agent tools,
 whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
 off or its state cannot be read. Each start reads these checks anew (Podman and the
 image at most every 30 seconds while they close nothing; the tab reads them anew each time). While all that closes is

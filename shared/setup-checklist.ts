@@ -546,8 +546,35 @@ export function setupCloses(lines: readonly SetupLine[]): boolean {
   return lines.some((line) => line.closes);
 }
 
-/** What a start hears while a line closes starts. */
-export const SETUP_NOT_COMPLETE = "Agentbox: setup is not complete. Open Setup to see what is missing.";
+/** What the image says only because Podman is not ready: beside Podman's own step it asks for nothing. */
+const FOR_PODMAN: ReadonlySet<SetupReason> = new Set(["imageNotBuildable", "noBoxOverview"]);
+
+/**
+ * `lines` without the image's where only Podman keeps it (`FOR_PODMAN`): what the tab makes its steps of and a closed
+ * start names. A Podman that is only late keeps nothing: what the image says beside it is a reason of its own (B238).
+ */
+export function linesThatAsk(lines: readonly SetupLine[]): SetupLine[] {
+  const podman = lines.some((l) => l.check === "podman" && l.light !== "green" && l.reason !== "podmanLate");
+  return lines.filter((line) => !(podman && line.check === "image" && FOR_PODMAN.has(line.reason)));
+}
+
+/** What a start hears while setup closes starts: the one step left by its title, or null for several, and where they stand. */
+export const closedStart = (step: string | null): string =>
+  step === null
+    ? "Agentbox: setup is not complete, so nothing starts. Open the Boxes tab in Agentbox's settings to see what is missing."
+    : `Agentbox: setup is not complete, so nothing starts. One step is left: ${step}. Open the Boxes tab in Agentbox's settings to do it.`;
+
+/** What a start hears while several steps are left, or the setup could not be read. */
+export const SETUP_NOT_COMPLETE = closedStart(null);
+
+/** What a start hears while `lines` close starts: the step is named where the tab shows just one that does. */
+export function closedStartBy(lines: readonly SetupLine[]): string {
+  const steps = new Set(
+    linesThatAsk(lines.filter((line) => line.closes)).map((line) => setupStep(line)?.title ?? null),
+  );
+  const [step = null] = steps;
+  return closedStart(steps.size === 1 ? step : null);
+}
 
 /** What a start hears while only the image's first build, which waits for the user, closes starts (invariant B38). */
 export const BUILD_IMAGE_FIRST =

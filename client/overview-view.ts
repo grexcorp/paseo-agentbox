@@ -121,8 +121,9 @@ function nextStep({ vault, vaultNewer, setup, setupRead }: NextFrom): { tab: Tab
   const step = keeps.find((s) => !connects(s) && !(answers && tabOf(s) === "vault"));
   if (step !== undefined) return { tab: tabOf(step), step: { title: next(step.title), why: step.line.text ?? null } };
   if (!setupRead || vault === null || vault.complete || vault.notNeeded) return null;
-  // Where starts are refused without a session it is not optional: the setup's step says so.
-  return { tab: "vault", step: { title: next(connectVault), why: keeps.find(connects)?.line.text ?? vaultWhy } };
+  // In the setup's words where it has the step: begun already, or with starts refused without a session, it isn't optional.
+  const why = setup.steps.find(connects)?.line.text ?? vaultWhy;
+  return { tab: "vault", step: { title: next(connectVault), why } };
 }
 
 /**
