@@ -356,8 +356,8 @@ what has the form of the kernel's list (invariant B49).
 
 ### Files of a box
 
-The *Files* screen ([Reference](reference.md#the-files-of-a-box)) lists, downloads, uploads, renames, moves, compresses and
-deletes files of a running box (invariant B43). What keeps to the separation there:
+The *Files* screen and the *Box files* tab of a workspace, which is the same screen ([Reference](reference.md#the-files-of-a-box)), list, download, upload, rename, move, compress and
+delete files of a running box (invariant B43). What keeps to the separation there:
 
 - **Nothing happens on the host.** The daemon opens, writes and deletes no file of a box. One fixed program does it in
   the box, as the box's user, with `podman exec`. So a link the box puts anywhere leads into the box and never into the

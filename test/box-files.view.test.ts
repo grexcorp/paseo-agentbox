@@ -43,6 +43,9 @@ import * as view from "../client/box-files-view";
 import {
   above,
   archiveName,
+  beginAt,
+  boxAgainMs,
+  boxToShow,
   carriedTo,
   isSame,
   isWithin,
@@ -99,6 +102,55 @@ test("B43: the places of a box lead to its folders, each with where it lies", ()
     ],
     said: [],
   });
+});
+
+test("B43: a workspace's tab shows the box of its project, found by all projects as in Boxes, or says why there is none", () => {
+  const projects = [
+    { id: "shop", rootPath: "/projects/web-shop" },
+    { id: "odd", rootPath: "/projects/Web Shop" },
+    { id: "a", rootPath: "/a/api" },
+    { id: "b", rootPath: "/b/api" },
+  ];
+  const why = (id: string | null) => boxToShow(projects, id);
+  assert.deepEqual(why("shop"), { box: "web-shop" });
+  assert.deepEqual(why("odd"), {
+    box: null,
+    why: "This project has no box, as its folder name can't be a box name.",
+  });
+  // The box could be the other project's, so its files are not shown.
+  assert.deepEqual(why("a"), { box: null, why: "Two projects have this folder name, so no box is shown." });
+  assert.deepEqual(why(null), { box: null, why: "This workspace belongs to no project, so it has no box." });
+  // Not read yet: nothing is said of it.
+  assert.equal(why("new"), null);
+});
+
+test("B43: a workspace's tab begins in the workspace's own folder, a worktree in its own, and with the places where none holds it", () => {
+  const places = [
+    { place: "project" as const, folder: "/projects/web-shop" },
+    { place: "worktrees" as const, folder: "/paseo/worktrees/ab12" },
+    { place: "home" as const, folder: "/home/node" },
+  ];
+  assert.deepEqual(beginAt(places, "/projects/web-shop/"), { place: "project", path: [] });
+  assert.deepEqual(beginAt(places, "/projects/web-shop/apps/web"), { place: "project", path: ["apps", "web"] });
+  assert.deepEqual(beginAt(places, "/paseo/worktrees/ab12/fix-cart"), { place: "worktrees", path: ["fix-cart"] });
+  // A folder that only begins with the same letters, one elsewhere, and one of the host called as the box's home.
+  for (const folder of ["/projects/web-shop-2", "/projects", "/home/node/code"])
+    assert.equal(beginAt(places, folder), null, folder);
+  const within = [places[0]!, { place: "worktrees" as const, folder: "/projects/web-shop/trees" }];
+  assert.deepEqual(beginAt(within, "/projects/web-shop/trees/x"), { place: "worktrees", path: ["x"] });
+});
+
+test("B43: a project's box that was never made is offered to be created in Boxes, and a box that is missing or stopped is asked for again by itself", () => {
+  const none = { state: "read" as const, value: { ok: false as const, why: "noBox" as const } };
+  assert.deepEqual(placesView(none, true), {
+    state: "refused",
+    why: "This project has no box yet. Create it in Boxes.",
+    boxes: true,
+  });
+  assert.deepEqual(placesView(none), { state: "refused", why: REFUSAL_TEXTS.noBox, boxes: true });
+  const again = FILE_REFUSALS.filter((why) => boxAgainMs({ ok: false, why }) !== false);
+  assert.deepEqual(again.toSorted(), ["noBox", "notRunning"]);
+  assert.deepEqual([boxAgainMs({ ok: true }), boxAgainMs(undefined)], [false, false]);
 });
 
 test("B43: a folder's rows open the folders and offer files for download, never a link or a thing that is no file", () => {
@@ -533,6 +585,11 @@ test("B43: an archive that lacks something says so with its name, what is not in
  * writes waits until the test answers it.
  */
 function filesScreen(...more: string[]) {
+  return filesScreenWith({}, ...more);
+}
+
+/** The same with what a workspace's tab hands it besides. */
+function filesScreenWith(tab: { beginsIn?: string; onBusy?(busy: boolean): void }, ...more: string[]) {
   const waiting: Record<
     "change" | "changeEach" | "read" | "write" | "put" | "there",
     Array<(answer: object) => void>
@@ -574,7 +631,7 @@ function filesScreen(...more: string[]) {
     useQuery: ({ queryKey }: { queryKey: keyof typeof reads }) => ({ data: reads[queryKey], isSuccess: true }),
   });
   const shows = () =>
-    draw({ box: "web-shop", zone: { current: null }, theme: {}, layout: { platform: "web", compact: false } });
+    draw({ ...tab, box: "web-shop", zone: { current: null }, theme: {}, layout: { platform: "web", compact: false } });
   const rows = () => drawnIn(shows(), "List")[0]!.props.rows as ListRow[];
   const row = (title: string) => rows().find((one) => one.title === title)!;
   const press = (title: string, label: string) => {
@@ -657,6 +714,27 @@ function filesScreen(...more: string[]) {
     },
   };
 }
+
+test("B43: a workspace's tab opens its folder once, and tells Paseo while an upload runs, so the tab stays and asks before it closes", async () => {
+  const told: boolean[] = [];
+  const screen = filesScreenWith({ beginsIn: "/projects/web-shop/src", onBusy: (busy) => void told.push(busy) });
+  assert.equal(screen.row("This folder").line!.text, "Project folder / src");
+  // The way up is free: it isn't led back.
+  screen.go("Up to Project folder");
+  screen.go("All folders");
+  assert.deepEqual(
+    screen.rows().map(({ title }) => title),
+    ["Project folder"],
+  );
+  screen.go("Project folder");
+  assert.equal(told.includes(true), false);
+  const { pick } = screen.upload();
+  await pick({ name: "a.txt", size: 1, slice: () => new Blob(["a"]) } as unknown as PickedFile);
+  screen.rows();
+  assert.equal(told.at(-1), true);
+  screen.leave();
+  assert.equal(told.at(-1), false);
+});
 
 test("B43: what an archive lacks and what became of another action stand side by side, whichever ends first, until each is dismissed", async () => {
   const lacks = { ok: true, notWhole: [{ why: "socket", names: ["src/a.sock"], more: 0 }] };

@@ -1836,6 +1836,10 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   dropped. While the screen is open, files dragged where nothing takes them, also over a dialog, do nothing, so the browser doesn't open them.
 - **The log** has one line for each finished or refused change (what, box, place, and why it was refused) and one when Podman failed,
   never a name of a file.
+- **The tab of a workspace** (`client/box-files-panel.tsx`) is the same screen (`BoxFiles`) for the box of the workspace's project, found by all
+  projects as in *Boxes* (`boxToShow`): where two share the folder name, none is shown. It begins where a place the box answers holds the
+  workspace's folder (`beginAt`), and sends that folder nowhere. While something runs it reports unsaved work to Paseo, which then keeps
+  the tab mounted and asks before it closes.
 
 **Test:**
 
@@ -1878,6 +1882,10 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: a large file goes both ways in full parts; one over the limit the boxes' settings set goes neither way, and one under way goes on by the limit it began with"
 - (`test/box-files.view.test.ts`)
   - "B43: the places of a box lead to its folders, each with where it lies"
+  - "B43: a workspace's tab shows the box of its project, found by all projects as in Boxes, or says why there is none"
+  - "B43: a workspace's tab begins in the workspace's own folder, a worktree in its own, and with the places where none holds it"
+  - "B43: a workspace's tab opens its folder once, and tells Paseo while an upload runs, so the tab stays and asks before it closes"
+  - "B43: a project's box that was never made is offered to be created in Boxes, and a box that is missing or stopped is asked for again by itself"
   - "B43: a folder's rows open the folders and offer files for download, never a link or a thing that is no file"
   - "B43: what a list leaves out is said, and an app that can't pick or save files says so instead of offering it"
   - "B43: why nothing is shown stands in plain words, and only a box that is gone or stopped leads to Boxes"

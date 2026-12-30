@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
-import { useRpc, type PluginScreenProps } from "@getpaseo/plugin/client";
+import { useRpc, type PluginScreenProps, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
 import {
   fileChangeRpc,
@@ -39,6 +39,8 @@ import {
 import {
   above,
   archiveName,
+  beginAt,
+  boxAgainMs,
   carriedRenamed,
   carriedTo,
   doingText,
@@ -88,22 +90,48 @@ import { Field } from "./words";
 
 /*
  * The Files screen: the files in one box, folder by folder, with upload, download, new folders, rename and delete
- * (invariant B43). A screen of Paseo's main window, opened from the box's row in the Boxes tab. What it shows and says
+ * (invariant B43). A screen of Paseo's main window, opened from the box's row in the Boxes tab, and the same as a tab of a
+ * workspace (`client/box-files-panel.tsx`). What it shows and says
  * comes from `client/box-files-view.ts`; how a file gets to the box and back is `client/box-files-transfer.ts`. It
  * holds where it stands itself, so no folder's name gets into the app's address.
  */
 
-export function BoxFilesScreen(props: PluginScreenProps) {
-  const { box = "" } = props.params;
+export function BoxFilesScreen({ params: { box = "" }, host, theme, layout }: PluginScreenProps) {
+  return <BoxFiles key={`${host.id} ${box}`} box={box} theme={theme} layout={layout} />;
+}
+
+type Surface = Pick<PluginSurfaceProps, "theme" | "layout">;
+
+interface BoxFilesProps extends Surface {
+  box: string;
+  /** The folder on the host it opens first, where a place of the box holds it; without one it begins with the places. */
+  beginsIn?: string;
+  /** Is told whether something runs that ends when this goes. */
+  onBusy?(busy: boolean): void;
+}
+
+/** The files of a box, as the screen and as a workspace's tab. */
+export function BoxFiles(props: BoxFilesProps) {
   // The whole screen takes what is dropped, however few rows it shows.
   const zone = useRef<View>(null);
+  return (
+    <FilesPage zone={zone} layout={props.layout}>
+      <Files zone={zone} {...props} />
+    </FilesPage>
+  );
+}
+
+/** The page the files stand on, which scrolls. */
+export function FilesPage({
+  zone,
+  layout,
+  children,
+}: Pick<Surface, "layout"> & { zone?: RefObject<View | null>; children: ReactNode }) {
   return (
     <View ref={zone} style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ padding: SPACE.l }}>
         <View style={{ width: "100%", maxWidth: 860, alignSelf: "center" }}>
-          <Page compact={props.layout.compact}>
-            <Files key={`${props.host.id} ${box}`} box={box} zone={zone} {...props} />
-          </Page>
+          <Page compact={layout.compact}>{children}</Page>
         </View>
       </ScrollView>
     </View>
@@ -148,11 +176,13 @@ type FilesDialog =
   | { kind: "large"; at: At; tree: Tree }
   | { kind: "replace"; at: At; names: string[]; upload(to: At): void };
 
-function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; zone: RefObject<View | null> }) {
+function Files({ box, beginsIn, onBusy, zone, theme, layout }: BoxFilesProps & { zone: RefObject<View | null> }) {
   const nav = useNav();
   const queryClient = useQueryClient();
   const again = useReadAgain(FILES_KEYS);
   const [at, setAt] = useState<At | null>(null);
+  // Whether the folder it is to begin in is still to be opened: once, as soon as the box says where its places lie.
+  const [begins, setBegins] = useState(beginsIn !== undefined);
   const [dialog, setDialog] = useState<FilesDialog | null>(null);
   // Whether a dialog is open, as told at once.
   const asks = useRef(false);
@@ -207,11 +237,13 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
     queryKey: boxPlacesKey(box),
     queryFn: () => getPlaces({ box }),
     enabled: at === null,
+    refetchInterval: ({ state }) => boxAgainMs(state.data),
   });
   const list = useQuery({
     queryKey: boxFolderKey(box, at),
     queryFn: () => getList({ box, place: at!.place, path: [...at!.path] }),
     enabled: at !== null,
+    refetchInterval: ({ state }) => boxAgainMs(state.data),
   });
   const readFiles = () => queryClient.invalidateQueries({ queryKey: BOX_FILES_KEY });
 
@@ -373,6 +405,10 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
     });
 
   const busy = moving !== null;
+  useEffect(() => {
+    onBusy?.(busy);
+    return () => onBusy?.(false);
+  }, [busy, onBusy]);
   const ask = (does: FilesDialog) => ({ disabled: busy, onPress: () => show(does) });
   const targetActions = (target: Target): RowAction[] => [
     { label: FILES_TEXTS.rename, ...ask({ kind: "rename", target }) },
@@ -490,7 +526,11 @@ function Files({ box, zone, theme, layout }: PluginScreenProps & { box: string; 
     action: cancel,
   });
 
-  const placesShown = at === null ? placesView(known(places)) : null;
+  if (begins && beginsIn !== undefined && places.data?.ok) {
+    setBegins(false);
+    setAt(beginAt(places.data.places, beginsIn));
+  }
+  const placesShown = at === null ? placesView(known(places), beginsIn !== undefined) : null;
   const folder = at === null ? null : folderView(known(list), at, transfers);
   const entries = folder?.state === "read" ? folder.rows : [];
   // What was marked and is there no more is marked no more.

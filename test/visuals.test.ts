@@ -921,6 +921,7 @@ const SCREENS: Record<string, "strong" | "paseo"> = {
   "client/boxes-screen.tsx": "strong",
   "client/queue-screen.tsx": "strong",
   "client/box-files-screen.tsx": "strong",
+  "client/box-files-panel.tsx": "strong",
   "client/snapshots-screen.tsx": "strong",
   "client/connections-page.tsx": "strong",
   "client/sb-runs-screen.tsx": "strong",

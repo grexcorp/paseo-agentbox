@@ -14,6 +14,7 @@ import {
   isNewName,
   type NotWhole,
 } from "../shared/box-files";
+import { boxesForProjects, boxNameOf } from "../shared/boxes";
 import { oneLine } from "../shared/one-line";
 import { BOX_TEXTS } from "./boxes-texts";
 import { DOWNLOADS_MAX, leavesOf, type EachEnded, type Marked, type Tree } from "./box-files-transfer";
@@ -30,6 +31,8 @@ import { asWritten, quoted } from "./ui-texts";
 
 /** The screen's ID; the Boxes tab opens it with the box's name as its one parameter. */
 export const FILES_SCREEN = "files";
+/** The ID of the same as a tab of a workspace. */
+export const FILES_PANEL = "box-files";
 
 type Places = z.output<typeof filePlacesRpc.output>;
 type Listing = z.output<typeof fileListRpc.output>;
@@ -61,6 +64,15 @@ const these = (things: readonly { name: string }[], one = "entry", many = "entri
 export const FILES_TEXTS = {
   title: (box: string) =>
     box === "" ? BOX_TEXTS.files : `${BOX_TEXTS.files} of ${box === NO_BOX ? "the shared box" : box}`,
+  /** The tab's name, as Paseo's own beside it is called Files. */
+  panel: "Box files",
+  /** Why a workspace's tab shows no box. */
+  noBoxHere: {
+    noProject: "This workspace belongs to no project, so it has no box.",
+    noName: "This project has no box, as its folder name can't be a box name.",
+    ambiguous: `${BOX_TEXTS.ambiguous}.`,
+    notMade: "This project has no box yet. Create it in Boxes.",
+  },
   folders: "Folders",
   places: { project: "Project folder", worktrees: "Worktrees", home: "Home" } satisfies Record<FilePlace, string>,
   up: (name: string) => `Up to ${name}`,
@@ -278,6 +290,46 @@ export interface PlaceRow {
   text: string;
 }
 
+/** Whether nothing is shown until something is done in the Boxes tab. */
+const needsBox = (why: FileRefusal): boolean => why === "noBox" || why === "notRunning";
+/** How often is asked again while the box has to be made or started first, which this screen doesn't hear of. */
+const BOX_AGAIN_MS = 15_000;
+/** When a read with the answer `last` is asked again by itself. */
+export const boxAgainMs = (last: { ok: true } | { ok: false; why: FileRefusal } | undefined): number | false =>
+  last?.ok === false && needsBox(last.why) ? BOX_AGAIN_MS : false;
+
+/**
+ * The box whose files a workspace's tab shows: that of its project, found by the projects as everywhere
+ * (`boxesForProjects`); whether it is there says the box itself. Else why there is none, or null while the project isn't known.
+ */
+export function boxToShow(
+  projects: ReadonlyArray<{ id: string; rootPath: string }>,
+  projectId: string | null,
+): { box: string } | { box: null; why: string } | null {
+  const T = FILES_TEXTS.noBoxHere;
+  if (projectId === null) return { box: null, why: T.noProject };
+  const project = projects.find(({ id }) => id === projectId);
+  if (project === undefined) return null;
+  const { kind } = boxesForProjects(projects, []).projects.find(({ id }) => id === projectId)!.match;
+  if (kind === "ambiguous") return { box: null, why: T.ambiguous };
+  const box = boxNameOf(project.rootPath);
+  return box === null ? { box: null, why: T.noName } : { box };
+}
+
+/** Where the folder `folder` of the host lies in a box with these `places`; null where none of them holds it. */
+export function beginAt(places: ReadonlyArray<{ place: FilePlace; folder: string }>, folder: string): At | null {
+  const names = (path: string) => path.split("/").filter((name) => name !== "");
+  const wanted = names(folder);
+  const holds = places
+    // The box's own home is no folder of the host, whatever it is called.
+    .filter(({ place }) => place !== "home")
+    .map(({ place, folder }) => ({ place, base: names(folder) }))
+    .filter(({ base }) => base.every((name, i) => name === wanted[i]))
+    // The nearest, should one lie in the other.
+    .sort((a, b) => b.base.length - a.base.length)[0];
+  return holds === undefined ? null : { place: holds.place, path: wanted.slice(holds.base.length) };
+}
+
 /** The answer behind a read: its refusal's words, or the answer itself. */
 function answered<T extends { ok: boolean }>(
   read: Known<T | { ok: false; why: FileRefusal }>,
@@ -287,13 +339,16 @@ function answered<T extends { ok: boolean }>(
   const { value } = read;
   if (!value.ok) {
     const { why } = value as { why: FileRefusal };
-    return { state: "refused", why: REFUSAL_TEXTS[why], boxes: why === "noBox" || why === "notRunning" };
+    return { state: "refused", why: REFUSAL_TEXTS[why], boxes: needsBox(why) };
   }
   return { state: "read", value: value as Extract<T, { ok: true }> };
 }
 
-export function placesView(read: Known<Places>): FilesView<PlaceRow> {
+/** The box's places; `ofProject`: whether it was found by a project, so one that isn't there may not be made yet. */
+export function placesView(read: Known<Places>, ofProject = false): FilesView<PlaceRow> {
   const answer = answered(read);
+  if (ofProject && read.state === "read" && !read.value.ok && read.value.why === "noBox")
+    return { state: "refused", why: FILES_TEXTS.noBoxHere.notMade, boxes: true };
   if (answer.state !== "read") return answer;
   const rows = answer.value.places.map(({ place, folder }) => ({
     key: place,
