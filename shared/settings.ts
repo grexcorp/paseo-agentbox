@@ -287,12 +287,7 @@ export function sshProxyProblem(value: string): string | null {
   const port = /^(?:\[[0-9a-f:.]+\]|[^\s/?#@:[\]]+):(\d{1,5})$/i.exec(value)?.[1];
   if (port === undefined) return "Enter host and port, such as agent-vault.internal:17323";
   if (Number(port) < 1 || Number(port) > 65_535) return "Use a port from 1 to 65535";
-  // As a URL writes the host, so each way to write an address counts (`127.1`, `0x7f000001`).
-  try {
-    return onlyHere(new URL(`http://${value}`).hostname) ? noBoxReaches("proxy") : null;
-  } catch {
-    return null;
-  }
+  return onlyHere(value.slice(0, value.lastIndexOf(":"))) ? noBoxReaches("proxy") : null;
 }
 
 /**
