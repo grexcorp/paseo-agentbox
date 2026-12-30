@@ -29,7 +29,7 @@ export const SETTINGS_PAGE = "settings";
  */
 export const SETTINGS_TABS = [
   { id: "settings", title: "Overview", icon: "LayoutDashboard", find: ["status", "settings", "setup"] },
-  { id: "boxes", title: "Boxes", icon: "Boxes", find: ["box", "container", "podman", "image", "setup"] },
+  { id: "boxes", title: "Boxes", icon: "Boxes", find: ["box", "container", "image", "setup"] },
   {
     id: "connections",
     title: "Connections",
@@ -213,9 +213,8 @@ export function useNav(): Nav {
 export const MAX_DEVICE_KEYS = 64;
 
 /**
- * This device's own settings for the page: whether the welcome was hidden and the sections of the
- * Boxes tab folded away. Never on the
- * host. The document is kept as stored, every value as it is, also those this version does not know
+ * This device's own settings: whether the welcome was hidden, the sections of the Boxes tab folded away and the hosts
+ * whose *Threads* stands in the sidebar. Never on the host. The document is kept as stored, every value as it is, also those this version does not know
  * (another version of the plugin may have written them): each value is read on its own, as its
  * default when it does not fit (`deviceValue`), and written on its own, leaving the rest as stored
  * (`withDeviceValue`, through `useDeviceSetting` in `client/settings-store.ts`).
