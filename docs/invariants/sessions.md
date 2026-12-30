@@ -507,8 +507,8 @@ started from a terminal of the plugin's holds that terminal's session.
 
 ### S13
 
-Each start of an agent's process has the plugin's variables of that moment, never those its chat was opened with. The one
-exception is the Claude account with its gateway route, which stays that of the open: the chat changes it with a reload.
+Each start of an agent's process has the plugin's variables of that moment, never those its chat was opened with, also its
+Claude account with the gateway route (C18).
 Paseo runs `agent.open.before` when it opens a chat, keeps the answer, and starts the chat's process again later without
 the hook: after its box was restarted, after a crash, for a changed option.
 So the own starter asks the plugin at every start (`--ask`, step 2d in `server/own-starter.ts`) over a socket in the

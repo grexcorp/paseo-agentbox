@@ -14,6 +14,9 @@ import type { PaseoCalls } from "./stop";
 
 /** How long one read of an agent or its workspace may take. */
 const LOOK_MS = 5_000;
+/** How long Paseo has to see that an agent's process ended: it took 2 ms at rest, more on a busy computer. */
+const SEEN_MS = 1_000;
+
 /** How long one end of a process, or one reload, may take before the next agent's turn comes. */
 const CHANGE_MS = 60_000;
 /** After what failed (no session to be had, a reload), it is not tried again for this long. */
@@ -196,6 +199,29 @@ export class AgentReopener {
       await paseo.agents.ref(agentId).reload();
       noteOlder(agentId, null);
     }
+  }
+
+  /**
+   * As `changeOver`, for another Claude account, with which the agent is told to go on right after. What runs in its
+   * background would make the end of its process a failure in the chat, so Paseo reloads one with such work.
+   */
+  async changeAccount(paseo: PaseoCalls, agentId: string): Promise<void> {
+    const { lifetime } = this.options;
+    if (this.options.starts.way(agentId) !== "end") return this.changeOver(paseo, agentId);
+    if (await this.worksBehind(paseo, agentId)) return void (await paseo.agents.ref(agentId).reload());
+    await this.options.starts.end(agentId);
+    // A message Paseo gets before it has seen the end goes to the process that is gone.
+    await lifetime.within(SEEN_MS, new Promise<void>(() => undefined), { resolve: undefined });
+  }
+
+  /** Whether a process of the agent has something in its background; also when Paseo cannot say it. */
+  private async worksBehind(paseo: PaseoCalls, agentId: string): Promise<boolean> {
+    const { lifetime } = this.options;
+    const late = { reject: () => new Error("not answered in time") };
+    const ref = paseo.agents.ref(agentId);
+    const agent = (await lifetime.within(LOOK_MS, ref.refresh(), late))?.agent;
+    if (!agent?.backgroundWork?.count) return false;
+    return (await lifetime.within(LOOK_MS, ref.backgroundWork.list(), late)).some((item) => !isDaemons(item));
   }
 
   /** A round now, in the background: every waiting agent that rests gets another session, one after another. */

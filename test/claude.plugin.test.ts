@@ -20,6 +20,7 @@ import { UNTRUSTED_KEY } from "../shared/settings";
 import { claudeSettingsDefinition, type ClaudeSettings } from "../shared/claude-settings";
 import { MockInfisical } from "./mock-infisical";
 import { createHarness, openRequest, settle, until, waitAsLongAgain, boundChecked, builtInEnv } from "./harness";
+import { agreeToBuilds } from "./box-fixtures";
 import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { nodesIn, parseSource } from "./source-code";
@@ -29,12 +30,16 @@ import { LOCAL_HOST } from "./local-host";
 /*
  * Claude accounts through the plugin: the open hook's variable, the usage checks against a
  * stand-in for the gateway (a local HTTP server, reached with the plugin's real request), the
- * usage cards, and automatic switching after a failed turn. Invariants C1 to C6.
+ * usage cards, and automatic switching after a failed turn. Invariants C1 to C6. Its chats are reloaded by Paseo for another
+ * account (`start`); how one changes over without a reload: test/agent-starts.test.ts, with Paseo's own Claude client.
  */
 
 const HOUR = 3_600_000;
 const MINUTE = 60_000;
 const SECOND = 1_000;
+
+/** The plugin's data folder: too long a path for a socket, so no start of a process can ask, and Paseo reloads a chat. */
+const DATA = "d".repeat(100);
 
 interface Answer {
   status: number;
@@ -186,16 +191,18 @@ function start(claude: Partial<ClaudeSettings> = {}, options: StartOptions = {})
   }) as typeof h.server.registerSettings;
   const logs: string[] = [];
   const clock = manualClock({ wall: options.wall ?? Date.now() });
+  const dataDir = options.dataDir ?? join(h.dir, DATA);
+  agreeToBuilds(dataDir);
   const stop = (options.plugin ?? createPlugin)(h.server, {
     time: clock.clock,
     hostId: "testhost-1234",
     daemonEnv: builtInEnv(),
     log: boundChecked((m) => logs.push(m)),
     pruneIntervalMs: 60_000,
-    dataDir: options.dataDir ?? join(h.dir, "data"),
+    dataDir,
     ...(options.awaited ? { claudeAwaited: options.awaited } : {}),
   });
-  return { h, stop, logs, clock, dataDir: options.dataDir ?? join(h.dir, "data"), settingsReads: () => settingsReads };
+  return { h, stop, logs, clock, dataDir, settingsReads: () => settingsReads };
 }
 
 /** Changes the Claude accounts settings, as another app does, and waits until the plugin has read them. */
@@ -278,7 +285,7 @@ test("C1: a check goes only to the gateway address, as Claude Code asks, with a 
   assert.equal(reading.kind, "ok");
   assert.equal(reading.fiveHour.used, 0.42);
   await stop();
-  const record = readFileSync(join(h.dir, "data", "claude-accounts.json"), "utf8");
+  const record = readFileSync(join(h.dir, DATA, "claude-accounts.json"), "utf8");
   assert.doesNotMatch(record, /SECRET-ANSWER-TEXT|req_0123456789|placeholder/);
 });
 
@@ -1143,7 +1150,7 @@ test("C2: an agent that cannot be opened again or told to go on is listed as not
   );
   assert.deepEqual(h.sent, []);
   await stop();
-  const record = readFileSync(join(h.dir, "data", "claude-accounts.json"), "utf8");
+  const record = readFileSync(join(h.dir, DATA, "claude-accounts.json"), "utf8");
   assert.doesNotMatch(record, /usage limit reached|Continue\.|SECRET-ANSWER-TEXT/);
 });
 
@@ -2602,7 +2609,7 @@ const FLOWS: Flow[] = [
         await h.runHook("agent.open.before", { request: claudeOpen() });
         await h.runHook("agent.turn.before", { agent: hookAgent(), turnId: "turn-1" });
         await h.runHook("agent.turn.after", failedTurn());
-        assert.ok(recordOf(join(h.dir, "data"), "agent-1").waiting, "agent-1 waits");
+        assert.ok(recordOf(join(h.dir, DATA), "agent-1").waiting, "agent-1 waits");
         gateway.answers.b = usage(0.01, 0.3);
         gateway.modelAnswers[`b ${FABLE}`] = usage(0.01, 0.3);
         if (name === "a resume whose reopening fails") h.fail["agent.reload"] = h.fail["agent.send"] = true;

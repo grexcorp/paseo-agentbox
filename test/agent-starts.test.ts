@@ -14,6 +14,7 @@ import { Lifetime } from "../server/lifetime";
 import { OWN_STARTER_FILE, OWN_STARTER_SENTENCES, OWN_STARTER_SOURCE, TICKET_ENV } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
 import { RECORD_FILE } from "../shared/box-record";
+import type { ClaudeSettings } from "../shared/claude-settings";
 import { closedStart } from "../shared/setup-checklist";
 import { agreeToBuilds, notes } from "./box-fixtures";
 import { workspace } from "./fake-host";
@@ -44,8 +45,8 @@ afterEach(async () => {
 });
 
 /** The plugin in a Paseo with the project `shop`, whose services are `services`. */
-function plugin(settings: Record<string, unknown> = {}, folder = "data") {
-  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["git"], ...settings });
+function plugin(settings: Record<string, unknown> = {}, folder = "data", claude: Partial<ClaudeSettings> = {}) {
+  const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["git"], ...settings }, claude);
   if (folder !== "data") agreeToBuilds(join(h.dir, folder));
   const project = join(tempDir("av-project-"), "shop");
   mkdirSync(project);
@@ -455,4 +456,140 @@ test("S13: where the socket cannot be served, chats start with the session of th
   await revoked();
   await until(() => paseo.h.reloaded.length > 0, "the chat at rest is opened again");
   assert.deepEqual(paseo.h.reloaded, ["a1"]);
+});
+
+/** The plugin with the Claude accounts `full`, whose limit is reached, and `free`, behind a stand-in for the gateway. */
+async function withAccounts(claude: Partial<ClaudeSettings> = {}) {
+  const checked: string[] = [];
+  const resets = String(Math.round(Date.now() / 1000) + 3_600);
+  const gateway = createServer((request, response) => {
+    const account = request.url?.split("/")[1] ?? "";
+    checked.push(account);
+    const full = account === "full";
+    const window = (of: string) => ({
+      [`anthropic-ratelimit-unified-${of}-utilization`]: full ? "1" : "0.2",
+      [`anthropic-ratelimit-unified-${of}-reset`]: resets,
+      [`anthropic-ratelimit-unified-${of}-status`]: full ? "rejected" : "allowed",
+    });
+    const status = { "anthropic-ratelimit-unified-status": full ? "rejected" : "allowed" };
+    response.writeHead(full ? 429 : 200, { ...window("5h"), ...window("7d"), ...status }).end("{}");
+  });
+  await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+  endings.push(async () => (gateway.closeAllConnections(), gateway.close()));
+  const { port } = gateway.address() as AddressInfo;
+  const accounts = ["full", "free"].map((name) => ({ name, label: name, tokenCreated: "", autoSelect: true }));
+  const paseo = plugin({}, "data", {
+    gatewayUrl: `http://${LOCAL_HOST}:${port}/{account}`,
+    probe: false,
+    accounts,
+    activeAccount: "full",
+    ...claude,
+  });
+  return { ...paseo, checked };
+}
+type Chat = Awaited<ReturnType<typeof chat>>;
+/** The account the start `i` of a chat got, by its name and by the address its requests go to. */
+const accountAt = ({ starts }: Chat, i: number) => {
+  const { env } = nth(starts(), i);
+  assert.equal(env.ANTHROPIC_BASE_URL?.split("/").at(-1), env.CLAUDE_GATEWAY_ACCOUNT);
+  return env.CLAUDE_GATEWAY_ACCOUNT;
+};
+/** Paseo's `send` to the chat, as its own client takes it. */
+function sendsTo({ h }: ReturnType<typeof plugin>, { say }: Chat): string[] {
+  const sent: string[] = [];
+  const ref = h.paseo.agents.ref.bind(h.paseo.agents);
+  h.paseo.agents.ref = (id: string) =>
+    Object.assign(Object.create(ref(id)), {
+      send: async (text: string) => {
+        sent.push(text);
+        await say(text);
+      },
+    });
+  return sent;
+}
+const agentOf = { id: "a1", workspaceId: "ws-a", provider: "claude", background: false };
+
+test("C18: a chat that stops at the limit goes on with the next account in a new process, with no reload and no failure of its own", async () => {
+  const paseo = await withAccounts({ autoSwitch: true });
+  const shop = await chat(paseo);
+  const sent = sendsTo(paseo, shop);
+  await shop.say("hello").catch(() => undefined);
+  assert.equal(accountAt(shop, 0), "full");
+  shop.failures.length = 0;
+  await paseo.h.runHook("agent.turn.after", { agent: agentOf, turnId: "t1", outcome: { kind: "failed" } });
+  await until(() => paseo.logs.some((l) => l.includes("moved from Claude account full to free")), "it moved");
+  assert.deepEqual(sent, ["Continue."]);
+  assert.equal(shop.starts().length, 2);
+  assert.equal(accountAt(shop, 1), "free");
+  assert.deepEqual(shop.failures, []);
+  assert.deepEqual(paseo.h.reloaded, []);
+  const { agents, switches } = await paseo.h.rpc("agentbox.claude.status", {});
+  assert.deepEqual([agents[0].account, switches[0].continued], ["free", true]);
+});
+
+test("C18: a chat whose limit was reached with work still in its background is reloaded by Paseo, as its process's end would be a failure there", async () => {
+  const paseo = await withAccounts({ autoSwitch: true });
+  const shop = await chat(paseo);
+  paseo.h.paseo.agents.ref = (
+    (ref) => (id: string) =>
+      Object.assign(Object.create(ref(id)), { send: async () => {} })
+  )(paseo.h.paseo.agents.ref.bind(paseo.h.paseo.agents));
+  await shop.say("hello").catch(() => undefined);
+  paseo.h.agent("a1").backgroundWork = { count: 1 };
+  await paseo.h.runHook("agent.turn.after", { agent: agentOf, turnId: "t1", outcome: { kind: "failed" } });
+  await until(() => paseo.h.reloaded.length === 1, "it is reloaded");
+  assert.ok(alive(nth(shop.starts(), 0).pid), "Paseo ends its process, not the plugin");
+});
+
+test("C18: Reopen Now and a later start give a chat the account it would get then, with no reload; its usage card shows that one", async () => {
+  const paseo = await withAccounts({ activeAccount: "free" });
+  const { h } = paseo;
+  const shop = await chat(paseo);
+  await shop.say("hello");
+  assert.equal(accountAt(shop, 0), "free");
+  const accounts = ["free", "other"].map((name) => ({ name, label: name, tokenCreated: "", autoSelect: true }));
+  h.setClaudeSettings({ accounts, activeAccount: "other" });
+  const status = async () => (await h.rpc("agentbox.claude.status", {})).agents[0];
+  await until(async () => (await status()).expected === "other", "another account is chosen");
+  assert.equal((await status()).account, "free", "the chat keeps its own until it is told to change");
+  assert.deepEqual(await h.rpc("agentbox.claude.reopen", {}), { reopened: 1, failed: 0 });
+  assert.equal((await status()).account, "other");
+  await shop.say("again");
+  assert.equal(accountAt(shop, 1), "other");
+  const card = async () => {
+    const scope = { kind: "session", provider: "claude", env: shop.env };
+    return (await h.usageSource().discover(scope)).map(({ input }: { input: unknown }) => input);
+  };
+  assert.deepEqual(await card(), [{ account: "other" }]);
+  // Paseo starts the process again by itself, as after a restart of its box.
+  h.setClaudeSettings({ activeAccount: "free" });
+  await until(async () => (await status()).expected === "free", "the first one is chosen again");
+  await endProcess(shop);
+  await shop.say("and again");
+  assert.equal(accountAt(shop, 2), "free");
+  assert.deepEqual([h.reloaded, shop.failures], [[], []]);
+});
+
+test("C18: a chat behind the gateway asks for a cache of an hour, unless its request says otherwise", async () => {
+  const paseo = await withAccounts({ activeAccount: "free" });
+  const shop = await chat(paseo);
+  await shop.say("hello");
+  const { env } = nth(shop.starts(), 0);
+  assert.deepEqual([env.CLAUDE_CODE_PROMPT_CACHE_TTL, env.CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL], ["1h", undefined]);
+  const plain = await chat(plugin());
+  await plain.say("hello");
+  assert.equal(nth(plain.starts(), 0).env.CLAUDE_CODE_PROMPT_CACHE_TTL, undefined, "Claude Code decides by itself");
+});
+
+test("C18: a chat keeps its account at a later start while Paseo doesn't say where it works", async () => {
+  const paseo = await withAccounts({ activeAccount: "free" });
+  const shop = await chat(paseo);
+  await shop.say("hello");
+  await endProcess(shop);
+  const { workspaces } = paseo.h.paseo;
+  const refOf = workspaces.ref.bind(workspaces);
+  workspaces.ref = (id) =>
+    Object.assign(Object.create(refOf(id)), { refresh: () => Promise.reject(new Error("no answer")) });
+  await shop.say("again");
+  assert.equal(accountAt(shop, 1), "free");
 });

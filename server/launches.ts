@@ -74,7 +74,7 @@ export interface LaunchesOptions {
   /** Where the neutral start file's starter reads box mode's network guard (`OwnStarterOptions.netGuardPaths`). */
   netGuardPaths?: NetGuardPaths;
   /** The plugin's lifetime: every wait of a start is one of its deadlines. */
-  lifetime: Pick<Lifetime, "wait">;
+  lifetime: Pick<Lifetime, "time" | "wait">;
   /** The setup checklist, whose gate each start passes first. */
   checklist: Pick<SetupChecklist, "gate">;
   /** A start's budget (`hookBudgetMs`), ending sooner with `sooner`; the caller releases it. */
@@ -103,12 +103,15 @@ interface Granted {
   projectId: string;
 }
 
+/** How long after an open its account still is that of the process Paseo starts with it: a box may be made or started first. */
+const WITH_OPEN_MS = 60_000;
+
 /** What every start of an agent's process shares (`Launches.openAgent`). */
 interface AgentBase {
   wrap: FinishWrap;
   /** The variables a session's are added to. */
   given: Record<string, string>;
-  /** Its Claude account, or null for none; never rejects. */
+  /** The Claude account it was given last, or null for none; never rejects. */
   account: Promise<OpenAccount | null>;
 }
 
@@ -312,14 +315,15 @@ export class Launches {
     const served = agentStarts.serve();
     /** What every start of the agent's process shares, from the first that is not refused: the open, or a later one. */
     let base: AgentBase | null = null;
-    const baseOf = async (by: Deadline, within: Deadline): Promise<AgentBase> =>
-      (base ??= {
-        ...(await wrapped(by, within)),
-        account: claude.accountForOpen(paseo, request, by).catch((error: unknown) => {
-          log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
-          return null;
-        }),
+    const accountNow = (by: Deadline, last: OpenAccount | null = null): Promise<OpenAccount | null> =>
+      claude.accountForOpen(paseo, request, by, last).catch((error: unknown) => {
+        log(logLine`no Claude account for agent ${outside(request.agentId)}: ${failure(error)}`);
+        return last;
       });
+    const baseOf = async (by: Deadline, within: Deadline): Promise<AgentBase> =>
+      (base ??= { ...(await wrapped(by, within)), account: accountNow(by) });
+    /** Until when a start of the process goes with the account of the open: only the one Paseo makes with it. */
+    let withOpens = Infinity;
     /** The project's session for a start of the agent's process: now at its open (`what`), or later for `by`. */
     const session = async (
       { given, wrap }: AgentBase,
@@ -360,10 +364,14 @@ export class Launches {
       agentId: request.agentId,
       startsAgain: (await kind) === "claude",
       variables: async (within, by) => {
+        const decided = base !== null;
         const start = await baseOf(within, within);
+        if (decided && lifetime.time.now() > withOpens) start.account = accountNow(within, await start.account);
+        withOpens = -Infinity;
         return variables(start, await session(start, "its process", within, by));
       },
     });
+    withOpens = lifetime.time.now() + WITH_OPEN_MS;
     if (opening.status === "rejected") throw opening.reason;
     const { start, granted, env } = opening.value;
     // The agent gets the instructions for its box, when its provider applies appended texts.

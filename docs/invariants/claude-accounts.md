@@ -648,3 +648,26 @@ Who looks at the chat before that moment finds a failed turn that nobody sees to
   checked and while it waits for one, and no longer once it is left alone", "C17: whether a gateway is set is not known
   before the settings were read, and no address is none"
 - "C17: a chat of the queue opens with the account that was found to have room for it" in `test/queue.plugin.test.ts`
+
+### C18
+
+An agent changes its Claude account with a new process, not with a reload of its chat.
+Each start of its process asks which account the agent would get now (`accountForOpen`, as an open does), but the one
+Paseo makes with the open goes with the open's.
+While the settings or the workspace can't be read, the account it had last stays.
+`AgentReopener.changeAccount` is the one way there, for a move, a wait that ends and *Reopen Now*: it ends the process and
+waits until Paseo has seen that (`SEEN_MS`), as a message before that goes to the process that is gone.
+Where something still runs in the agent's background, or Paseo can't say so, Paseo reloads the chat: there the end of the
+process would be a failure in the chat. So it does where later starts can't ask, and for other providers.
+The agent's usage card shows the account of its process, not the one in the variables of its open.
+The way to the gateway goes with a cache of an hour for the chat, not for its subagents.
+
+**Test:**
+
+- In `test/agent-starts.test.ts`, with Paseo's own Claude provider:
+  "C18: a chat that stops at the limit goes on with the next account in a new process, with no reload and no failure
+  of its own", "C18: a chat whose limit was reached with work still in its background is reloaded by Paseo, as its
+  process's end would be a failure there", "C18: Reopen Now and a later start give a chat the account it would get
+  then, with no reload; its usage card shows that one", "C18: a chat behind the gateway asks for a cache of an hour,
+  unless its request says otherwise", "C18: a chat keeps its account at a later start while Paseo doesn't say where it
+  works"

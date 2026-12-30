@@ -147,6 +147,11 @@ export class AgentStarts {
     return held.start.startsAgain ? "end" : "reload";
   }
 
+  /** The open agent whose ticket is `ticket`; null when there is none. */
+  agentOf(ticket: string | undefined): string | null {
+    return this.tickets.get(ticket ?? "")?.start.agentId ?? null;
+  }
+
   /** Whether no process of the agent is known, nor any has asked since its last open: one may run that never will. */
   silent(agentId: string): boolean {
     const held = this.agents.get(agentId);

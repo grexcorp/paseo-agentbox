@@ -9,10 +9,13 @@ account; the plugin points each agent in its box at its account's address there.
 - **Accounts:** a list of the accounts your gateway knows, each with its name, a display name and the day
   `claude setup-token` made its token. One account is **active**: new agents get it. A project can keep its own
   account instead (*Projects* on the *Claude accounts* tab).
-- **The variable:** when an agent of a listed provider opens (`claude` by default), also when Paseo opens it again, the
-  plugin sets the environment variable `CLAUDE_GATEWAY_ACCOUNT` to the account's name, and beside it [the way to the
-  gateway](#built-in-boxes). A running agent keeps its account until it is opened again; the tab counts such agents per
-  account and opens them again on request.
+- **The variable:** each time the process of an agent of a listed provider starts (`claude` by default), the plugin sets
+  the environment variable `CLAUDE_GATEWAY_ACCOUNT` to the account's name, and beside it [the way to the
+  gateway](#built-in-boxes). A running process keeps its account; the tab counts the agents that would get another one by
+  now, and *Reopen Now* gives it to them.
+- **Changing over without a reload:** to give an agent another account the plugin ends its Claude process, and the next
+  message starts another in the same chat, which stays open. Paseo reloads the chat only while something still runs in
+  its background, for other providers, and [where later starts can't ask the plugin](limits.md#start-socket).
 - **Usage:** every 10 minutes the plugin checks each account with the smallest possible question through the
   gateway and keeps the share of the 5-hour and the weekly limit used and when each resets. The tab shows them as
   meters, Paseo's usage list as one card per account (*Active* on the active one), and an agent's own account in
@@ -71,9 +74,13 @@ For an agent that gets an account, the plugin sets in its [box](setup.md#built-i
 - `ANTHROPIC_BASE_URL`: the gateway address with the account's name in place, the address of the check without
   `/v1/messages`;
 - `ANTHROPIC_AUTH_TOKEN`: the fixed text `placeholder`, as in the check. The gateway replaces it; no token goes into
-  the box.
+  the box;
+- `CLAUDE_CODE_PROMPT_CACHE_TTL`: `1h`, unless a start's own variables say otherwise. On a subscription Claude Code has the
+  conversation cached for an hour, but behind the placeholder it knows of none and asks for five minutes, so after each
+  longer pause the whole conversation would count as new. The gateway has to pass on the header `anthropic-beta` for it.
+  Subagents keep their five minutes: they rarely pause, and an hour costs more to write.
 
-Without an account, or without a valid gateway address, neither is set, and Claude Code in the box uses its own login
+Without an account, or without a valid gateway address, none is set, and Claude Code in the box uses its own login
 (`/login` there).
 
 - **No variables of the host.** `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` of the daemon or of

@@ -84,6 +84,10 @@ export interface ClaudeDeps {
   workspace: (paseo: PaseoCalls, workspaceId: string) => Promise<WorkspaceFacts | null>;
   /** Told of each turn that ended, before anything else: the plugin's one handler of that end has no time to spare (RB2). */
   turnEnded?: () => void;
+  /** Has the agent's next process ask for its account, whatever it does now (`AgentReopener.changeAccount`). */
+  changeAccount: (paseo: PaseoCalls, agentId: string) => Promise<void>;
+  /** The agent a chat's variables are of, by the ticket in them; null for one whose starts cannot ask. */
+  agentOf: (env: Readonly<Record<string, string>>) => string | null;
   /** Told of each turn that begins, for the same reason. */
   turnBegan?: (agent: { id: string; workspaceId: string | null }) => void;
   /** Replaces the usage check's request, for tests; `model` is the general check's when not given. */
@@ -773,7 +777,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   }
 
   /**
-   * Opens the agent of `decision` again, so it starts with its account now, and tells it to go on,
+   * Has the agent of `decision` start with its account now, in a new process, and tells it to go on,
    * checking right before each that the decision still holds, and before telling it also that the
    * stop has not begun. A waiting agent (`decision.waiting`) is taken off the list only once it was
    * told, and only the wait the decision saw (`leave`): a message that fails leaves it waiting here (its
@@ -796,14 +800,11 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       const reopened = reopen(agentId);
       let refused = false;
       try {
-        const reload = paseo.agents
-          .ref(agentId)
-          .reload()
-          .catch((error: unknown) => {
-            refused = true;
-            throw error;
-          });
-        await step("go on: open again", lifetime.within(GO_ON_CALL_MS, reload, GO_ON_LATE));
+        const change = deps.changeAccount(paseo, agentId).catch((error: unknown) => {
+          refused = true;
+          throw error;
+        });
+        await step("go on: open again", lifetime.within(GO_ON_CALL_MS, change, GO_ON_LATE));
       } finally {
         reopened.end(refused);
       }
@@ -1154,8 +1155,15 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * cannot be told, or settings not read, within `OPEN_ACCOUNT_MS`). Opening while the chosen
    * account is at its limit, with automatic switching on, gives it the account that lasts longest
    * instead. `by` is the open's own bound, which began with it: what the open did before it asked here counts too.
+   * Asked again as Paseo starts the agent's process anew, which it does without an open: `last` is what the agent had
+   * until then, and stays while the settings or the workspace cannot be read.
    */
-  async function accountForOpen(paseo: PaseoCalls, request: OpenFacts, by: Deadline): Promise<OpenAccount | null> {
+  async function accountForOpen(
+    paseo: PaseoCalls,
+    request: OpenFacts,
+    by: Deadline,
+    last: OpenAccount | null = null,
+  ): Promise<OpenAccount | null> {
     if (request.purpose === "history") return null;
     seen(paseo);
     // Each wait ends once the open's own time is up (`OPEN_ACCOUNT_MS`, a deadline on the lifetime's clock), and the
@@ -1163,12 +1171,14 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     // nothing of this open is left to run later.
     const bound = lifetime.deadline(Math.min(OPEN_ACCOUNT_MS, by.left()));
     try {
-      // Not read in time: no account is known.
+      const read = await step(
+        "open: settings",
+        lifetime.wait(() => ready, bound, OPEN_LATE),
+      );
+      // Not read in time: no account is known but the one it had.
+      if (last && (read === TIME_UP || lifetime.begun)) return last;
       if (
-        (await step(
-          "open: settings",
-          lifetime.wait(() => ready, bound, OPEN_LATE),
-        )) === TIME_UP ||
+        read === TIME_UP ||
         lifetime.begun ||
         !settings.providers.includes(request.provider) ||
         settings.accounts.length === 0
@@ -1184,6 +1194,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           lifetime.wait(() => deps.workspace(paseo, workspaceId), bound, OPEN_LATE),
         );
         // Not told in time, as when it cannot be told.
+        if (last && (found === TIME_UP || !found)) return last;
         if (found === TIME_UP || !found || found.untrusted) {
           agents.delete(request.agentId);
           return null;
@@ -1588,12 +1599,17 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       .map(([id]) => id);
     let failed = 0;
     await Promise.all(
-      ids.map((id) =>
-        paseo.agents
-          .ref(id)
-          .reload()
-          .catch(() => failed++),
-      ),
+      ids.map(async (id) => {
+        try {
+          await deps.changeAccount(paseo, id);
+          // Without a reload no open says so: its next process asks, and gets this one.
+          const record = agents.get(id);
+          const account = record && expectedFor(id, record);
+          if (account) agents.set(id, { ...record, account });
+        } catch {
+          failed++;
+        }
+      }),
     );
     return { reopened: ids.length - failed, failed };
   });
@@ -1627,7 +1643,9 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
         input: { account: name },
       });
       if (scope.kind === "global") return settings.accounts.map((a) => entry(a.name));
-      const name = scope.env[ACCOUNT_ENV];
+      // The chat's variables are those of its open, and its process may have another account since.
+      const agentId = deps.agentOf(scope.env);
+      const name = (agentId === null ? undefined : agents.get(agentId)?.account) ?? scope.env[ACCOUNT_ENV];
       if (!settings.providers.includes(scope.provider) || !name || !known(name)) return [];
       return [entry(name)];
     },
