@@ -1070,6 +1070,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "CallRefusal",
       "ClaudeProjectView",
       "ConfirmDialog",
+      "FilesAfter",
       "GroupsState",
       "NO_TAB_STATE",
       "PreviewLink",

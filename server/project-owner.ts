@@ -60,21 +60,32 @@ export class ProjectOwners {
   }
 
   /**
-   * Before the files of `project` are given back: a project folder above it is no longer whole its box's, so its note
-   * stops saying so, and the next *Create Box* there gives all of it anew. Throws when the notes can't be read or written.
+   * Before the files of `project` are given back: a project folder above it that is its box's is so no longer whole, so
+   * its note stops saying so, and the next *Create Box* there gives all of it anew. Throws when the notes can't be read
+   * or written.
    */
   async notWholeAbove(project: string): Promise<void> {
+    for (const above of await this.notesAbove(project))
+      if (above.files === "given" && !(await this.isMine(above.project).catch(() => false)))
+        await this.write(above.project, "giving");
+  }
+
+  /** Whether a change of owner of a folder above `project` was cut off, which may have ended in the middle of it. */
+  async cutOffAbove(project: string): Promise<boolean> {
+    return (await this.notesAbove(project)).some(({ files }) => files !== "given");
+  }
+
+  /** The notes of the project folders `project` lies in. Throws when the folder of the notes can't be read. */
+  private async notesAbove(project: string): Promise<Array<z.output<typeof noteSchema>>> {
     const folder = join(this.data.dir, OWNERS_FOLDER);
     const names = await readdir(folder).catch((error: unknown) => {
       if (errorCode(error) === "ENOENT") return [];
       throw error;
     });
-    for (const name of names) {
-      const text = await readFile(join(folder, name), "utf8").catch(() => "");
-      const above = noteOf(text);
-      if (above?.files === "given" && project.startsWith(`${above.project}/`))
-        await this.write(above.project, "giving");
-    }
+    const notes = await Promise.all(
+      names.map(async (name) => noteOf(await readFile(join(folder, name), "utf8").catch(() => ""))),
+    );
+    return notes.flatMap((note) => (note !== null && project.startsWith(`${note.project}/`) ? [note] : []));
   }
 
   /** Nothing more to say of the project's files. */

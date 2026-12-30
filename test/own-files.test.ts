@@ -36,7 +36,7 @@ import {
 } from "../server/podman-boxes";
 import { projectRulesFolder, ProjectRules } from "../server/project-rules";
 import { OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, OWN_RULES_INVALID } from "../shared/box-actions";
-import { agreeToBuilds, fixtureImageId, nodeFolder, notes, podmanFolder } from "./box-fixtures";
+import { agreeToBuilds, fixtureImageId, nodeFolder, notes, ownerIn, podmanFolder } from "./box-fixtures";
 import { until } from "./harness";
 import { tempDir } from "./temp-dir";
 
@@ -112,6 +112,7 @@ function world(
     daemonEnv,
     profile: hostProfile(daemonEnv),
     caFile: async () => null,
+    ownerOf: ownerIn(run),
     previews: async () => own.previews ?? 1,
     log,
     own: ownFiles,

@@ -459,7 +459,7 @@ test("B52: what another user of the computer has in the project keeps no box fro
   w.set("podman-chown-others");
   assert.equal((await w.act(create)).state, "done");
   assert.equal(await w.files("prj_web"), "box");
-  assert.ok(w.logs.some((line) => line.includes("other users")));
+  assert.ok(w.logs.some((line) => line.includes("files in the project folder whose owner can't be changed stay so")));
   assert.equal((await w.act({ action: "rm", name: "web", project: "prj_web" })).state, "done");
   assert.equal(await w.files("prj_web"), "yours");
   // Also after one cut off, of a folder that is another user's itself.
@@ -468,6 +468,27 @@ test("B52: what another user of the computer has in the project keeps no box fro
   await new ProjectOwners(w.data).write(web, "takingBack");
   assert.equal((await w.act(takeBack)).reason, FILES_OF_OTHERS);
   assert.equal(await w.files("prj_web"), "other");
+  // Create Box goes on there as it does without a note, and gives nothing.
+  w.unset("podman-chown-others");
+  await new ProjectOwners(w.data).write(web, "takingBack");
+  w.runs();
+  assert.equal((await w.act(create)).state, "done");
+  assert.ok(!w.chowns().some((argv) => argv.includes("1001:1001") && argv.includes(web)));
+});
+
+test("B52: files of the user's own whose group Podman doesn't know get his group first, so the box is made at once with all of them", async () => {
+  const w = world();
+  const { prj_web: web } = w.folders;
+  w.set("podman-chown-group");
+  assert.deepEqual(await w.act(create), { state: "done", reason: null, back: undefined });
+  const steps = w.runs().filter(([step]) => step === "unshare");
+  assert.deepEqual(
+    steps.map(([, what]) => what),
+    ["chown", "chgrp", "chown"],
+  );
+  assert.deepEqual(steps[1]!.slice(1), ["chgrp", "-R", "-P", "-h", "0", "--", ...steps[0]!.slice(7)]);
+  assert.equal(steps[0]!.at(-1), web);
+  assert.equal(await w.files("prj_web"), "box");
 });
 
 test("B52: once a project inside it was taken back, Create Box gives the outer project's files anew", async () => {
@@ -489,6 +510,34 @@ test("B52: once a project inside it was taken back, Create Box gives the outer p
     "all back, then all given",
   );
   assert.equal(await w.files("prj_web"), "box");
+});
+
+test("B52: a project in one whose take back was cut off gets its files anew too; one outside is the user's again by hand and stays said so", async () => {
+  const app = { name: "app", project: "prj_app" };
+  const cut = world();
+  await cut.act({ action: "new", ...app });
+  await cut.act({ action: "rm", ...app, data: true });
+  await cut.act(create);
+  await cut.act({ action: "rm", name: "web", data: true });
+  cut.set("podman-chown-partly");
+  assert.equal((await cut.act(takeBack)).state, "refused");
+  cut.unset("podman-chown-partly");
+  // It ended in the middle of `app`: a folder changes after what is in it.
+  writeFileSync(join(cut.run, "podman-owners"), `1001 ${cut.folders.prj_app}\n`, { flag: "a" });
+  cut.runs();
+  assert.equal((await cut.act({ action: "new", ...app })).state, "done");
+  assert.deepEqual(
+    cut.chowns().map((argv) => argv.at(-1)),
+    [cut.folders.prj_app, cut.folders.prj_app],
+  );
+
+  const w = world();
+  await w.act(create);
+  await w.act({ action: "rm", name: "web", data: true });
+  writeFileSync(join(w.run, "podman-owners"), `0 ${w.folders.prj_web}\n`, { flag: "a" });
+  await w.act({ action: "new", ...app });
+  await w.act({ action: "rm", ...app, data: true, project: "prj_app" });
+  assert.deepEqual([await w.files("prj_app"), await w.files("prj_web")], ["yours", "yours"]);
 });
 
 test("B52: Set Up Again makes no box for a project that was taken back only partly, or by hand", async () => {

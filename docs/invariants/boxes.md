@@ -709,8 +709,8 @@ outside both ranges counts as none; a box that ran once keeps its port also whil
 escaped, into the new home's `.gitconfig`, written beside it and renamed; a missing one gets no entry and a log line; a home an earlier
 creation left before its identity was in it, empty and of a box that never ran, gets it now, any other keeps what it has), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
-user's (so a creation that failed before is made up for; after a change of owner that was cut off, B52's `unshare chown
---from` first), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
+user's (so a creation that failed before is made up for; after a change of owner that was cut off B52's `unshare chown
+--from` first, and after a refused one its `unshare chgrp` and the `chown` once more), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
 --label=paseo-agentbox.run=<UUID> --label=paseo-agentbox.preview-port=<port>` (the UUID the creation's own, B27; when an
 earlier one was cut off in its `run`, before the port is chosen `ps --all --quiet --no-trunc --filter label=paseo-agentbox.run=<UUID>` and,
 for what it names, `rm --force --ignore <id>`, B33),
@@ -2389,11 +2389,14 @@ the boxes answer): the user's, the box's, partly, or another user's.
   A note per project folder (`server/project-owner.ts`) stands from before the change until it ended well, so what
   is not known to be whole is said as partly, never as the user's. Without the note no owner changes. The next *Take
   Project Back* finishes it; the next *Create Box* first takes everything back and then gives it anew.
-- **What another user has in the project stays theirs.** A folder or file of a user of the computer that Podman may not
-  change makes `chown` end 1 like one that failed. So then `find` looks whether anything is left of whose it was: with
-  nothing left the change is whole, the box is made and the project is back; else, or when nobody can tell, it is partly.
-- **A project in another one.** Giving the inner one back makes the note of the outer one say that not all is its box's,
-  so the next *Create Box* there gives it all anew.
+- **What can't be changed keeps no box from being made.** `chown` ends 1 at a file of another user and at one of the
+  user's own whose group the namespace doesn't have (`docker`, a team's), and goes on with the rest, the folder itself
+  last. So after a refusal the user's own files get his own group (`chgrp`) and `chown` runs once more; when that is
+  refused too and the folder is the box's, what is left stays as it is, with a log line. Taking back, `find` looks after a
+  refusal whether anything is still the box's: with nothing left the project is back; else, or when nobody can tell, partly.
+- **A project in another one.** Giving the inner one back makes the note of the outer one, while that is its box's, say
+  that not all is, so the next *Create Box* there gives it all anew. One in a folder whose change was cut off gets its
+  files anew as well.
 - **Never beside a box.** Nothing is taken back while a container that mounts the folder is there, running or not, also
   one put aside, while a snapshot is brought back, while another `chown` on the folder runs (one of the plugin's outlives a daemon
   that is killed), or while nobody can tell. A container of another project's box of that name doesn't count.
@@ -2422,6 +2425,8 @@ the boxes answer): the user's, the box's, partly, or another user's.
 - "B52: a project folder of another user is said as that, and taking it back changes nothing and leaves no note"
 - "B52: a box made before the notes were kept is known by its home, and its files stay the box's after Delete Box with data"
 - "B52: Set Up Again of a project that was given back makes no box that could not write its files"
+- "B52: files of the user's own whose group Podman doesn't know get his group first, so the box is made at once with all of them"
+- "B52: a project in one whose take back was cut off gets its files anew too; one outside is the user's again by hand and stays said so"
 - "B52: Set Up Again makes no box for a project that was taken back only partly, or by hand"
 - "B52: what another user of the computer has in the project keeps no box from being made and nothing from coming back"
 - "B52: once a project inside it was taken back, Create Box gives the outer project's files anew"
@@ -2435,4 +2440,5 @@ the boxes answer): the user's, the box's, partly, or another user's.
 - "B52: a project without a box whose files are not the user's says whose they are and offers Take Project Back; with its box the sheet says it, and Delete Box can take them back"
 - "B52: what became of a take back is said with the way on: midway, after the box is gone, and where nothing changed" (`test/boxes.view.test.ts`)
 - "B52: Take Project Back gives back what the box's user owns, also in folders nobody may enter, follows no link and
-  leaves another user's file theirs" (`test/box-mode/project-owners.test.ts`)
+  leaves another user's file theirs"
+- "B52: a file of the user's own with another of his groups refuses the change of owner until it has his own group, and what follows goes on past it" (`test/box-mode/project-owners.test.ts`)

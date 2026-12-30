@@ -26,8 +26,9 @@
 // `unshare rm -rf -- PATH` removes PATH as the host user's namespace would (no link followed); `unshare chown` changes
 // no owner, but notes the one each folder has then in podman-owners (`<uid in the namespace> <path>`, 1001 or 0), not one
 // it only takes from another (`--from=`), the folders noted below it too, waiting for podman-chown-go first with
-// podman-chown-gate; with podman-chown-partly it does so and ends 1 with something left, with podman-chown-others it ends 1
-// over another user's files alone; `unshare find -P PATHS -user UID` prints what is left of UID's, ending 1 over those; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
+// podman-chown-gate. It ends 1: with podman-chown-partly, having taken only some back or given nothing; with
+// podman-chown-others, over another user's files alone; with podman-chown-group, having given nothing before `unshare
+// chgrp` ran. `unshare find -P PATHS -user UID` prints what is left of UID's, ending 1 over those of others. A helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints; 125
 // when its image is no line of podman-images.
 // `exec` of the program that reads /proc/net/tcp prints the file podman-ports, where there is one.
@@ -473,11 +474,17 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
     );
     const from = args.find((a) => a.startsWith("--from="))?.slice("--from=".length);
     const to = args[args.indexOf("--") - 1].split(":")[0];
-    for (const top of args.slice(args.indexOf("--") + 1))
+    // Refused at the folder itself: as Podman does before it changes anything, or at a group it doesn't know.
+    const unknownGroup = read("podman-chown-group") !== null && read("podman-chgrp") === null;
+    const refused = from === undefined && (read("podman-chown-partly") !== null || unknownGroup);
+    for (const top of refused ? [] : args.slice(args.indexOf("--") + 1))
       for (const path of [top, ...[...owners.keys()].filter((known) => known.startsWith(`${top}/`))])
         if (from === undefined || owners.get(path) === from)
           appendFileSync(join(dir, "podman-owners"), `${to} ${path}\n`);
-    if (read("podman-chown-partly") !== null || read("podman-chown-others") !== null) process.exitCode = 1;
+    if (refused || read("podman-chown-partly") !== null || read("podman-chown-others") !== null) process.exitCode = 1;
+  } else if (args[0] === "unshare" && args[1] === "chgrp") {
+    writeFileSync(join(dir, "podman-chgrp"), "");
+    if (read("podman-chown-others") !== null) process.exitCode = 1;
   } else if (args[0] === "unshare" && args[1] === "rm") rmSync(args.at(-1), { recursive: true, force: true });
   else if (container.startsWith("paseo-agentbox-refuse")) process.exitCode = 125;
   else if (container.startsWith("paseo-agentbox-hang")) setInterval(() => undefined, 60_000);

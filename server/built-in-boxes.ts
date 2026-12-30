@@ -105,7 +105,8 @@ import {
   mountable,
   podmanCaCopyArgv,
   podmanChownArgv,
-  podmanFirstOwnedArgv,
+  podmanOwnGroupArgv,
+  podmanStillOfBoxArgv,
   podmanDropSnapshotsArgv,
   NO_SUCH_VOLUME,
   podmanEndProgramsArgv,
@@ -1431,10 +1432,11 @@ export class BuiltInBoxes {
     let gives = !this.boxMode && ownedByDaemon ? project : null;
     if (!this.boxMode && project !== null) {
       const note = await this.owners.note(project);
-      if (note !== null && note !== "given") {
+      if ((note !== null && note !== "given") || (await this.owners.cutOffAbove(project))) {
         const back = await this.giveBack(project, left);
-        if (back !== null) return back;
-        gives = project;
+        // Another user's folder: the box is made as without a note, and gets nothing of it.
+        if (back !== null && back !== ofOthers) return back;
+        gives = back === null ? project : null;
       }
     }
     // Before anything of the box is made, and only what the box then may write: outside box mode what the `chown` below
@@ -1485,11 +1487,8 @@ export class BuiltInBoxes {
       give.push(gives);
     }
     if (give.length > 0) {
-      const chown = await this.step("chown", podmanChownArgv(give), left);
-      // What another user has in the project refuses it, and stays theirs: the box gets all the rest.
-      if (chown !== null && (chown.kind !== "refused" || (await this.stillOwns("host", give, left)))) return chown;
-      if (chown !== null)
-        this.options.log(logLine`box ${outside(name)}: files of other users in the project folder stay theirs`);
+      const refusal = await this.give(name, give, left);
+      if (refusal !== null) return refusal;
     }
     if (gives !== null) await this.owners.write(gives, "given");
 
@@ -2372,16 +2371,34 @@ export class BuiltInBoxes {
     await this.owners.write(project, "takingBack");
     const step = await this.step("takeBack", podmanTakeBackArgv(project), left);
     // Another user's folder it could not look into refuses it too: that one stays theirs.
-    if (step !== null && (step.kind !== "refused" || (await this.stillOwns("box", [project], left)))) return step;
+    if (step !== null && (step.kind !== "refused" || (await this.stillOfBox(project, left)))) return step;
     await this.owners.clear(project);
     return (await this.owners.isMine(project)) ? null : ofOthers;
   }
 
-  /** Whether something in `paths` is still the box user's or the host user's (`podmanFirstOwnedArgv`), or nobody can tell. */
-  private async stillOwns(owner: "box" | "host", paths: readonly string[], left: Deadline): Promise<boolean> {
+  /**
+   * Gives the folders `paths` to the box's user, null once they are; else how the job ends. A `chown` that ends by itself
+   * went through all of a folder and changed the folder itself last. So when it is refused somewhere, the host user's own
+   * files get his own group first (`podmanOwnGroupArgv`) and it runs once more; what refuses it then too is another
+   * user's, or lies where nothing can be changed, and stays as it is.
+   */
+  private async give(name: string, paths: readonly string[], left: Deadline): Promise<BoxOutcome | null> {
+    const first = await this.step("chown", podmanChownArgv(paths), left);
+    if (first === null || first.kind !== "refused") return first;
+    const group = await this.step("chown", podmanOwnGroupArgv(paths), left);
+    if (group !== null && group.kind !== "refused") return group;
+    const again = await this.step("chown", podmanChownArgv(paths), left);
+    if (again === null || again.kind !== "refused") return again;
+    for (const path of paths) if (await this.owners.isMine(path)) return again;
+    this.options.log(logLine`box ${outside(name)}: files in the project folder whose owner can't be changed stay so`);
+    return null;
+  }
+
+  /** Whether something in `project` is still the box user's (`podmanStillOfBoxArgv`), or nobody can tell. */
+  private async stillOfBox(project: string, left: Deadline): Promise<boolean> {
     if (left.passed) return true;
     const limits = { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) };
-    const found = await this.options.command.podman(podmanFirstOwnedArgv(owner, paths), limits);
+    const found = await this.options.command.podman(podmanStillOfBoxArgv(project), limits);
     // It ends 1 at a folder it can't look into, having gone through all the rest.
     return !found.ok || found.code > 1 || found.stdout !== "";
   }

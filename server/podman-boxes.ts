@@ -723,14 +723,22 @@ export function podmanTakeBackArgv(project: string): PodmanArgv {
 }
 
 /**
- * Looks whether anything in `paths` still belongs to the box user (`box`), or to the host user (`host`): `find` prints the
- * first such entry and ends. Told so and not by the exit of a `chown`, which is the same for one that left another user's
- * files alone and one that changed nothing. Follows no link. Pure.
+ * Gives what the host user owns in `paths` his own group. `podmanChownArgv` is refused at a file with a group the
+ * namespace doesn't have, as `docker` or a team's, though it is the host user's; its owner may change that. Pure.
  */
-export function podmanFirstOwnedArgv(owner: "box" | "host", paths: readonly string[]): PodmanArgv {
+export function podmanOwnGroupArgv(paths: readonly string[]): PodmanArgv {
   for (const path of paths) if (!mountable(path)) throw new Error("not a mountable path");
-  const user = owner === "box" ? BOX_USER_IN_NAMESPACE.split(":")[0]! : "0";
-  return podman(["unshare", "find", "-P", ...paths, "-user", user, "-print", "-quit"]);
+  return podman(["unshare", "chgrp", "-R", "-P", "-h", "0", "--", ...paths]);
+}
+
+/**
+ * Looks whether anything in the project folder `project` still belongs to the box user: `find` prints the first such
+ * entry and ends. Told so and not by the exit of `podmanTakeBackArgv`, which is the same for one that left another
+ * user's folder alone and one that changed nothing. Follows no link. Pure.
+ */
+export function podmanStillOfBoxArgv(project: string): PodmanArgv {
+  if (!mountable(project)) throw new Error("not a mountable path");
+  return podman(["unshare", "find", "-P", project, "-user", BOX_USER_IN_NAMESPACE.split(":")[0]!, "-print", "-quit"]);
 }
 
 /** Removes the box home `home` the box user owns, inside the host user's namespace; `rm` follows no link. Pure. */
