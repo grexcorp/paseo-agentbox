@@ -9,7 +9,7 @@ test script as the starter, in `test/agent-instructions.test.ts`.
 The text of one open holds only the parts that apply to it.
 With a session: the proxy (`AGENT_VAULT_PROXY`), its CA when `AGENT_VAULT_CA_FILE` is set, the session's services by name and the variable that names them once they change (`AGENTBOX_SERVICES`), and either the general proxy variables when they are set or the proxy on one process only.
 The Git part only when Git sends an address through the proxy; without a session, a line that no service is reachable instead of these, and that `AGENTBOX_SERVICES` names what the project got since.
-With SSH services in the session, their names and how Infisical's CLI reaches them, or that they can't be reached while the proxy's address for SSH or its CA is missing.
+With SSH services in the session, their names and how Infisical's CLI reaches them and how no output gets lost ([why](../limits.md#ssh-services)), or that they can't be reached while the proxy's address for SSH or its CA is missing.
 Without them there, which variable says that a later start of the chat reaches them.
 The preview part with the port inside the box, or, behind a starter, with the host's port and only when `PREVIEW_URL` is set (the plugin cannot see whether the host gives the box a preview, so the part says so); `PREVIEW_URLS` is named alike, for a box with several addresses.
 Always the part on attached files (from Paseo's upload folder, read-only in the box, copied to `tmp/uploads/` with a suffix instead of overwriting, work from the copy) and what does not work in a box.

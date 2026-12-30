@@ -5,6 +5,14 @@
   see what a remote command writes to standard error, the proxy doesn't check the server's host key, and an agent can
   forward ports through the server to anything it reaches. So set `AllowTcpForwarding no` and `PermitTunnel no` for the
   service's account on the server ([Infisical](https://infisical.com/docs/documentation/platform/agent-vault/ssh.md)).
+  - **Output gets lost once a command's input has ended** (`ssh ... </dev/null`, `ssh -n`, a pipe that is done). From then on
+    the proxy waits 3 seconds for the rest of the output and up to 3 more for the exit code, then closes the channel
+    (`handleChannel` in `packages/pam/handlers/ssh/proxy.go` of Infisical's CLI). A command that goes on for more than 6
+    seconds after it ends with exit code 255 and without its later output. One that ends between 3 and 6 seconds may lose
+    its last output, up to 2 MiB, **with exit code 0**: the exit code overtakes output the proxy still holds. With
+    the input open everything arrives. Tried on 2026-12-30 with CLI 0.46.4.
+  - So keep the input open, copy files with `scp` and compare checksums on both sides, and run a long command in the
+    background on the server, with its output and exit code in files to read later. The agents' instructions say so.
 - The plugin reads at most `MAX_CATALOG` services of the catalog (`shared/rpc.ts`, which says what reading that many
   takes of Infisical's [read limit](infisical-api.md); real catalogs hold tens). The count is Infisical's, other kinds
   of services included. A catalog that lists more is not read at all: the panel shows the read's error with the

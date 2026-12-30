@@ -160,6 +160,11 @@ function sshPart({ names, reachable }: NonNullable<NonNullable<InstructionFacts[
     "What the CLI needs is set in the variables, so add no flags; `INFISICAL_AGENT_VAULT_SESSION_TOKEN` holds the session " +
       "token, so never print it.",
     "What a remote command writes to standard error doesn't arrive: end it with `2>&1`.",
+    "Keep each `ssh` command's input open: no `</dev/null` and no `ssh -n`. Seconds after the input ends the proxy cuts the " +
+      "output off, sometimes with exit code 0. Copy files with `scp`, then compare checksums on both sides.",
+    "Start a long command in the background on the server and ask for its result later: " +
+      "`nohup sh -c '<command>; echo $? >/tmp/<job>.exit' >/tmp/<job>.log 2>&1 </dev/null &` (that `</dev/null` is the " +
+      "server's, so it is fine; put no `cd ... &&` before it, or `ssh` waits for the end).",
     "If `infisical` or `ssh` is missing in the box, say so: the user adds them to the box image.",
   ].join("\n");
 }
