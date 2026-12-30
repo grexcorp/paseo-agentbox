@@ -100,6 +100,7 @@ const NOT_A_MODEL_REF: ReadonlyArray<{ file: string; code: string; why: string }
     why: "a picked folder's file, by the names of its path",
   },
   { file: "client/box-files-transfer.ts", code: `path.join("/")`, why: "one text for a file's path" },
+  { file: "client/box-files-view.ts", code: `path.split("/")`, why: "the names of a folder's path" },
 ];
 
 /**
