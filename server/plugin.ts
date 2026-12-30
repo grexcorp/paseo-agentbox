@@ -463,7 +463,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       reopener.soon();
       queue.soon();
     },
-    changeAccount: (paseo, agentId) => reopener.changeAccount(paseo, agentId),
+    changeAccount: (paseo, agentId, change) => reopener.changeAccount(paseo, agentId, change),
     agentOf: (env) => agentStarts.agentOf(env[TICKET_ENV]),
     turnBegan: ({ id, workspaceId }) => {
       if (workspaceId) reopener.turnBegan(id, workspaceId);

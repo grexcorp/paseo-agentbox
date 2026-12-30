@@ -57,6 +57,7 @@ import { paseoTime } from "../shared/paseo-values";
 import { probe as realProbe } from "./claude-probe";
 import { ClaudeStore } from "./claude-store";
 import { usageReport } from "./claude-usage";
+import type { AccountChange } from "./agent-reopen";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import type { Registration, Registrar } from "./lifetime";
@@ -85,7 +86,7 @@ export interface ClaudeDeps {
   /** Told of each turn that ended, before anything else: the plugin's one handler of that end has no time to spare (RB2). */
   turnEnded?: () => void;
   /** Has the agent's next process ask for its account, whatever it does now (`AgentReopener.changeAccount`). */
-  changeAccount: (paseo: PaseoCalls, agentId: string) => Promise<void>;
+  changeAccount: (paseo: PaseoCalls, agentId: string, change: AccountChange) => Promise<void>;
   /** The agent a chat's variables are of, by the ticket in them; null for one whose starts cannot ask. */
   agentOf: (env: Readonly<Record<string, string>>) => string | null;
   /** Told of each turn that begins, for the same reason. */
@@ -134,7 +135,10 @@ export interface OpenFacts {
 }
 
 interface AgentRecord {
+  /** The account its last start was given. */
   account: string;
+  /** The plugin ended the process with that one: the next asks, and what failed as it ended is no failure of the agent. */
+  ended?: boolean;
   projectId: string | null;
   projectName: string | null;
 }
@@ -318,12 +322,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * reopening that succeeds sends none, so a close meanwhile is someone's; one that did not answer in time
    * holds nothing back after `end`.
    */
-  function reopen(agentId: string): { end: (refused: boolean) => void } {
+  function reopen(agentId: string): { end: (refused: boolean) => void; open: () => boolean } {
     const held = { closes: 0 };
     const under = reopening.get(agentId) ?? new Set<{ closes: number }>();
     under.add(held);
     reopening.set(agentId, under);
     return {
+      open: () => under.has(held),
       end: (refused) => {
         under.delete(held);
         if (under.size === 0) reopening.delete(agentId);
@@ -800,11 +805,16 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       const reopened = reopen(agentId);
       let refused = false;
       try {
-        const change = deps.changeAccount(paseo, agentId).catch((error: unknown) => {
+        const change = deps.changeAccount(paseo, agentId, {
+          // One that took too long is told as failed: the agent is left as it is then.
+          holds: () => reopened.open() && staleBecause(decision, true) === null,
+          ends: () => endsOn(agentId),
+        });
+        const watched = change.catch((error: unknown) => {
           refused = true;
           throw error;
         });
-        await step("go on: open again", lifetime.within(GO_ON_CALL_MS, change, GO_ON_LATE));
+        await step("go on: open again", lifetime.within(GO_ON_CALL_MS, watched, GO_ON_LATE));
       } finally {
         reopened.end(refused);
       }
@@ -1004,6 +1014,16 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   /** Whether the agent's whole project is on the account of its move, so the notice says that it stays there. */
   const staysThere = (made: Move) => made.goes.with !== "agent";
 
+  /** Notes that no process of the agent runs with its account any more (`AgentRecord.ended`). */
+  function endsOn(agentId: string): void {
+    const record = agents.get(agentId);
+    if (record) agents.set(agentId, { ...record, ended: true });
+  }
+
+  /** The account of the agent's process, or the one its next gets once the plugin ended it. */
+  const accountOf = (agentId: string, record: AgentRecord): string =>
+    (record.ended ? expectedFor(agentId, record) : null) ?? record.account;
+
   /** The account an agent would get if it opened now, without any switch: for "reopen to change". */
   function expectedFor(agentId: string, record: AgentRecord): string | null {
     return accountNow({
@@ -1170,13 +1190,19 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     // account is decided with what is known then; a lookup or a check not begun by then is not begun at all, so
     // nothing of this open is left to run later.
     const bound = lifetime.deadline(Math.min(OPEN_ACCOUNT_MS, by.left()));
+    /** The start goes with the account the agent had, whatever was noted since. */
+    const keep = (had: OpenAccount): OpenAccount => {
+      const record = agents.get(request.agentId);
+      if (record) agents.set(request.agentId, { ...record, account: had.account, ended: false });
+      return had;
+    };
     try {
       const read = await step(
         "open: settings",
         lifetime.wait(() => ready, bound, OPEN_LATE),
       );
       // Not read in time: no account is known but the one it had.
-      if (last && (read === TIME_UP || lifetime.begun)) return last;
+      if (last && (read === TIME_UP || lifetime.begun)) return keep(last);
       if (
         read === TIME_UP ||
         lifetime.begun ||
@@ -1194,7 +1220,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
           lifetime.wait(() => deps.workspace(paseo, workspaceId), bound, OPEN_LATE),
         );
         // Not told in time, as when it cannot be told.
-        if (last && (found === TIME_UP || !found)) return last;
+        if (last && known(last.account) && (found === TIME_UP || !found)) return keep(last);
         if (found === TIME_UP || !found || found.untrusted) {
           agents.delete(request.agentId);
           return null;
@@ -1315,7 +1341,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    */
   async function onTurnFailed(agentId: string, background: boolean, paseo: PaseoCalls): Promise<void> {
     const record = agents.get(agentId);
-    if (!record || background || lifetime.begun) return;
+    if (!record || record.ended || background || lifetime.begun) return;
     const from = record.account;
     const before = changesOf(agentId);
     const model = await step("turn: model", learnModel(paseo, agentId));
@@ -1521,7 +1547,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       models,
       agents: [...agents].map(([id, r]) => ({
         id,
-        account: r.account,
+        account: accountOf(id, r),
         expected: expectedFor(id, r),
         projectName: r.projectName,
       })),
@@ -1595,17 +1621,13 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     seen(paseo);
     await ready;
     const ids = [...agents]
-      .filter(([id, r]) => r.account !== expectedFor(id, r) && (!account || r.account === account))
+      .filter(([id, r]) => accountOf(id, r) !== expectedFor(id, r) && (!account || r.account === account))
       .map(([id]) => id);
     let failed = 0;
     await Promise.all(
       ids.map(async (id) => {
         try {
-          await deps.changeAccount(paseo, id);
-          // Without a reload no open says so: its next process asks, and gets this one.
-          const record = agents.get(id);
-          const account = record && expectedFor(id, record);
-          if (account) agents.set(id, { ...record, account });
+          await deps.changeAccount(paseo, id, { holds: () => !lifetime.begun, ends: () => endsOn(id) });
         } catch {
           failed++;
         }
@@ -1645,7 +1667,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
       if (scope.kind === "global") return settings.accounts.map((a) => entry(a.name));
       // The chat's variables are those of its open, and its process may have another account since.
       const agentId = deps.agentOf(scope.env);
-      const name = (agentId === null ? undefined : agents.get(agentId)?.account) ?? scope.env[ACCOUNT_ENV];
+      const record = agentId === null ? undefined : agents.get(agentId);
+      const name = agentId === null ? scope.env[ACCOUNT_ENV] : record && accountOf(agentId, record);
       if (!settings.providers.includes(scope.provider) || !name || !known(name)) return [];
       return [entry(name)];
     },

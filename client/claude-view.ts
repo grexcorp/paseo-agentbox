@@ -266,7 +266,7 @@ export function usageProblem(
  */
 export const accountsInfo = (timed: boolean): readonly string[] => [
   "Each account is a Claude subscription your gateway knows by name. The gateway holds its login; the plugin holds no token.",
-  "An agent that opens gets its project's own account, else the active one. A running agent keeps its account until it is opened again.",
+  "An agent that opens gets its project's own account, else the active one. A running agent keeps its account until it starts again.",
   `The plugin hands the account's name to the agent's start as ${ACCOUNT_ENV} and sets the account's way through the gateway in its box.`,
   `${timed ? `Every ${CHECK_EVERY} the plugin sends each account` : `When you ask for a check, and ${FOR_AN_AGENT}, the plugin sends an account`} the smallest possible question and reads only the limits from the answer: the share used and when it resets. It keeps these numbers, never a question or an answer.`,
 ];
@@ -412,7 +412,7 @@ export function removeAccountDialog(
   return {
     open: "Remove Account…",
     title: `Remove ${quoted(accountLabel(settings, name))}?`,
-    text: [...(then === null ? [] : [then]), "Running agents keep it until they are opened again."],
+    text: [...(then === null ? [] : [then]), "Running agents keep it until they start again."],
     items: [
       ...(ownNext === null ? [] : [ownNext]),
       ...(settings.activeAccount === name && keep > 0 ? [kept] : []),
@@ -429,7 +429,7 @@ export const RESET_ACCOUNTS: RemoveDialog = {
   title: "Restore the Default Settings?",
   text: [
     "The list of Claude accounts, the active one and each project's own are cleared on this host.",
-    "Running agents keep their account until they are opened again.",
+    "Running agents keep their account until they start again.",
   ],
   items: ["The Agent Vault settings stay."],
   confirm: "Restore Defaults",

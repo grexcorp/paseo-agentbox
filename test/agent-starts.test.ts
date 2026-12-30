@@ -13,6 +13,7 @@ import { forgetRefusedLogins } from "../server/infisical";
 import { Lifetime } from "../server/lifetime";
 import { OWN_STARTER_FILE, OWN_STARTER_SENTENCES, OWN_STARTER_SOURCE, TICKET_ENV } from "../server/own-starter";
 import { createPlugin } from "../server/plugin";
+import { REAL_CLOCK, type Clock } from "../server/time";
 import { RECORD_FILE } from "../shared/box-record";
 import type { ClaudeSettings } from "../shared/claude-settings";
 import { closedStart } from "../shared/setup-checklist";
@@ -45,7 +46,12 @@ afterEach(async () => {
 });
 
 /** The plugin in a Paseo with the project `shop`, whose services are `services`. */
-function plugin(settings: Record<string, unknown> = {}, folder = "data", claude: Partial<ClaudeSettings> = {}) {
+function plugin(
+  settings: Record<string, unknown> = {},
+  folder = "data",
+  claude: Partial<ClaudeSettings> = {},
+  time: Clock = REAL_CLOCK,
+) {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["git"], ...settings }, claude);
   if (folder !== "data") agreeToBuilds(join(h.dir, folder));
   const project = join(tempDir("av-project-"), "shop");
@@ -57,6 +63,7 @@ function plugin(settings: Record<string, unknown> = {}, folder = "data", claude:
     const stop = createPlugin(h.server, {
       hostId: "testhost-1234",
       daemonEnv: env,
+      time,
       log: boundChecked((m) => logs.push(m)),
       dataDir: join(h.dir, folder),
     });
@@ -69,7 +76,7 @@ function plugin(settings: Record<string, unknown> = {}, folder = "data", claude:
 }
 
 /** A chat with Claude as Paseo has it: opened through the hook once, then its process started by Paseo's own client. */
-async function chat({ h, project }: ReturnType<typeof plugin>, agentId = "a1") {
+async function chat({ h, project }: ReturnType<typeof plugin>, agentId = "a1", given: Record<string, string> = {}) {
   const dir = tempDir("av-claude-");
   const program = (name: string, fixture: string) => {
     const path = join(dir, name);
@@ -80,7 +87,7 @@ async function chat({ h, project }: ReturnType<typeof plugin>, agentId = "a1") {
   const claude = program("claude", "claude.mjs");
   const podman = program("podman", "podman-exec.mjs");
   const opened = await h.runHook("agent.open.before", {
-    request: openRequest({ agentId, provider: "claude", cwd: project }),
+    request: openRequest({ agentId, provider: "claude", cwd: project, env: given }),
   });
   const wrap = [...(opened.wrap as string[])];
   // From here on the box is this machine.
@@ -459,7 +466,7 @@ test("S13: where the socket cannot be served, chats start with the session of th
 });
 
 /** The plugin with the Claude accounts `full`, whose limit is reached, and `free`, behind a stand-in for the gateway. */
-async function withAccounts(claude: Partial<ClaudeSettings> = {}) {
+async function withAccounts(claude: Partial<ClaudeSettings> = {}, settings = {}, time: Clock = REAL_CLOCK) {
   const checked: string[] = [];
   const resets = String(Math.round(Date.now() / 1000) + 3_600);
   const gateway = createServer((request, response) => {
@@ -478,13 +485,9 @@ async function withAccounts(claude: Partial<ClaudeSettings> = {}) {
   endings.push(async () => (gateway.closeAllConnections(), gateway.close()));
   const { port } = gateway.address() as AddressInfo;
   const accounts = ["full", "free"].map((name) => ({ name, label: name, tokenCreated: "", autoSelect: true }));
-  const paseo = plugin({}, "data", {
-    gatewayUrl: `http://${LOCAL_HOST}:${port}/{account}`,
-    probe: false,
-    accounts,
-    activeAccount: "full",
-    ...claude,
-  });
+  const gatewayUrl = `http://${LOCAL_HOST}:${port}/{account}`;
+  const chosen = { gatewayUrl, probe: false, accounts, activeAccount: "full", ...claude };
+  const paseo = plugin(settings, "data", chosen, time);
   return { ...paseo, checked };
 }
 type Chat = Awaited<ReturnType<typeof chat>>;
@@ -508,6 +511,32 @@ function sendsTo({ h }: ReturnType<typeof plugin>, { say }: Chat): string[] {
   return sent;
 }
 const agentOf = { id: "a1", workspaceId: "ws-a", provider: "claude", background: false };
+type Paseo = Awaited<ReturnType<typeof withAccounts>>;
+const failedTurn = ({ h }: Paseo, turnId = "t1") =>
+  h.runHook("agent.turn.after", { agent: agentOf, turnId, outcome: { kind: "failed" } });
+const agentShown = async ({ h }: Paseo) => (await h.rpc("agentbox.claude.status", {})).agents[0];
+const reopenNow = ({ h }: Paseo) => h.rpc("agentbox.claude.reopen", {});
+/** Makes `account` the one agents get, and waits until the plugin knows it. */
+async function choose(paseo: Paseo, account: string): Promise<void> {
+  paseo.h.setClaudeSettings({ activeAccount: account });
+  await until(async () => (await agentShown(paseo)).expected === account, "another account is chosen");
+}
+/** What Paseo's `method` of the chat answers from here on, in place of its own. */
+function answers({ h }: Paseo, method: "refresh", by: (own: () => Promise<unknown>) => Promise<unknown>): void {
+  const ref = h.paseo.agents.ref.bind(h.paseo.agents);
+  h.paseo.agents.ref = (id: string) => {
+    const own = ref(id);
+    return Object.assign(Object.create(own), { [method]: () => by(() => own[method]()) });
+  };
+}
+/** The plugin is loaded again, and Paseo keeps the chat's process, as its variables are the same. */
+async function loadedAgain(paseo: Paseo): Promise<void> {
+  await paseo.stop();
+  paseo.run();
+  await paseo.h.runHook("agent.open.before", {
+    request: openRequest({ agentId: "a1", provider: "claude", cwd: paseo.project, reason: "refresh" }),
+  });
+}
 
 test("C18: a chat that stops at the limit goes on with the next account in a new process, with no reload and no failure of its own", async () => {
   const paseo = await withAccounts({ autoSwitch: true });
@@ -516,7 +545,7 @@ test("C18: a chat that stops at the limit goes on with the next account in a new
   await shop.say("hello").catch(() => undefined);
   assert.equal(accountAt(shop, 0), "full");
   shop.failures.length = 0;
-  await paseo.h.runHook("agent.turn.after", { agent: agentOf, turnId: "t1", outcome: { kind: "failed" } });
+  await failedTurn(paseo);
   await until(() => paseo.logs.some((l) => l.includes("moved from Claude account full to free")), "it moved");
   assert.deepEqual(sent, ["Continue."]);
   assert.equal(shop.starts().length, 2);
@@ -536,7 +565,7 @@ test("C18: a chat whose limit was reached with work still in its background is r
   )(paseo.h.paseo.agents.ref.bind(paseo.h.paseo.agents));
   await shop.say("hello").catch(() => undefined);
   paseo.h.agent("a1").backgroundWork = { count: 1 };
-  await paseo.h.runHook("agent.turn.after", { agent: agentOf, turnId: "t1", outcome: { kind: "failed" } });
+  await failedTurn(paseo);
   await until(() => paseo.h.reloaded.length === 1, "it is reloaded");
   assert.ok(alive(nth(shop.starts(), 0).pid), "Paseo ends its process, not the plugin");
 });
@@ -576,20 +605,108 @@ test("C18: a chat behind the gateway asks for a cache of an hour, unless its req
   await shop.say("hello");
   const { env } = nth(shop.starts(), 0);
   assert.deepEqual([env.CLAUDE_CODE_PROMPT_CACHE_TTL, env.CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL], ["1h", undefined]);
+  const short = await chat(paseo, "a2", { CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" });
+  await short.say("hello");
+  assert.equal(nth(short.starts(), 0).env.CLAUDE_CODE_PROMPT_CACHE_TTL, "5m");
   const plain = await chat(plugin());
   await plain.say("hello");
   assert.equal(nth(plain.starts(), 0).env.CLAUDE_CODE_PROMPT_CACHE_TTL, undefined, "Claude Code decides by itself");
 });
 
-test("C18: a chat keeps its account at a later start while Paseo doesn't say where it works", async () => {
-  const paseo = await withAccounts({ activeAccount: "free" });
+test("C18: the process Paseo makes with the open goes with the open's account, and a later start that can't be decided with the last one", async () => {
+  let past = 0;
+  const time = { ...REAL_CLOCK, wall: () => new Date(Date.now() + past) };
+  const paseo = await withAccounts({ activeAccount: "free" }, {}, time);
   const shop = await chat(paseo);
+  await choose(paseo, "full");
   await shop.say("hello");
-  await endProcess(shop);
+  assert.deepEqual([accountAt(shop, 0), (await agentShown(paseo)).account], ["free", "free"]);
+  assert.deepEqual(await reopenNow(paseo), { reopened: 1, failed: 0 });
+  assert.equal((await agentShown(paseo)).account, "full", "no process runs with the last one");
+  // Paseo no longer says where the chat works, and what it said last is too old.
+  past = 5 * 60_000;
   const { workspaces } = paseo.h.paseo;
   const refOf = workspaces.ref.bind(workspaces);
   workspaces.ref = (id) =>
     Object.assign(Object.create(refOf(id)), { refresh: () => Promise.reject(new Error("no answer")) });
   await shop.say("again");
-  assert.equal(accountAt(shop, 1), "free");
+  assert.deepEqual([accountAt(shop, 1), (await agentShown(paseo)).account], ["free", "free"]);
+});
+
+test("C18: a process from before the plugin was loaded again never asks, so Paseo reloads the chat: at the limit once, and with Reopen Now", async () => {
+  for (const at of ["limit", "Reopen Now"]) {
+    const paseo = await withAccounts({ autoSwitch: at === "limit" }, { defaultServices: [] });
+    const shop = await chat(paseo);
+    await shop.say("hello").catch(() => undefined);
+    await loadedAgain(paseo);
+    if (at === "limit") {
+      const sent = sendsTo(paseo, { ...shop, say: async () => undefined as never });
+      await failedTurn(paseo);
+      await until(() => sent.length > 0, "it is told to go on");
+    } else {
+      await choose(paseo, "free");
+      assert.deepEqual(await reopenNow(paseo), { reopened: 1, failed: 0 });
+    }
+    assert.deepEqual(paseo.h.reloaded, ["a1"]);
+  }
+});
+
+test("C18: Reopen Now before the chat's first process has Paseo reload it, as that one would go with the open's account", async () => {
+  const paseo = await withAccounts({ activeAccount: "free" });
+  await chat(paseo);
+  await choose(paseo, "full");
+  assert.deepEqual(await reopenNow(paseo), { reopened: 1, failed: 0 });
+  assert.deepEqual(paseo.h.reloaded, ["a1"]);
+});
+
+test("C18: a turn that fails as the plugin ends the process is no failure of the agent: it is told to go on once at the limit, and never after Reopen Now", async () => {
+  const paseo = await withAccounts({ autoSwitch: true });
+  const shop = await chat(paseo);
+  const sent = sendsTo(paseo, shop);
+  await shop.say("hello").catch(() => undefined);
+  const { pid } = nth(shop.starts(), 0);
+  const ended = until(() => !alive(pid), "its process ends").then(() => failedTurn(paseo, "t2"));
+  await failedTurn(paseo);
+  await ended;
+  await until(() => shop.starts().length === 2, "it goes on");
+  const { switches } = await paseo.h.rpc("agentbox.claude.status", {});
+  assert.deepEqual([sent, switches.length], [["Continue."], 1]);
+
+  const other = await withAccounts({ autoSwitch: true });
+  const busy = await chat(other);
+  const told = sendsTo(other, busy);
+  const working = busy.say("work").catch(() => undefined);
+  await until(() => busy.starts().length === 1, "it works");
+  await choose(other, "free");
+  await reopenNow(other);
+  await working;
+  await failedTurn(other);
+  assert.deepEqual(told, []);
+});
+
+test("C18: a message that comes while Paseo is asked for the agent's background keeps its process and its turn", async () => {
+  const paseo = await withAccounts({ autoSwitch: true });
+  const shop = await chat(paseo);
+  const sent = sendsTo(paseo, shop);
+  await shop.say("hello").catch(() => undefined);
+  // The first look is for its model, before the move is decided; the second for its background.
+  let looks = 0;
+  answers(paseo, "refresh", async (own) => {
+    if (++looks === 2) await paseo.h.runHook("agent.turn.before", { agent: agentOf, turnId: "mine" });
+    return own();
+  });
+  await failedTurn(paseo);
+  await until(() => paseo.logs.some((l) => l.includes("it got a message")), "the log says why it is left alone");
+  assert.ok(alive(nth(shop.starts(), 0).pid));
+  assert.deepEqual([sent, paseo.h.reloaded], [[], []]);
+});
+
+test("C18: where Paseo doesn't say what runs in the agent's background it reloads the chat", async () => {
+  const paseo = await withAccounts({ activeAccount: "free" });
+  const shop = await chat(paseo);
+  await shop.say("hello");
+  await choose(paseo, "full");
+  answers(paseo, "refresh", () => Promise.reject(new Error("no answer")));
+  assert.deepEqual(await reopenNow(paseo), { reopened: 1, failed: 0 });
+  assert.deepEqual(paseo.h.reloaded, ["a1"]);
 });

@@ -96,7 +96,7 @@ export interface LaunchesOptions {
   projects: (paseo: PaseoCalls) => Promise<ProjectFolder[]>;
   claude: Pick<ClaudeAccounts, "accountForOpen" | "seen">;
   /** The later starts of an open agent's process, which Paseo makes without a hook. */
-  agentStarts: Pick<AgentStarts, "serve" | "hold">;
+  agentStarts: Pick<AgentStarts, "serve" | "hold" | "way">;
 }
 
 interface Granted {
@@ -388,7 +388,9 @@ export class Launches {
       variables: async (within, by) => {
         const decided = base !== null;
         const start = await baseOf(within, within);
-        if (decided && lifetime.time.now() > withOpens) start.account = accountNow(within, await start.account);
+        // What runs beside the agent's process, or is a program of an agent whose process never starts again, goes with it.
+        const main = (await kind) === "claude" && agentStarts.way(request.agentId) === "asks";
+        if (decided && main && lifetime.time.now() > withOpens) start.account = accountNow(within, await start.account);
         withOpens = -Infinity;
         return variables(start, await session(start, "its process", within, by));
       },
