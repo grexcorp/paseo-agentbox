@@ -1180,6 +1180,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "listFor",
       "listedServices",
       "pairSource",
+      "savedProblem",
       "proxyCaLine",
       "statusRow",
       "testBegins",

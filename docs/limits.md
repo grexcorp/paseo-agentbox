@@ -307,7 +307,8 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
   box and the start say). `host.containers.internal` and its address 169.254.1.2 reach nothing on the host, and neither does the
   gateway's address. In box mode with its network guard, no address of the host does: a service on the host is not
   reachable from a box, except DNS at Tailscale's service addresses (invariant BM36,
-  [Setup](setup.md#box-mode-the-network-guard)). Without the guard, a box
+  [Setup](setup.md#box-mode-the-network-guard)). The connection test names a proxy there; a Claude gateway there nothing
+  names. Without the guard, a box
   reaches each of the host's addresses outside loopback where something listens.
 - A file that shared its content with another one through a hard link is a copy of its own there ([Setup](setup.md#built-in-boxes)),
   with its content, mode and times but without its extended attributes, such as a comment set with `setfattr` or an access list set

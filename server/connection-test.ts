@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { networkInterfaces } from "node:os";
 import type { ConnectField, ConnectionTestAnswer, EnteredConnection, TestCause, TestStepAnswer } from "../shared/rpc";
-import { infisicalUrlProblem, testedSettings, testProblems, type Settings } from "../shared/settings";
+import { infisicalUrlProblem, onlyHere, testedSettings, testProblems, type Settings } from "../shared/settings";
 import type { CredentialPair } from "./credentials";
 import { OtherAddressError } from "./credential-store";
 import { DeadlineError } from "./deadline";
@@ -50,8 +52,33 @@ export interface ConnectionTestDeps {
    * detail nor in `ranWith`.
    */
   entered?: boolean;
+  /** Box mode, whose network guard keeps the boxes from every address of this computer. */
+  boxMode?: boolean;
+  /** The addresses the host `name` leads to; replaced in tests. */
+  addressesOf?: (name: string) => Promise<readonly string[]>;
   stepTimeoutMs?: number;
   totalBudgetMs?: number;
+}
+
+/** The proxy answers the daemon at an address of this computer, where no box gets to it. */
+class OwnAddressError extends RpcError {}
+
+const addressesOf = async (name: string): Promise<string[]> =>
+  (await lookup(name, { all: true })).map(({ address }) => address);
+
+/**
+ * Whether the host of `proxyUrl` leads to this computer alone, by an address no box reaches: one of the loopback, as
+ * Debian's `/etc/hosts` gives the computer's own name, and in box mode any of its own. False while nobody can tell, so
+ * a name that isn't found in time says nothing.
+ */
+async function leadsHere(proxyUrl: string, { boxMode = false, ...deps }: ConnectionTestDeps, signal: AbortSignal) {
+  const name = new URL(proxyUrl).hostname.replace(/^\[|\]$/g, "");
+  const late = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new Error("late"))));
+  const found = await Promise.race([(deps.addressesOf ?? addressesOf)(name), late]).catch(() => []);
+  const own = boxMode
+    ? Object.values(networkInterfaces()).flatMap((at) => (at ?? []).map(({ address }) => address))
+    : [];
+  return found.length > 0 && found.every((address) => onlyHere(address) || own.includes(address));
 }
 
 class StepFailure extends Error {}
@@ -169,7 +196,12 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
     });
 
     await step("proxy", async () => {
-      const ca = await (deps.fetchCa ?? fetchProxyCa)(settings.proxyUrl, signal());
+      const at = signal();
+      const ca = await (deps.fetchCa ?? fetchProxyCa)(settings.proxyUrl, at);
+      if (await leadsHere(settings.proxyUrl, deps, at))
+        throw new OwnAddressError(
+          logLine`The proxy answers this host at ${outside(settings.proxyUrl)}, an address of this computer that no box reaches.`,
+        );
       await deps.onCa?.(settings.proxyUrl, ca);
       return { value: null, detail: logLine`An Agent Vault proxy answers at ${outside(settings.proxyUrl)}.` };
     });
@@ -262,6 +294,7 @@ function wrongSetting(settings: Settings): ConnectField {
 /** What more a failed step's error says of why than the value it points at. */
 function causeOf(id: StepId, error: unknown): TestCause | null {
   if (error instanceof OtherAddressError) return "other-address";
+  if (error instanceof OwnAddressError) return "own-address";
   const status = error instanceof InfisicalError ? error.status : undefined;
   // No answer of Infisical's at all, or the proxy's: only there does a certificate stand in the way.
   if ((status === null || error instanceof ProxyError) && untrusted((error as Error).message)) return "certificate";

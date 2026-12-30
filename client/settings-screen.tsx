@@ -306,6 +306,7 @@ function NotConnected(tab: Tab) {
     <>
       <ConnectForm
         addresses={current}
+        saved={values}
         edit={edit}
         pair={pair}
         wrongElsewhere={

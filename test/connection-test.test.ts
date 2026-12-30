@@ -2,6 +2,7 @@ import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { connect, type ConnectSteps } from "../client/connection-state";
 import { runConnectionTest, type ConnectionTestDeps } from "../server/connection-test";
@@ -14,7 +15,7 @@ import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { Lifetime } from "../server/lifetime";
 import { MAX_CATALOG } from "../shared/rpc";
-import { testedSettings } from "../shared/settings";
+import { onlyHere, testedSettings } from "../shared/settings";
 import { LOCAL_HOST } from "./local-host";
 
 const CA_A = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
@@ -187,6 +188,32 @@ test("connection test: no granted services", async () => {
   assert.equal(failed(result).id, "services");
   assert.match(failed(result).detail, /access bundle/);
   await stop();
+});
+
+test("B296: a proxy whose name leads to this computer alone fails with its own cause: by the loopback everywhere, by any address of it in box mode; a name nobody can look up says nothing", async () => {
+  const own = Object.values(networkInterfaces())
+    .flatMap((at) => at ?? [])
+    .map(({ address }) => address);
+  const at = async (addresses: readonly string[] | null, boxMode: boolean) => {
+    const kept: string[] = [];
+    const addressesOf = async () => addresses ?? Promise.reject(new Error("no such name"));
+    const onCa = () => void kept.push("ca");
+    const { stop, test } = start({}, { connectionTest: { boxMode, addressesOf, onCa } });
+    const result = await test();
+    await stop();
+    if (result.ok) return "ok";
+    assert.deepEqual([failed(result).id, result.field, kept], ["proxy", "proxyUrl", []]);
+    return result.cause;
+  };
+  for (const boxMode of [false, true]) {
+    assert.equal(await at(["127.0.1.1"], boxMode), "own-address", "as Debian names the computer itself");
+    assert.equal(await at(["127.0.1.1", "192.0.2.10"], boxMode), "ok", "one of them may be another's");
+    assert.equal(await at(["192.0.2.10"], boxMode), "ok");
+    assert.equal(await at(null, boxMode), "ok");
+  }
+  assert.equal(await at(own, true), "own-address");
+  const lan = own.filter((address) => !onlyHere(address));
+  if (lan.length > 0) assert.equal(await at(lan, false), "ok", "outside box mode the boxes reach it");
 });
 
 test("connection test: proxy not reachable or not an Agent Vault proxy; no session fetched", async () => {

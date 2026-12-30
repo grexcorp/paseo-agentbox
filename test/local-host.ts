@@ -22,5 +22,12 @@ dns.lookup = Object.assign(
     (realLookup as Lookup)([LOCAL_HOST, OTHER_LOCAL_HOST].includes(host) ? "127.0.0.1" : host, ...rest)) as Lookup,
   realLookup,
 ) as typeof dns.lookup;
+// The connection test asks where the proxy's name leads (B296): in the tests to another computer.
+const realFind = dns.promises.lookup;
+type Find = (host: string, ...rest: unknown[]) => Promise<unknown>;
+dns.promises.lookup = ((host, ...rest) =>
+  [LOCAL_HOST, OTHER_LOCAL_HOST].includes(host)
+    ? Promise.resolve([{ address: "192.0.2.10", family: 4 }])
+    : (realFind as Find)(host, ...rest)) as Find as typeof dns.promises.lookup;
 // The named imports of the server's modules follow.
 syncBuiltinESMExports();

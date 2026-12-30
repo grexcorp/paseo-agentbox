@@ -284,6 +284,15 @@ test("a token ends a year after it was made: a warning under 30 days, danger onc
   assert.equal(tokenExpiry("2025-12-01", NOW)!.tone, "danger");
 });
 
+test("B296: a gateway at localhost is refused, as no box reaches it", () => {
+  for (const host of ["localhost:8080", "127.0.0.1", "[::1]:8080"]) {
+    const url = `http://${host}/account/{account}`;
+    assert.equal(gatewayUrlProblem(url), "No box reaches localhost; enter the gateway's address in your network");
+    assert.equal(probeUrl(url, "a"), null, "and never called");
+  }
+  assert.equal(gatewayUrlProblem("http://192.0.2.10:8080/account/{account}"), null);
+});
+
 test("the gateway address: {account} once in the path, nothing else is ever called", () => {
   assert.equal(gatewayUrlProblem("https://gateway.example/account/{account}"), null);
   assert.equal(gatewayUrlProblem(""), null);

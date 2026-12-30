@@ -37,6 +37,7 @@ import {
   hostOf,
   NOT_READ,
   pairSource,
+  savedProblem,
   type Addresses,
   type ConnectRow,
   type ConnectSteps,
@@ -666,6 +667,7 @@ function ConnectLine({ row, theme, children }: { row: ConnectRowView; theme: Plu
  */
 export function ConnectForm({
   addresses,
+  saved,
   edit,
   pair,
   wrongElsewhere,
@@ -676,6 +678,8 @@ export function ConnectForm({
 }: {
   /** As typed. */
   addresses: Addresses;
+  /** The saved ones: one that can't work, such as of an earlier version, is marked before any press. */
+  saved: Addresses;
   edit(field: keyof Addresses): (text: string) => void;
   pair: Pair;
   wrongElsewhere: string | null;
@@ -705,7 +709,7 @@ export function ConnectForm({
         edit(field)(text);
         touched(field);
       }}
-      error={wrong(field)}
+      error={wrong(field) ?? savedProblem(field, addresses, saved)}
       disabled={locked}
       theme={theme}
     />

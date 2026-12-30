@@ -325,6 +325,14 @@ test("the app's git: a click that cannot run says why, and nothing starts", asyn
     assert.match(stderr, /^Agentbox: .*Infisical /);
     assert.equal(m.runs.length, 0, "whatever 'block on failure' says");
   });
+  await t.test("B296: the saved proxy is at localhost, which no box reaches", async (t) => {
+    const m = await boxMode(t, { settings: { proxyUrl: "http://localhost:17323" } });
+    const { code, stderr } = await m.click();
+    assert.equal(code, 128);
+    assert.match(stderr, /^Agentbox: .*No box reaches localhost/);
+    assert.equal(m.runs.length, 0);
+    await revoked();
+  });
   await t.test("the box does not start", async (t) => {
     const m = await boxMode(t, { real: true });
     writeFileSync(join(m.daemonEnv.XDG_RUNTIME_DIR ?? "", "podman-fail"), "start\n");

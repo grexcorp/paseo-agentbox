@@ -95,9 +95,9 @@ project role *Member*.
 | Infisical URL | `https://app.infisical.com` (default), `https://eu.infisical.com`, or your own instance. Plain `http://` only for `localhost`, since the login sends the client secret. |
 | Agent Vault project ID | *Settings → General → Project ID* in the Agent Vault project |
 | Access | Client ID and secret of the identity, stored as files (see [Files the plugin keeps](#files-the-plugin-keeps)) |
-| Proxy URL | Scheme, host and port. Infisical documents `http://<host>:17323`; `https://` needs TLS in front of the proxy. Without TLS the token crosses the network in clear text, so use plain HTTP only in a private network. |
+| Proxy URL | Scheme, host and port. Infisical documents `http://<host>:17323`; `https://` needs TLS in front of the proxy. Without TLS the token crosses the network in clear text, so use plain HTTP only in a private network. Not `localhost` or another address that leads each computer to itself: no box reaches it. |
 | Git addresses | Address prefixes Git should reach through the proxy, separated by commas, such as `https://github.com/acme/`. Needs Git 2.31 or later inside the agents' environment. |
-| Proxy address for SSH | Host and port at which Infisical's CLI reaches the proxy without TLS in front of it ([SSH services](setup.md#ssh-services)); counts only with an `https://` proxy URL, as an `http://` one is that address itself |
+| Proxy address for SSH | Host and port at which Infisical's CLI reaches the proxy without TLS in front of it ([SSH services](setup.md#ssh-services)); counts only with an `https://` proxy URL, as an `http://` one is that address itself. Not `localhost`, as with the proxy URL |
 | Session lifetime | Hours, default 24 |
 | When no session can be fetched | *Start without services* (default; no access is the safe state, the panel shows the error) or *Refuse the start* |
 | Also set as general proxy | Off by default; see below |

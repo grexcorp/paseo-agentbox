@@ -46,7 +46,7 @@ to its box; and a program of your own that managed boxes (`AGENT_VAULT_BOX_COMMA
 3. **Install Agentbox** ([above](#before-you-start-and-install)).
 4. **Set it up anew:** [connect Agent Vault](#in-infisical-and-paseo) with the same values (the machine identity and its
    bundles in Infisical stay as they are; only a proxy or gateway at `localhost`, in box mode at any address of this
-   computer, needs another address, as a box does not reach it), choose the services per project, enter the [Claude
+   computer, needs another address, as a box does not reach it; the forms refuse `localhost`), choose the services per project, enter the [Claude
    accounts](claude-accounts.md), and press *Create Box* for each project ([Boxes](#boxes)). In each box you [sign
    in](#sign-in-in-a-box) once.
 5. **Delete what is left**, once everything works: the old plugin's folder `$PASEO_HOME/plugin-data/agent-vault`
@@ -78,7 +78,8 @@ have moved since.
    address bar: `…/projects/agent-vault/<project id>/…`). Under *Infrastructure → Proxies*, check that your proxy is
    *Healthy*. Infisical does not show the proxy's address; it is the host the proxy runs on, port 17323 unless you
    changed it, such as `http://agent-vault.internal:17323`. The boxes must reach it: `localhost` never works from a box,
-   and in box mode with its network guard no address of this computer does, so run the proxy on another machine then.
+   so the form refuses it, and in box mode with its network guard no address of this computer does, so run the proxy on
+   another machine then; the connection test says so.
 5. **Connect Paseo.** In Paseo open *Settings*, pick the host, then *Plugins → Agentbox* and the tab *Agent Vault*:
    - Under *Connect Agent Vault*, fill in the five values: the *Infisical URL* (`https://app.infisical.com` stands
      there already; `https://eu.infisical.com` or your own instance work too), the *Project ID*, the *Client ID* and

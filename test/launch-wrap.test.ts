@@ -1698,6 +1698,15 @@ test("LW3: in built-in mode the setup tab reads Podman and the image anew at eac
   assert.equal(await image(), "imageReady");
 });
 
+test("B296: with a saved proxy at localhost a start that needs its services is refused with the reason", async (t) => {
+  const { h } = builtIn(t, { settings: { proxyUrl: "http://localhost:17323", onFailure: "block" } });
+  await assert.rejects(
+    h.runHook("agent.open.before", { request: openRequest() }),
+    /Set a valid proxy URL in the Agent Vault settings \(No box reaches localhost/,
+  );
+  assert.equal((await setupAnswer(h)).find(({ check }) => check === "proxy")?.reason, "proxyNotSetUp");
+});
+
 test("LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for it", async (t) => {
   // Through the plugin: the plugin's own check of the Infisical URL decides both the tab's lines and the start.
   const { h } = builtIn(t, {

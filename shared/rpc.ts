@@ -186,9 +186,10 @@ export type ConnectField = (typeof CONNECT_FIELDS)[number];
 /**
  * Why a step of the connection test failed where its field alone does not say it: the daemon host does not trust the
  * certificate at that address (`certificate`), the identity is granted more services than the plugin reads
- * (`many-services`, `MAX_CATALOG`), or the stored pair was entered for another Infisical address (`other-address`).
+ * (`many-services`, `MAX_CATALOG`), the stored pair was entered for another Infisical address (`other-address`), or the
+ * proxy answers the daemon at an address of this computer that no box reaches (`own-address`).
  */
-export const TEST_CAUSES = ["certificate", "many-services", "other-address"] as const;
+export const TEST_CAUSES = ["certificate", "many-services", "other-address", "own-address"] as const;
 export type TestCause = (typeof TEST_CAUSES)[number];
 
 export const connectionTestResultSchema = z.object({

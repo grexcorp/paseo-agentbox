@@ -1173,6 +1173,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
         const identity = entered?.identity;
         const result = await runConnectionTest(values, {
           entered: entered !== undefined,
+          boxMode: inBoxMode,
           hostId: manager.hostId,
           lifetime: stop,
           // The CA the test fetched is as good as one fetched in the background; one of an address not saved is not kept.

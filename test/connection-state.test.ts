@@ -26,6 +26,7 @@ import {
   type CredentialFiles,
   type PairSource,
   type StatusRowView,
+  savedProblem,
 } from "../client/connection-state";
 import { applyDraft, toDraft } from "../client/draft";
 import { CONNECTION_TEST_KEY } from "../client/keys";
@@ -219,6 +220,25 @@ test("one state of the Agent Vault connection: for any settings, service list an
     ),
     propertyOptions({ seed: 20261221, numRuns: 1000 }),
   );
+});
+
+test("B296: a saved proxy at localhost shows as not set up, with the reason at its field until it is edited, and stays as saved", () => {
+  const saved = { ...SET_UP, proxyUrl: "http://localhost:17323" };
+  assert.equal(asksToConnect(saved), true);
+  const said = "No box reaches localhost; enter the proxy's address in your network";
+  assert.equal(savedProblem("proxyUrl", saved, saved), said);
+  assert.equal(savedProblem("proxyUrl", { ...saved, proxyUrl: "http://localhost:1732" }, saved), null, "while typing");
+  for (const field of ["infisicalUrl", "projectId"] as const) assert.equal(savedProblem(field, saved, saved), null);
+  assert.equal(savedProblem("proxyUrl", DEFAULT_SETTINGS, DEFAULT_SETTINGS), null, "an empty one is no wrong one");
+});
+
+test("B296: a proxy that answers at an address of this computer is put right by its address, also once it has answered before", () => {
+  for (const proxyWorked of [false, true]) {
+    const last: ConnectionTestResult = { ...PROXY_404, cause: "own-address" };
+    const said = row(CONNECTED, null, last, SET_UP, { proxyWorked });
+    assert.equal(said.line, "This address leads to this computer, where no box reaches the proxy");
+    assert.deepEqual(said.button?.does, { kind: "change", field: "proxyUrl" });
+  }
 });
 
 test("L25: after a save in another app, a service list the plugin read with the settings before says neither Connected nor which address failed: the connection is Checking, and the list is asked for until it was read with those saved now", () => {

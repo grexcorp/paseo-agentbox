@@ -73,7 +73,7 @@ export const QUEUE_TEXTS = {
     elsewhere: "The plugin is still being loaded again",
     unsaved: "The queue can't be saved",
     setup: "Setup keeps chats from starting",
-    gateway: "The Claude gateway isn't set",
+    gateway: "The Claude gateway has no valid address",
     project: "Paseo no longer has its project",
   },
   causeNotes: {
