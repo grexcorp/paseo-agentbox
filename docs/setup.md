@@ -269,7 +269,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   not built, the [setup](#setup-checklist) has the step *Build the box image*; once it is, its opened last row says so and
   keeps the button. *Build Image…* asks first, saying
   what the build does, how long it takes and what it downloads from where, and only then builds. The build runs as a job of at most 30 minutes
-  (usually 10 to 20): the plugin writes the Containerfile into `box-image/` of its
+  (usually 1 to 20, by the connection and the computer): the plugin writes the Containerfile into `box-image/` of its
   [data folder](reference.md#files-the-plugin-keeps) and runs `podman build --no-cache --pull=newer` there, with the variables
   above only, so the base system and the tools come from the internet directly (an HTTP proxy in the daemon's
   environment is not passed on). One build runs at a time; boxes and agents keep running meanwhile. A failed build

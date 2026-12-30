@@ -49,7 +49,7 @@ systems are untested. Without Podman no agent, terminal or command starts.
    Code or Codex once per box, in a terminal of the project.
 
 What the image build downloads: a Node base system from Docker Hub, Git and other packages from Debian's servers, and
-Claude Code and Codex from the npm registry. It takes a few GB and usually 10 to 20 minutes. Your confirmation is saved:
+Claude Code and Codex from the npm registry. It takes a few GB and usually 1 to 20 minutes. Your confirmation is saved:
 from then on the plugin builds a missing image by itself, also a later version's, from the same sources. Without it the
 plugin builds nothing by itself, also when an image is there already. After the confirmation the plugin also asks the
 npm registry (`registry.npmjs.org`) at most once a day, and before each build, which version of Claude Code and Codex is
