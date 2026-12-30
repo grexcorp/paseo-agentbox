@@ -65,7 +65,7 @@ place of a late one, and a late one that closes is not kept: the next start asks
   it", "B293: Not Needed holds as soon as it is saved: the next setup answer has no Agent Vault step, and what is entered
   later counts again", "B238: while Podman does not answer in time no hook starts anything and no session is made, also after a start that
   went well" (`test/launch-wrap.test.ts`)
-- "B305: a closed start names the Boxes tab, and the step where only one is left, as the tab does"
+- "B305: a closed start names the Boxes tab, and the step where only one closes starts, as the tab does"
   (`test/setup-checklist.test.ts`)
 - "B293: Agent Vault is optional: never touched it is yellow and closes nothing, put away it is fine; begun but not set
   up, or failing, stays red" (`test/setup-checklist.test.ts`), "B293: without Agent Vault the setup has one yellow step

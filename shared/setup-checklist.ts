@@ -558,13 +558,13 @@ export function linesThatAsk(lines: readonly SetupLine[]): SetupLine[] {
   return lines.filter((line) => !(podman && line.check === "image" && FOR_PODMAN.has(line.reason)));
 }
 
-/** What a start hears while setup closes starts: the one step left by its title, or null for several, and where they stand. */
+/** What a start hears while setup closes starts: the one step that does by its title, or null for several, and where they stand. */
 export const closedStart = (step: string | null): string =>
   step === null
     ? "Agentbox: setup is not complete, so nothing starts. Open the Boxes tab in Agentbox's settings to see what is missing."
-    : `Agentbox: setup is not complete, so nothing starts. One step is left: ${step}. Open the Boxes tab in Agentbox's settings to do it.`;
+    : `Agentbox: setup is not complete, so nothing starts. One step keeps agents from starting: ${step}. Open the Boxes tab in Agentbox's settings to do it.`;
 
-/** What a start hears while several steps are left, or the setup could not be read. */
+/** What a start hears while several steps close starts, or the setup could not be read. */
 export const SETUP_NOT_COMPLETE = closedStart(null);
 
 /** What a start hears while `lines` close starts: the step is named where the tab shows just one that does. */
