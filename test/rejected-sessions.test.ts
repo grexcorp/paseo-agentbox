@@ -376,14 +376,17 @@ test("S11: Revoke in the panel gives no agent access that ran without a session 
   await run("a1");
   mock.failAll = 503;
   h.setSettings({ defaultServices: ["git", "mail"] });
-  assert.equal("AGENT_VAULT_PROXY" in (await run("a2")).env, false);
+  const { answer: other, env } = await run("a2");
+  assert.equal("AGENT_VAULT_PROXY" in env, false);
   mock.failAll = null;
   await h.rpc("agentbox.revoke", { projectId: "prj-a" });
   const before = mock.sessions.length;
+  // Another process that a2's provider starts beside the first gets a session of its own, and gives that one none.
+  await agentProcess(other);
   soon();
   await round();
   await round();
-  assert.deepEqual([h.reloaded, mock.sessions.length], [[], before], logs.join("\n"));
+  assert.deepEqual([h.reloaded, mock.sessions.length], [[], before + 1], logs.join("\n"));
   const { restartNeeded } = await h.rpc("agentbox.status", { projectId: "prj-a" });
   assert.deepEqual([restartNeeded.agents, restartNeeded.waiting], [2, 0], "both only by the button");
   assert.deepEqual(await h.rpc("agentbox.restart", { projectId: "prj-a" }), { reloaded: 2, failed: 0 });

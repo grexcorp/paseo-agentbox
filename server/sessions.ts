@@ -139,8 +139,6 @@ interface ProjectState {
    * that got none, as the project had no services then or none could be fetched.
    */
   agents: Map<string, Map<AgentProcess | null, string | null>>;
-  /** Those that ran without a session at *Revoke* in the panel: none is given one but by a press or its next start. */
-  keptOut: Set<string>;
   /**
    * The agents that go on with a process from before the plugin was loaded (server/agent-reopen.ts), whose session ended
    * with its stop. Paseo opens each anew by itself once nothing holds it back, so nothing here does.
@@ -172,6 +170,8 @@ export const REFUSED_AGAIN_MS = 60 * 60_000;
 const REFUSED_BY_PROXY = "the proxy refused the session";
 const EXPIRED = "the session expired";
 const STARTED_WITHOUT = "it started without access";
+/** In place of the ID of a session, for a process that had none at *Revoke* in the panel. */
+const NONE_AT_REVOKE = "none at revoke";
 const STARTED_AGAIN = "the plugin was started again while something ran in the background";
 const REFUSES_ALL = logLine`The proxy refuses this project's sessions, new ones too. Check in Infisical that the proxy belongs to the Agent Vault project set here`;
 /** 4xx answers that say a gateway or server stopped waiting, not that Infisical refused. */
@@ -637,7 +637,6 @@ export class SessionManager {
       this.untrackAgent(agentId, null);
       this.noteOlder(agentId, null);
     }
-    for (const { keptOut } of this.projects.values()) keptOut.delete(agentId);
     if (!of) return;
     const { agents } = this.state(of.projectId);
     const sessions = agents.get(agentId) ?? new Map<AgentProcess | null, string | null>();
@@ -645,11 +644,11 @@ export class SessionManager {
   }
 
   /**
-   * As `trackAgent` for a start that got no session, once its project is known only later: nothing where a later start
-   * of the agent is recorded, or where that process is gone.
+   * As `trackAgent` for a start that got no session, once its project is known only later: nothing where that process is
+   * gone, or where a start after that open is recorded.
    */
   noteWithout(agentId: string, by: AgentProcess | null, projectId: string): void {
-    if (by?.gone.aborted || [...this.projects.values()].some(({ agents }) => agents.has(agentId))) return;
+    if (by ? by.gone.aborted : [...this.projects.values()].some(({ agents }) => agents.has(agentId))) return;
     this.trackAgent(agentId, by, { projectId, sessionId: null });
   }
 
@@ -660,9 +659,7 @@ export class SessionManager {
       if (by !== undefined) sessions?.delete(by);
       if (by === undefined || sessions?.size === 0) agents.delete(agentId);
     }
-    if (by !== undefined) return;
-    for (const { keptOut } of this.projects.values()) keptOut.delete(agentId);
-    this.noteOlder(agentId, null);
+    if (by === undefined) this.noteOlder(agentId, null);
   }
 
   /** Records that the agent, of the project, goes on with a process from before the plugin was loaded; null, that it doesn't. */
@@ -691,8 +688,11 @@ export class SessionManager {
       for (const id of usedByAgents(state))
         if (this.isDead(state, id))
           state.ended.set(id, { reason: state.ended.get(id)?.reason ?? EXPIRED, byHand: true });
-      for (const [agentId, sessions] of state.agents)
-        if ([...sessions.values()].includes(null)) state.keptOut.add(agentId);
+      // And each process that has none: from here on it counts as one whose session was revoked.
+      for (const sessions of state.agents.values())
+        for (const [by, id] of sessions) if (id === null) sessions.set(by, NONE_AT_REVOKE);
+      if (usedByAgents(state).has(NONE_AT_REVOKE))
+        state.ended.set(NONE_AT_REVOKE, { reason: STARTED_WITHOUT, byHand: true });
       return this.retire(state, byHand, () => true);
     });
     return this.flushRevokeQueue(ids, { projectId });
@@ -1107,8 +1107,7 @@ export class SessionManager {
       if (dead !== undefined) found.push({ agentId, why: state.ended.get(dead)?.reason ?? EXPIRED, dead: true });
       else if (ids.some((id) => !this.isDead(state, id) && state.sessions.get(id)?.replaced))
         found.push({ agentId, why: "a new session took its place", dead: false });
-      else if (without.has(agentId) && !state.keptOut.has(agentId))
-        found.push({ agentId, why: STARTED_WITHOUT, dead: true });
+      else if (without.has(agentId)) found.push({ agentId, why: STARTED_WITHOUT, dead: true });
     }
     return found;
   }
@@ -1186,7 +1185,6 @@ export class SessionManager {
         found: null,
         agents: new Map(),
         older: new Set(),
-        keptOut: new Set(),
         terminals: new Map(),
         ended: new Map(),
       };

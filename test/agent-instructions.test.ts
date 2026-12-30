@@ -71,7 +71,10 @@ test("AI1: without a session there is no proxy, CA or Git part, and the text say
   // A later process of the chat may get a session, and these notes stay as they are: they say how, for then alone.
   const [now, later, ...more] = text.split("Once `AGENTBOX_SERVICES` is set");
   assert.ok(!now!.includes("AGENT_VAULT_CA_FILE"));
-  assert.match(later!, /`curl --proxy "\$AGENT_VAULT_PROXY" --cacert "\$AGENT_VAULT_CA_FILE" <url>`/);
+  assert.match(
+    later!,
+    /`curl --proxy "\$AGENT_VAULT_PROXY" \$\{AGENT_VAULT_CA_FILE:\+--cacert "\$AGENT_VAULT_CA_FILE"\} <url>`/,
+  );
   assert.match(later!, /never print its value/);
   assert.equal(more.length, 0);
   assert.match(text, /Uploaded file/);
