@@ -281,13 +281,22 @@ export function proxyUrlProblem(value: string): string | null {
   return onlyHere(url.hostname) ? noBoxReaches("proxy") : null;
 }
 
+const HOST_AND_PORT = "Enter host and port, such as agent-vault.internal:17323";
+
 /** Checks the proxy's address for SSH services: a host and a port, as `infisical agent-vault connect` takes it. */
 export function sshProxyProblem(value: string): string | null {
   if (!value) return null;
   const port = /^(?:\[[0-9a-f:.]+\]|[^\s/?#@:[\]]+):(\d{1,5})$/i.exec(value)?.[1];
-  if (port === undefined) return "Enter host and port, such as agent-vault.internal:17323";
+  if (port === undefined) return HOST_AND_PORT;
   if (Number(port) < 1 || Number(port) > 65_535) return "Use a port from 1 to 65535";
-  return onlyHere(value.slice(0, value.lastIndexOf(":"))) ? noBoxReaches("proxy") : null;
+  let host: string;
+  try {
+    // As a URL reads it, so every spelling of localhost is the same one, as in the proxy URL.
+    host = new URL(`http://${value}`).hostname;
+  } catch {
+    return HOST_AND_PORT;
+  }
+  return onlyHere(host) ? noBoxReaches("proxy") : null;
 }
 
 /**
