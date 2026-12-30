@@ -84,6 +84,43 @@ test("AI1: only the parts that apply: no CA without one, no Git without Git entr
   assert.ok(!general.includes("never in your shell"), "no advice against what is already set");
 });
 
+test("AI1: SSH services by name with how to reach them, or that they can't be reached without the proxy's address for SSH", () => {
+  const ssh = (address: string | null) => {
+    const connect = address === null ? null : { address, infisicalUrl: "https://infisical.example.com" };
+    const env = { ...sessionEnv({ gitUrls: [] }) };
+    const options = {
+      proxyUrl: PROXY,
+      token: TOKEN,
+      caFile: CA,
+      gitUrls: [],
+      generalProxy: false,
+      hostKeys: [],
+      connect,
+    };
+    return agentInstructions(instructionFacts(buildEnv(options, env, {}).env, ["api", "lab"], null, ["lab"]));
+  };
+  const there = ssh("192.0.2.10:17323");
+  assert.match(there, /## SSH services/);
+  assert.match(there, /infisical agent-vault connect <name>/);
+  assert.match(there, /`lab`/);
+  assert.match(there, /2>&1/);
+  assert.ok(!there.includes("192.0.2.10"), "no value of a variable");
+  const missing = ssh(null);
+  assert.match(missing, /can't be reached/);
+  const foreign = { ...sessionEnv(), INFISICAL_AGENT_VAULT_PROXY_ADDRESS: "192.0.2.10:17323" };
+  assert.match(
+    agentInstructions(instructionFacts(foreign, ["lab"], null, ["lab"])),
+    /can't be reached/,
+    "not the plugin's",
+  );
+  const none = agentInstructions(instructionFacts(sessionEnv(), ["api"], null));
+  assert.doesNotMatch(none, /## SSH services/);
+  // Its later processes can get what the chat was opened without.
+  for (const text of [missing, none]) assert.match(text, /`INFISICAL_AGENT_VAULT_PROXY_ADDRESS`/);
+  for (const text of [there, missing, none])
+    assert.match(text, /end it/, "a chat with work in the background never rests");
+});
+
 test("AI1: the preview with its port, with the host's port, or none", () => {
   const port = agentInstructions(instructionFacts(null, [], { port: 8080 }));
   assert.match(port, /port 8080/);

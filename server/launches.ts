@@ -1,5 +1,5 @@
 import type { PluginHookPayload, PluginHookResult, PluginLaunchWrap } from "@getpaseo/plugin/server";
-import { proxyUrlProblem, type Settings } from "../shared/settings";
+import { connectAddress, proxyUrlProblem, type Settings } from "../shared/settings";
 import { agentInstructions, instructionFacts, servicesValue } from "./agent-instructions";
 import type { AgentProcess, AgentStarts } from "./agent-starts";
 import { APP_GIT, type Boxes, type ProjectFolder } from "./boxes";
@@ -7,7 +7,7 @@ import { ACCOUNT_ENV, type ClaudeAccounts, type OpenAccount } from "./claude-acc
 import type { Connection } from "./connection";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
-import { buildEnv, SERVICES_ENV, withoutSession } from "./env";
+import { buildEnv, SERVICES_ENV, withoutConnect, withoutSession } from "./env";
 import type { HostLock } from "./host-lock";
 import type { HostProfile } from "./host-profile";
 import type { Lifetime } from "./lifetime";
@@ -166,7 +166,7 @@ export class Launches {
   private startEnv(given: Record<string, string>, wrap: FinishWrap): Record<string, string> {
     // A command in a built-in box does not inherit the daemon's variables.
     const env = withoutSession(given, wrap.inBox ? {} : this.options.daemonEnv);
-    return wrap.inBox ? withClaudeRoute(env, null) : env;
+    return wrap.inBox ? withClaudeRoute(withoutConnect(env), null) : env;
   }
 
   /** One line per start: who starts, and with which session, fetched for it or one others have already. */
@@ -268,6 +268,7 @@ export class Launches {
     if (!settings.proxyUrl || proxyUrlProblem(settings.proxyUrl)) {
       throw new VaultUnavailableError(logLine`Set a valid proxy URL in the Agent Vault settings`);
     }
+    const address = session.ssh.length > 0 ? connectAddress(settings) : null;
     const built = buildEnv(
       {
         proxyUrl: settings.proxyUrl,
@@ -276,6 +277,7 @@ export class Launches {
         gitUrls: settings.gitUrls,
         generalProxy: settings.generalProxy,
         hostKeys: session.hostKeys,
+        connect: address === null ? null : { address, infisicalUrl: settings.infisicalUrl },
       },
       incoming,
       // In a built-in box the command does not inherit the daemon's variables: nothing to build on.
@@ -366,7 +368,12 @@ export class Launches {
             appendSystemPrompt: [
               ...(request.appendSystemPrompt ?? []),
               agentInstructions(
-                instructionFacts(granted?.env ?? null, granted?.session.services ?? [], { port: null }),
+                instructionFacts(
+                  granted?.env ?? null,
+                  granted?.session.services ?? [],
+                  { port: null },
+                  granted?.session.ssh ?? [],
+                ),
               ),
             ],
           }

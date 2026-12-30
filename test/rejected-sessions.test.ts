@@ -847,6 +847,10 @@ const LEFT = {
   AGENT_VAULT_PROXY: OLD,
   INFISICAL_AGENT_VAULT_URL: OLD,
   AGENT_VAULT_CA_FILE: "/old/ca.pem",
+  INFISICAL_AGENT_VAULT_SESSION_TOKEN: "agv_old",
+  INFISICAL_AGENT_VAULT_PROXY_ADDRESS: "vault.example.com:17323",
+  INFISICAL_AGENT_VAULT_CA_FILE: "/old/ca.pem",
+  INFISICAL_DOMAIN: "https://infisical.example.com",
   HTTPS_PROXY: OLD,
   GIT_CONFIG_COUNT: "3",
   GIT_CONFIG_KEY_0: "user.name",
@@ -865,11 +869,15 @@ test("S12: a start without a session gets nothing of an earlier one's, neither f
     KEEP: "1",
     AGENT_VAULT_PROXY: "",
     INFISICAL_AGENT_VAULT_URL: "",
+    INFISICAL_AGENT_VAULT_SESSION_TOKEN: "",
     HTTPS_PROXY: "",
     GIT_CONFIG_COUNT: "1",
   });
   const others = { HTTPS_PROXY: "http://proxy.example.com:3128", GIT_CONFIG_COUNT: "1" };
   assert.deepEqual(withoutSession({}, others), {}, "another's proxy is left alone");
+  const own = { INFISICAL_AGENT_VAULT_SESSION_TOKEN: "agv_mine", INFISICAL_DOMAIN: "https://eu.infisical.com" };
+  assert.deepEqual(withoutSession(own, own), own, "a session of someone else's stays");
+  assert.deepEqual(withoutSession({}, own), {}, "also an inherited one");
 
   // Project A has no services: each of its starts goes on without a session.
   const { h, open, stop } = start({ defaultServices: [] });

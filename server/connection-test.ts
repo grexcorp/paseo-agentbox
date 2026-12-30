@@ -154,7 +154,7 @@ export async function runConnectionTest(settings: Settings, deps: ConnectionTest
       const [first] = services;
       if (!first) {
         throw new RpcError(
-          logLine`The identity has no services. Grant it an access bundle that holds http or mcp services in the Agent Vault project.`,
+          logLine`The identity has no services. Grant it an access bundle that holds http, mcp or ssh services in the Agent Vault project.`,
         );
       }
       const names = services.map((s) => s.name);

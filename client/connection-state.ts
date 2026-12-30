@@ -15,6 +15,7 @@ import {
   type TestCause,
 } from "../shared/rpc";
 import {
+  connectAddress,
   connectionProblems,
   DEFAULT_SETTINGS,
   infisicalUrlProblem,
@@ -758,4 +759,14 @@ export function listedServices(cat: Known<CatalogResult>): Known<readonly Catalo
   const { services, fetchedAt, error, configProblems } = cat.value;
   if (fetchedAt !== null) return { state: "read", value: services };
   return { state: error === null && configProblems.length === 0 ? "reading" : "failed" };
+}
+
+/** What the Behavior row says while it is closed: first what SSH services lack, as no agent reaches one without it. */
+export function behaviorLine(settings: Settings, services: readonly Pick<CatalogService, "type">[]): RowLine {
+  if (services.some((service) => service.type === "ssh") && connectAddress(settings) === null)
+    return { look: "SSH services need the proxy's address for SSH" };
+  const { sessionTtlHours, gitUrls } = settings;
+  return {
+    text: `Sessions of ${count(sessionTtlHours, "hour")}, ${count(gitUrls.length, "Git address", "Git addresses")}`,
+  };
 }

@@ -2,12 +2,12 @@
 
 ## What it does
 
-- **Catalog:** reads the services granted to the plugin's Infisical identity (kinds `http` and `mcp`), grouped
+- **Catalog:** reads the services granted to the plugin's Infisical identity (kinds `http`, `mcp` and `ssh`), grouped
   by access bundle.
 - **Per-project assignment:** per project, in [its sheet](#a-projects-sheet) and in the workspace panel, one list has
   a switch for each service, on where the project's next session gets it, and under them one for each whole
   bundle. A whole bundle follows the bundle in
-  Infisical: a service added to it later reaches the project's next session without a change in Paseo. Every project in
+  Infisical: a service added to it later, an SSH server too, reaches the project's next session without a change in Paseo. Every project in
   the list shows a one-line summary. Switching off a single service of a whole bundle keeps the rest
   of that bundle as single services. Assignments are stored per Paseo project (also for projects without
   Git). Projects without their own list use the host defaults, which are empty out of the box.
@@ -97,6 +97,7 @@ project role *Member*.
 | Access | Client ID and secret of the identity, stored as files (see [Files the plugin keeps](#files-the-plugin-keeps)) |
 | Proxy URL | Scheme, host and port. Infisical documents `http://<host>:17323`; `https://` needs TLS in front of the proxy. Without TLS the token crosses the network in clear text, so use plain HTTP only in a private network. |
 | Git addresses | Address prefixes Git should reach through the proxy, separated by commas, such as `https://github.com/acme/`. Needs Git 2.31 or later inside the agents' environment. |
+| Proxy address for SSH | Host and port at which Infisical's CLI reaches the proxy without TLS in front of it ([SSH services](setup.md#ssh-services)); counts only with an `https://` proxy URL, as an `http://` one is that address itself |
 | Session lifetime | Hours, default 24 |
 | When no session can be fetched | *Start without services* (default; no access is the safe state, the panel shows the error) or *Refuse the start* |
 | Also set as general proxy | Off by default; see below |
@@ -160,6 +161,7 @@ agent gets a badge; the plugin reads them again every 10 seconds until it can.
 | `AGENT_VAULT_PROXY` | The proxy URL with `x-agent-vault:<token>@` in it |
 | `INFISICAL_AGENT_VAULT_URL` | The same, under the name Infisical's own agent skill expects |
 | `AGENT_VAULT_CA_FILE` | The proxy CA: the path set under *Proxy CA*, else the file fetched from the proxy |
+| `INFISICAL_AGENT_VAULT_SESSION_TOKEN`, `INFISICAL_AGENT_VAULT_PROXY_ADDRESS`, `INFISICAL_AGENT_VAULT_CA_FILE`, `INFISICAL_DOMAIN` | Only when the session holds an SSH service: what `infisical agent-vault connect` reads (the session token, the proxy's address for SSH, its CA, the Infisical URL) |
 | `AGENTBOX_SERVICES` | The names of the session's services, separated by commas |
 | `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` | Per Git address whose host a service in the session covers: `http.<address>.proxy`, `http.<address>.sslCAInfo` and `http.<address>.proxyAuthMethod=basic`. Numbering continues after an existing `GIT_CONFIG_COUNT`, so entries set by others stay intact. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy`, `http_proxy`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `GIT_SSL_CAINFO` | Only with *Also set as general proxy* |

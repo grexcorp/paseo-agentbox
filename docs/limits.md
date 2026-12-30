@@ -1,6 +1,10 @@
 # Limits
 
-- Only `http` and `mcp` services are listed.
+- Only `http`, `mcp` and `ssh` services are listed, no databases.
+- <a id="ssh-services"></a>SSH services ([Setup](setup.md#ssh-services)) have limits of Infisical's own: an agent doesn't
+  see what a remote command writes to standard error, the proxy doesn't check the server's host key, and an agent can
+  forward ports through the server to anything it reaches. So set `AllowTcpForwarding no` and `PermitTunnel no` for the
+  service's account on the server ([Infisical](https://infisical.com/docs/documentation/platform/agent-vault/ssh.md)).
 - The plugin reads at most `MAX_CATALOG` services of the catalog (`shared/rpc.ts`, which says what reading that many
   takes of Infisical's [read limit](infisical-api.md); real catalogs hold tens). The count is Infisical's, other kinds
   of services included. A catalog that lists more is not read at all: the panel shows the read's error with the

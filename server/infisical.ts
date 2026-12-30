@@ -388,12 +388,12 @@ function tooManyServices(count: number): InfisicalError {
   );
 }
 
-/** Keeps `http` and `mcp` services; other kinds are out of scope for this plugin. */
+/** Keeps `http`, `mcp` and `ssh` services; other kinds (databases) are out of scope for this plugin. */
 export function toCatalogService(value: unknown): CatalogService | null {
   if (!value || typeof value !== "object") return null;
   const s = value as Record<string, unknown>;
   if (typeof s.name !== "string") return null;
-  if (s.type !== "http" && s.type !== "mcp") return null;
+  if (s.type !== "http" && s.type !== "mcp" && s.type !== "ssh") return null;
   const bundles = Array.isArray(s.accessBundles)
     ? s.accessBundles
         .map((b) => (b && typeof b === "object" ? (b as { name?: unknown }).name : null))

@@ -52,6 +52,8 @@ export interface LiveSession {
   services: string[];
   /** `host:port` keys the session's services cover, sorted. */
   hostKeys: string[];
+  /** Those of `services` that are SSH servers, sorted. */
+  ssh: string[];
   createdAt: number;
   /** When the plugin stops using it: Infisical's expiry or the lifetime from the request, the earlier. */
   expiresAt: number | null;
@@ -585,6 +587,7 @@ export class SessionManager {
       minted: [...chosen].sort(),
       services,
       hostKeys: [...new Set(services.flatMap((n) => hostKeys(byName.get(n)?.hostPattern)))].sort(),
+      ssh: services.filter((n) => byName.get(n)?.type === "ssh"),
       createdAt: started,
       expiresAt: Number.isFinite(serverExpiry) ? Math.min(serverExpiry, started + ttlMs) : started + ttlMs,
       activeUntil: Number.isFinite(serverExpiry) ? Math.max(serverExpiry, started + ttlMs) : started + ttlMs,

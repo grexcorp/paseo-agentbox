@@ -17,6 +17,8 @@ export interface EnvOptions {
   generalProxy: boolean;
   /** `host:port` keys the session's services cover; Git addresses outside them connect directly. */
   hostKeys: readonly string[];
+  /** For a session with an SSH service: where `infisical agent-vault connect` reaches the proxy, and its Infisical. */
+  connect?: { address: string; infisicalUrl: string } | null;
 }
 
 export const PROXY_USER = "x-agent-vault";
@@ -50,6 +52,28 @@ export function carriesToken(value: string | undefined): boolean {
  */
 export const SERVICES_ENV = "AGENTBOX_SERVICES";
 
+/** What `infisical agent-vault connect` reads, under Infisical's own names (invariant S16). */
+const CONNECT_TOKEN = "INFISICAL_AGENT_VAULT_SESSION_TOKEN";
+export const CONNECT_ADDRESS = "INFISICAL_AGENT_VAULT_PROXY_ADDRESS";
+const CONNECT_CA = "INFISICAL_AGENT_VAULT_CA_FILE";
+/** Without it the CLI asks Infisical's US cloud about a CA it doesn't know, with the session token. */
+const CONNECT_INFISICAL = "INFISICAL_DOMAIN";
+
+const CONNECT_NAMES = [CONNECT_TOKEN, CONNECT_ADDRESS, CONNECT_CA, CONNECT_INFISICAL] as const;
+
+/** Whether the token for `connect` is this plugin's: the one in the proxy's address beside it. */
+export function connectIsOwn(env: Readonly<Record<string, string | undefined>>): boolean {
+  const token = env[CONNECT_TOKEN];
+  return !!token && !!env.AGENT_VAULT_PROXY?.includes(`//${PROXY_USER}:${encodeURIComponent(token)}@`);
+}
+
+/** `env` without any variable `connect` reads: into a built-in box go only the plugin's own (invariant S16). */
+export function withoutConnect(env: Readonly<Record<string, string>>): Record<string, string> {
+  const rest: Record<string, string> = { ...env };
+  for (const name of CONNECT_NAMES) delete rest[name];
+  return rest;
+}
+
 /** The variables that hold the proxy's address with a session token in it. */
 const PROXY_NAMES = [
   "AGENT_VAULT_PROXY",
@@ -62,11 +86,12 @@ const PROXY_NAMES = [
 
 /**
  * `incoming` without what an earlier launch of this plugin put in, should Paseo hand back an
- * agent's earlier variables: the proxy variables with a session token, the CA path variable and
+ * agent's earlier variables: the proxy variables with a session token, the CA path variable, those for `connect` and
  * the Git entries for the proxy at the end of the list. Entries set by others stay as they are.
  */
 function withoutOwn(incoming: Readonly<Record<string, string>>): Record<string, string> {
   const env: Record<string, string> = { ...incoming };
+  if (connectIsOwn(env)) for (const name of CONNECT_NAMES) delete env[name];
   delete env.AGENT_VAULT_CA_FILE;
   delete env[SERVICES_ENV];
   for (const name of PROXY_NAMES) if (carriesToken(env[name])) delete env[name];
@@ -110,6 +135,7 @@ export function withoutSession(
 ): Record<string, string> {
   const env = withoutOwn(given);
   for (const name of PROXY_NAMES) if (!(name in env) && carriesToken(inherited[name])) env[name] = "";
+  if (!(CONNECT_TOKEN in env) && connectIsOwn(inherited)) env[CONNECT_TOKEN] = "";
   if (!("GIT_CONFIG_COUNT" in env) && inherited.GIT_CONFIG_COUNT !== undefined) {
     const set = Object.entries(inherited).filter((entry): entry is [string, string] => entry[1] !== undefined);
     const count = withoutOwn(Object.fromEntries(set)).GIT_CONFIG_COUNT;
@@ -137,6 +163,13 @@ export function buildEnv(
   env.AGENT_VAULT_PROXY = proxy;
   env.INFISICAL_AGENT_VAULT_URL = proxy;
   if (options.caFile) env.AGENT_VAULT_CA_FILE = options.caFile;
+  // Without the CA `connect` could not tell the proxy from another by itself.
+  if (options.connect && options.caFile) {
+    env[CONNECT_TOKEN] = options.token;
+    env[CONNECT_ADDRESS] = options.connect.address;
+    env[CONNECT_CA] = options.caFile;
+    env[CONNECT_INFISICAL] = options.connect.infisicalUrl;
+  }
 
   let warning: LogText | null = null;
   // Only addresses the session can serve; the proxy would refuse the others (host_not_allowed).

@@ -261,7 +261,7 @@ audit() {
 
 # --- Infisical backend and docs, and the proxy in the CLI -----------------------------------------
 # What the plugin uses from Infisical and the proxy (docs/infisical-api.md; see SKILL.md step 2).
-INFISICAL_ANY='url: "|clientId: |randomBytes|universal-auth|/revoke|"mine"|totalCount|hostPattern|accessBundles|ServiceNotGranted|ServiceHostConflict|ProjectMembershipNotFound|ValidationFailure|RateLimit|rateLimit|writeLimit|x-agent-vault|X-Agent-Vault|session_invalid|host_not_allowed|brokered|passthrough|[Pp]oll[A-Z_ ]?[Ii]nterval|deprecat|BREAKING'
+INFISICAL_ANY='url: "|clientId: |randomBytes|universal-auth|/revoke|"mine"|totalCount|hostPattern|accessBundles|ServiceNotGranted|ServiceHostConflict|ProjectMembershipNotFound|ValidationFailure|RateLimit|rateLimit|writeLimit|x-agent-vault|X-Agent-Vault|session_invalid|host_not_allowed|tls_required|INFISICAL_AGENT_VAULT_|INFISICAL_DOMAIN|brokered|passthrough|[Pp]oll[A-Z_ ]?[Ii]nterval|deprecat|BREAKING'
 INFISICAL_REMOVED='metadata|ttl|label|expiresAt|token|projectId|offset|limit|status|scope|services|revoke|poll|blocked|certificate'
 infisical_side() {
   last=$(state infisical); from=${last:-$INFISICAL_BASELINE}
@@ -283,6 +283,7 @@ infisical_side() {
   diff_to infisical "$from" "$newest" infisical-docs.diff \
     $D/sessions.mdx $D/create-a-session.mdx $D/revoke-a-session.mdx $D/proxies.mdx $D/certificate-trust.mdx \
     $D/access-bundles.mdx $D/access-control.mdx $D/how-it-works.mdx \
+    $D/databases-and-ssh.mdx $D/ssh.mdx \
     docs/api-reference/endpoints/agent-vault-sessions docs/api-reference/endpoints/agent-vault-services || return 1
   # Docs prose changes wording often: only the names in $INFISICAL_ANY count there.
   { hits "$INFISICAL_ANY" "$INFISICAL_REMOVED" "$run/infisical-api.diff"

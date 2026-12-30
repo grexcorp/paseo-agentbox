@@ -64,6 +64,8 @@ export const settingsSchema = z.object({
   clientIdFile: trimmed.max(1024).default(""),
   clientSecretFile: trimmed.max(1024).default(""),
   proxyUrl: trimmed.max(512).default(""),
+  /** `host:port` of the proxy without TLS in front of it, for SSH services (`connectAddress`). */
+  sshProxy: trimmed.max(512).default(""),
   caFile: trimmed.max(1024).default(""),
   sessionTtlHours: z.number().int().min(1).max(SESSION_TTL_MAX_HOURS).default(24),
   gitUrls: cappedArray(trimmed.max(512), 50).default([]),
@@ -262,6 +264,26 @@ export function proxyUrlProblem(value: string): string | null {
     return "Use only scheme, host and port";
   }
   return null;
+}
+
+/** Checks the proxy's address for SSH services: a host and a port, as `infisical agent-vault connect` takes it. */
+export function sshProxyProblem(value: string): string | null {
+  if (!value) return null;
+  const port = /^(?:\[[0-9a-f:.]+\]|[^\s/?#@:[\]]+):(\d{1,5})$/i.exec(value)?.[1];
+  if (port === undefined) return "Enter host and port, such as agent-vault.internal:17323";
+  return Number(port) >= 1 && Number(port) <= 65_535 ? null : "Use a port from 1 to 65535";
+}
+
+/**
+ * Where `infisical agent-vault connect` reaches the proxy, as `host:port`: that of an `http://` proxy URL, else the one set for
+ * it. Null when neither can be used: `connect` speaks the proxy's own TLS, so it gets nowhere through the TLS in front
+ * of an `https://` proxy.
+ */
+export function connectAddress({ proxyUrl, sshProxy }: Pick<Settings, "proxyUrl" | "sshProxy">): string | null {
+  if (!proxyUrl || proxyUrlProblem(proxyUrl)) return null;
+  const url = new URL(proxyUrl);
+  if (url.protocol === "http:") return `${url.hostname}:${url.port || "80"}`;
+  return sshProxy && !sshProxyProblem(sshProxy) ? sshProxy : null;
 }
 
 /** Checks an address Git should reach through the proxy, such as https://git.example/. */

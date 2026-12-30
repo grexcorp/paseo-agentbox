@@ -544,6 +544,7 @@ function launchesIn(
           projectId,
           services: ["test-b"],
           hostKeys: ["postman-echo.com:443"],
+          ssh: [] as string[],
         } as LiveSession;
         held.set(projectId, session);
       }
@@ -1570,6 +1571,26 @@ test("LW3: in built-in mode Git's entries are numbered from 0, as the box does n
   assert.equal(out.env.GIT_CONFIG_KEY_0, "http.https://postman-echo.com/.proxy");
   for (const name of ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_2"])
     assert.ok(out.wrap.includes(name), name);
+});
+
+test("S16: a built-in box gets no variable of connect's that is not the plugin's", async (t) => {
+  const foreign = {
+    INFISICAL_AGENT_VAULT_SESSION_TOKEN: "agv_someone",
+    INFISICAL_AGENT_VAULT_PROXY_ADDRESS: "192.0.2.10:17323",
+    INFISICAL_AGENT_VAULT_CA_FILE: "/someone/ca.pem",
+    INFISICAL_DOMAIN: "https://infisical.example.com",
+  };
+  for (const [hook, request] of [
+    ["agent.open.before", openRequest({ env: foreign })],
+    ["terminal.create.before", terminal({ env: foreign })],
+    ["command.run.before", command({ env: foreign })],
+  ] as const) {
+    const out = await launchesIn(t, { env: foreign }).run(hook, request);
+    for (const name of Object.keys(foreign)) {
+      assert.equal(out.env[name], undefined, `${hook} ${name}`);
+      assert.ok(!out.wrap.includes(name), `${hook} ${name}`);
+    }
+  }
 });
 
 test("LW3: without Podman on the PATH, or with a Podman that runs as root or is older than 4.2.0, the setup checklist refuses starts; without Podman the tab shows no starter line", async (t) => {

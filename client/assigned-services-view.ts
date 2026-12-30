@@ -138,7 +138,7 @@ export interface AssignedView {
 function about(service: CatalogService): string {
   return [
     service.bundles.length === 0 ? null : `Bundle ${[...new Set(service.bundles)].join(", ")}`,
-    service.type === "mcp" ? "MCP" : null,
+    service.type === "mcp" ? "MCP" : service.type === "ssh" ? "SSH" : null,
     service.hostPattern || null,
   ]
     .filter((part) => part !== null)

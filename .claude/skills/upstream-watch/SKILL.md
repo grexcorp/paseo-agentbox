@@ -628,6 +628,11 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   finding.
 - **Proxy** (`Infisical/cli`): proxy credentials, the `X-Agent-Vault-*` headers, `session_invalid`, how fast a
   revoked session is refused, the CA.
+- **Infisical's CLI in a box** (`packages/cmd/agent_vault_connect.go`, `packages/agentvault/connect.go`; invariant S16):
+  `agent-vault connect <name>` reads `INFISICAL_AGENT_VAULT_SESSION_TOKEN`, `INFISICAL_AGENT_VAULT_PROXY_ADDRESS`
+  (`host:port`), `INFISICAL_AGENT_VAULT_CA_FILE` and `INFISICAL_DOMAIN`, trusts the proxy by that CA file, fetches the CA
+  over plain HTTP and speaks the proxy's own TLS on the same port (`tls_required` otherwise), so not through TLS in front of
+  it. A `connect` that takes an `https://` proxy makes the setting `sshProxy` needless: a finding.
 - **Security premises** (`docs/security.md`, `docs/limits.md`): who can see or use a session (`scope=mine`,
   metadata, member roles, bundles); how long it lives (`ttl`, expiry); a stop or revocation ends it; an agent
   gets no secret beyond its session token; nothing a connected app can change (settings, RPCs) changes the

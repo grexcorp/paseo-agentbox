@@ -1,5 +1,5 @@
 import { oneLine } from "../shared/one-line";
-import { carriesToken, parseGitConfigCount, SERVICES_ENV } from "./env";
+import { carriesToken, CONNECT_ADDRESS, connectIsOwn, parseGitConfigCount, SERVICES_ENV } from "./env";
 
 /*
  * The agent instructions (S5, "Agent instructions"): the one text source for what an agent in its box must know about
@@ -21,6 +21,8 @@ export interface InstructionFacts {
     git: boolean;
     /** The session's services by name, each on one line. */
     services: readonly string[];
+    /** Those of them that are SSH servers, and whether the variables to reach them are set; null for none. */
+    ssh: { names: readonly string[]; reachable: boolean } | null;
   } | null;
   /** The box's preview: the port inside the box, or null when the host forwards one of its choosing; null for none. */
   preview: { port: number | null } | null;
@@ -66,13 +68,14 @@ function hasGitEntry(env: Readonly<Record<string, string>>): boolean {
 }
 
 /**
- * The facts of one open from the variables it gets (`env`, null without a session), the session's services and the
- * box's preview. Only whether a variable is set is read, never what it holds.
+ * The facts of one open from the variables it gets (`env`, null without a session), the session's services, the
+ * box's preview and which of the services are SSH servers (`ssh`). Only whether a variable is set is read, never what it holds.
  */
 export function instructionFacts(
   env: Readonly<Record<string, string>> | null,
   services: readonly string[],
   preview: InstructionFacts["preview"],
+  ssh: readonly string[] = [],
 ): InstructionFacts {
   if (env === null || !carriesToken(env.AGENT_VAULT_PROXY)) return { session: null, preview };
   return {
@@ -81,6 +84,7 @@ export function instructionFacts(
       general: carriesToken(env.HTTPS_PROXY),
       git: hasGitEntry(env),
       services: shownNames(services),
+      ssh: ssh.length === 0 ? null : { names: shownNames(ssh), reachable: connectIsOwn(env) },
     },
     preview,
   };
@@ -119,10 +123,45 @@ function proxyPart(session: NonNullable<InstructionFacts["session"]>): string {
         `\`curl --proxy "$AGENT_VAULT_PROXY"${ca} <url>\`, without auth headers.`,
     );
   }
+  if (session.ssh === null)
+    lines.push(
+      `Is \`${CONNECT_ADDRESS}\` set later, SSH servers have joined the services: \`infisical agent-vault connect <name>\` ` +
+        "opens a port on 127.0.0.1 for one and prints how to use it; end it when you are done.",
+    );
   lines.push(
     "An app of yours gets a placeholder instead of a key; the proxy puts the real one in. Real keys never go into a file.",
   );
   return lines.join("\n");
+}
+
+/** For a chat opened before its session could reach an SSH service: its later processes get the variables (S13). */
+const SSH_LATER =
+  `Once \`${CONNECT_ADDRESS}\` is set, they can: \`infisical agent-vault connect <name>\` opens a port on 127.0.0.1 and ` +
+  "prints how to use it; end it when you are done.";
+
+function sshPart({ names, reachable }: NonNullable<NonNullable<InstructionFacts["session"]>["ssh"]>): string {
+  const more = names.length > NAMES_MAX ? ` and ${names.length - NAMES_MAX} more` : "";
+  const shown = names.slice(0, NAMES_MAX).map((name) => `\`${name}\``);
+  const which = `SSH servers among the services: ${shown.join(", ")}${more}.`;
+  if (!reachable)
+    return [
+      "## SSH services",
+      "",
+      `${which} They can't be reached in this start: the proxy's address for SSH or its certificate is missing. Say so; ` +
+        "the user sets the address in the plugin's settings, tab *Agent Vault*, row *Behavior*. Do not look for another way. " +
+        SSH_LATER,
+    ].join("\n");
+  return [
+    "## SSH services",
+    "",
+    `${which} \`curl\` and a plain \`ssh\` don't reach them, only Infisical's CLI: run \`infisical agent-vault connect <name>\` ` +
+      "in the background and keep it running while you use the server, then end it. It opens a port on 127.0.0.1 and prints an example `ssh` command: use that, " +
+      "with any user name and no password; the proxy logs in.",
+    "What the CLI needs is set in the variables, so add no flags; `INFISICAL_AGENT_VAULT_SESSION_TOKEN` holds the session " +
+      "token, so never print it.",
+    "What a remote command writes to standard error doesn't arrive: end it with `2>&1`.",
+    "If `infisical` or `ssh` is missing in the box, say so: the user adds them to the box image.",
+  ].join("\n");
 }
 
 const GIT_PART = [
@@ -189,6 +228,7 @@ export function agentInstructions(facts: InstructionFacts): string {
   if (facts.session === null) parts.push(NO_SESSION_PART);
   else {
     parts.push(proxyPart(facts.session));
+    if (facts.session.ssh) parts.push(sshPart(facts.session.ssh));
     if (facts.session.git) parts.push(GIT_PART);
   }
   if (facts.preview !== null) parts.push(previewPart(facts.preview.port));

@@ -57,7 +57,9 @@ settings. What it gets by that:
   [trusted IPs](hardening.md#simple-host-identity), so a stolen pair logs in from nowhere else.
 - **The proxy's address: session tokens.** The proxy never gets the client ID or secret. But a start after a change of
   the proxy URL hands its agent the new address together with its session token, so the server there sees the token and
-  the agent's requests. The token reaches the project's assigned services until it expires or is revoked.
+  the agent's requests. The token reaches the project's assigned services until it expires or is revoked. The proxy's address for SSH is where
+  Infisical's CLI sends the token of a session with an SSH service, only over the proxy's own TLS and only once the proxy
+  has shown the CA the start got, or one the Infisical of the session lists for its proxies.
 
 ## Who may call the plugin
 
@@ -123,6 +125,7 @@ secret in Infisical, as the app could read it.
 | `infisicalUrl` | The client ID and secret entered for this address, never those entered for another; where you name files of your own, the pair in them ([Client ID and secret](#client-id-and-secret)). With each request for a session the host's ID, the Paseo project's ID and, unless turned off, its name, and the services asked for. |
 | `clientIdFile`, `clientSecretFile` | Nothing. What is in the file goes to the Infisical URL, and only when it has the form of a client ID or secret ([Client ID and secret](#client-id-and-secret)). |
 | `proxyUrl` | The session tokens, and the requests of what starts after the change. Its CA certificate is taken from there too, unless `caFile` names one. |
+| `sshProxy` | With an `https://` proxy URL, the token of a session with an SSH service, sent by Infisical's CLI over the proxy's own TLS once its CA is [checked](#client-id-and-secret), and what goes through that connection. |
 | `caFile` | Nothing. A built-in box gets the certificates in the file and nothing else of it (invariant B29). |
 | `gitUrls` | Nothing new. Git requests to those of these addresses that a service of the session covers go through the proxy. |
 | `gatewayUrl` | The Claude requests of agents that have an account in a built-in box, and the usage checks, without a Claude token ([Claude accounts](#claude-accounts)). |
