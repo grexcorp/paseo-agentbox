@@ -75,7 +75,7 @@ have moved since.
    automatically. The plugin offers exactly the `http`, `mcp` and `ssh` services in these bundles
    (for `ssh` see [SSH services](#ssh-services)).
 4. **Note the project ID and the proxy address.** The project ID is under *Settings → General → Project ID* (and in the
-   address bar: `…/projects/agent-vault/<project id>/…`). Under *Infrastructure → Proxies*, check that your proxy is
+   address bar: `…/projects/agent-vault/<project id>/…`; the form in Paseo takes that whole address too). Under *Infrastructure → Proxies*, check that your proxy is
    *Healthy*. Infisical does not show the proxy's address; it is the host the proxy runs on, port 17323 unless you
    changed it, such as `http://agent-vault.internal:17323`. The boxes must reach it: `localhost` never works from a box,
    so the form refuses it, and in box mode with its network guard no address of this computer does, so run the proxy on
@@ -83,7 +83,8 @@ have moved since.
 5. **Connect Paseo.** In Paseo open *Settings*, pick the host, then *Plugins → Agentbox* and the tab *Agent Vault*:
    - Under *Connect Agent Vault*, fill in the five values: the *Infisical URL* (`https://app.infisical.com` stands
      there already; `https://eu.infisical.com` or your own instance work too), the *Project ID*, the *Client ID* and
-     *Client secret*, and the *Proxy URL*. The last row names what is still missing.
+     *Client secret*, and the *Proxy URL*. *Details* under each says where its value stands. The address of any page of
+     the project, pasted into *Project ID*, fills in the URL and the ID. The last row names what is still missing.
    - Click *Connect*. The plugin first tests the values as you typed them and saves nothing yet: it logs in, reads the
      project's services, asks the proxy, then fetches a one-minute test session and revokes it right away. When a value
      is wrong, the reason stands in red under it. Correct it and click *Try Again*; the other values stay.

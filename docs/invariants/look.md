@@ -558,7 +558,8 @@ size or line goes, or `TypeScale.title`/`titleLine` read), and no screen takes `
 
 `LearnMore` (`client/visuals.tsx`) has two forms, and no other text of the client says their words: with `href` and
 `about` it is Paseo's `ExternalLink` *Learn More* with ↗, a link out of Paseo; with children it is a *Details* row that
-opens them in place (*Details* closed, *Less* open). The words stand once, in `DISCLOSURE_TEXTS`
+opens them in place (*Details* closed, *Less* open), read with what it is `about` where several stand on one screen, as
+at each value of the form that connects Agent Vault. The words stand once, in `DISCLOSURE_TEXTS`
 (`client/ui-texts.ts`).
 
 **Test:**
@@ -656,7 +657,8 @@ does not try: *Connect* waits until all five values are there, and its row names
 *Test* waits while something typed is not saved, as it reads the saved values, and the status row says so. A new client
 ID and secret drop the last test's result, which was for the ones before, and that of a test still running
 (`forgetTest`, `testBegins`); a failed test is over once the services read after it show that what failed works again
-(`outlived`). A proxy or gateway at an address that leads each computer to itself (`onlyHere` in `shared/settings.ts`:
+(`outlived`). The address of a page of the project,
+pasted as the URL or the project ID, fills in both (`projectAddress`), and any other text stays as typed. A proxy or gateway at an address that leads each computer to itself (`onlyHere` in `shared/settings.ts`:
 `localhost`, the loopback, no address) counts as none, as no box reaches it: the form says so at its field, also of a
 saved one before any press (`savedProblem`), a start names it, and the saved value stays. Where the proxy's name leads
 to such an address, in box mode to any of this computer's, the connection test fails with that (`own-address`), and the
@@ -676,6 +678,10 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 
 **Test:**
 
+- In `test/infisical-address.test.ts`: "B299: a pasted address of an Agent Vault project gives its Infisical and its
+  project ID, with or without the organization, whatever page, query or fragment follows", "B299: any other text stays as
+  typed: another product's project, plain http elsewhere, a user name in it, an ID half typed, a path before the project,
+  no address"
 - In `test/connection-state.test.ts`: "the status names what the saved settings lack, not what the service list read
   before them says: with the client ID and secret stored only the proxy URL is left, and with that saved too it is set
   up", "F20: the tab shows the form exactly while the connection test could only fail for what the settings lack; a

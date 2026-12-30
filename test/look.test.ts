@@ -2151,7 +2151,7 @@ test("F20: the Agent Vault tab shows what comes next first: not connected the fo
   const states = (fn: string) => nodesIn(functionIn(file, fn)).filter(ts.isVariableDeclaration).map(printed);
   assert.ok(states("NotConnected").includes("[open, setOpen] = useState(false)"));
   assert.ok(states("Connected").includes("[opened, setOpened] = useState<ReadonlySet<Part>>(new Set())"));
-  // The form asks in the order one finds the values, the setup guide in its head and what a press does as its last line.
+  // The form says first what has to be there, asks in the order one finds the values, the setup guide in its head and what a press does as its last line.
   const [form] = jsxIn(functionIn("client/credentials.tsx", "ConnectForm"), "Section");
   assert.equal(form!.attributes.get("title"), '"Connect Agent Vault"');
   assert.deepEqual(
@@ -2166,9 +2166,10 @@ test("F20: the Agent Vault tab shows what comes next first: not connected the fo
     jsxIn(form!.node, "AttentionCard").map((card) => card.children),
     [
       [
+        "<Prose>",
         '{address("infisicalUrl")}',
         '{address("projectId")}',
-        '{pairLines(pair, connecting, { size: "normal", ownHint: "Client ID and secret are read from the files named under More settings", overOwn: false, lock, locked, theme})}',
+        '{pairLines(pair, connecting, { size: "normal", ownHint: "Client ID and secret are read from the files named under More settings", overOwn: false, help, lock, locked, theme})}',
         '{address("proxyUrl")}',
         "<ConnectLine>",
       ],

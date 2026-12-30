@@ -136,7 +136,8 @@ again, also not for a read queued behind that run, and such reads answer "not av
 
 The tab offers a preview only as the address `safePreview` gives at the boxes answer's preview base (B34), also for an
 answer that bypassed the schema, and opens one only through `openPreview`, which checks it again right before opening.
-A button of the setup opens only a page of the plugin's own docs, through `openDocs`, which checks that too.
+A button of the setup opens only a page of the plugin's own docs, through `openDocs`, which checks that too, and *Open Infisical* only the Infisical address as typed, through
+`openInfisical`: one the settings would take, and none that leads each device to itself.
 No client file renders markup or a web view, or opens a link any other way (`Linking.openURL`, `openExternalUrl` called
 directly); the link a download goes through is B43's and names only bytes the app made.
 
@@ -145,8 +146,10 @@ directly); the link a download goes through is B43's and names only bytes the ap
 - "B9: a preview shows only as an address safePreview keeps, also when the answer bypassed the schema"
 - "B9: a preview opens only as the address safePreview gives, checked again right before opening"
 - "B9: a button of the setup opens only a page of the plugin's docs, whatever address it is given"
-- "B9: box fields are shown as plain text only, and links open only through openPreview and openDocs"
+- "B9: box fields are shown as plain text only, and links open only through openPreview, openDocs and openInfisical"
   (`test/client.tree.test.ts`)
+- "B299: Infisical opens only at an address the settings would take, and at none that leads each device to itself"
+  (`test/infisical-address.test.ts`)
 
 ### B10
 

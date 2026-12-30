@@ -480,6 +480,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "copy.ts",
     "credentials.tsx",
     "draft.ts",
+    "infisical-address.ts",
     "order-dialog.tsx",
     "order-view.ts",
     "overview-view.ts",
@@ -1372,6 +1373,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "useHostOpen",
       "useNav",
     ],
+    "client/infisical-address.ts": ["ProjectAddress", "infisicalPage", "openInfisical", "projectAddress"],
     "client/order-dialog.tsx": ["OrderDialog"],
     "client/order-view.ts": [
       "CHANGE_ORDER",
@@ -1928,6 +1930,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "connectionProblems",
       "gitUrlProblem",
       "infisicalUrlProblem",
+      "onlyHere",
       "ownListWorded",
       "proxyUrlProblem",
       "sessionTtlProblem",

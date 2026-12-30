@@ -1105,19 +1105,25 @@ export function ScreenTitle({ title, lead, theme }: { title: string; lead: strin
 /**
  * What tells more, in one of two forms (L19). With `href`, a link out of Paseo: "Learn More" with ↗, read with what it
  * is `about`. With `children`, more explanation behind a row that says Details while closed and Less while open, as high
- * as a More line (`MORE_LINE`), folded by default.
+ * as a More line (`MORE_LINE`), folded by default; `about` is read with it, where several stand on one screen.
  */
-export function LearnMore(props: { theme: PluginTheme } & ({ href: string; about: string } | { children: ReactNode })) {
+export function LearnMore(
+  props: { theme: PluginTheme } & ({ href: string; about: string } | { about?: string; children: ReactNode }),
+) {
   if ("href" in props)
     return (
       <ExternalLink href={props.href} accessibilityLabel={`${DISCLOSURE_TEXTS.learnMore}: ${props.about}`}>
         {DISCLOSURE_TEXTS.learnMore}
       </ExternalLink>
     );
-  return <Details theme={props.theme}>{props.children}</Details>;
+  return (
+    <Details about={props.about} theme={props.theme}>
+      {props.children}
+    </Details>
+  );
 }
 
-function Details({ theme, children }: { theme: PluginTheme; children: ReactNode }) {
+function Details({ about, theme, children }: { about?: string; theme: PluginTheme; children: ReactNode }) {
   const [shown, setShown] = useState(false);
   const scale = typeScale(theme.fontSize);
   const line = cardDivider(theme, useContext(CardLinesContext));
@@ -1125,6 +1131,9 @@ function Details({ theme, children }: { theme: PluginTheme; children: ReactNode 
     <View>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={
+          about === undefined ? undefined : `${shown ? DISCLOSURE_TEXTS.less : DISCLOSURE_TEXTS.details}: ${about}`
+        }
         accessibilityState={{ expanded: shown }}
         aria-expanded={shown}
         onPress={() => setShown(!shown)}
