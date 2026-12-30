@@ -605,7 +605,7 @@ test("B305: a closed start names the Boxes tab, and the step where only one is l
     const refused = checklistOf({ ...readyHost(), ...over }).gate("terminal.create.before", NO_DEADLINE, PASEO);
     return refused.then(
       () => null,
-      (error: Error) => error.message,
+      (error: unknown) => (error as Error).message,
     );
   };
   const tools = { agentTools: { globalOff: false, providersOff: [] } };
