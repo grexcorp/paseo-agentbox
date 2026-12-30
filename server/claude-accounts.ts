@@ -1176,7 +1176,7 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
    * account is at its limit, with automatic switching on, gives it the account that lasts longest
    * instead. `by` is the open's own bound, which began with it: what the open did before it asked here counts too.
    * Asked again as Paseo starts the agent's process anew, which it does without an open: `last` is what the agent had
-   * until then, and stays while the settings or the workspace cannot be read.
+   * until then, and stays while the settings cannot be read; while the workspace can't be told, the noted project decides.
    */
   async function accountForOpen(
     paseo: PaseoCalls,
