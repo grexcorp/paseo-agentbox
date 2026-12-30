@@ -896,14 +896,15 @@ host draws its one chosen tab, so going back from a second one would show the sa
 into sight again where it was not, and the focus goes to the tab's part; in the phone app, where a view can't be scrolled so, the page stays where it is.
 A line there to the Connections page opens that.
 A tab that fails while it is drawn takes neither the bar nor another tab with it: its part alone says so, with *Try Again*.
-With several hosts Paseo draws such a page for each, one under the other. Each is folded to one row to begin with, a List
+With several hosts Paseo draws such a page for each connected one, one under the other. Each is folded to one row to begin with, a List
 row with the host's name that opens and folds it as a whole. Folded it says how the host is by the rows of its Overview:
 the worst state as its pill and the tabs that need a look; what is not known never reads as fine. The row stays pressable
 whatever becomes of those reads. Any way to a tab opens that host alone and scrolls its row to the top, as far as the page
-is long enough by then. Open or folded
+is long enough by then (not in the phone app, as above). Open or folded
 holds for each host as long as the app runs. What was drawn once stays drawn while it is folded, only out of sight
 (`display: "none"`), so nothing typed is lost; so it opens at once, not softly (L11). With one host there is no such row, and
-that host stays open when a second one comes while its page stands.
+that host stays open when a second one comes while its page stands. A host the app knows counts also while it is not
+connected, so none folds or opens by itself as a connection goes and comes.
 The bar is a tab list to a screen reader and what stands under it the chosen tab's part. On the web the Tab key reaches the
 chosen tab, the arrow keys go to the next and the one before, around at the ends, and Home and End to the first and the
 last. A tab is as wide chosen as not, so choosing one moves none.

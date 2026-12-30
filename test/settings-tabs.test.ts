@@ -105,7 +105,9 @@ function page(scrolls: boolean, { chosen = chosenTab(), others = [] as string[] 
     useRef: () => ({ current: views[asked++ % 3] }),
     useChosenTab: (of: typeof chosen) => of.get(),
     useHostOpen: (of: typeof chosen) => of.isOpen(),
-    useHosts: () => labels.map((id) => ({ serverId: id, label: `server ${id}`, status: "online" })),
+    // The others are not connected: they count all the same, so none folds or opens as a connection goes and comes.
+    useHosts: () =>
+      labels.map((id) => ({ serverId: id, label: `server ${id}`, status: id === "h" ? "online" : "offline" })),
     Screen: "Screen",
     NavProvider: "NavProvider",
   });
