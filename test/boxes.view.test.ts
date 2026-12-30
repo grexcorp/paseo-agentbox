@@ -167,6 +167,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     weekly: null,
     memory: { host: 64 * GB, running: [], moving: false },
     idleStopped: [],
+    projectOwners: null,
     previewBase: DEFAULT_PREVIEW_BASE,
     ...patch,
   },

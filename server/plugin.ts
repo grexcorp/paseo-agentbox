@@ -1210,7 +1210,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.seeApps(connectedSubscription);
 
   // Never an error: without a box list the answer says it is not available, and the log says why.
-  host.handle(boxesRpc, () => boxes.answer());
+  host.handle(boxesRpc, (_input, { paseo }) => boxes.answer(() => projectFolders(paseo)));
   host.handle(resourcesRpc, () => boxes.resourcesNow());
   host.handle(boxPortsRpc, ({ name }) => boxes.portsOf(name));
 

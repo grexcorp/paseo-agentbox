@@ -38,9 +38,10 @@ import {
   RECORD_FILE,
   type BoxRecord,
 } from "../shared/box-record";
-import { BOX_NAME_PATTERN, MAX_BOXES, PREVIEW_PORTS } from "../shared/boxes";
+import { BOX_NAME_PATTERN, boxNameOf, MAX_BOXES, PREVIEW_PORTS } from "../shared/boxes";
 import type { BoxNotUpdatable } from "../shared/box-updates";
 import type { PreviewBase } from "../shared/preview-base";
+import type { ProjectOwner, ProjectOwnersView } from "../shared/project-owner";
 import type { HomeWithoutRecord } from "../shared/rpc";
 import { paseoHomeOf, projectWorktrees } from "./paseo-worktrees";
 import {
@@ -84,6 +85,7 @@ import { logLine, outside, type LogText } from "./log-text";
 import { boxFilesExit, podmanExit, type PodmanExit } from "./podman-exit";
 import { BOX_HOMES_NOT_USABLE, boxHomesOf, dataRootsOf, type HostProfile } from "./host-profile";
 import { OWN_FILES, OwnFiles } from "./own-files";
+import { chownRuns, ProjectOwners } from "./project-owner";
 import { ProjectRules } from "./project-rules";
 import {
   asideName,
@@ -120,6 +122,7 @@ import {
   podmanRmArgv,
   podmanRmSnapshotsArgv,
   podmanRunArgv,
+  podmanTakeBackArgv,
   podmanMadeByArgv,
   podmanRmMadeArgv,
   runIdOf,
@@ -138,11 +141,12 @@ import { wallMs } from "./time";
  * folder is that project's folder, never one the plugin makes, and deleting a box with its data never touches it. What
  * the plugin keeps per box lies in `boxes/<name>/` of its data folder: the box's home (`home/`) and a record
  * (`box.json`: the preview port and the project folder), so *Set Up Again* keeps the port and *Delete Box* with data
- * frees it and removes every history link into the box's home. Owners change once, when the box is made (`podman
+ * frees it and removes every history link into the box's home. Owners change when the box is made (`podman
  * unshare chown`): the home and the project folder each only while it is the daemon user's, and only after the image
  * check and once no file in the project folder is a hard link any more (`ownFiles`, also in box mode; invariant B37);
- * after that the plugin changes no owner and no rights there. The rights the daemon user reads the history
- * through the box sets itself.
+ * after that the plugin changes no owner and no rights there, until *Take Project Back* gives the project's files, never
+ * the home, back to the daemon user once no box of it is there (`takeBack`, invariant B52). A note says how far each of
+ * the two came (`server/project-owner.ts`). The rights the daemon user reads the history through the box sets itself.
  *
  * Box mode (the host profile, `server/host-profile.ts`; docs/setup.md, "Box mode: built-in boxes") differs where the
  * daemon runs as the boxes' user and reaches Podman only over its socket, where `podman unshare` does not work: the
@@ -192,6 +196,14 @@ export interface ProjectFolder {
   rootPath: string;
 }
 
+/** Which project *Take Project Back* is for, and how long it may take. */
+export interface TakeBack {
+  /** The Paseo project id. */
+  project: string;
+  projects: () => Promise<readonly ProjectFolder[]>;
+  timeoutMs: number;
+}
+
 export interface BuiltInBoxesOptions {
   /** The one runner of Podman; it holds the stop check. */
   command: BoxCommand;
@@ -215,6 +227,8 @@ export interface BuiltInBoxesOptions {
   endBackground?: ((name: string) => Promise<void>) | undefined;
   /** Runs `drop`, which removes the box `name`'s snapshots, so that nothing makes them again (`BoxSnapshots.drop`). */
   dropSnapshots?: (name: string, drop: () => Promise<BoxOutcome | null>) => Promise<BoxOutcome | null>;
+  /** The user id a folder belongs to, for tests, which have one user only. */
+  ownerOf?: ((folder: string) => Promise<number>) | undefined;
   /** Replaces `LOOK_AGAIN_MS`, for tests. */
   lookAgainMs?: number;
   /** Replaces `SESSIONS_GONE_MS`, for tests. */
@@ -235,6 +249,9 @@ const LOOK_EVERY_MS = 500;
 const ASK_SPARE_MS = 5_000;
 /** How long a forced *Stop* waits for the sessions it ended, and looks whether one of them started the box again. */
 const SESSIONS_GONE_MS = 5_000;
+
+/** How long the boxes answer waits for whose the projects' files are (`BuiltInBoxes.projectOwners`). */
+const OWNERS_MS = 2_000;
 
 /** The largest CA file a box gets the certificates of: a system's whole bundle fits. */
 const CA_MAX_BYTES = 1024 * 1024;
@@ -340,20 +357,31 @@ type HistoryMissing = "too long" | "taken" | "another box's";
  * How a box action ended (`server/box-actions.ts`): done, refused because a session holds the box (`inUse`), refused
  * otherwise (the step of Podman that ended with another exit code, and that code and why for the log), or failed with a
  * fixed kind and a reason for the log (`build`: its image build failed, whatever the kind). `found`: a creation that made
- * nothing, as the box was there already or came back with the end of what was cut off.
+ * nothing, as the box was there already or came back with the end of what was cut off. `deleted`: a deletion that was to
+ * take the project back too, whose box is gone and whose files are not all back.
  */
 export type BoxOutcome =
   | { kind: "done"; found?: true }
   | { kind: "inUse" }
-  | { kind: "refused"; step: PodmanStep; why: LogText }
-  | { kind: "failed"; failure: RunFailure; reason: LogText; build?: true; port?: number; stays?: true };
+  | { kind: "refused"; step: PodmanStep; why: LogText; deleted?: true }
+  | {
+      kind: "failed";
+      failure: RunFailure;
+      reason: LogText;
+      build?: true;
+      port?: number;
+      stays?: true;
+      deleted?: true;
+    };
 /** A failed action's outcome. */
 export type Failed = Extract<BoxOutcome, { kind: "failed" }>;
 
 /** Why `step` was refused, for the log; a step through a box's files names none of them (`boxFilesExit`). */
 function whyRefused(step: PodmanStep, run: PodmanExit): LogText {
   if (step === "rm") return boxFilesExit(run, { own: false });
-  return step === "chown" || step === "removeHome" ? boxFilesExit(run, { own: true }) : podmanExit(run);
+  return step === "chown" || step === "takeBack" || step === "removeHome"
+    ? boxFilesExit(run, { own: true })
+    : podmanExit(run);
 }
 const refused = (step: PodmanStep, run: PodmanExit): BoxOutcome => ({
   kind: "refused",
@@ -380,6 +408,26 @@ const mountsNotRead: Failed = {
   kind: "failed",
   failure: "cannotStart",
   reason: outside("the box's mounts could not be read"),
+};
+/** A container that mounts the project's folder is there, as the outcome of taking the project back (B52). */
+const boxStillThere: Failed = {
+  kind: "failed",
+  failure: "boxStillThere",
+  reason: outside("a container that mounts the project folder is there"),
+};
+/** Something still changes the project's files, or may, as an action's outcome: no owner is changed beside it (B52). */
+const inChange = (why: string): Failed => ({ kind: "failed", failure: "filesInChange", reason: outside(why) });
+/** The project folder is another user's, and no box's, as the outcome of taking it back (B52). */
+const ofOthers: Failed = {
+  kind: "failed",
+  failure: "filesOfOthers",
+  reason: outside("the project folder is another user's, and nothing in it the box's"),
+};
+/** In box mode the folders were the boxes' user's before, and no owner ever changes. */
+const notInBoxMode: Failed = {
+  kind: "failed",
+  failure: "cannotStart",
+  reason: outside("in box mode no box was given the project's files"),
 };
 /** A container of the box's name is there already, as an action's outcome. */
 const nameTaken: Failed = { kind: "failed", failure: "nameTaken", reason: outside(BOX_NAME_TAKEN) };
@@ -495,8 +543,12 @@ export class BuiltInBoxes {
 
   private readonly own: Pick<OwnFiles, "read">;
   private readonly projectRules: Pick<ProjectRules, "read" | "prune">;
+  private readonly owners: ProjectOwners;
+  /** The project folder each box's job gives back now, by box name: none of another box, nor in or above one (`reserve`). */
+  private readonly takingBack = new Map<string, string>();
 
   constructor(private readonly options: BuiltInBoxesOptions) {
+    this.owners = new ProjectOwners(options.data, options.ownerOf);
     this.own =
       options.own ??
       new OwnFiles({
@@ -684,10 +736,11 @@ export class BuiltInBoxes {
   /**
    * The folders every box but `name` mounts writable, from their records (`box.json`): its project folder and its
    * worktrees folder, each with its links resolved, and the worktrees folder the old container of a swap not yet ended
-   * mounts (`BoxSwap`). A box whose record is not one has none. Never throws.
+   * mounts (`BoxSwap`); and each project folder that is given back now (`takingBack`), whose box may have no record any
+   * more. A box whose record is not one has none. Never throws.
    */
   private async othersFolders(name: string): Promise<string[]> {
-    const folders: string[] = [];
+    const folders = [...this.takingBack].filter(([other]) => other !== name).map(([, folder]) => folder);
     for (const other of await readdir(boxesFolder(this.options.data)).catch(() => [] as string[])) {
       if (other === name) continue;
       // The note on both sides of the record: a swap writes the note first and removes it last.
@@ -1368,9 +1421,20 @@ export class BuiltInBoxes {
     const cutOff = await this.dropCutOff(name, left);
     if (cutOff !== null) return cutOff;
     const found = project === null ? null : await this.worktreesFolder(name, project);
+    // Whose the files are stands in no owner of the folder alone while a change of it was cut off: all comes back first,
+    // then goes to the box as from the daemon user (B52).
+    let gives = !this.boxMode && ownedByDaemon ? project : null;
+    if (!this.boxMode && project !== null) {
+      const note = await this.owners.note(project);
+      if (note !== null && note !== "given") {
+        const back = await this.giveBack(project, left);
+        if (back !== null) return back;
+        gives = project;
+      }
+    }
     // Before anything of the box is made, and only what the box then may write: outside box mode what the `chown` below
     // gives it, in box mode, where the daemon is the boxes' user, the folders of the project it mounts.
-    const writable = this.boxMode ? [project, found] : [ownedByDaemon ? project : null];
+    const writable = this.boxMode ? [project, found] : [gives];
     for (const folder of writable) {
       const linked = folder === null ? null : await this.ownFiles(folder, left);
       if (linked !== null) return linked;
@@ -1401,18 +1465,24 @@ export class BuiltInBoxes {
       if (this.boxMode && own.record === null) await data.remove(this.recordPath(name)).catch(() => undefined);
       return { kind: "failed", failure: "cannotStart", reason: logLine`the box home: ${outside(errorCode(error))}` };
     }
-    // Owners change once: the home and the project folder each only while it is still the daemon user's (so a step
-    // that failed before is made up for), never once the box's user has had it.
+    // Owners change once for a box: the home and the project folder each only while it is still the daemon user's (so a
+    // step that failed before is made up for), never once the box's user has had it, until it was given back (B52).
     // The identity also into the home of a creation cut off before it had one: empty, and no box ever ran on it.
     if (fresh || (neverMade(own.record) && (await holdsNothing(home)))) await this.writeGitIdentity(home);
     // In box mode the daemon is the boxes' user: what it made is the box's already.
     const give: string[] = [];
-    if (!this.boxMode && (await lstat(home)).uid === process.getuid?.()) give.push(home);
-    if (!this.boxMode && ownedByDaemon && project !== null) give.push(project);
+    if (!this.boxMode && (await this.owners.isMine(home))) give.push(home);
+    if (gives !== null) {
+      if (await this.changedElsewhere(gives)) return inChange("a chown on the project folder still runs");
+      // Without the note no owner changes: one cut off could never be told from one that ended.
+      await this.owners.write(gives, "giving");
+      give.push(gives);
+    }
     if (give.length > 0) {
       const chown = await this.step("chown", podmanChownArgv(give), left);
       if (chown !== null) return chown;
     }
+    if (gives !== null) await this.owners.write(gives, "given");
 
     const caSource = await this.caSource();
     this.saidNoCa(caSource);
@@ -1510,7 +1580,7 @@ export class BuiltInBoxes {
       const st = await lstat(project);
       if (!st.isDirectory() || (await realpath(project)) !== project)
         return noFolder("the project folder is no folder");
-      ownedByDaemon = st.uid === process.getuid?.();
+      ownedByDaemon = await this.owners.isMine(project);
     } catch {
       return noFolder("the project folder is not there");
     }
@@ -1580,9 +1650,11 @@ export class BuiltInBoxes {
     const record = await this.record(name);
     if (record === null) return noFolder("the box has no record");
     const { port, project } = record;
+    let ownedByDaemon = false;
     if (project !== null) {
       const checked = await this.projectFolder(name, project);
       if ("kind" in checked) return checked;
+      ownedByDaemon = checked.ownedByDaemon;
     }
     const home = this.homePath(name);
     const own = await this.ofProject(name, project);
@@ -1598,6 +1670,12 @@ export class BuiltInBoxes {
     // The scope the new box's network needs, before any step: without it the box is left as it was (B154).
     const refusal = await this.options.command.networkRefusal();
     if (refusal !== null) return failedRun(refusal);
+    // A project given back has no box: one made here could write none of its files. *Create Box* gives them first (B52).
+    if (!this.boxMode && project !== null && ownedByDaemon && (await this.owners.note(project)) !== "given") {
+      const now = await this.containers(name, left);
+      if ("kind" in now) return now;
+      if (now.box === null && now.aside === null) return noContainer;
+    }
     // The profile before any step: without it the box is left as it was (B31).
     const seccomp = await this.seccomp();
     if (typeof seccomp !== "string") return seccomp;
@@ -2162,20 +2240,169 @@ export class BuiltInBoxes {
   /**
    * Removes the box `name`: its container, also one a *Set Up Again* put aside; with `withData` also its snapshots, its
    * home (in box mode the one it had outside it too), its history links and its preview port.
-   * The project folder stays. Never throws.
+   * The project folder stays. With `back` its files are given back to the daemon user after that (`takeBack`), in the
+   * same job, so no start comes between and gives them away again; whether they can be is looked at before anything is
+   * deleted. A box that is gone while that failed says so (`deleted`). Never throws.
    */
-  async remove(name: string, withData: boolean, timeoutMs: number): Promise<BoxOutcome> {
+  async remove(name: string, withData: boolean, timeoutMs: number, back: TakeBack | null = null): Promise<BoxOutcome> {
     const lease = await this.options.image.work.begin();
     const deadline = this.options.command.deadline(timeoutMs);
     try {
-      return await this.drop(name, withData, deadline);
+      const project = back === null ? null : await this.toTakeBack(name, back, deadline);
+      if (project !== null && typeof project !== "string") return project;
+      const ended = await this.drop(name, withData, deadline);
+      if (project === null || back === null || ended.kind !== "done") return ended;
+      const given = await this.broughtBack(name, project, back.timeoutMs);
+      return given.kind === "failed" || given.kind === "refused" ? { ...given, deleted: true } : given;
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`box rm: ${outside(errorCode(error))}` };
     } finally {
+      this.takingBack.delete(name);
       deadline.release();
       this.options.image.tidy();
       lease.end();
     }
+  }
+
+  /**
+   * Gives the files of the project `back` names, whose box `name` is gone, from the box's user back to the daemon user
+   * (B52): `podman unshare chown` over the project folder, only of what the box's user owns, following no link; never
+   * the box's kept home. Ends with nothing changed in box mode, when the project's folder is not one its box may take,
+   * while a container that mounts it is there or nobody can tell, and while something else still changes the files. One
+   * that is cut off is noted, and the next one, or *Create Box*, finishes it. Never throws.
+   */
+  async takeBack(name: string, back: TakeBack): Promise<BoxOutcome> {
+    const lease = await this.options.image.work.begin();
+    const deadline = this.options.command.deadline(back.timeoutMs);
+    try {
+      const project = await this.toTakeBack(name, back, deadline);
+      return typeof project === "string" ? await this.broughtBack(name, project, back.timeoutMs) : project;
+    } catch (error) {
+      return { kind: "failed", failure: "cannotStart", reason: logLine`box takeBack: ${outside(errorCode(error))}` };
+    } finally {
+      this.takingBack.delete(name);
+      deadline.release();
+      lease.end();
+    }
+  }
+
+  /**
+   * The folder of the project `back` names, once it may be given back: outside box mode, and one the box `name` may take
+   * (`projectFolder`) and no other project's box has a record of that name for. It is held for this box from here until
+   * the job ends (`takingBack`), on the one chain that writes records (`claim`): no box made meanwhile takes a folder in
+   * or above it, also once this one's record is gone. Else how the job ends.
+   */
+  private async toTakeBack(name: string, back: TakeBack, left: Deadline): Promise<string | Failed> {
+    if (this.boxMode) return notInBoxMode;
+    const list = await left.run(left.ms, back.projects).catch(() => null);
+    if (list === null) return noFolder("the project list could not be read");
+    const project = list.find((p) => p.id === back.project)?.rootPath;
+    if (project === undefined) return noFolder("no such project");
+    const record = await this.record(name);
+    if (record !== null && !(await sameFolder(record.project, project)))
+      return { kind: "failed", failure: "otherProjectData", reason: outside("the box is another project's") };
+    const held = this.records.then(async () => {
+      const checked = await this.projectFolder(name, project);
+      if ("kind" in checked) return checked;
+      this.takingBack.set(name, project);
+      return project;
+    });
+    this.records = held.catch(() => undefined);
+    return held;
+  }
+
+  /** Gives the held folder `project` of the box `name` back once nothing of a box is left that may write it. */
+  private async broughtBack(name: string, project: string, timeoutMs: number): Promise<BoxOutcome> {
+    const left = this.options.command.deadline(timeoutMs);
+    try {
+      // A swap or a deletion cut off before comes to its end first.
+      const settled = await this.settle(name, left);
+      if (settled !== null && typeof settled !== "string") return settled;
+      for (const which of ["box", "aside"] as const) {
+        const there = await this.containerThere(name, left, which);
+        if (typeof there !== "boolean") return there;
+        if (!there) continue;
+        // One of another project's box of that name doesn't write here.
+        const printed = await this.inspected(podmanMountsArgv(name, which), left);
+        if (typeof printed !== "string") return printed;
+        const mounts = mountSources(printed);
+        if (mounts === null) return mountsNotRead;
+        if ([...mounts.values()].some((source) => meets(source, [project]))) return boxStillThere;
+      }
+      // Bringing a snapshot back writes as the box's user: it ends first, and none begins meanwhile.
+      const give = async () => {
+        await this.exit(podmanRmSnapshotsArgv(name), left);
+        const there = await this.exit(podmanContainerExistsArgv(name, "snapshots"), left);
+        if ("kind" in there) return there;
+        if (there.code !== 1) return inChange("a container at the box's snapshots is there, or nobody can tell");
+        return this.giveBack(project, left);
+      };
+      const given = await left.wait(() => this.options.dropSnapshots?.(name, give) ?? give(), {
+        resolve: timedOut(left),
+      });
+      return given ?? done();
+    } finally {
+      left.release();
+    }
+  }
+
+  /** Whether a `chown` outside this job still works on the project folder `project`, or nobody can tell (`chownRuns`). */
+  private changedElsewhere(project: string): Promise<boolean> {
+    return chownRuns((path) => meets(path, [project]));
+  }
+
+  /**
+   * The one step that gives the files of `project` back, noted before it begins and until it ended well, so one cut off
+   * is known as such. A folder that is another user's after it, though nothing was ever noted of it, held nothing of a
+   * box. Only once no container that mounts the folder is there. Null when all is the daemon user's, else how the job ends.
+   */
+  private async giveBack(project: string, left: Deadline): Promise<BoxOutcome | null> {
+    if (await this.changedElsewhere(project)) return inChange("a chown on the project folder still runs");
+    const foreign = (await this.filesOf(project)) === "other";
+    await this.owners.write(project, "takingBack");
+    const step = await this.step("takeBack", podmanTakeBackArgv(project), left);
+    const mine = await this.owners.isMine(project);
+    // What was refused on a folder nothing is known of was no box's change cut off, but another user's files.
+    if (step !== null && !(step.kind === "refused" && foreign && !mine)) return step;
+    await this.owners.clear(project);
+    return mine ? null : ofOthers;
+  }
+
+  /** Whose the files of the project folder `project` are (`ProjectOwners.of`). Never throws. */
+  private async filesOf(project: string): Promise<ProjectOwner> {
+    const name = boxNameOf(project);
+    const record = name === null ? null : await this.record(name);
+    const own = name !== null && record !== null && (await sameFolder(record.project, project));
+    return this.owners.of(project, own ? this.homePath(name) : null);
+  }
+
+  /**
+   * The projects of `projects` whose files are not the daemon user's (B52), null in box mode, where no owner changes and
+   * nothing is to be said. Not read when Paseo's list, or a folder, takes longer than `OWNERS_MS`. Never throws.
+   */
+  async projectOwners(projects: () => Promise<readonly ProjectFolder[]>): Promise<ProjectOwnersView> {
+    if (this.boxMode) return null;
+    const left = this.options.command.deadline(OWNERS_MS);
+    try {
+      const read = async () => {
+        const found: NonNullable<ProjectOwnersView>["projects"] = [];
+        for (const { rootPath: project } of await projects()) {
+          const files = await this.filesOf(project);
+          if (files !== "yours" && found.length < MAX_BOXES) found.push({ project, files });
+        }
+        return { read: true, projects: found };
+      };
+      return await left.run(left.ms, read);
+    } catch {
+      return { read: false, projects: [] };
+    } finally {
+      left.release();
+    }
+  }
+
+  /** Removes the box `name`'s state folder when it holds nothing, as after a job that found no box. Never throws. */
+  async tidyState(name: string): Promise<void> {
+    await this.options.data.removeFolder(boxStateFolder(this.options.data, name)).catch(() => undefined);
   }
 
   private async drop(name: string, withData: boolean, left: Deadline): Promise<BoxOutcome> {
@@ -2193,6 +2420,11 @@ export class BuiltInBoxes {
       resolve: timedOut(left),
     });
     if (dropped !== null) return dropped;
+    // A box made before the notes of owners were kept: once its home and record are gone, nothing else says whose the
+    // files are (B52). On a full disk the box still goes.
+    const project = this.boxMode ? null : ((await this.record(name))?.project ?? null);
+    if (project !== null && (await this.owners.note(project)) === null && (await this.filesOf(project)) === "box")
+      await this.owners.write(project, "given").catch(() => undefined);
     // Each home goes out of its place in one step first, the one the box had outside box mode too (`removedHomes`), and
     // before that what an earlier deletion left there.
     const inTime = () => !left.passed;

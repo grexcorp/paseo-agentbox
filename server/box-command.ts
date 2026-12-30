@@ -81,6 +81,12 @@ export type RunFailure =
   | "linkedFiles"
   /** Built-in way, a start: the box mounts a worktrees folder in its project folder (`worktreesInProject`). */
   | "worktreesInProject"
+  /** Built-in way, *Take Project Back*: a container that mounts the project's folder is there (B52). */
+  | "boxStillThere"
+  /** Built-in way: a `chown` left running, or a snapshot brought back, still changes the project's files (B52). */
+  | "filesInChange"
+  /** Built-in way, *Take Project Back*: the project folder is another user's and no box's (B52). */
+  | "filesOfOthers"
   /** Built-in way, *Set Up Again*: Podman's image build ended with an exit code other than 0. */
   | "imageBuildFailed"
   /** Built-in way: a build is needed and the user never agreed to one on this host (B38). */

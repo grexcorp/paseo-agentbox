@@ -24,7 +24,9 @@
 //   anything else        exit 0
 // except that a start whose first argument is a line of $XDG_RUNTIME_DIR/podman-fail ends 125 (a step that fails), and
 // `unshare rm -rf -- PATH` removes PATH as the host user's namespace would (no link followed); `unshare chown` changes
-// nothing; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
+// no owner, but notes the one each folder has then in podman-owners (`<uid in the namespace> <path>`, 1001 or 0), not one
+// it only takes from another (`--from=`) and with podman-chown-partly it does so and ends 1, waiting for podman-chown-go
+// first with podman-chown-gate; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints; 125
 // when its image is no line of podman-images.
 // `exec` of the program that reads /proc/net/tcp prints the file podman-ports, where there is one.
@@ -451,7 +453,19 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   if (failing(args[0])) process.exitCode = 125;
   else if (args[0] === "stop" && read("podman-stop-writes") !== null)
     setTimeout(() => writeFileSync(read("podman-stop-writes"), "written before it stopped\n"), 200);
-  else if (args[0] === "unshare" && args[1] === "rm") rmSync(args.at(-1), { recursive: true, force: true });
+  else if (args[0] === "unshare" && args[1] === "chown") {
+    while (read("podman-chown-gate") !== null && !existsSync(join(dir, "podman-chown-go")))
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    const owners = new Map(
+      (read("podman-owners") ?? "").split("\n").map((line) => [line.slice(line.indexOf(" ") + 1), line.split(" ")[0]]),
+    );
+    const from = args.find((a) => a.startsWith("--from="))?.slice("--from=".length);
+    const to = args[args.indexOf("--") - 1].split(":")[0];
+    for (const path of args.slice(args.indexOf("--") + 1))
+      if (from === undefined || owners.get(path) === from)
+        appendFileSync(join(dir, "podman-owners"), `${to} ${path}\n`);
+    if (read("podman-chown-partly") !== null) process.exitCode = 1;
+  } else if (args[0] === "unshare" && args[1] === "rm") rmSync(args.at(-1), { recursive: true, force: true });
   else if (container.startsWith("paseo-agentbox-refuse")) process.exitCode = 125;
   else if (container.startsWith("paseo-agentbox-hang")) setInterval(() => undefined, 60_000);
   else if (container.startsWith("paseo-agentbox-slow")) setTimeout(() => undefined, 500);

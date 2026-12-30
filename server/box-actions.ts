@@ -1,5 +1,8 @@
 import {
   WORKTREES_IN_PROJECT,
+  BOX_STILL_THERE,
+  FILES_IN_CHANGE,
+  FILES_OF_OTHERS,
   NO_BOX,
   NO_CA,
   NO_CONTAINER,
@@ -50,6 +53,7 @@ export const BOX_ACTION_TIMEOUT_MS: Readonly<Record<BoxAction, number>> = {
   start: 2 * 60_000,
   restart: 4 * 60_000,
   rm: 2 * 60_000,
+  takeBack: 15 * 60_000,
 };
 /**
  * How long *Set Up Again* may take (B30): the image build's limit, then a set up's. A test's own `timeoutMs.renew`
@@ -249,18 +253,31 @@ export class BoxActions {
     const job: BoxJob = {
       ...this.newJob(plan.action, plan.name, plan.data),
       ...(plan.home === null ? {} : { asked: true as const }),
+      ...(plan.action === "rm" && plan.project !== null ? { back: "box" as const } : {}),
     };
     const timeoutMs =
       this.options.timeoutMs?.[plan.action] ??
       (plan.action === "renew" ? BUILT_IN_RENEW_TIMEOUT_MS : BOX_ACTION_TIMEOUT_MS[plan.action]);
-    const act = () =>
-      plan.action === "new"
-        ? builtIn.create(plan.name, plan.project, projects, timeoutMs, plan.home)
-        : plan.action === "rm"
-          ? builtIn.remove(plan.name, plan.data, timeoutMs)
-          : plan.action === "renew"
-            ? builtIn.renew(plan.name, timeoutMs)
-            : builtIn.setState(plan.action, plan.name, timeoutMs, plan.force ? "force" : null);
+    const { action, name, project } = plan;
+    const backMs = this.options.timeoutMs?.takeBack ?? BOX_ACTION_TIMEOUT_MS.takeBack;
+    const back = project === null ? null : { project, projects, timeoutMs: backMs };
+    const act = (): Promise<BoxOutcome> => {
+      switch (action) {
+        case "new":
+          return builtIn.create(name, project, projects, timeoutMs, plan.home);
+        case "rm":
+          return builtIn.remove(name, plan.data, timeoutMs, back);
+        case "takeBack":
+          // The plan has a project for every `takeBack` (`boxActionInputSchema`).
+          return back === null ? Promise.resolve(NO_PROJECT) : builtIn.takeBack(name, back);
+        case "renew":
+          return builtIn.renew(name, timeoutMs);
+        case "stop":
+        case "start":
+        case "restart":
+          return builtIn.setState(action, name, timeoutMs, plan.force ? "force" : null);
+      }
+    };
     const stateFolder = this.options.stateFolder;
     const alone = takesAlone(plan.action);
     // A creation marks the box as being created first: a start waits for it (server/box-lock.ts).
@@ -271,7 +288,7 @@ export class BoxActions {
       if (end !== null) return end.kind === "done" ? null : end;
       return creates ? markCreating(stateFolder(plan.name)) : null;
     });
-    const run = alone
+    const held = alone
       ? aloneOnBox(stateFolder(plan.name), act, {
           // The box is there again in a moment: a start waits for it.
           starts: plan.action === "restart" ? "wait" : "refused",
@@ -286,6 +303,8 @@ export class BoxActions {
             return result;
           })
         : act();
+    // The lock made the box's folder, where a project whose box is gone has none.
+    const run = action !== "takeBack" ? held : held.finally(() => builtIn.tidyState(name));
     this.enter(job, run, marked, plan.action === "new" ? plan.project : null, plan.force ? "force" : null);
     return { ok: true };
   }
@@ -303,7 +322,8 @@ export class BoxActions {
     const done = run.then((result) => {
       const { state, reason, detail } = jobEnd(result);
       const port = result.kind === "failed" && result.port !== undefined ? { port: result.port } : {};
-      Object.assign(job, { state, reason, ...port, endedAt: new Date(this.now()).toISOString() });
+      const back = "deleted" in result && result.deleted === true ? { back: "files" as const } : {};
+      Object.assign(job, { state, reason, ...port, ...back, endedAt: new Date(this.now()).toISOString() });
       entry.nth = ++this.ended;
       log(
         // A refused program (B26): the one line names the path and why, in the check's form `<runner>: <path> <reason>`.
@@ -397,8 +417,10 @@ export class BoxActions {
  * The actions that take the box alone from their begin to their end (spec S5): a session in the box makes them end
  * `inUse`, unless they are forced. *Set Up Again* takes it only for its swap (`BuiltInBoxes.renew`).
  */
-const takesAlone = (action: BoxAction): boolean => action === "stop" || action === "restart" || action === "rm";
+const takesAlone = (action: BoxAction): boolean =>
+  action === "stop" || action === "restart" || action === "rm" || action === "takeBack";
 
+const NO_PROJECT: BoxOutcome = { kind: "failed", failure: "noProjectFolder", reason: outside("no project") };
 const noProjects = (): Promise<readonly ProjectFolder[]> => Promise.resolve([]);
 
 /** The text of a failed run's kind, as a job keeps it. */
@@ -414,6 +436,9 @@ const FAILURES: Record<RunFailure, NonNullable<BoxJob["reason"]>> = {
   sharedHistoryName: SHARED_HISTORY_NAME,
   linkedFiles: LINKED_FILES,
   worktreesInProject: WORKTREES_IN_PROJECT,
+  boxStillThere: BOX_STILL_THERE,
+  filesInChange: FILES_IN_CHANGE,
+  filesOfOthers: FILES_OF_OTHERS,
   imageBuildFailed: BUILD_FAILED,
   buildNotAllowed: BUILD_NOT_ALLOWED,
   ownContainerfile: OWN_CONTAINERFILE_INVALID,

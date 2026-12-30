@@ -2251,9 +2251,13 @@ test("B29: a step that failed is made up for on the next Create Box: the home st
   rmSync(join(w.run, "podman-fail"));
   w.podmanRuns();
   assert.equal((await w.act({ action: "new", name: "web", project: "prj_web" })).state, "done");
+  // What the step that failed may have given of the project comes back first, so its files are given as at the first time (B52).
   assert.deepEqual(
-    w.podmanRuns().find((argv) => argv[0] === "unshare"),
-    ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", w.boxHome("web"), web],
+    w.podmanRuns().filter((argv) => argv[0] === "unshare"),
+    [
+      ["unshare", "chown", "-R", "-P", "-h", "--from=1001", "0:0", "--", web],
+      ["unshare", "chown", "-R", "-P", "-h", "1001:1001", "--", w.boxHome("web"), web],
+    ],
   );
 });
 

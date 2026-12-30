@@ -34,6 +34,7 @@ const INTERNAL: readonly string[] = [
   "server/build-consent.ts",
   "server/own-files.ts",
   "server/project-rules.ts",
+  "server/project-owner.ts",
   "server/attachment-folders.ts",
   "server/box-seccomp.ts",
   "server/box-sign-in.ts",

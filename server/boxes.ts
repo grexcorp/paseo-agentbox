@@ -112,6 +112,8 @@ export interface BoxesOptions {
   npm?: typeof fetch;
   log: (line: LogText) => void;
   now?: () => number;
+  /** The user id a folder belongs to (`BuiltInBoxesOptions.ownerOf`), for tests. */
+  ownerOf?: ((folder: string) => Promise<number>) | undefined;
   /** `/proc/self/cgroup`'s text, for the scope of a box's network (`podmanScope`); read by default. */
   cgroup?: (() => Promise<string>) | undefined;
 }
@@ -190,6 +192,9 @@ export function projectAt(
   return found && { project: found.project, box: found.box, cwd: join(found.folder, real.slice(found.at.length)) };
 }
 
+/** Without Paseo's projects nobody knows whose their files are. */
+const notListed = () => Promise.reject(new Error("no project list"));
+
 /** The built-in boxes: one object, made once by the plugin. */
 export class Boxes {
   /** The one runner of Podman; only the setup's host programs get it from here. */
@@ -254,6 +259,7 @@ export class Boxes {
       },
       endBackground: options.endBackground,
       dropSnapshots: (name, drop) => this.snapshots.drop(name, drop),
+      ownerOf: options.ownerOf,
       log,
       own,
     });
@@ -319,14 +325,16 @@ export class Boxes {
 
   /**
    * The Boxes tab's answer. Never an error: without a box list the answer says it is not available, and the log says
-   * why. The jobs stand as the list saw them, so an action that ended shows only with a list it left.
+   * why. The jobs stand as the list saw them, so an action that ended shows only with a list it left. `projects` lists
+   * Paseo's projects, for whose their files are (B52).
    */
-  async answer(): Promise<BoxesResult> {
+  async answer(projects: () => Promise<readonly ProjectFolder[]> = notListed): Promise<BoxesResult> {
     const { ends } = this.actions;
-    const [list, builtIn, image] = await Promise.all([
+    const [list, builtIn, image, projectOwners] = await Promise.all([
       this.source.read(),
       podmanOnPath(this.options.daemonEnv.PATH).catch(() => false),
       this.image.read(),
+      this.builtIn.projectOwners(projects),
     ]);
     // In built-in mode the Stage 1 line shows only with the box list, which runs the same Podman check as each start:
     // with a Podman the check refuses nothing starts, and the tab says there is no box overview instead.
@@ -360,6 +368,7 @@ export class Boxes {
       weekly,
       memory,
       idleStopped,
+      projectOwners,
     };
   }
 

@@ -185,6 +185,7 @@ export const BOX_TEXTS = {
     start: "Starting…",
     restart: "Restarting…",
     rm: "Deleting…",
+    takeBack: "Taking back…",
     update: "Updating…",
   } satisfies Record<BoxJobAction, string>,
   /** The verb of an action in "Couldn't VERB". */
@@ -195,6 +196,7 @@ export const BOX_TEXTS = {
     start: "start",
     restart: "restart",
     rm: "delete",
+    takeBack: "take back",
     update: "update",
   } satisfies Record<BoxJobAction, string>,
 

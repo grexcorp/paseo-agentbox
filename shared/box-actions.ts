@@ -9,8 +9,11 @@ import { BOX_NAME_PATTERN } from "./boxes";
  * no further argument.
  */
 
-/** The actions behind the app's buttons; each takes a box name (`rm` also whether the data goes too). */
-export const BOX_ACTIONS = ["new", "renew", "stop", "start", "restart", "rm"] as const;
+/**
+ * The actions behind the app's buttons; each takes a box name (`rm` also whether the data goes too). `takeBack` gives the
+ * files of a project without a box back to the user (B52); its name is the one the project's box has.
+ */
+export const BOX_ACTIONS = ["new", "renew", "stop", "start", "restart", "rm", "takeBack"] as const;
 export type BoxAction = (typeof BOX_ACTIONS)[number];
 /** What a job on a box does: such an action, or an update, which only the queue of updates starts (`shared/box-updates.ts`). */
 export const BOX_JOB_ACTIONS = [...BOX_ACTIONS, "update"] as const;
@@ -69,8 +72,23 @@ export const boxActionInputSchema = z.discriminatedUnion("action", [
       home: z.enum(HOME_CHOICES).optional(),
     })
     .strict(),
-  /** `data`: also delete the box's files and chats. */
-  z.object({ action: z.literal("rm"), name: nameSchema, data: z.boolean().optional() }).strict(),
+  /** `data`: also delete the box's files and chats. `project`: also take the files of this Paseo project back after it (B52). */
+  z
+    .object({
+      action: z.literal("rm"),
+      name: nameSchema,
+      data: z.boolean().optional(),
+      project: projectIdSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("takeBack"),
+      name: nameSchema,
+      data: z.literal(false).optional(),
+      project: projectIdSchema,
+    })
+    .strict(),
 ]);
 export type BoxActionInput = z.output<typeof boxActionInputSchema>;
 const INPUT_KEYS: ReadonlySet<string> = new Set(
@@ -85,7 +103,7 @@ export type BoxActionPlan =
       data: boolean;
       /** Whether a `stop` or `restart` ends what runs in the box. */
       force: boolean;
-      /** The Paseo project id a `new` names, else null; never passed to a program. */
+      /** The Paseo project id a `new` or a `takeBack` names, or an `rm` that takes the project back too, else null; never passed to a program. */
       project: string | null;
       /** What a `new` does with a home without a record, null when it does not say. */
       home: HomeChoice | null;
@@ -94,7 +112,7 @@ export type BoxActionPlan =
 
 /**
  * The plan for a request, or a refusal. Accepts only a plain object of one of the shapes of
- * `boxActionInputSchema` (no other key), with a name of the box name pattern; never `rm` of `none`. Only the object's own properties count, each read once: an object with another prototype
+ * `boxActionInputSchema` (no other key), with a name of the box name pattern; never `rm` or `takeBack` of `none`. Only the object's own properties count, each read once: an object with another prototype
  * is refused, so nothing inherited (a `data` on the prototype) is read. `data` is true only for `rm`, `force` only for
  * a `stop` or `restart` that says so. Pure; never throws.
  */
@@ -116,10 +134,10 @@ export function boxActionPlan(input: unknown): BoxActionPlan {
   if (!parsed.success) return { ok: false };
   const request = parsed.data;
   const { action, name } = request;
-  if (name === NO_BOX && action === "rm") return { ok: false };
+  if (name === NO_BOX && (action === "rm" || action === "takeBack")) return { ok: false };
   const data = request.action === "rm" && request.data === true;
   const force = "force" in request && request.force === true;
-  const project = request.action === "new" ? (request.project ?? null) : null;
+  const project = "project" in request ? (request.project ?? null) : null;
   const home = request.action === "new" ? (request.home ?? null) : null;
   return { ok: true, action, name, data, force, project, home };
 }
@@ -205,6 +223,16 @@ export const LINKED_FILES = "hard links in the project folder could not be check
  */
 export const WORKTREES_IN_PROJECT = "worktrees folder in the project folder";
 
+/** *Take Project Back* found a container that mounts the project's folder (B52); no owner was changed. */
+export const BOX_STILL_THERE = "the box is still there";
+/**
+ * *Take Project Back* or *Create Box* found that the files are still being changed: by a `chown` that went on alone when
+ * the daemon was killed, or by a snapshot that is brought back (B52); no owner was changed.
+ */
+export const FILES_IN_CHANGE = "the project's files are still being changed";
+/** *Take Project Back* found the project folder another user's, and no box's: there is nothing to give back (B52). */
+export const FILES_OF_OTHERS = "the project's files are another user's";
+
 /**
  * Built-in way: Podman's pasta refused the box's network as too old (`--map-guest-addr none`, B105): the least release
  * of pasta that takes it.
@@ -223,6 +251,7 @@ export const NO_SYSTEMD_RUN =
 export const PODMAN_STEP_REFUSED = {
   imageCheck: "Podman refused the image check",
   chown: "Podman refused to give the folders to the box's user",
+  takeBack: "Podman refused to give the project's files back",
   rights: "Podman refused to set the rights in the box",
   rm: "Podman refused to remove the box",
   gitIdentity: "Podman refused to write the Git identity in the box",
@@ -276,6 +305,9 @@ export const BOX_JOB_FAILURES = [
   SHARED_HISTORY_NAME,
   LINKED_FILES,
   WORKTREES_IN_PROJECT,
+  BOX_STILL_THERE,
+  FILES_IN_CHANGE,
+  FILES_OF_OTHERS,
   ...Object.values(PODMAN_STEP_REFUSED),
 ] as const;
 
@@ -292,6 +324,11 @@ export const boxJobSchema = z.object({
   startedAt: z.string(),
   /** Only for a `new` that says what becomes of a home without a record (`HomeChoice`): its button keeps its word. */
   asked: z.literal(true).optional(),
+  /**
+   * Only for an `rm` that takes the project back too (B52): `box` while it runs and when the box stayed, `files` when the
+   * box is gone and only the files were not all given back.
+   */
+  back: z.enum(["box", "files"]).optional(),
   /** Null while it runs. */
   endedAt: z.string().nullable(),
 });
