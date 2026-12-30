@@ -634,7 +634,8 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   over plain HTTP and speaks the proxy's own TLS on the same port (`tls_required` otherwise), so not through TLS in front of
   it. A `connect` that takes an `https://` proxy makes the setting `sshProxy` needless: a finding. `handleChannel` in `packages/pam/handlers/ssh/proxy.go` closes a channel 3 to 6
   seconds after the client's input ended (`time.After(3 * time.Second)`), which docs/limits.md ("SSH services") and the
-  agents' instructions work around: once a release waits for the output instead, a finding, both can go.
+  agents' instructions work around. Infisical's open pull request that waits for the output instead:
+  https://github.com/Infisical/cli/pull/458. Once a release has it, a finding, both can go.
 - **Security premises** (`docs/security.md`, `docs/limits.md`): who can see or use a session (`scope=mine`,
   metadata, member roles, bundles); how long it lives (`ttl`, expiry); a stop or revocation ends it; an agent
   gets no secret beyond its session token; nothing a connected app can change (settings, RPCs) changes the
