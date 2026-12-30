@@ -1428,6 +1428,8 @@ is left after it follows, each while it is there.
   folder, one above it, a hidden one in it and Paseo's own are never given to the boxes", "BM44: several project
   folders stay, a slash at the end is dropped, and a folder in another is no root of its own"
   in `test/box-mode-commands.test.ts`
+- "BM44: the command gives the folders to the boxes' user and the other gives them back, each file with a copy of its
+  own where it had another link, and nothing outside changes" in `test/box-mode/hand-over.test.ts`
 - "BM44: folders that are not there or still the user's start no setup, one that can't be told does, and a config
   without a worktrees folder is said", "BM44: the guide's folders and service come from the daemon's environment,
   Paseo's config and the daemon's unit, only as a command can name them, and nothing in box mode"

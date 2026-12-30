@@ -150,7 +150,7 @@ export const BOX_MODE_TEXTS = {
     /** The setup's confirm agrees to the image build too, as box mode builds the image at its start (B38). */
     image: {
       label: "Box image",
-      value: `Built once Paseo runs again, where it's missing; takes ${BUILD_TAKES}, and a few GB of disk space`,
+      value: `Built once Paseo runs again, where it's missing. ${BUILD_TAKES}, and a few GB of disk space`,
     },
     /** The daemon's systemd user service the setup stops, as the box mode line names it. */
     stops: (unit: string) => ({

@@ -545,6 +545,8 @@ instead, never a clear.
   it changes nothing.
 - `agentbox.setup.box-mode`, no input: starts [box mode's setup](setup.md#box-mode-set-up-from-the-app), or answers
   `{ ok: false, reason }` with `unavailable` or `failed`.
+- `agentbox.setup.box-mode.place`, no input: the folders and the service the *Box mode* screen names in its commands, and
+  what is left to take back; `{ place: null }` in box mode. It changes nothing (invariant BM44).
 
 - `agentbox.boxes.ports`, input `{ name }` and no other key: the ports something listens on in this running box, each with
   whether only the box itself reaches it (`inside`), read anew for each call; null when the box can't be asked (invariant
