@@ -52,7 +52,7 @@ beforeEach(() => {
 function start(settings: Record<string, unknown> = {}, deps: Parameters<typeof createPlugin>[1] = {}) {
   const h = createHarness({
     infisicalUrl: mock.url,
-    proxyUrl: mock.url,
+    proxyUrl: mock.proxyUrl,
     caFile: "",
     clientIdFile: "",
     clientSecretFile: "",

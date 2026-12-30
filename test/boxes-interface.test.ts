@@ -64,6 +64,7 @@ import { alive, boundChecked, createHarness, PROCESS_START_MS, until, waitAsLong
 import { manualClock, stopOnManualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
 import { tempDir } from "./temp-dir";
+import { LOCAL_HOST } from "./local-host";
 
 /*
  * The built-in boxes at their one interface, `Boxes` (server/boxes.ts): invariants B3 to B5, B7, B8, B11 to B16, B20,
@@ -1977,7 +1978,10 @@ test("B40: while the proxy can't be reached and its CA was never fetched, a box 
   const dir = runDir();
   writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
   writeFileSync(join(dir, "podman-ps.json"), "live");
-  const { h, stop, logs, advance } = startPlugin(fullEnv(dir), false, { proxyUrl: "http://127.0.0.1:9", caFile: "" });
+  const { h, stop, logs, advance } = startPlugin(fullEnv(dir), false, {
+    proxyUrl: `http://${LOCAL_HOST}:9`,
+    caFile: "",
+  });
   const kept = join(h.dir, "data");
   const project = join(dir, "web");
   for (const folder of [project, join(kept, "boxes", "web", "home")]) mkdirSync(folder, { recursive: true });

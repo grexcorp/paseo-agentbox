@@ -75,7 +75,7 @@ function plugin(t: TestContext, h: Harness) {
 async function connected(t: TestContext) {
   const h = createHarness({
     infisicalUrl: mock.url,
-    proxyUrl: mock.url,
+    proxyUrl: mock.proxyUrl,
     caFile: "",
     clientIdFile: "",
     clientSecretFile: "",
@@ -110,7 +110,7 @@ const testStep = async (h: Harness, input: object = {}) => {
 };
 
 const enteredFiles = (files: object, infisicalUrl = otherUrl) => ({
-  entered: { infisicalUrl, projectId: "p", proxyUrl: mock.url, identity: files },
+  entered: { infisicalUrl, projectId: "p", proxyUrl: mock.proxyUrl, identity: files },
 });
 
 test("the stored pair is not sent to an Infisical address set after it was entered, by no login and no test, and the app says to enter it again", async (t) => {
@@ -288,7 +288,7 @@ for (const status of [307, 308])
     await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
     t.after(() => new Promise((resolve) => redirecting.close(resolve)));
     const infisicalUrl = `http://127.0.0.1:${(redirecting.address() as AddressInfo).port}`;
-    const h = createHarness({ infisicalUrl, proxyUrl: mock.url, caFile: "", defaultServices: ["test-b"] });
+    const h = createHarness({ infisicalUrl, proxyUrl: mock.proxyUrl, caFile: "", defaultServices: ["test-b"] });
     const folder = join(h.dir, "own");
     mkdirSync(folder);
     const [clientIdFile, clientSecretFile] = [join(folder, "client-id"), join(folder, "client-secret")];

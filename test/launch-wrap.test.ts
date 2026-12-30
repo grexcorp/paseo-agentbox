@@ -77,6 +77,7 @@ import { closedStart, PODMAN_LATE, setupReport } from "../shared/setup-checklist
 import { HOST_FACTS_MS } from "../server/setup-facts";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { tempDir } from "./temp-dir";
+import { LOCAL_HOST } from "./local-host";
 
 /*
  * Invariants LW2 to LW5: the start preparation (server/launches.ts), in built-in mode with the stand-in for Podman
@@ -775,7 +776,7 @@ function boxed(out: { env?: Record<string, string>; wrap: string[] }): Record<st
 
 /** Claude accounts whose active one is `work`, without timed checks; the gateway answers no check here. */
 const CLAUDE = {
-  gatewayUrl: "http://127.0.0.1:9/account/{account}/",
+  gatewayUrl: `http://${LOCAL_HOST}:9/account/{account}/`,
   probe: false,
   accounts: [{ name: "work", label: "", tokenCreated: "", autoSelect: true }],
   activeAccount: "work",
@@ -793,7 +794,7 @@ test("OS8: a Claude agent with an account in a built-in box gets its account's g
   const out = await h.runHook("agent.open.before", { request: openRequest({ provider: "claude" }) });
   const inBox = boxed(out);
   assert.equal(inBox.CLAUDE_GATEWAY_ACCOUNT, "work");
-  assert.equal(inBox.ANTHROPIC_BASE_URL, "http://127.0.0.1:9/account/work");
+  assert.equal(inBox.ANTHROPIC_BASE_URL, `http://${LOCAL_HOST}:9/account/work`);
   assert.equal(inBox.ANTHROPIC_AUTH_TOKEN, "placeholder");
   assert.ok(!("ANTHROPIC_API_KEY" in inBox));
 });
@@ -826,7 +827,7 @@ test("OS8: a route or token to Claude in the daemon's or the request's variables
         // An agent without a workspace gets the active account too; one in a workspace Paseo does not know gets none.
         const routed =
           activeAccount !== "" && request.workspaceId !== "ws-unknown" && request.purpose === "interactive";
-        const expected = routed ? ["http://127.0.0.1:9/account/work", "placeholder", undefined] : [];
+        const expected = routed ? [`http://${LOCAL_HOST}:9/account/work`, "placeholder", undefined] : [];
         CLAUDE_ROUTE.forEach((name, i) => {
           assert.equal(inBox[name], expected[i], `${name}: ${where}`);
           // A name without a value of the start's own would take the daemon's in the starter.

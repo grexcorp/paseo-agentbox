@@ -56,7 +56,8 @@ const NEUTRAL_CONTAINER = containerName(NO_BOX);
  */
 const IMAGE_TEXT = `FROM ${NODE_IMAGE}\nRUN apk add --no-cache bash git git-daemon\nRUN npm install --global --no-audit --no-fund @openai/codex@${CODEX_VERSION}\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["tail", "-f", "/dev/null"]\n`;
 
-/** The proxy of the plugin's settings: test/box-mode/git-proxy.mjs in the box of `TREE`, on the box's own loopback. */
+/** The proxy of the plugin's settings: test/box-mode/git-proxy.mjs in the box of `TREE`, by its container's name, as no proxy
+ * may be at localhost (B296). */
 const PROXY_PORT = 47_999;
 let infisical: MockInfisical | undefined;
 let daemon: BoxDaemon | undefined;
@@ -189,7 +190,7 @@ before(async () => {
       setUpConfig(layout, ["codex"]);
       writeVaultSettings(layout, {
         infisicalUrl: infisical!.url,
-        proxyUrl: `http://127.0.0.1:${PROXY_PORT}`,
+        proxyUrl: `http://${TREE_CONTAINER}:${PROXY_PORT}`,
         gitUrls: ["http://git.example.com/"],
         defaultServices: ["git"],
       });
@@ -460,7 +461,7 @@ async function startGitProxy(): Promise<void> {
   inTree(`mkdir -p ~/remote && echo ${Buffer.from(script).toString("base64")} | base64 -d > ~/git-proxy.mjs`);
   const start = `exec node ~/git-proxy.mjs ~/remote ${PROXY_PORT}`;
   sh("podman", ["exec", "--detach", `--user=${BOX_USER}`, TREE_CONTAINER, "sh", "-c", start]);
-  const answers = `node -e 'require("net").connect(${PROXY_PORT}, "127.0.0.1").on("connect", () => process.exit(0)).on("error", () => process.exit(1))'`;
+  const answers = `node -e 'require("net").connect(${PROXY_PORT}, "${TREE_CONTAINER}").on("connect", () => process.exit(0)).on("error", () => process.exit(1))'`;
   await until(() => inTree(`${answers} && echo yes || echo no`) === "yes", "the proxy in the box answers");
 }
 

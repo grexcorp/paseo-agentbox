@@ -24,6 +24,7 @@ import { workspace } from "./fake-host";
 import { manualClock } from "./manual-clock";
 import { nodesIn, parseSource } from "./source-code";
 import { tempDir } from "./temp-dir";
+import { LOCAL_HOST } from "./local-host";
 
 /*
  * Claude accounts through the plugin: the open hook's variable, the usage checks against a
@@ -85,7 +86,7 @@ class Gateway {
       });
     });
     await new Promise<void>((resolve) => this.server.listen(0, "127.0.0.1", resolve));
-    this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+    this.url = `http://${LOCAL_HOST}:${(this.server.address() as AddressInfo).port}`;
     return this;
   }
 

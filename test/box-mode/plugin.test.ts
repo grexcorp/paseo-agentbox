@@ -96,7 +96,7 @@ before(async () => {
           terminals: [],
         }),
       );
-      writeVaultSettings(layout, { infisicalUrl: infisical!.url, proxyUrl: infisical!.url });
+      writeVaultSettings(layout, { infisicalUrl: infisical!.url, proxyUrl: "http://agent-vault.example.com:17323" });
     },
     env: {
       // node from a copy outside /opt: the plugin's program check refuses every start with a folder of the daemon's

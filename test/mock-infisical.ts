@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { namedLocal } from "./local-host";
 
 /**
  * An offline stand-in for the Infisical endpoints the plugin uses, following the shapes and
@@ -82,6 +83,11 @@ export class MockInfisical {
   now: () => number = Date.now;
   private server: Server | null = null;
   url = "";
+
+  /** The mock as the Agent Vault proxy: the plugin takes none at 127.0.0.1 (B296). */
+  get proxyUrl(): string {
+    return namedLocal(this.url);
+  }
 
   async start(): Promise<this> {
     this.server = createServer((req, res) => void this.handle(req, res).catch(() => res.destroy()));

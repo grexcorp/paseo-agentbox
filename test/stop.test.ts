@@ -57,6 +57,7 @@ import { paseoFixture } from "./box-fixtures";
 import { manualClock } from "./manual-clock";
 import { messageOf } from "../shared/one-line";
 import { tempDir } from "./temp-dir";
+import { LOCAL_HOST } from "./local-host";
 
 /** The changes the plugin made to Paseo: agents created, archived or given metadata, workspaces archived. */
 const CHANGES = new Set(["agents.create", "agent.setMetadata", "agent.archive", "workspace.archive"]);
@@ -123,7 +124,7 @@ function start(extra: Parameters<typeof createPlugin>[1] = {}, claude: Partial<C
   const h = createHarness(
     { infisicalUrl: mock.url, defaultServices: ["test-b"] },
     {
-      gatewayUrl: "http://127.0.0.1:9/account/{account}",
+      gatewayUrl: `http://${LOCAL_HOST}:9/account/{account}`,
       probe: false,
       providers: ["codex"],
       accounts: [
@@ -558,7 +559,7 @@ test("P2: a connection test under way at the stop keeps no CA it fetches after t
       },
     },
   });
-  h.setSettings({ proxyUrl: mock.url, caFile: "" });
+  h.setSettings({ proxyUrl: mock.proxyUrl, caFile: "" });
   await settle(300);
   const testing = h.rpc("agentbox.test-connection", {});
   await fetching;
@@ -1127,7 +1128,7 @@ test("P3: a CA write handed in before the stop ran out of time does not land aft
       return ca;
     },
   });
-  h.setSettings({ proxyUrl: mock.url, caFile: "" });
+  h.setSettings({ proxyUrl: mock.proxyUrl, caFile: "" });
   await settle(200);
   // An RPC under way holds the stop, so the CA's write is handed in while the stop waits.
   const { release, asked } = holdMetadata(h);

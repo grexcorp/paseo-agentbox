@@ -326,7 +326,7 @@ try {
         projectId: PROJECT_ID,
         clientIdFile: join(folder, "client-id"),
         clientSecretFile: join(folder, "client-secret"),
-        proxyUrl: "http://127.0.0.1:17323",
+        proxyUrl: "http://agent-vault.example.com:17323",
         caFile: join(folder, "ca.pem"),
         defaultServices: ["smoke-a", "smoke-b"],
       },
@@ -374,7 +374,7 @@ try {
     check(active.length === 1, `Infisical holds ${active.length} active sessions, not 1`);
     const proxy = String(answer?.env?.AGENT_VAULT_PROXY ?? "");
     check(
-      proxy.includes(`x-agent-vault:${active[0]!.token}@127.0.0.1:17323`),
+      proxy.includes(`x-agent-vault:${active[0]!.token}@agent-vault.example.com:17323`),
       "the agent's AGENT_VAULT_PROXY does not carry the session",
     );
     check([...active[0]!.services].sort().join(",") === "smoke-a,smoke-b", "the session does not hold both services");
