@@ -313,9 +313,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
 - **Force Stop** and **Force Restart** end what runs in the box, also an agent in the middle of its work. The row offers
   them after *Stop* or *Restart* found the box in use, and a dialog asks first. The programs are asked to end and get five
   seconds for it, then the box stops. Files, chats and the preview addresses stay (invariant B47).
-- <a id="idle-boxes"></a>**Stopped when idle:** set *Stop idle boxes* at the end of the tab to a number of hours (it is *Off*
-  unless you do). A box is then stopped once no agent, terminal, service of `paseo.json` or command of Paseo's was in it for as
-  long; the next one starts it again, which takes a moment. The fetch Paseo runs by itself does not count. Files, chats and the
+- <a id="idle-boxes"></a>**Stopped when idle:** a box is stopped once no agent, terminal, service of `paseo.json` or command of
+  Paseo's was in it for 24 hours. *Stop idle boxes* at the end of the tab sets another number of hours, or *Off*. The next agent or
+  terminal starts it again, which takes a moment. The fetch Paseo runs by itself does not count. Files, chats and the
   preview addresses stay. What still runs in the box ends: a program that detached from its session and hides its
   environment, and one you started with `podman exec`. An open chat counts while its agent's process
   runs. Paseo ends the process of a resting chat after an hour, unless it still has work planned or running, or Paseo's

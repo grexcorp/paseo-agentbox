@@ -455,7 +455,7 @@ boxes too, without a restart ([Setup](setup.md#built-in-boxes)).
 boxes, instead of this computer's own Git `user.name` and `user.email`. They hold for new boxes, and for others after *Set
 Up Again…* ([Setup](setup.md#built-in-boxes)). Commits made in Paseo itself, not in a box, don't take them.
 
-*Stop idle boxes* (`idleHours` in the same document: 0 for off, unless set, or 1, 2, 4, 8 or 24) stops a box once no session was in
+*Stop idle boxes* (`idleHours` in the same document: 24 unless set, or 0 for off, 1, 2, 4 or 8) stops a box once no session was in
 it for as many hours ([Setup](setup.md#idle-boxes)). While it is on, *Keep Running* in the same place leaves that one
 running, and *Stop When Idle* takes that back (`keepRunning`, by box name; a deleted box's stays for the next box of its name).
 

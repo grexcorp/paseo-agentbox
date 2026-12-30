@@ -389,10 +389,11 @@ test("B48: the answer names a box as stopped when idle while it stands still, un
   assert.deepEqual(other.answer(), []);
 });
 
-test("B48: the settings hold the hours to choose from and the boxes that keep running, off in a document from before", () => {
+test("B48: the settings hold the hours to choose from and the boxes that keep running, 24 hours in a document from before and off where that was chosen", () => {
   const before = boxSettingsSchema.parse({ previews: 2 });
-  assert.deepEqual([before.idleHours, before.keepRunning], [0, {}]);
-  assert.equal(idleHoursOf(before, "web"), 0);
+  assert.deepEqual([before.idleHours, before.keepRunning], [24, {}]);
+  assert.equal(idleHoursOf(before, "web"), 24);
+  assert.equal(boxSettingsSchema.parse({ idleHours: 0 }).idleHours, 0);
   assert.equal(idleHoursOf(after(4, "web"), "web"), 0);
   assert.equal(idleHoursOf(after(4, "web"), "shop"), 4);
   assert.equal(idleHoursOf(after(4), "constructor"), 4);

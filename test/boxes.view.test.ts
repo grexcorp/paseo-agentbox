@@ -1669,7 +1669,7 @@ test("no row offers the same twice: the word of its button is not in the opened 
 /** The groups and the boxes' settings as they can stand while a sheet is open. */
 const anySheet = fc.record({
   groupsRead: fc.boolean(),
-  settings: fc.constantFrom(null, DEFAULT_BOX_SETTINGS, { ...DEFAULT_BOX_SETTINGS, idleHours: 4 as const }),
+  settings: fc.constantFrom(null, DEFAULT_BOX_SETTINGS, { ...DEFAULT_BOX_SETTINGS, idleHours: 0 as const }),
 });
 const groupsRead: GroupsState = { ...NO_GROUPS_STATE, saved: { state: "read", value: EMPTY_GROUPS } };
 

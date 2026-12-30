@@ -2212,7 +2212,7 @@ stay, as with every *Stop*.
 
 ### B48
 
-A box in which no session was for the hours chosen is stopped by the daemon, when the user turned that on (*Stop idle boxes*, off unless set).
+A box in which no session was for the hours chosen (*Stop idle boxes*) is stopped by the daemon: 24 unless the user chose others or *Off*.
 In doubt a box runs on.
 
 - **In use** is a box while a session holds it (B32): an agent's process, a terminal, a service of `paseo.json`, or a command Paseo started.
@@ -2246,7 +2246,7 @@ In doubt a box runs on.
   passed, and a stop that failed is tried again only after as long, one that found a session at the next look", "B48: Podman is asked about a box
   that stands still already only once in the hours chosen", "B48: the answer names a box as stopped when idle while it
   stands still, until it runs again or another action ended at it", "B48: the settings hold the hours to choose from and
-  the boxes that keep running, off in a document from before" (`test/box-idle.test.ts`)
+  the boxes that keep running, 24 hours in a document from before and off where that was chosen" (`test/box-idle.test.ts`)
 - "B48: the stop of an idle box asks its programs to end first; a session that holds it keeps it, and no list names that; a
   start meanwhile waits and then runs in it" (`test/built-in-boxes.test.ts`)
 - "B48: through the plugin's boxes, one nothing runs in is stopped after the hours chosen, not one just used or looked

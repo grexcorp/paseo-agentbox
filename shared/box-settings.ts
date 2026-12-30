@@ -1,6 +1,6 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
-import { idleHoursSchema, keepRunningSchema } from "./box-idle";
+import { DEFAULT_IDLE_HOURS, idleHoursSchema, keepRunningSchema } from "./box-idle";
 import { boxMemorySchema, DEFAULT_BOX_MEMORY, ownMemorySchema } from "./box-memory";
 import { PREVIEWS_MAX } from "./box-record";
 import { DEFAULT_FILE_LIMIT_MB, fileLimitSchema } from "./box-files";
@@ -31,7 +31,7 @@ export const boxSettingsSchema = z.object({
   snapshots: z.enum(["off", "on"]).default("off"),
   snapshotGb: z.union(SNAPSHOT_LIMITS_GB.map((gb) => z.literal(gb))).default(2),
   /** After how many hours without a session a box is stopped, 0 never, and the boxes that run on; not in one from before them. */
-  idleHours: idleHoursSchema.default(0),
+  idleHours: idleHoursSchema.default(DEFAULT_IDLE_HOURS),
   keepRunning: keepRunningSchema.default({}),
   /** The largest file the Files screen uploads or downloads, in MB; not in a document from before it. */
   fileLimitMb: fileLimitSchema.default(DEFAULT_FILE_LIMIT_MB),
