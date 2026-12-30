@@ -51,7 +51,7 @@ export const OVERVIEW_TEXTS = {
   welcomeLines: [
     "Agentbox runs each project's agents in a box: a container of its own, apart from your other projects and your files.",
     "Boxes are all you need. Everything else is optional: services without keys, Claude accounts, the queue, scheduled runs and messages.",
-    "The rows below show how each part is doing. Press one to open its tab.",
+    "The rows below show how each part is doing. Press one to open it.",
   ],
   shownOnce: "Shown once on this device",
   gotIt: "Got It",

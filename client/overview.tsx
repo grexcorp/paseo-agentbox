@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { useHosts, useRpc, useSettings, type PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { View } from "react-native";
 import { claudeSettingsDefinition } from "../shared/claude-settings";
 import { schedulesRpc } from "../shared/switchboard/rpc";
@@ -36,9 +36,9 @@ import { CONNECTIONS_ICON, RESOURCES_ICON, tabTitle, useNav } from "./nav";
 import { useDeviceSetting, useVaultSettings } from "./settings-store";
 import { connectionState } from "./connection-state";
 import { useConnectionTest } from "./connection-test";
-import { useResources } from "./resources-read";
+import { useHostsTried, useResources } from "./resources-read";
 import { RESOURCES_TEXTS } from "./resources-texts";
-import { resourcesGlance } from "./resources-view";
+import { hostsView, resourcesGlance } from "./resources-view";
 import { SPACE } from "./shapes";
 import { Figures } from "./use-figure";
 import { AttentionCard, Button, Prose } from "./visuals";
@@ -133,8 +133,9 @@ function Glance({ theme, host }: Pick<PluginSurfaceProps, "theme" | "host">) {
   // Folded away, or behind another screen, it has no width: then it asks for nothing.
   const [seen, setSeen] = useState(true);
   const { projects } = useTabProjects(host.id);
-  const [read] = useResources([{ id: host.id, title: host.label, own: true, link: "on" }], seen);
-  const { line, figures } = resourcesGlance(read!);
+  const { shown } = hostsView(useHostsTried(useHosts(), seen), host, host.id);
+  const reads = useResources(shown, seen);
+  const { line, figures } = resourcesGlance(shown[0]!, reads[0]!);
   const rows: ListRow[] = [
     {
       key: "connections",
@@ -244,8 +245,9 @@ export function useOverview(host: PluginSurfaceProps["host"]): { rows: OverviewR
 
 /**
  * The overview tab: what has to be done next, from the first answer that says that something needed is missing, then the
- * welcome, then the two pages that show the whole at once, then one row per tab with what it would say first (F23), how old that is and reading it again in the
- * section's head. The rows are grey until each read they go by has answered or failed once (L28).
+ * welcome, then the two pages that show the whole at once, then one row per tab with what it would say first (F23), how
+ * old that is and reading it again in the section's head. The rows are grey until each read they go by has answered or
+ * failed once (L28).
  */
 export function Overview({ theme, host }: PluginSurfaceProps) {
   const nav = useNav();

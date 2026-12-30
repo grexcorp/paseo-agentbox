@@ -52,7 +52,7 @@ Messages and threads screens a More's lines, found by type, go only to `Facts`.
 ### L2
 
 How old what a tab shows is, and the press that reads it again, stand in one place of it.
-In the Overview that is the head of its one section, in Claude accounts that of *Accounts*, which says how old the
+In the Overview that is the head of *Status*; *Resources* above it reads by itself and says in its own line when it can't (B45). In Claude accounts that of *Accounts*, which says how old the
 oldest of their latest checks is.
 In Boxes that is the head of its first section of boxes, *Projects* or a group, also where the setup stands above it
 (whose head has *Copy Report*): at the head's right end *Updated …* and ↻, one press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the

@@ -653,8 +653,8 @@ the *Boxes* tab.
   reach the top at its limit, the host's when nothing is left. The host's bars show the boxes' part apart from everything
   else; one drawn as an outline is of a time in which that part is not known, as while a box starts or stops.
 - **Processor** is how many cores are busy, as a mean over the last 2 seconds. The bars of all boxes share one scale, so a higher bar is a busier box.
-- **When it measures.** Every 2 seconds, and only while someone looks at the screen: nothing is measured
-  otherwise, so the bars begin anew each time it is opened, and those of a host that was not among the shown ones too.
+- **When it measures.** Every 2 seconds, and only while someone looks at the screen or the *Overview*: nothing is measured
+  otherwise, so the bars begin anew each time one is opened after that, and those of a host that was not among the shown ones too.
 - **More than one host.** Where the app knows several, the screen shows each with its boxes, this one first, and at the
   top you choose one of them instead of *All hosts*. A press on a box opens the *Boxes* tab of its host. A host that is not
   connected says so, after at most 10 seconds of *Connecting…*, and so does one whose plugin can't be asked: it is not installed or turned off there, an older version, or not

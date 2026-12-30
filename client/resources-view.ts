@@ -276,20 +276,22 @@ export interface ResourcesGlance {
 
 /**
  * This host at a glance. Its figures stand from the start, with empty bars, and without what the boxes' part is in
- * words, so the row keeps its height whatever comes.
+ * words, and every line is short, so the row keeps its height whatever comes.
  */
-export function resourcesGlance({ answers, failed }: HostRead): ResourcesGlance {
-  const view = resourcesView(answers, new Map());
+export function resourcesGlance(host: ShownHost, read: HostRead): ResourcesGlance {
+  const view = resourcesView(read.answers, new Map());
+  // Also after a read that worked: what stands is not of now then.
+  const why: RowLine | null = host.link === "on" && read.failed ? { look: T.unread } : hostLine(host, read);
   if (view === null) {
-    const now = failed ? T.unknown : T.measuring;
+    const now = firstRead(host, read) ? T.measuring : T.unknown;
     const empty = { now, bars: Array.from({ length: BARS }, () => null), most: null, parts: [] };
     return {
-      line: failed ? { look: T.failed } : { text: T.row },
+      line: why ?? { text: T.measuring },
       figures: [T.memory, T.processor].map((label) => ({ label, ...empty })),
     };
   }
   return {
-    line: {
+    line: why ?? {
       look: view.host.full ? T.full : null,
       text: view.boxes === null ? T.noList.title : T.running(view.boxes.length),
     },

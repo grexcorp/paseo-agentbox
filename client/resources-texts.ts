@@ -1,7 +1,7 @@
 import { count } from "./count";
 
 /*
- * The words of the *Resources* screen (invariant B45), its row in the Boxes tab and its entry in the search.
+ * The words of the *Resources* screen (invariant B45), its rows on the Overview and in the Boxes tab and its entry in the search.
  */
 
 /** `bytes` in GB. What changes while one looks at it keeps its decimal, so nothing jumps; a limit drops one that is 0. */
@@ -65,7 +65,7 @@ export const RESOURCES_TEXTS = {
     processor: "How many cores are busy. The bars of a host's boxes share one scale, so a higher one is a busier box.",
     lines: "A thicker line is more memory, faster dots are more work for the processor.",
     time: (barMs: number, bars: number) =>
-      `Each bar is ${barMs / 1000} seconds, all of them the last ${(bars * barMs) / 60_000} minutes. Nothing is measured while this page is closed.`,
+      `Each bar is ${barMs / 1000} seconds, all of them the last ${(bars * barMs) / 60_000} minutes. Nothing is measured while this page and the Overview are closed.`,
     line: "A line",
     bars: "The bars",
   },
