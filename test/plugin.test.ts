@@ -803,17 +803,18 @@ test("the service list names the settings it was read with, those of the connect
   await stop();
 });
 
-test("catalog rpc lists only http and mcp services", async () => {
+test("catalog rpc lists only http, mcp and ssh services", async () => {
   mock.services.push(
     { name: "db", type: "postgres", hostPattern: "" },
     { name: "tools", type: "mcp", hostPattern: "mcp.example" },
+    { name: "shell", type: "ssh", hostPattern: "" },
   );
   const { h, stop } = start();
   await settle();
   const cat = await h.rpc("agentbox.catalog", { refresh: true });
   assert.deepEqual(
     cat.services.map((s: { name: string }) => s.name),
-    ["test-a", "test-a2", "test-b", "tools"],
+    ["shell", "test-a", "test-a2", "test-b", "tools"],
   );
   assert.equal(cat.error, null);
   assert.deepEqual(cat.configProblems, []);
@@ -1181,6 +1182,31 @@ test("review: Git goes through the proxy only for hosts in the session", async (
   assert.equal(a.env.GIT_CONFIG_KEY_0, "http.https://httpbin.org/.proxy");
   const b = await h.runHook("agent.open.before", { request: openIn({ agentId: "b", workspaceId: "ws-b" }) });
   assert.equal(b.env.GIT_CONFIG_KEY_0, "http.https://postman-echo.com/org/.proxy");
+  await stop();
+});
+
+test("S16: a start gets connect's variables and its instructions only when its session holds an SSH service", async () => {
+  mock.services.push({ name: "shell", type: "ssh", hostPattern: "" });
+  const { h, stop } = start({
+    sshProxy: "192.0.2.10:17323",
+    caFile: "/etc/box/ca.pem",
+    assignments: { "prj-a": ["shell"], "prj-b": ["test-b"] },
+  });
+  await settle();
+  const a = await h.runHook("agent.open.before", { request: openIn() });
+  assert.deepEqual(nth(mock.sessions, 0).services, ["shell"]);
+  assert.equal(a.env.INFISICAL_AGENT_VAULT_PROXY_ADDRESS, "192.0.2.10:17323");
+  assert.equal(a.env.INFISICAL_AGENT_VAULT_CA_FILE, "/etc/box/ca.pem");
+  assert.equal(a.env.INFISICAL_DOMAIN, mock.url);
+  assert.ok(a.env.AGENT_VAULT_PROXY.includes(`:${a.env.INFISICAL_AGENT_VAULT_SESSION_TOKEN}@`), "the session's token");
+  const b = await h.runHook("agent.open.before", {
+    request: openIn({ agentId: "b", workspaceId: "ws-b", env: { ...a.env } }),
+  });
+  assert.equal(b.env.AGENTBOX_SERVICES, "test-b");
+  assert.deepEqual(
+    Object.keys(b.env).filter((name) => /^INFISICAL_(DOMAIN|AGENT_VAULT_(SESSION|PROXY|CA))/.test(name)),
+    [],
+  );
   await stop();
 });
 

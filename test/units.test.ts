@@ -4,7 +4,14 @@ import { findConflicts, hostKeys, conflictsWith, keyCovered, urlHostKey } from "
 import { cleanText } from "../server/sessions";
 import { buildEnv, proxyWithToken } from "../server/env";
 import { expandPath, readSecretFile } from "../server/credentials";
-import { assignedServices, gitUrlProblem, proxyUrlProblem, settingsSchema } from "../shared/settings";
+import {
+  assignedServices,
+  connectAddress,
+  gitUrlProblem,
+  proxyUrlProblem,
+  settingsSchema,
+  sshProxyProblem,
+} from "../shared/settings";
 import { nth } from "./harness";
 
 test("host keys: default port, comma list, case, trailing dot, ipv6", () => {
@@ -296,4 +303,63 @@ test("final review: building the variables again from an earlier result replaces
   const fromDaemon = buildEnv(options, {}, { GIT_CONFIG_COUNT: "2" }).env;
   assert.equal(fromDaemon.GIT_CONFIG_KEY_2, "http.https://git.example/.proxy");
   assert.deepEqual(buildEnv(options, fromDaemon, { GIT_CONFIG_COUNT: "2" }).env, fromDaemon);
+});
+
+const SSH_SESSION = {
+  proxyUrl: "https://vault.example.com:17324",
+  token: "agv_tok",
+  caFile: "/ca.pem",
+  gitUrls: [],
+  generalProxy: false,
+  hostKeys: [],
+  connect: { address: "vault.example.com:17323", infisicalUrl: "https://infisical.example.com" },
+};
+
+test("S16: a session with an SSH service gives what `infisical agent-vault connect` reads, Infisical's address among it", () => {
+  const { env } = buildEnv(SSH_SESSION, {}, {});
+  assert.equal(env.INFISICAL_AGENT_VAULT_SESSION_TOKEN, "agv_tok");
+  assert.equal(env.INFISICAL_AGENT_VAULT_PROXY_ADDRESS, "vault.example.com:17323");
+  assert.equal(env.INFISICAL_AGENT_VAULT_CA_FILE, "/ca.pem");
+  assert.equal(env.INFISICAL_DOMAIN, "https://infisical.example.com");
+  assert.deepEqual(buildEnv(SSH_SESSION, env, {}).env, env, "built again, the same");
+});
+
+test("S16: without an SSH service, an address or a CA none of connect's variables is set, nor left from an earlier start", () => {
+  const before = buildEnv(SSH_SESSION, { KEEP: "1" }, {}).env;
+  const names = (env: object) =>
+    Object.keys(env).filter((n) => /^INFISICAL_(DOMAIN|AGENT_VAULT_(SESSION|PROXY|CA))/.test(n));
+  assert.equal(names(before).length, 4);
+  for (const over of [{ connect: null }, { caFile: "" }]) {
+    const { env } = buildEnv({ ...SSH_SESSION, ...over, token: "agv_next" }, before, {});
+    assert.deepEqual(names(env), []);
+    assert.equal(env.KEEP, "1");
+  }
+});
+
+test("S16: the address for connect is the one set, else the proxy's own when nothing stands before it", () => {
+  const at = (proxyUrl: string, sshProxy = "") => connectAddress({ proxyUrl, sshProxy });
+  assert.equal(at("https://vault.example.com:17324", "192.0.2.10:17323"), "192.0.2.10:17323");
+  assert.equal(at("http://vault.example.com:17323"), "vault.example.com:17323");
+  assert.equal(at("http://vault.example.com"), "vault.example.com:80");
+  assert.equal(at("http://[2001:db8::1]:17323"), "[2001:db8::1]:17323");
+  assert.equal(at("http://vault.example.com:17323", "192.0.2.10:17323"), "192.0.2.10:17323");
+  for (const none of [at("https://vault.example.com:17324"), at(""), at("nonsense"), at("http://v:1", "no-port")])
+    assert.equal(none, null);
+});
+
+test("the proxy's address for SSH is a host and a port, nothing else", () => {
+  for (const good of ["", "192.0.2.10:17323", "agent-vault.internal:1", "[2001:db8::1]:65535"])
+    assert.equal(sshProxyProblem(good), null, good);
+  for (const bad of [
+    "vault",
+    "vault:",
+    "vault:0",
+    "vault:65536",
+    "http://vault:1",
+    "u:p@vault:1",
+    "a b:1",
+    "v:1/x",
+    "::1:80",
+  ])
+    assert.ok(sshProxyProblem(bad), bad);
 });

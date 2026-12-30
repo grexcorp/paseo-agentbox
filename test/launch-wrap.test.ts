@@ -544,6 +544,7 @@ function launchesIn(
           projectId,
           services: ["test-b"],
           hostKeys: ["postman-echo.com:443"],
+          ssh: [] as string[],
         } as LiveSession;
         held.set(projectId, session);
       }

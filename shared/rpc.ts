@@ -31,7 +31,7 @@ export const connectedSubscription = defineSubscription({
 
 export const catalogServiceSchema = z.object({
   name: z.string(),
-  type: z.enum(["http", "mcp"]),
+  type: z.enum(["http", "mcp", "ssh"]),
   description: z.string().nullable(),
   hostPattern: z.string().nullable(),
   allowedMethods: z.array(z.string()).nullable(),

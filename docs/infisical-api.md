@@ -56,5 +56,9 @@ The session request is all or nothing. Error bodies are `{reqId, statusCode, mes
   Infisical's CLI does. For that host a refused session gets `200` with `X-Agent-Vault-Decision: blocked` and
   `X-Agent-Vault-Error: session_invalid`, and no error header when it is accepted. So the header decides, not the status
   (read in the proxy's code).
+- SSH and database services are not reached as an HTTP proxy but through `infisical agent-vault connect` (CLI 0.45.6 or
+  later). It fetches the CA over plain HTTP, then speaks TLS with the proxy itself on the same port, checked against that
+  CA; asked any other way the proxy answers `403` with `X-Agent-Vault-Error: tls_required`. So it fails through TLS in
+  front of the proxy (tried on 2026-12-30 with CLI 0.46.4).
 - Its log names a session it refuses by `sessionKey`, the first 16 hex digits of the token's SHA-256, not by its ID. The
   plugin's log has both ([Sessions in the log](reference.md#sessions-in-the-log)).

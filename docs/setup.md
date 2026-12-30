@@ -72,7 +72,8 @@ have moved since.
    stay empty) and click *Create*. Infisical shows the secret **only once**, so copy it now.
 3. **Grant the access bundles.** Under *Access Bundles*, open the menu of each bundle whose services Paseo should
    hand out, choose *Manage Access*, find the identity under *No Access* and click *Grant Access*. Changes save
-   automatically. The plugin offers exactly the `http` and `mcp` services in these bundles.
+   automatically. The plugin offers exactly the `http`, `mcp` and `ssh` services in these bundles
+   (for `ssh` see [SSH services](#ssh-services)).
 4. **Note the project ID and the proxy address.** The project ID is under *Settings → General → Project ID* (and in the
    address bar: `…/projects/agent-vault/<project id>/…`). Under *Infrastructure → Proxies*, check that your proxy is
    *Healthy*. Infisical does not show the proxy's address; it is the host the proxy runs on, port 17323 unless you
@@ -124,7 +125,7 @@ click on it shows the message the daemon got.
 | *This client ID and secret are for another Infisical address* | The Infisical URL was changed since they were entered, and the plugin sends them to no other address | Enter both again, or change the URL back |
 | *This is no client ID* or *client secret* | It holds a space or a line break | Copy it again |
 | *No Agent Vault project with this ID that the identity is a member of* | Wrong project ID, or the identity is not a member of the Agent Vault project | Check the project ID (step 4) and add the identity with the role Member (step 1) |
-| *This identity has no services* | No access bundle is granted to the identity, or the bundles hold no `http` or `mcp` service | Grant a bundle (step 3) |
+| *This identity has no services* | No access bundle is granted to the identity, or the bundles hold no `http`, `mcp` or `ssh` service | Grant a bundle (step 3) |
 | *This identity has more than 1000 services* | The plugin reads no list that is longer ([Limits](limits.md)) | Grant it fewer bundles (step 3) |
 | *The service list can't be read* | Infisical, or a gateway before it, answered with something other than the list; an HTTP status stands beside it | *Try Again* runs the connection test, which goes step by step and names the one that fails |
 | *No Agent Vault proxy answers at …* | Wrong host or port, the proxy is down, or a firewall is in the way; or the address points at something else, such as Infisical itself (HTTP 404 for `/_agent-vault/ca`) | Check the address and that the proxy is *Healthy* |
@@ -532,6 +533,36 @@ the project makes a box again and gives it the files again.
 
 Not in box mode: there you gave the folders to the boxes' user yourself, and `off` gives only `PASEO_HOME` back
 ([Box mode: hand over the folders](#box-mode-hand-over-the-folders)).
+
+### SSH services
+
+An SSH service of Agent Vault lets an agent run commands on a server without its password or key. Assign it to a project
+like any other service. The agent reaches it with `infisical agent-vault connect <name>`; its instructions say how. Two
+things have to be there:
+
+1. **An address of the proxy without TLS in front of it.** With an `http://` proxy URL there is nothing to do. With an
+   `https://` one, make the proxy's own port (17323 unless you changed it) reachable from the boxes too, and enter it
+   under *Agent Vault → Settings → Behavior → Proxy address for SSH*, such as `192.0.2.10:17323`. `connect` sends the
+   token only over the proxy's own TLS; another program that uses this port as a plain proxy would send it in clear text,
+   so open it in a private network only. With the network guard, no address of this computer works.
+2. **Infisical's CLI (0.45.6 or later) and `ssh` in the box.** The plugin's box image has neither. For built-in boxes add
+   them with an [own Containerfile](#built-in-boxes-own-containerfile-and-agent-rules); the version and the checksum come
+   from [the CLI's releases](https://github.com/Infisical/cli/releases) (`checksums.txt`, the line of
+   `cli_<version>_linux_amd64.tar.gz`, on ARM `arm64`):
+
+   ```Dockerfile
+   ARG BOX_IMAGE
+   FROM ${BOX_IMAGE}
+   USER 0:0
+   RUN apt-get update && apt-get install -y --no-install-recommends openssh-client && rm -rf /var/lib/apt/lists/*
+   RUN curl -fsSL -o /tmp/cli.tar.gz https://github.com/Infisical/cli/releases/download/v<version>/cli_<version>_linux_amd64.tar.gz \
+    && echo "<checksum>  /tmp/cli.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/cli.tar.gz -C /usr/local/bin infisical \
+    && rm /tmp/cli.tar.gz
+   USER 1000:1000
+   ```
+
+What such a service can't do stands in [Limits](limits.md#ssh-services).
 
 ### Built-in boxes: own Containerfile and agent rules
 

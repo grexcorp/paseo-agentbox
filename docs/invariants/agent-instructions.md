@@ -9,6 +9,7 @@ test script as the starter, in `test/agent-instructions.test.ts`.
 The text of one open holds only the parts that apply to it.
 With a session: the proxy (`AGENT_VAULT_PROXY`), its CA when `AGENT_VAULT_CA_FILE` is set, the session's services by name and the variable that names them once they change (`AGENTBOX_SERVICES`), and either the general proxy variables when they are set or the proxy on one process only.
 The Git part only when Git sends an address through the proxy; without a session, a line that no service is reachable instead of these, and that `AGENTBOX_SERVICES` names what the project got since.
+With SSH services in the session, their names and how Infisical's CLI reaches them, or that they can't be reached while the proxy's address for SSH or its CA is missing.
 The preview part with the port inside the box, or, behind a starter, with the host's port and only when `PREVIEW_URL` is set (the plugin cannot see whether the host gives the box a preview, so the part says so); `PREVIEW_URLS` is named alike, for a box with several addresses.
 Always the part on attached files (from Paseo's upload folder, read-only in the box, copied to `tmp/uploads/` with a suffix instead of overwriting, work from the copy) and what does not work in a box.
 A service name stays one name: no line break, backtick, bidi control or invisible format character of its own.
@@ -21,6 +22,7 @@ A count of Git entries in the variables costs no more work than the entries ther
   copy in tmp/uploads/ with a suffix instead of overwriting", "AI1: without a session there is no proxy, CA or Git
   part, and the text says no service is reachable", "AI1: only the parts that apply: no CA without one, no Git without
   Git entries, the general proxy only when set", "AI1: the preview with its port, with the host's port, or none", "AI1:
+  SSH services by name with how to reach them, or that they can't be reached without the proxy's address for SSH", "AI1:
   a service name stays one name: no line break, backtick or bidi control of its own in the text", "AI1: a service name
   keeps no invisible format character (zero width, tag characters)", "AI1: a Git entry count far beyond the entries
   there is read in no time" (`test/agent-instructions.test.ts`)
