@@ -103,7 +103,7 @@ test("apply-patch: it fits a terminal hook with or without the caller handed to 
   }
 });
 
-/** The devDependency's bootstrap.js as Paseo has it from 0.23.1-nightly.20261228.2 on: the worker manager has a name. */
+/** The devDependency's bootstrap.js as Paseo's nightlies have it from 0.23.1-nightly.20261228.2 on: the worker manager has a name. */
 function splitManager(dir: string): string {
   const bootstrap = join(dir, "dist", "server", "server", "bootstrap.js");
   const text = readFileSync(bootstrap, "utf8");

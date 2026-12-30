@@ -2598,7 +2598,18 @@ test("final review: a gateway timeout to a session request is looked for later",
     },
   );
   await settle(200);
-  assert.equal(sessionOf(await h.runHook("agent.open.before", { request: openIn() })), undefined);
+  // Not an agent: one that starts without access is given a session as soon as there may be one, by another request.
+  const terminal = {
+    workspaceId: "ws-a",
+    cwd: "/projects/prj-a",
+    source: "client",
+    name: null,
+    command: null,
+    args: [],
+    input: null,
+    env: {},
+  };
+  assert.equal(sessionOf(await h.runHook("terminal.create.before", { request: terminal })), undefined);
   assert.equal(mock.activeSessions().length, 1, "Infisical created the session");
   for (let i = 0; i < 2; i++) {
     clock += 6 * 60_000;

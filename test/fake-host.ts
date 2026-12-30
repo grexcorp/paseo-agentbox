@@ -23,7 +23,7 @@ import { creations, messages } from "./paseo-receipts";
 import { tempDir } from "./temp-dir";
 
 /** The Paseo the fake follows: the version of `@getpaseo/plugin` in package.json (pinned in sb-fake-host). */
-export const PASEO_VERSION = "0.23.0";
+export const PASEO_VERSION = "0.23.2";
 
 /** What a call on the client of an app's call fails with once that call has ended (plugins/plugin-process.js, 0.23.0). */
 export const CALL_ENDED =
