@@ -430,7 +430,8 @@ test("B52: a chown counts by the folders it names, and when the process list can
   line("1", "/usr/bin/chown", "-R", "1001:1001", "--", "/data/boxes/web/home", "/code/web");
   line("2", "cat", "/code/shop");
   mkdirSync(join(proc, "3"));
-  assert.equal(await chownRuns(at("/code/web"), proc), true);
+  line("4", "chgrp", "-R", "0", "--", "/code/app");
+  for (const folder of ["/code/web", "/code/app"]) assert.equal(await chownRuns(at(folder), proc), true, folder);
   assert.equal(await chownRuns(at("/code/shop"), proc), false);
   assert.equal(await chownRuns(at("/code/shop"), join(proc, "gone")), true);
 });
@@ -489,6 +490,11 @@ test("B52: files of the user's own whose group Podman doesn't know get his group
   assert.deepEqual(steps[1]!.slice(1), ["chgrp", "-R", "-P", "-h", "0", "--", ...steps[0]!.slice(7)]);
   assert.equal(steps[0]!.at(-1), web);
   assert.equal(await w.files("prj_web"), "box");
+  // One killed after it, once the folder itself was the box's, is no whole change.
+  const cut = world();
+  for (const how of ["podman-chown-others", "podman-chown-killed"]) cut.set(how);
+  assert.equal((await cut.act(create)).state, "refused");
+  assert.equal(await cut.files("prj_web"), "partly");
 });
 
 test("B52: once a project inside it was taken back, Create Box gives the outer project's files anew", async () => {

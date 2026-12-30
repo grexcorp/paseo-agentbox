@@ -28,7 +28,7 @@
 // it only takes from another (`--from=`), the folders noted below it too, waiting for podman-chown-go first with
 // podman-chown-gate. It ends 1: with podman-chown-partly, having taken only some back or given nothing; with
 // podman-chown-others, over another user's files alone; with podman-chown-group, having given nothing before `unshare
-// chgrp` ran. `unshare find -P PATHS -user UID` prints what is left of UID's, ending 1 over those of others. A helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
+// chgrp` ran; and 137 after that with podman-chown-killed. `unshare find -P PATHS -user UID` prints what is left of UID's, ending 1 over those of others. A helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints; 125
 // when its image is no line of podman-images.
 // `exec` of the program that reads /proc/net/tcp prints the file podman-ports, where there is one.
@@ -482,6 +482,8 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
         if (from === undefined || owners.get(path) === from)
           appendFileSync(join(dir, "podman-owners"), `${to} ${path}\n`);
     if (refused || read("podman-chown-partly") !== null || read("podman-chown-others") !== null) process.exitCode = 1;
+    // Killed once it ran again after the `chgrp`.
+    if (read("podman-chown-killed") !== null && read("podman-chgrp") !== null) process.exitCode = 137;
   } else if (args[0] === "unshare" && args[1] === "chgrp") {
     writeFileSync(join(dir, "podman-chgrp"), "");
     if (read("podman-chown-others") !== null) process.exitCode = 1;

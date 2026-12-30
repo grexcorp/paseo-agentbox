@@ -419,6 +419,9 @@ const boxStillThere: Failed = {
 };
 /** Something still changes the project's files, or may, as an action's outcome: no owner is changed beside it (B52). */
 const inChange = (why: string): Failed => ({ kind: "failed", failure: "filesInChange", reason: outside(why) });
+/** How `chown` ends that was refused at some entries and went through all the rest. */
+const REFUSED_SOME = 1;
+
 /** The project folder is another user's, and no box's, as the outcome of taking it back (B52). */
 const ofOthers: Failed = {
   kind: "failed",
@@ -2383,13 +2386,17 @@ export class BuiltInBoxes {
    * user's, or lies where nothing can be changed, and stays as it is.
    */
   private async give(name: string, paths: readonly string[], left: Deadline): Promise<BoxOutcome | null> {
-    const first = await this.step("chown", podmanChownArgv(paths), left);
-    if (first === null || first.kind !== "refused") return first;
+    const first = await this.exit(podmanChownArgv(paths), left);
+    if ("kind" in first) return first;
+    if (first.code !== REFUSED_SOME) return first.code === 0 ? null : refused("chown", first);
     const group = await this.step("chown", podmanOwnGroupArgv(paths), left);
     if (group !== null && group.kind !== "refused") return group;
-    const again = await this.step("chown", podmanChownArgv(paths), left);
-    if (again === null || again.kind !== "refused") return again;
-    for (const path of paths) if (await this.owners.isMine(path)) return again;
+    const again = await this.exit(podmanChownArgv(paths), left);
+    if ("kind" in again) return again;
+    if (again.code === 0) return null;
+    // Any other exit, as of one that was killed or of Podman itself, says nothing of how far it came.
+    if (again.code !== REFUSED_SOME) return refused("chown", again);
+    for (const path of paths) if (await this.owners.isMine(path)) return refused("chown", again);
     this.options.log(logLine`box ${outside(name)}: files in the project folder whose owner can't be changed stay so`);
     return null;
   }

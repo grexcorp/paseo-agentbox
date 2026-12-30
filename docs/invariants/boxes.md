@@ -2396,9 +2396,9 @@ the boxes answer): the user's, the box's, partly, or another user's.
   refusal whether anything is still the box's: with nothing left the project is back; else, or when nobody can tell, partly.
 - **A project in another one.** Giving the inner one back makes the note of the outer one, while that is its box's, say
   that not all is, so the next *Create Box* there gives it all anew. One in a folder whose change was cut off gets its
-  files anew as well.
+  files anew as well; only the outer one's row says that some files may be a box's.
 - **Never beside a box.** Nothing is taken back while a container that mounts the folder is there, running or not, also
-  one put aside, while a snapshot is brought back, while another `chown` on the folder runs (one of the plugin's outlives a daemon
+  one put aside, while a snapshot is brought back, while another `chown` or `chgrp` on the folder runs (one of the plugin's outlives a daemon
   that is killed), or while nobody can tell. A container of another project's box of that name doesn't count.
 - **Nothing comes between.** The folder is held from the first check to the end of the job: a start is refused as busy,
   and no other box takes a folder in or above it, also once the deleted box's record is gone. *Delete Box* looks whether

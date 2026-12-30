@@ -123,7 +123,7 @@ export class ProjectOwners {
 }
 
 /**
- * Whether a `chown` runs on this computer that names a path `meets` says yes to: one of the plugin's goes on alone when
+ * Whether a `chown`, or the `chgrp` that goes before one, runs on this computer that names a path `meets` says yes to: one of the plugin's goes on alone when
  * the daemon was killed meanwhile, and would work against the next. True also when nobody can tell. `proc` is replaced
  * in tests. Never throws.
  */
@@ -137,7 +137,7 @@ export async function chownRuns(meets: (path: string) => boolean, proc = "/proc"
   for (const pid of pids) {
     // A process that ended meanwhile has none.
     const args = (await readFile(join(proc, pid, "cmdline"), "utf8").catch(() => "")).split("\0");
-    const chown = args.findIndex((arg) => basename(arg) === "chown");
+    const chown = args.findIndex((arg) => ["chown", "chgrp"].includes(basename(arg)));
     if (chown !== -1 && args.slice(chown + 1).some((arg) => arg.startsWith("/") && meets(arg))) return true;
   }
   return false;
