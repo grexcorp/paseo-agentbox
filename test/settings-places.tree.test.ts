@@ -25,6 +25,7 @@ const DOCUMENTS = {
     schema: vaultSchema,
     others: [
       "projectId",
+      "notNeeded",
       "sessionTtlHours",
       "generalProxy",
       "includeProjectName",

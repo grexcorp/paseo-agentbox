@@ -101,7 +101,11 @@ test("one helper writes the device settings: every tab goes through it, it says 
       .sort();
   assert.deepEqual(using(/useSettings\(deviceSettings\)/), ["client/settings-store.ts"]);
   assert.deepEqual(using(/import \{[^}]*\bdeviceSettings\b[^}]*\} from/), ["client/settings-store.ts"]);
-  assert.deepEqual(using(/useDeviceSetting\(/), ["client/boxes-screen.tsx", "client/overview.tsx"]);
+  assert.deepEqual(using(/useDeviceSetting\(/), [
+    "client/boxes-screen.tsx",
+    "client/overview.tsx",
+    "client/sb-threads-screen.tsx",
+  ]);
   const store = readFileSync(join(ROOT, "client/settings-store.ts"), "utf8");
   const start = store.indexOf("export function useDeviceSetting<");
   assert.ok(start >= 0);
@@ -113,7 +117,7 @@ test("one helper writes the device settings: every tab goes through it, it says 
   assert.match(hook, /setKept\(\{ value: change\(value\) \}\)/);
   assert.match(
     hook,
-    /const unsaved = \(\) => \{\s*if \(told\.current\) return;\s*told\.current = true;\s*toast\.error\(DEVICE_TEXTS\.unsaved\);/,
+    /const unsaved = \(\) => \{\s*if \(told\.current \|\| quiet\) return;\s*told\.current = true;\s*toast\.error\(DEVICE_TEXTS\.unsaved\);/,
   );
   assert.match(hook, /\.then\(\(saved\) => \{\s*if \(!saved\) unsaved\(\);/);
   // While the document loads a change is held, never said to be lost; once it is ready the held change is written.

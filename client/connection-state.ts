@@ -21,6 +21,7 @@ import {
   infisicalUrlProblem,
   proxyUrlProblem,
   testProblems,
+  vaultUse,
   type Settings,
 } from "../shared/settings";
 import { clock, date } from "./clock";
@@ -49,6 +50,8 @@ export interface ConnectionState {
   steps: boolean;
   /** Nothing the connection needs is missing or wrong, also while the plugin cannot be asked. */
   complete: boolean;
+  /** Nothing of it is entered, and the user said that this computer needs none. */
+  notNeeded: boolean;
 }
 
 /** What the status row's one button does. */
@@ -277,11 +280,12 @@ export function connectionState(
   const complete = problems.length === 0;
   const steps = failed === null && !complete;
   const verdict = verdictOf(cat, failed, problems, testFor(last, settings), settings);
-  return { ...stateWords(verdict), steps, complete };
+  const notNeeded = settings !== null && vaultUse(settings) === "notNeeded";
+  return { ...stateWords(verdict), steps, complete, notNeeded };
 }
 
 /** A verdict as `ConnectionState` words it. */
-function stateWords(verdict: Verdict): Omit<ConnectionState, "steps" | "complete"> {
+function stateWords(verdict: Verdict): Omit<ConnectionState, "steps" | "complete" | "notNeeded"> {
   switch (verdict.is) {
     case "wrong": {
       const { label, reason } = verdict;

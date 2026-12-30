@@ -5,7 +5,7 @@
 // state of the message agent and of its origin agent. It reads only, and never returns a text.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { setTokenRpc, threadsRpc } from "../shared/switchboard/rpc";
+import { setTokenRpc, threadsRpc, threadsThereRpc } from "../shared/switchboard/rpc";
 import { wallAt, type FakeProject } from "./switchboard/harness";
 import { TOKEN, addAgent, badgeOf, clock, send, start, startOnFreePort } from "./switchboard/stage2";
 import { putRecord, recordIn, withRecord } from "./switchboard/thread-record";
@@ -53,7 +53,7 @@ async function ready(t: TestContext) {
     assert.equal(answer.status, 202);
   };
   const threads = async (): Promise<Array<Record<string, any>>> => (await host.rpc(threadsRpc.name, {})).threads;
-  return { host, time, thread, reply, threads };
+  return { host, settings, time, thread, reply, threads };
 }
 
 test("a new thread is listed with its title, projects, age, replies left, and both agents' states; never its text", async (t) => {
@@ -204,6 +204,23 @@ test("a list that fails fails the overview with a fixed text", async (t) => {
   await thread();
   host.fail["agents.list"] = true;
   await assert.rejects(host.rpc(threadsRpc.name, {}), /The agents could not be listed/);
+});
+
+test("B304: Threads has something to show while messages are on, and once they are off while a thread of the last days is left", async (t) => {
+  const { host, settings, time, thread } = await ready(t);
+  const there = async () => (await host.rpc(threadsThereRpc.name, {})).there;
+  assert.equal(await there(), true, "messages on, no thread yet");
+  await host.setSettings({ ...settings, stage2Enabled: false });
+  assert.equal(await there(), false, "off, nothing left");
+  await host.setSettings({ ...settings, stage2Enabled: true });
+  await thread();
+  await host.setSettings({ ...settings, stage2Enabled: false });
+  assert.equal(await there(), true, "off, a thread left");
+  host.fail["agents.list"] = true;
+  await assert.rejects(host.rpc(threadsThereRpc.name, {}), /The agents could not be listed/);
+  host.fail["agents.list"] = false;
+  time.advance(8 * DAY);
+  assert.equal(await there(), false, "off, and the last thread too old");
 });
 
 test("the overview writes nothing", async (t) => {

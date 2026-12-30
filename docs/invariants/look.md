@@ -319,7 +319,8 @@ Where touch leads a text field and the search field are at least as high as what
 These move softly, nothing else: what a row of a list or a section's info sign opens and a section of lists that folds
 away (`client/list.tsx`: a box's row, the setup's last one, an own group of the Boxes tab, a schedule's row, *Settings*
 in Messages, the threads screen's sections), what needs a look under the head of the Connections page, and what a row of
-the Agent Vault tab's settings opens and More settings under its form. Dialogs and the sheet change at once.
+the Agent Vault tab's settings opens and More settings under its form. Dialogs, the sheet and the settings under a host's row
+(L30) change at once.
 Apart from these, the dots on the lines of the Resources screen move for as long as a box works (B45): they run in the
 frame's own page (N12), change no place of anything, and stand under Reduce Motion.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
@@ -831,10 +832,12 @@ once stays shown while it is read again or a read fails; it is never grey again.
 The Overview is drawn so (`client/overview.tsx`): its rows are grey until each read of the tab, that of the saved
 settings too, has answered or failed once for this host, and not again when the tab is opened anew. What has to be done
 next stands above them from the first answer that says so. The welcome never comes in above rows that stand.
-The next step (`overviewRows` in `client/overview-view.ts`) is to connect Agent Vault, by the saved settings alone: until
-they are read there is no step, and while they can't be read none to connect it. Then comes the first step of the setup
-that keeps agents from starting (`keeps` of a step, `client/setup-view.ts`): one that closes every start, or that Paseo has no provider, by the last answers that
-could be read. Its line and its button lead to the tab where it is done. No next step is what passes by itself (Paseo
+The next step (`overviewRows` in `client/overview-view.ts`) is the first step of the setup that keeps agents from
+starting (`keeps` of a step, `client/setup-view.ts`): one that closes every start, or that Paseo has no provider, by the
+last answers that could be read. Then comes to connect Agent Vault, which is optional (B293): by the saved settings
+alone, so not until they are read nor while they can't be, not before the setup was asked, and never once the user put
+it away for this computer (*Not Needed*) with nothing of it entered.
+Its line and its button lead to the tab where it is done. No next step is what passes by itself (Paseo
 still looks for its providers), what is done by a newer answer (the service list, read after the setup said that
 Infisical doesn't answer), and what is only worth doing or turned off.
 
@@ -846,7 +849,10 @@ Infisical doesn't answer), and what is only worth doing or turned off.
   once, never again while those answers are kept, and the welcome never comes in above rows that stand", "L28: a read
   that failed and is asked for again changes no row back to Checking: the overview's schedules, setup and boxes stay as
   failed until they answer", "F23: with nothing set up the overview
-  says Next: connect Agent Vault, before what else is missing", "F23: connected, but with starts closed, the overview
+  names first what keeps agents from starting, then Agent Vault as optional, and no Agent Vault once it is not needed",
+  "B303: Boxes stands right after the Overview and first among its rows, and the welcome says first what a box is and that
+  the rest is optional",
+  "F23: where a start is refused without a session, the next step to connect Agent Vault says that agents can't start", "F23: connected, but with starts closed, the overview
   names the step of the setup that closes them", "F23: the next step's button leads to the tab where the step is done:
   Agent Vault where Infisical doesn't answer", "F23: the overview names no step that is done already or passes by itself,
   but what is open beside it", "F23: while it is read, or a read fails, the overview names no false next step", "F23: the
@@ -883,13 +889,22 @@ The plugin registers one settings page with Paseo (`SETTINGS_PAGE` in `client/na
 had, and draws the bar of its tabs itself (`client/settings-tabs.tsx`, the `Segments` of L14): Paseo's own bar, which it
 draws from the second page on, cuts off the tabs that don't fit. Every tab is in sight at any width: where the bar
 doesn't fit one line, it breaks into more. It keeps clear of what stands above and below it.
-Every way to a tab (`openTab`, the panel, a tapped push, the Connections page) chooses the tab and opens that page, also
-when the page is open already. The chosen tab is kept for each host as long as the app runs; the first is the *Overview*.
+Every way to a tab (`openTab`, the panel, a tapped push, Paseo's search, the Connections page) chooses the tab and opens
+that page, also when the page is open already. The chosen tab is kept for each host as long as the app runs; the first is the *Overview*.
 A line that leads from one tab to another changes the page it stands on and never opens it once more: every page of a
 host draws its one chosen tab, so going back from a second one would show the same tab again. On the web the bar comes
 into sight again where it was not, and the focus goes to the tab's part; in the phone app, where a view can't be scrolled so, the page stays where it is.
 A line there to the Connections page opens that.
 A tab that fails while it is drawn takes neither the bar nor another tab with it: its part alone says so, with *Try Again*.
+With several hosts Paseo draws such a page for each connected one, one under the other. Each is folded to one row to begin with, a List
+row with the host's name that opens and folds it as a whole. Folded it says how the host is by the rows of its Overview:
+the worst state as its pill and the tabs that need a look; what is not known never reads as fine. The row stays pressable
+whatever becomes of those reads. Any way to a tab opens that host alone and scrolls its row to the top, as far as the page
+is long enough by then (not in the phone app, as above). Open or folded
+holds for each host as long as the app runs. What was drawn once stays drawn while it is folded, only out of sight
+(`display: "none"`), so nothing typed is lost; so it opens at once, not softly (L11). With one host there is no such row, and
+that host stays open when a second one comes while its page stands. A host the app knows counts also while it is not
+connected, so none folds or opens by itself as a connection goes and comes.
 The bar is a tab list to a screen reader and what stands under it the chosen tab's part. On the web the Tab key reaches the
 chosen tab, the arrow keys go to the next and the one before, around at the ends, and Home and End to the first and the
 last. A tab is as wide chosen as not, so choosing one moves none.
@@ -908,3 +923,13 @@ last. A tab is as wide chosen as not, so choosing one moves none.
   to tab and around, Home and End to the first and the last; every other key, and a key with another held, is left to
   the app", "L30: every tab is in sight at any width: a row of segments breaks into lines, and a segment is as wide
   chosen as not, so choosing one moves none"
+- In `test/search.test.ts`: "B302: every tab has an entry in Paseo's search that opens exactly that tab, also when the
+  page is open already, and agentbox finds every entry of the plugin"
+- In `test/settings-tabs.test.ts`: "B307: with several hosts each host's settings begin folded to one row that opens and
+  folds them, and folding keeps the tab drawn; with one host nothing is added", "B307: every way to a tab opens that host
+  alone and shows it at the top: the page Paseo opens for it, or the one that stands where it opens none", "B307: a second
+  host that comes while the page stands folds nothing, also where Paseo draws the page anew; once the only host's page
+  was left it is folded like every other", "B307: a folded host's row says how the host is, by reads that are held beside
+  it: a failure of them leaves a row that can be pressed and says that not everything is checked"
+- In `test/overview.view.test.ts`: "B307: a folded host says the worst state of its Overview and names the tabs that need
+  a look, never fine while something is not known"

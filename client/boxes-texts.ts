@@ -651,6 +651,10 @@ export const BOX_TEXTS = {
     /** The one button of a step, by what it does (`SetupStepAct`); the build's and box mode's open their dialogs. */
     show: "Show How",
     connect: "Connect…",
+    /** Puts away a step nothing needs, for this computer. */
+    notNeeded: "Not Needed",
+    puttingAway: "Saving…",
+    notPutAway: "That couldn't be saved. Try again.",
     again: "Try Again",
     /** Copies a command to run on this computer. */
     copy: "Copy Command",

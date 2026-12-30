@@ -25,7 +25,8 @@ In built-in mode (LW3, with Podman or without), a start that comes once the plug
 never let through without its wrap.
 Before any wrap, each start asks the setup checklist's lines that close starts (S5 11, `SetupChecklist.gate` in
 `server/setup-checklist.ts`): while one is red, the hook throws `SETUP_NOT_COMPLETE` ("Agentbox: setup is not
-complete. Open Setup to see what is missing."), or `BUILD_IMAGE_FIRST` when the image's first build alone closes (B38), the log gets `<hook>: setup is not complete, nothing starts: <check> (<reason>), …` (each line that
+complete, so nothing starts. Open the Boxes tab in Agentbox's settings to see what is missing."), with the step named
+where the tab shows just one that closes (`closedStartBy`, B305), or `BUILD_IMAGE_FIRST` when the image's first build alone closes (B38), the log gets `<hook>: setup is not complete, nothing starts: <check> (<reason>), …` (each line that
 closes, or `the setup check` when it failed), and no
 session is made; so too when the lines cannot be read within the hook's bound. Such a line is red while an enabled
 provider of Paseo cannot take a launch wrap, while a provider behind a wrap gets Paseo's agent tools, and while Podman
@@ -40,6 +41,9 @@ setup check too. While the only line that closes is a provider still loading in 
 on (`agentToolsLoading`), the start reads again every `PROVIDERS_POLL_MS` for up to `PROVIDERS_LOADING_MS` and goes on
 once Paseo finds it not installed; still loading then, it is refused and the log names `agentTools
 (agentToolsLoading)`. An Infisical URL the plugin refuses counts as not set up in the tab.
+Agent Vault is optional (B293): with nothing of it entered (`vaultUse` in `shared/settings.ts`) its two lines are yellow
+and close nothing, and fine once the user pressed *Not Needed*, which holds for the whole computer (`notNeeded` in the
+settings). As soon as something of it is entered, what is missing or fails is red again.
 Podman's answers that did not come in time (`podman info`; in box mode the helper container that reads an own
 Containerfile) are red and close every start too, with a reason of their own (`podmanLate`, B238). While that is all
 that closes, also when the hook's bound ends while only Podman's answers are missing, and also beside a provider still
@@ -58,8 +62,15 @@ place of a late one, and a late one that closes is not kept: the next start asks
   every start while a provider behind the wrap gets Paseo's agent tools", "LW2: with block on failure the setup tab
   says Infisical closes starts only where a start is refused: not set up lets starts through, a failed read refuses",
   "LW2: an Infisical URL the plugin refuses counts as not set up in the setup tab, so no line is green or closes for
-  it", "B238: while Podman does not answer in time no hook starts anything and no session is made, also after a start that
+  it", "B293: Not Needed holds as soon as it is saved: the next setup answer has no Agent Vault step, and what is entered
+  later counts again", "B238: while Podman does not answer in time no hook starts anything and no session is made, also after a start that
   went well" (`test/launch-wrap.test.ts`)
+- "B305: a closed start names the Boxes tab, and the step where only one closes starts, as the tab does"
+  (`test/setup-checklist.test.ts`)
+- "B293: Agent Vault is optional: never touched it is yellow and closes nothing, put away it is fine; begun but not set
+  up, or failing, stays red" (`test/setup-checklist.test.ts`), "B293: without Agent Vault the setup has one yellow step
+  that says it is optional, opened with the button to put it away, and the Boxes row is not Not working; put away it is no
+  step" (`test/boxes.view.test.ts`)
 - "B238 box mode: a read of the own Containerfile that Podman did not end in time is not kept for the list"
   (`test/own-files.test.ts`)
 - "B238: beside a Podman that is late the tab says that starts are closed and hides no other reason"
