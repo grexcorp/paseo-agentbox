@@ -50,6 +50,7 @@ import {
   withoutTaken,
   type CallRefusal,
   type ConfirmDialog,
+  type FilesAfter,
   type GroupsState,
   type PreviewLink,
   type RowAct,
@@ -626,11 +627,11 @@ function DeleteModal({
   theme,
   close,
   send,
-}: ModalProps & { name: string; back: string | null; lines: CardLines }) {
+}: ModalProps & { name: string; back: FilesAfter | null; lines: CardLines }) {
   const [withData, setWithData] = useState(false);
   const [takes, setTakes] = useState(false);
   const [typed, setTyped] = useState("");
-  const dialog = deleteDialog(name, withData, typed, back === null ? null : { project: back, takes });
+  const dialog = deleteDialog(name, withData, typed, back === null ? null : { ...back, takes });
   if (dialog === null) return null;
   const confirm = () => {
     if (dialog.request === null) return;
@@ -650,10 +651,10 @@ function DeleteModal({
             setTyped("");
           }}
         />
-        {dialog.back !== null ? (
+        {dialog.back !== null && dialog.back.option !== null ? (
           <SettingsSwitch
-            label={dialog.back.option}
-            hint={dialog.back.optionHint}
+            label={dialog.back.option.label}
+            hint={dialog.back.option.hint}
             value={takes}
             onValueChange={setTakes}
           />

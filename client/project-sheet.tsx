@@ -508,16 +508,17 @@ function signInFact({ label, command, then }: SignInCommand, theme: PluginTheme)
       {text}
     </Words>
   );
+  if (then === null) return { label, value: code(command) };
   const value = (
     <>
       {code(command)}
       <Words theme={theme} size="small" line="small">
         {BOX_TEXTS.signIn.then}
       </Words>
-      {code(then!)}
+      {code(then)}
     </>
   );
-  return { label, value: then === null ? code(command) : value };
+  return { label, value };
 }
 
 /** The account a project's new agents get, its mark before its name (L4), and why it is this one. */

@@ -722,6 +722,17 @@ export function podmanTakeBackArgv(project: string): PodmanArgv {
   return podman(["unshare", "chown", "-R", "-P", "-h", from, "0:0", "--", project]);
 }
 
+/**
+ * Looks whether anything in `paths` still belongs to the box user (`box`), or to the host user (`host`): `find` prints the
+ * first such entry and ends. Told so and not by the exit of a `chown`, which is the same for one that left another user's
+ * files alone and one that changed nothing. Follows no link. Pure.
+ */
+export function podmanFirstOwnedArgv(owner: "box" | "host", paths: readonly string[]): PodmanArgv {
+  for (const path of paths) if (!mountable(path)) throw new Error("not a mountable path");
+  const user = owner === "box" ? BOX_USER_IN_NAMESPACE.split(":")[0]! : "0";
+  return podman(["unshare", "find", "-P", ...paths, "-user", user, "-print", "-quit"]);
+}
+
 /** Removes the box home `home` the box user owns, inside the host user's namespace; `rm` follows no link. Pure. */
 export function podmanRemoveHomeArgv(home: string): PodmanArgv {
   if (!mountable(home)) throw new Error("not a mountable path");

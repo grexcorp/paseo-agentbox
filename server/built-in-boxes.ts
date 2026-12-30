@@ -105,6 +105,7 @@ import {
   mountable,
   podmanCaCopyArgv,
   podmanChownArgv,
+  podmanFirstOwnedArgv,
   podmanDropSnapshotsArgv,
   NO_SUCH_VOLUME,
   podmanEndProgramsArgv,
@@ -1485,7 +1486,10 @@ export class BuiltInBoxes {
     }
     if (give.length > 0) {
       const chown = await this.step("chown", podmanChownArgv(give), left);
-      if (chown !== null) return chown;
+      // What another user has in the project refuses it, and stays theirs: the box gets all the rest.
+      if (chown !== null && (chown.kind !== "refused" || (await this.stillOwns("host", give, left)))) return chown;
+      if (chown !== null)
+        this.options.log(logLine`box ${outside(name)}: files of other users in the project folder stay theirs`);
     }
     if (gives !== null) await this.owners.write(gives, "given");
 
@@ -1676,7 +1680,8 @@ export class BuiltInBoxes {
     const refusal = await this.options.command.networkRefusal();
     if (refusal !== null) return failedRun(refusal);
     // A project given back has no box: one made here could write none of its files. *Create Box* gives them first (B52).
-    if (!this.boxMode && project !== null && ownedByDaemon && (await this.owners.note(project)) !== "given") {
+    const files = this.boxMode || project === null ? "box" : await this.filesOf(project);
+    if (files === "yours" || files === "partly") {
       const now = await this.containers(name, left);
       if ("kind" in now) return now;
       if (now.box === null && now.aside === null) return noContainer;
@@ -2363,14 +2368,22 @@ export class BuiltInBoxes {
    */
   private async giveBack(project: string, left: Deadline): Promise<BoxOutcome | null> {
     if (await this.changedElsewhere(project)) return inChange("a chown on the project folder still runs");
-    const foreign = (await this.filesOf(project)) === "other";
+    await this.owners.notWholeAbove(project);
     await this.owners.write(project, "takingBack");
     const step = await this.step("takeBack", podmanTakeBackArgv(project), left);
-    const mine = await this.owners.isMine(project);
-    // What was refused on a folder nothing is known of was no box's change cut off, but another user's files.
-    if (step !== null && !(step.kind === "refused" && foreign && !mine)) return step;
+    // Another user's folder it could not look into refuses it too: that one stays theirs.
+    if (step !== null && (step.kind !== "refused" || (await this.stillOwns("box", [project], left)))) return step;
     await this.owners.clear(project);
-    return mine ? null : ofOthers;
+    return (await this.owners.isMine(project)) ? null : ofOthers;
+  }
+
+  /** Whether something in `paths` is still the box user's or the host user's (`podmanFirstOwnedArgv`), or nobody can tell. */
+  private async stillOwns(owner: "box" | "host", paths: readonly string[], left: Deadline): Promise<boolean> {
+    if (left.passed) return true;
+    const limits = { ...STEP_LIMITS, timeoutMs: left.limit(left.ms) };
+    const found = await this.options.command.podman(podmanFirstOwnedArgv(owner, paths), limits);
+    // It ends 1 at a folder it can't look into, having gone through all the rest.
+    return !found.ok || found.code > 1 || found.stdout !== "";
   }
 
   /** Whose the files of the project folder `project` are (`ProjectOwners.of`). Never throws. */

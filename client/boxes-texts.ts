@@ -572,7 +572,6 @@ export const BOX_TEXTS = {
   setUpTitle: (name: string) => `Set Up ${quoted(name)} Again`,
   setUpConfirm: "Set Up Again",
   removeTitle: (name: string) => `Delete ${quoted(name)}?`,
-  /** What goes, with the option off and on (BX5): the project folder always stays, the option takes the box's chats and settings. */
   /** *Create Box* outside box mode, while the project's files are not the box's yet (B52). */
   giveWhat: "The project's files are given to the box's user. You no longer write them yourself.",
   giveFacts: [
@@ -600,7 +599,7 @@ export const BOX_TEXTS = {
   filesOfBox: "Belong to the box; you read only what everyone may read",
   /** Why the files are not back: a box that has them, something that still changes them, or no box's at all (B52). */
   boxStillThere: (name: string) =>
-    `Couldn't take ${quoted(name)} back: a box still has its files. Delete that box first.`,
+    `Couldn't take ${quoted(name)} back: a box still has its files. Delete that box first. If its row shows none, choose Create Box, then Delete Box….`,
   filesInChange: (verb: string, name: string) =>
     `Couldn't ${verb} ${quoted(name)}: something still changes the owner or the content of its files. Wait a few minutes, then try again.`,
   filesOfOthers: (name: string) =>
@@ -609,12 +608,15 @@ export const BOX_TEXTS = {
   notAllBack: (name: string, deleted: boolean) =>
     `${deleted ? `${quoted(name)} is deleted, but` : `Couldn't finish taking ${quoted(name)} back:`} some of the project's files may still belong to the box. Open its row and choose Take Project Back… to go on.`,
 
+  /** What goes, with the option off and on (BX5): the project folder always stays, the option takes the box's chats and settings. */
   removeWhat: "The box is removed. Your files and chats stay.",
   removeAllWhat: "The box, its chats, its settings and its snapshots are deleted. Your project folder stays.",
   removeData: "Also delete the box's chats and settings",
   removeDataHint: "This can't be undone",
   /** Outside box mode, where the project's files are the box's (B52). */
   removeFiles: { label: "Project's files", value: "Still belong to the box's user until you take them back" },
+  /** The same where it is not known whose they are, or whose project Paseo doesn't list: the box can't give them back. */
+  removeFilesMaybe: { label: "Project's files", value: "May still belong to the box's user afterwards" },
   removeBack: "Also take the project back",
   removeBackHint: "Its files are yours again once the box is deleted",
   removeTypeName: (name: string) => `Type ${quoted(name)} to delete its chats and settings.`,

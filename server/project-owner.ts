@@ -22,6 +22,15 @@ const noteSchema = z.object({ project: z.string(), files: z.enum(["giving", "giv
 /** What was done to a project's files last; `unread` for a note that is there and says nothing. */
 export type OwnerNote = z.output<typeof noteSchema>["files"] | "unread";
 
+/** The note a file of the folder holds, null when it says nothing. */
+function noteOf(text: string): z.output<typeof noteSchema> | null {
+  try {
+    return noteSchema.parse(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
 export class ProjectOwners {
   constructor(
     private readonly data: DataFolder,
@@ -41,17 +50,31 @@ export class ProjectOwners {
     } catch (error) {
       return errorCode(error) === "ENOENT" ? null : "unread";
     }
-    try {
-      const note = noteSchema.parse(JSON.parse(text));
-      return note.project === project ? note.files : "unread";
-    } catch {
-      return "unread";
-    }
+    const note = noteOf(text);
+    return note?.project === project ? note.files : "unread";
   }
 
   /** Notes what is about to be done to the project's files, or that they are the box's now. */
   write(project: string, files: Exclude<OwnerNote, "unread">): Promise<void> {
     return this.data.write(this.path(project), `${JSON.stringify({ project, files })}\n`, 0o600);
+  }
+
+  /**
+   * Before the files of `project` are given back: a project folder above it is no longer whole its box's, so its note
+   * stops saying so, and the next *Create Box* there gives all of it anew. Throws when the notes can't be read or written.
+   */
+  async notWholeAbove(project: string): Promise<void> {
+    const folder = join(this.data.dir, OWNERS_FOLDER);
+    const names = await readdir(folder).catch((error: unknown) => {
+      if (errorCode(error) === "ENOENT") return [];
+      throw error;
+    });
+    for (const name of names) {
+      const text = await readFile(join(folder, name), "utf8").catch(() => "");
+      const above = noteOf(text);
+      if (above?.files === "given" && project.startsWith(`${above.project}/`))
+        await this.write(above.project, "giving");
+    }
   }
 
   /** Nothing more to say of the project's files. */

@@ -25,8 +25,9 @@
 // except that a start whose first argument is a line of $XDG_RUNTIME_DIR/podman-fail ends 125 (a step that fails), and
 // `unshare rm -rf -- PATH` removes PATH as the host user's namespace would (no link followed); `unshare chown` changes
 // no owner, but notes the one each folder has then in podman-owners (`<uid in the namespace> <path>`, 1001 or 0), not one
-// it only takes from another (`--from=`) and with podman-chown-partly it does so and ends 1, waiting for podman-chown-go
-// first with podman-chown-gate; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
+// it only takes from another (`--from=`), the folders noted below it too, waiting for podman-chown-go first with
+// podman-chown-gate; with podman-chown-partly it does so and ends 1 with something left, with podman-chown-others it ends 1
+// over another user's files alone; `unshare find -P PATHS -user UID` prints what is left of UID's, ending 1 over those; and a helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints; 125
 // when its image is no line of podman-images.
 // `exec` of the program that reads /proc/net/tcp prints the file podman-ports, where there is one.
@@ -438,6 +439,17 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
     const ran = spawnSync(option("entrypoint"), args.slice(image + 1), { stdio: ["ignore", "inherit", "ignore"], env });
     process.exitCode = ran.status ?? 1;
   }
+} else if (args[0] === "unshare" && args[1] === "find") {
+  const owners = new Map(
+    (read("podman-owners") ?? "").split("\n").map((line) => [line.slice(line.indexOf(" ") + 1), line.split(" ")[0]]),
+  );
+  const user = args[args.indexOf("-user") + 1];
+  const tops = args.slice(args.indexOf("-P") + 1, args.indexOf("-user"));
+  const paths = tops.flatMap((top) => [top, ...[...owners.keys()].filter((known) => known.startsWith(`${top}/`))]);
+  const left = paths.find((path) => (owners.get(path) ?? "0") === user);
+  if (read("podman-chown-partly") !== null) process.stdout.write(`${tops.at(-1)}/left\n`);
+  else if (left !== undefined) process.stdout.write(`${left}\n`);
+  if (read("podman-chown-others") !== null) process.exitCode = 1;
 } else {
   process.stdout.write(MARKER);
   process.stderr.write(MARKER);
@@ -461,10 +473,11 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
     );
     const from = args.find((a) => a.startsWith("--from="))?.slice("--from=".length);
     const to = args[args.indexOf("--") - 1].split(":")[0];
-    for (const path of args.slice(args.indexOf("--") + 1))
-      if (from === undefined || owners.get(path) === from)
-        appendFileSync(join(dir, "podman-owners"), `${to} ${path}\n`);
-    if (read("podman-chown-partly") !== null) process.exitCode = 1;
+    for (const top of args.slice(args.indexOf("--") + 1))
+      for (const path of [top, ...[...owners.keys()].filter((known) => known.startsWith(`${top}/`))])
+        if (from === undefined || owners.get(path) === from)
+          appendFileSync(join(dir, "podman-owners"), `${to} ${path}\n`);
+    if (read("podman-chown-partly") !== null || read("podman-chown-others") !== null) process.exitCode = 1;
   } else if (args[0] === "unshare" && args[1] === "rm") rmSync(args.at(-1), { recursive: true, force: true });
   else if (container.startsWith("paseo-agentbox-refuse")) process.exitCode = 125;
   else if (container.startsWith("paseo-agentbox-hang")) setInterval(() => undefined, 60_000);

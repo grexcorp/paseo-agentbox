@@ -204,7 +204,7 @@ export type RowAct =
   | { kind: "otherDevices"; title: string; ports: readonly number[] }
   | { kind: "setUp" | "update"; name: string }
   /** `back`: the project whose files are the box's, which can be taken back with it (B52). */
-  | { kind: "delete"; name: string; back: string | null }
+  | { kind: "delete"; name: string; back: FilesAfter | null }
   /** Outside box mode: a new box, said what becomes of the project's files; and the files of one without a box (B52). */
   | { kind: "give" | "takeBack"; name: string; project: string }
   /** Stop or restart a box in which something runs (B47). */
@@ -586,6 +586,17 @@ function nextButton(
 /** Whose the files of a row's project are (B52); null in box mode, where nothing is said of them, and without a project. */
 type RowFiles = ProjectOwner | "unknown" | null;
 
+/** What *Delete Box* says of the project's files: `project` can be taken back with it; null where that can't be offered. */
+export interface FilesAfter {
+  project: string | null;
+}
+
+/** What the delete dialog of a box says of its project's files; null where they are the user's anyway. */
+function filesAfter(owned: RowFiles, project: string | null): FilesAfter | null {
+  if (owned === null || owned === "yours") return null;
+  return { project: owned === "box" || owned === "partly" ? project : null };
+}
+
 /** Whose the files of the project folder `rootPath` are, by the daemon's answer. */
 function filesIn({ projectOwners }: Pick<BoxesResult, "projectOwners">, rootPath: string): RowFiles {
   if (projectOwners === null) return null;
@@ -743,7 +754,7 @@ function boxRow(
   const snapshots: RowButton = { label: SNAPSHOTS_TEXTS.open, act: free({ kind: "snapshots", name }) };
   const remove: RowButton = {
     label: BOX_TEXTS.remove,
-    act: free({ kind: "delete", name, back: owned === "box" ? base.projectId : null }),
+    act: free({ kind: "delete", name, back: name === NO_BOX ? null : filesAfter(owned, base.projectId) }),
   };
   const { projectId } = base;
   // Its box goes first: *Delete Box* takes the files back with it.
@@ -1187,6 +1198,8 @@ export function boxesView(
       asks,
       forAll,
       updateOf(box),
+      // Its project is not in Paseo's list, so nothing was looked up: outside box mode the files are a box's user's.
+      list.projectOwners === null ? null : "unknown",
     ),
   );
   // A name only a job, a request sent or a refusal knows (a box being made, or one that could not be).
@@ -1332,7 +1345,10 @@ export interface DeleteDialog {
   title: string;
   text: string;
   /** Whose the project's files are after it, and the option to take them back too (B52); null where they are not the box's. */
-  back: { facts: ReadonlyArray<{ label: string; value: string }>; option: string; optionHint: string } | null;
+  back: {
+    facts: ReadonlyArray<{ label: string; value: string }>;
+    option: { label: string; hint: string } | null;
+  } | null;
   option: string;
   optionHint: string;
   /** With the option on: the line naming what to type and the field's accessibility label; null without data. */
@@ -1352,9 +1368,10 @@ export function deleteDialog(
   name: string,
   withData: boolean,
   typed: string,
-  back: { project: string; takes: boolean } | null = null,
+  back: (FilesAfter & { takes: boolean }) | null = null,
 ): DeleteDialog | null {
-  const project = back?.takes === true ? { project: back.project } : {};
+  const takes = back?.takes === true ? back.project : null;
+  const project = takes === null ? {} : { project: takes };
   const rm = request({ action: "rm", name, ...(withData ? { data: true } : {}), ...project });
   if (rm === null) return null;
   return {
@@ -1364,9 +1381,8 @@ export function deleteDialog(
       back === null
         ? null
         : {
-            facts: back.takes ? [] : [BOX_TEXTS.removeFiles],
-            option: BOX_TEXTS.removeBack,
-            optionHint: BOX_TEXTS.removeBackHint,
+            facts: back.project === null ? [BOX_TEXTS.removeFilesMaybe] : takes !== null ? [] : [BOX_TEXTS.removeFiles],
+            option: back.project === null ? null : { label: BOX_TEXTS.removeBack, hint: BOX_TEXTS.removeBackHint },
           },
     option: BOX_TEXTS.removeData,
     optionHint: BOX_TEXTS.removeDataHint,

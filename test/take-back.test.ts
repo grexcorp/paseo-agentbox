@@ -29,7 +29,7 @@ import {
   OTHER_PROJECTS_DATA,
   PODMAN_STEP_REFUSED,
 } from "../shared/box-actions";
-import { agreeToBuilds, nodeFolder, notes, podmanFolder } from "./box-fixtures";
+import { agreeToBuilds, givenTo, nodeFolder, notes, podmanFolder } from "./box-fixtures";
 import { profileOf, until } from "./harness";
 import { propertyOptions } from "./property";
 import { tempDir } from "./temp-dir";
@@ -79,10 +79,8 @@ function world({ boxMode = false, root = tempDir("av-take-back-") } = {}) {
   const others = new Map<string, number>();
   const ownerOf = async (folder: string) => {
     if (!existsSync(folder)) throw Object.assign(new Error("gone"), { code: "ENOENT" });
-    const file = join(run, "podman-owners");
-    const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
-    const last = lines.filter((line) => line.slice(line.indexOf(" ") + 1) === folder).at(-1);
-    return last === undefined ? (others.get(folder) ?? MINE) : last.startsWith("0 ") ? MINE : BOX_UID;
+    const last = givenTo(run, folder);
+    return last === null ? (others.get(folder) ?? MINE) : last === "0" ? MINE : BOX_UID;
   };
   const boxes = new Boxes({
     data,
@@ -137,9 +135,12 @@ function world({ boxMode = false, root = tempDir("av-take-back-") } = {}) {
     });
     return prepared.ok ? null : prepared.refusal;
   };
+  /** The names of the containers there are. */
+  const containers = () => notes<{ name: string }>(join(run, "podman-containers")).map(({ name }) => name);
   return {
     root,
     run,
+    containers,
     folders,
     data,
     others,
@@ -193,7 +194,11 @@ test("B52: nothing is taken back while a container that mounts the project is th
     const file = join(w.run, "podman-containers");
     writeFileSync(file, readFileSync(file, "utf8").replaceAll(`"${containerName("web")}"`, `"${asideName("web")}"`));
   }
-  await w.act({ action: "rm", name: "web" });
+  // The way the app names for one put aside, whose row shows no box to delete.
+  assert.deepEqual(w.containers(), [asideName("web")]);
+  assert.equal((await w.act(create)).state, "done");
+  assert.equal((await w.act({ action: "rm", name: "web" })).state, "done");
+  assert.deepEqual(w.containers(), []);
   w.set("podman-fail", "container\n");
   w.runs();
   assert.notEqual((await w.act(takeBack)).state, "done");
@@ -316,7 +321,7 @@ test("B52: Delete Box with the project in the same job lets no start in between,
     back: "files",
   });
   assert.equal(await w.files("prj_web"), "partly");
-  assert.deepEqual((await w.boxes.answer(w.list)).boxes, [], "the box is gone");
+  assert.deepEqual(w.containers(), [], "the box is gone");
   assert.ok(existsSync(web));
 });
 
@@ -336,7 +341,7 @@ test("B52: a project folder of another user is said as that, and taking it back 
     const w = world();
     w.others.set(w.folders.prj_web, OTHER_UID);
     assert.equal(await w.files("prj_web"), "other");
-    if (partly) w.set("podman-chown-partly");
+    if (partly) w.set("podman-chown-others");
     assert.deepEqual(await w.act(takeBack), { state: "failed", reason: FILES_OF_OTHERS, back: undefined });
     assert.equal(await w.files("prj_web"), "other");
     assert.deepEqual(readdirSync(w.owners), []);
@@ -448,40 +453,94 @@ test("B52: a note is one project folder's own: a link, a cut file or another pro
   assert.equal(await owners.note("/code/web"), null, "a link to nothing is no note");
 });
 
+test("B52: what another user of the computer has in the project keeps no box from being made and nothing from coming back", async () => {
+  const w = world();
+  const { prj_web: web } = w.folders;
+  w.set("podman-chown-others");
+  assert.equal((await w.act(create)).state, "done");
+  assert.equal(await w.files("prj_web"), "box");
+  assert.ok(w.logs.some((line) => line.includes("other users")));
+  assert.equal((await w.act({ action: "rm", name: "web", project: "prj_web" })).state, "done");
+  assert.equal(await w.files("prj_web"), "yours");
+  // Also after one cut off, of a folder that is another user's itself.
+  w.others.set(web, OTHER_UID);
+  rmSync(join(w.run, "podman-owners"));
+  await new ProjectOwners(w.data).write(web, "takingBack");
+  assert.equal((await w.act(takeBack)).reason, FILES_OF_OTHERS);
+  assert.equal(await w.files("prj_web"), "other");
+});
+
+test("B52: once a project inside it was taken back, Create Box gives the outer project's files anew", async () => {
+  const w = world();
+  const { prj_web: web } = w.folders;
+  const app = { name: "app", project: "prj_app" };
+  await w.act({ action: "new", ...app });
+  await w.act({ action: "rm", ...app, data: true });
+  await w.act(create);
+  await w.act({ action: "rm", name: "web", data: true });
+  assert.equal(await w.files("prj_app"), "other", "it went along, and its own box's home is gone");
+  assert.equal((await w.act({ action: "takeBack", ...app })).state, "done");
+  assert.deepEqual([await w.files("prj_app"), await w.files("prj_web")], ["yours", "partly"]);
+  w.runs();
+  assert.equal((await w.act(create)).state, "done");
+  assert.deepEqual(
+    w.chowns().map((argv) => argv.at(-1)),
+    [web, web],
+    "all back, then all given",
+  );
+  assert.equal(await w.files("prj_web"), "box");
+});
+
+test("B52: Set Up Again makes no box for a project that was taken back only partly, or by hand", async () => {
+  for (const how of ["cut off", "by hand"]) {
+    const w = world();
+    const { prj_web: web } = w.folders;
+    await w.act(create);
+    await w.act({ action: "rm", name: "web" });
+    if (how === "cut off") await new ProjectOwners(w.data).write(web, "takingBack");
+    else writeFileSync(join(w.run, "podman-owners"), `0 ${web}\n`, { flag: "a" });
+    assert.equal((await w.act({ action: "renew", name: "web" })).reason, NO_CONTAINER, how);
+  }
+});
+
 const params = propertyOptions({ seed: 20261230, numRuns: 10 });
 test("B52: through any order of creating, deleting, taking back and steps that fail, the app never says yours while the last change of owner did not end well, and no file is taken back beside a container", async () => {
   const step = fc.constantFrom("create", "delete", "deleteAll", "deleteBack", "takeBack", "renew");
   await fc.assert(
-    fc.asyncProperty(fc.array(fc.tuple(step, fc.boolean()), { minLength: 2, maxLength: 7 }), async (steps) => {
-      const w = world();
-      const { prj_web: web } = w.folders;
-      const requests = {
-        create,
-        delete: { action: "rm", name: "web" },
-        deleteAll: { action: "rm", name: "web", data: true },
-        deleteBack: { action: "rm", name: "web", project: "prj_web" },
-        takeBack,
-        renew: { action: "renew", name: "web" },
-      };
-      let whole = true;
-      for (const [what, breaks] of steps) {
-        if (breaks) w.set("podman-chown-partly");
-        else w.unset("podman-chown-partly");
-        w.runs();
-        await w.act(requests[what]);
-        const all = w.runs();
-        for (const [i, argv] of all.entries()) {
-          if (argv[0] !== "unshare" || argv[1] !== "chown" || !argv.includes(web)) continue;
-          whole = !breaks;
-          const made = all.slice(0, i).findLastIndex((a) => a[0] === "run" && !a.includes("--rm"));
-          assert.equal(made, -1, "no owner changes after the box runs");
+    fc.asyncProperty(
+      fc.array(fc.tuple(step, fc.constantFrom("no", "partly", "others")), { minLength: 2, maxLength: 7 }),
+      async (steps) => {
+        const w = world();
+        const { prj_web: web } = w.folders;
+        const requests = {
+          create,
+          delete: { action: "rm", name: "web" },
+          deleteAll: { action: "rm", name: "web", data: true },
+          deleteBack: { action: "rm", name: "web", project: "prj_web" },
+          takeBack,
+          renew: { action: "renew", name: "web" },
+        };
+        let whole = true;
+        for (const [what, breaks] of steps) {
+          for (const kind of ["partly", "others"])
+            if (breaks === kind) w.set(`podman-chown-${kind}`);
+            else w.unset(`podman-chown-${kind}`);
+          w.runs();
+          await w.act(requests[what]);
+          const all = w.runs();
+          for (const [i, argv] of all.entries()) {
+            if (argv[0] !== "unshare" || argv[1] !== "chown" || !argv.includes(web)) continue;
+            whole = breaks !== "partly";
+            const made = all.slice(0, i).findLastIndex((a) => a[0] === "run" && !a.includes("--rm"));
+            assert.equal(made, -1, "no owner changes after the box runs");
+          }
+          const said = await w.files("prj_web");
+          assert.equal(said === "partly", !whole, `${what} said ${said}`);
+          const there = w.containers().includes(containerName("web"));
+          if (there) assert.equal(said, "box", "a box that is there has its files");
         }
-        const said = await w.files("prj_web");
-        assert.equal(said === "partly", !whole, `${what} said ${said}`);
-        const there = (await w.boxes.answer(w.list)).boxes.length > 0;
-        if (there) assert.equal(said, "box", "a box that is there has its files");
-      }
-    }),
+      },
+    ),
     params,
   );
 });

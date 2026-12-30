@@ -102,6 +102,8 @@ test("B294: the daemon says it of the project's own box alone, leaves out an age
   assert.deepEqual(both((await said())!), ["there", "missing"], "unread providers leave none out");
   await record(join(h.dir, "elsewhere", "shop"));
   assert.equal(await said(), null, "the box of another project of this name");
+  await writeFile(join(box, "box.json"), "{");
+  assert.deepEqual(both((await said())!), ["unknown", "unknown"], "a record that can't be read");
   await record(folder);
   assert.deepEqual(both((await said("prj-gone"))!), ["unknown", "unknown"]);
   h.fail["projects.list"] = true;

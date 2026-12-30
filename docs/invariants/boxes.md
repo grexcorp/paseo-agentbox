@@ -709,7 +709,8 @@ outside both ranges counts as none; a box that ran once keeps its port also whil
 escaped, into the new home's `.gitconfig`, written beside it and renamed; a missing one gets no entry and a log line; a home an earlier
 creation left before its identity was in it, empty and of a box that never ran, gets it now, any other keeps what it has), exactly
 `unshare chown -R -P -h 1001:1001 -- <paths>` for the home and the project folder each only while it is the daemon
-user's (so a creation that failed before is made up for), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
+user's (so a creation that failed before is made up for; after a change of owner that was cut off, B52's `unshare chown
+--from` first), then exactly `run --detach --name=paseo-agentbox-<name> --label=paseo-agentbox.box=<name>
 --label=paseo-agentbox.run=<UUID> --label=paseo-agentbox.preview-port=<port>` (the UUID the creation's own, B27; when an
 earlier one was cut off in its `run`, before the port is chosen `ps --all --quiet --no-trunc --filter label=paseo-agentbox.run=<UUID>` and,
 for what it names, `rm --force --ignore <id>`, B33),
@@ -1447,7 +1448,8 @@ comments too.
 A box gets no file outside the folders it was given through a hard link in them (ticket B188).
 Before *Create Box*, or a start that creates the box, makes the home, the record or the box or changes an owner, every
 regular file with more than one link becomes a copy of its own (`DataFolder.ownFiles`): in the project folder outside
-box mode while it is still the daemon user's, as the `chown` (B29) gives the box's user every inode in it; in box mode in the project
+box mode while it is still the daemon user's, as the `chown` (B29) gives the box's user every inode in it (what a
+change of owner that was cut off left the box's comes back before that, B52: to the daemon user, who had it); in box mode in the project
 folder and in Paseo's worktrees folder the box mounts, as the daemon is the boxes' user there.
 The copy is written beside the file (mode 0600 until it is whole), gets its content, mode and times, is on the disk
 before it takes the file's name, so a power cut leaves no empty file, and is renamed
@@ -2387,13 +2389,21 @@ the boxes answer): the user's, the box's, partly, or another user's.
   A note per project folder (`server/project-owner.ts`) stands from before the change until it ended well, so what
   is not known to be whole is said as partly, never as the user's. Without the note no owner changes. The next *Take
   Project Back* finishes it; the next *Create Box* first takes everything back and then gives it anew.
+- **What another user has in the project stays theirs.** A folder or file of a user of the computer that Podman may not
+  change makes `chown` end 1 like one that failed. So then `find` looks whether anything is left of whose it was: with
+  nothing left the change is whole, the box is made and the project is back; else, or when nobody can tell, it is partly.
+- **A project in another one.** Giving the inner one back makes the note of the outer one say that not all is its box's,
+  so the next *Create Box* there gives it all anew.
 - **Never beside a box.** Nothing is taken back while a container that mounts the folder is there, running or not, also
   one put aside, while a snapshot is brought back, while another `chown` on the folder runs (one of the plugin's outlives a daemon
   that is killed), or while nobody can tell. A container of another project's box of that name doesn't count.
 - **Nothing comes between.** The folder is held from the first check to the end of the job: a start is refused as busy,
   and no other box takes a folder in or above it, also once the deleted box's record is gone. *Delete Box* looks whether
   the project can come back before it deletes anything; when only the files fail, its job says that the box is gone.
-- **No box without its files.** *Set Up Again* makes no container where there is none for a project that was given back.
+- **No box without its files.** *Set Up Again* makes no container where there is none for a project that was given back,
+  in part or by hand too.
+- **Said before it is deleted.** *Delete Box* says whose the files are after it, also where that is not known, as for a
+  box whose project Paseo doesn't list.
 - **Another user's folder** with nothing that says why, as after box mode was turned off, is said as that. What a box's
   user has in it comes back, as the boxes of box mode have the same one; where that is nothing, it says so and leaves no
   note.
@@ -2412,6 +2422,9 @@ the boxes answer): the user's, the box's, partly, or another user's.
 - "B52: a project folder of another user is said as that, and taking it back changes nothing and leaves no note"
 - "B52: a box made before the notes were kept is known by its home, and its files stay the box's after Delete Box with data"
 - "B52: Set Up Again of a project that was given back makes no box that could not write its files"
+- "B52: Set Up Again makes no box for a project that was taken back only partly, or by hand"
+- "B52: what another user of the computer has in the project keeps no box from being made and nothing from coming back"
+- "B52: once a project inside it was taken back, Create Box gives the outer project's files anew"
 - "B52: in box mode nothing is said of the files, and nothing is taken back, also with a note of before"
 - "B52: no owner changes while a chown that outlived the daemon, or a snapshot brought back, still works on the project"
 - "B52: a chown counts by the folders it names, and when the process list can't be read it counts as running"
@@ -2422,4 +2435,4 @@ the boxes answer): the user's, the box's, partly, or another user's.
 - "B52: a project without a box whose files are not the user's says whose they are and offers Take Project Back; with its box the sheet says it, and Delete Box can take them back"
 - "B52: what became of a take back is said with the way on: midway, after the box is gone, and where nothing changed" (`test/boxes.view.test.ts`)
 - "B52: Take Project Back gives back what the box's user owns, also in folders nobody may enter, follows no link and
-  leaves another user's file theirs" (`test/box-mode/take-back.test.ts`)
+  leaves another user's file theirs" (`test/box-mode/project-owners.test.ts`)

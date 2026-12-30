@@ -1459,8 +1459,9 @@ function requestsOf(view: BoxesView) {
           const d = deleteDialog(act.name, data, data ? act.name : "");
           assert.ok(d?.request, `Delete offered for ${act.name} without a dialog or its request`);
           out.push({ request: d.request, from: data ? "delete with data" : "delete" });
-          if (act.back === null) continue;
-          const back = deleteDialog(act.name, data, data ? act.name : "", { project: act.back, takes: true });
+          // Without a project to give back the dialog only says whose the files are: no other request.
+          if (act.back === null || act.back.project === null) continue;
+          const back = deleteDialog(act.name, data, data ? act.name : "", { ...act.back, takes: true });
           assert.ok(back?.request && back.back !== null, act.name);
           out.push({ request: back.request, from: data ? "delete with both" : "delete with files" });
         }
@@ -4694,14 +4695,31 @@ test("B52: a project without a box whose files are not the user's says whose the
   const own = there(ownersOf(PROJECTS, ["box"]));
   assert.deepEqual(fact(own, "Project's files"), ["Belong to the box; you read only what everyone may read"]);
   assert.ok(!offers(own).some(([label]) => label === "Take Project Back…"), "its box goes first");
-  assert.deepEqual(remove(own), { kind: "delete", name: "web-shop", back: "p-shop" });
-  // In box mode, and where it is not known, nothing is said of them.
+  assert.deepEqual(remove(own), { kind: "delete", name: "web-shop", back: { project: "p-shop" } });
+  // In box mode, and where it is not known, the row says nothing of them; where it is not known, Delete Box does.
   for (const projectOwners of [null, ownersOf(PROJECTS, "unread")]) {
     assert.deepEqual(fact(there(projectOwners), "Project's files"), []);
-    assert.deepEqual(remove(there(projectOwners)), { kind: "delete", name: "web-shop", back: null });
+    const back = projectOwners === null ? null : { project: null };
+    assert.deepEqual(remove(there(projectOwners)), { kind: "delete", name: "web-shop", back });
     const none = row(boxesView(PROJECTS, answer([], { projectOwners })), "Web shop");
     assert.deepEqual([none.line.text, offers(none)], ["No box yet", []]);
   }
+  assert.deepEqual(remove(there(ownersOf(PROJECTS, ["partly"]))), {
+    kind: "delete",
+    name: "web-shop",
+    back: { project: "p-shop" },
+  });
+  // A box whose project Paseo doesn't list says it as well, outside box mode; the neutral box has no project.
+  for (const [name, projectOwners, back] of [
+    ["gone", ownersOf(PROJECTS, ["yours"]), { project: null }],
+    ["gone", null, null],
+  ] as const) {
+    const view = boxesView(PROJECTS, answer([box(name)], { projectOwners }));
+    assert.deepEqual(remove(row(view, name)), { kind: "delete", name, back }, name);
+  }
+  const maybe = deleteDialog("gone", false, "", { project: null, takes: true });
+  assert.deepEqual(maybe?.back, { facts: [BOX_TEXTS.removeFilesMaybe], option: null });
+  assert.deepEqual(maybe?.request, { action: "rm", name: "gone" });
   const plain = deleteDialog("web-shop", true, "web-shop", { project: "p-shop", takes: false });
   assert.deepEqual(plain?.back?.facts, [BOX_TEXTS.removeFiles]);
   assert.deepEqual(plain?.request, { action: "rm", name: "web-shop", data: true });

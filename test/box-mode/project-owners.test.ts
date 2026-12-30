@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, linkSync, lstatSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { podmanChownArgv, podmanTakeBackArgv } from "../../server/podman-boxes";
+import { podmanChownArgv, podmanFirstOwnedArgv, podmanTakeBackArgv } from "../../server/podman-boxes";
 import { tempDir } from "../temp-dir";
 import { sh } from "./daemon";
 
@@ -36,7 +36,10 @@ test("B52: Take Project Back gives back what the box's user owns, also in folder
   const link = join(project, "way-out");
   symlinkSync(outside, link);
 
+  const left = (owner: "box" | "host") => sh("podman", [...podmanFirstOwnedArgv(owner, [project])]).trim();
+  assert.deepEqual([left("host"), left("box")], [project, ""]);
   sh("podman", [...podmanChownArgv([project])]);
+  assert.deepEqual([left("host"), left("box")], ["", project]);
   const box = lstatSync(project).uid;
   assert.notEqual(box, MINE, "the project is the box's");
   for (const path of [inside.code, inside.env, link]) assert.equal(lstatSync(path).uid, box, path);
@@ -48,7 +51,12 @@ test("B52: Take Project Back gives back what the box's user owns, also in folder
   const other = lstatSync(foreign).uid;
   assert.ok(other !== MINE && other !== box);
 
+  // One entry of the box's deep inside is found as well, in the locked folder too.
+  sh("podman", ["unshare", "chown", "0:0", project, join(project, "src"), join(project, "locked")]);
+  assert.ok(left("box").startsWith(`${project}/`));
+
   sh("podman", [...podmanTakeBackArgv(project)]);
+  assert.equal(left("box"), "");
   assert.equal(lstatSync(join(project, "locked")).mode & 0o777, 0, "its rights stay");
   chmodSync(join(project, "locked"), 0o700);
   for (const path of [project, link, ...Object.values(inside)]) assert.equal(lstatSync(path).uid, MINE, path);

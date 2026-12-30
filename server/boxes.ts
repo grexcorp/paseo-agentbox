@@ -384,12 +384,15 @@ export class Boxes {
 
   /**
    * Whether Claude Code and Codex are signed in in the box of the project folder `rootPath` (B294); null without a box
-   * of this project. Never throws.
+   * of this project, unknown for a box whose record can't be read. Never throws.
    */
   async signedIn(rootPath: string): Promise<SignedIn | null> {
     const name = boxNameOf(rootPath);
     const own = name === null ? null : await this.builtIn.ofProject(name, rootPath);
-    return own === null || "notThis" in own || own.record === null ? null : this.builtIn.signedIn(own);
+    if (own === null) return null;
+    if ("notThis" in own)
+      return own.notThis === "keptWithoutRecord" ? { home: null, claude: "unknown", codex: "unknown" } : null;
+    return own.record === null ? null : this.builtIn.signedIn(own);
   }
 
   /** What listens in the box `name` now, for its opened row. Never throws. */
