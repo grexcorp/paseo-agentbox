@@ -171,7 +171,7 @@ never named by a setting:
 When Podman fails, the daemon log gives its exit code and its own reason, such as `box list: exit 125: no space left on
 device`; a list that keeps failing for the same reason says it once.
 
-While someone looks at the [*Resources* screen](reference.md#the-resources-screen), the list is read every 15 seconds
+While someone looks at the [*Resources* screen](reference.md#the-resources-screen) or the *Overview*, the list is read every 15 seconds
 too, and once more after a box action or when a box is gone. With it `podman container inspect`, run in the same way, says
 where the kernel counts what each running box uses. When a box stops in that moment Podman ends with an error, and what it
 says of the others counts all the same.

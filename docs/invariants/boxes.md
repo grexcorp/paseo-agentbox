@@ -2024,7 +2024,7 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
 The *Resources* screen shows what the host and each running box use, live, and only shows it: a press on a box leads to the *Boxes* tab.
 
 - **When.** The daemon measures only when an app asks (`agentbox.resources`), and never by itself.
-  An app asks every 2 seconds, the second time after one, and only while the screen is seen: not from a window in the background, nor while another screen lies over it.
+  An app asks every 2 seconds, the second time after one, and only while the screen, or its row on the *Overview*, is seen: not from a window in the background, nor while another screen lies over it.
   All windows share one measurement (`RESOURCES_FRESH_MS`).
   Podman runs only to say which boxes run and where their control groups stand, at most once per `RESOURCES_BOXES_MS`, whether it answers or fails, and again after a box action or when a box is gone.
 - **What.** The numbers are the kernel's own: Node's for the host, and for a box the files of its control group (`server/box-cgroup.ts`), of which only whole numbers are taken.
@@ -2034,13 +2034,15 @@ The *Resources* screen shows what the host and each running box use, live, and o
 - **How busy** the processor is comes from two answers: each counts the time the processor worked, and the app divides what was added by the time between them.
   A count that went back, as after a restart, and a time in which nobody asked say nothing, never a wrong number.
   Each start of the plugin marks its answers (`start`), and only answers with one mark are compared.
-- **Bars.** The last 3 minutes, one bar per 6 seconds, held by the app only while the screen is there.
+- **Bars.** The last 3 minutes, one bar per 6 seconds, held by the app only while the screen or the *Overview* is there.
   A bar stands for its time whatever comes after it, so the bars only move to the left.
   A box's memory is drawn against its limit, the host's against all it has, and the processors of all boxes on one scale, of one core at least; only that scale changes bars of before, when the highest of them all comes or goes.
   A processor bar of the host has its two parts where both are known over all of its time, a memory bar where its last answer says both; else it stands in one, as an outline, as while a box comes, goes or can't be read.
   A screen reader hears each figure with what its highest bar is.
 - **Lines.** From 640 px on the boxes stand beside the host, from 1040 on at both sides, with a line to each: the more memory, the thicker, and the more work, the faster its dots move away from the host.
   What a line shows stands in figures at its box too, so nothing is lost on a phone, without the frame (N12) or under Reduce Motion, where the dots stand.
+- **Overview.** The *Overview* has the host's two figures and how many boxes run in its row *Resources*, by the same answers and rules, as long as that part of the page is seen (`resourcesGlance`, `Glance` in `client/overview.tsx`).
+  No other row waits for them, and the row is as high before the first answer and after a failed one. When a later read fails, the figures stay and the row says *Can't be read right now*.
 - **States.** A box, or the host, is *Memory nearly full* from nine tenths on; after it a box says for a day that memory ran out in it (B44).
   A running box whose numbers can't be read says so, and the boxes' part of the host's numbers is left out then, as the others' would pass for all.
   While Podman fails, the boxes it named last stand for a minute (`RESOURCES_NAMED_MS`), but for one seen to have stopped.
@@ -2080,7 +2082,10 @@ The *Resources* screen shows what the host and each running box use, live, and o
   1040; one box stands at the right, and larger text needs more room", "B45: every line runs from the host's card to its
   box, and its dots away from the host at either side", "B45: the view is worked out in time that grows as the running
   boxes do: 100 and 1000 of them, in answers of three minutes", "B45: the explanation's numbers are those of the bars, and
-  it promises no log line that may not be there"
+  it promises no log line that may not be there", "B308: at a glance the host says its memory, its processor and how many
+  boxes run, with as many figures and bars before the first answer and after a failed one"
+- in `test/overview.view.test.ts`: "B308: the overview leads to Connections and Resources above its tabs, with a line of
+  each, and neither holds back a row"
 - in `test/connections-page.test.ts`: "B45: a curve with a stream is a faint line as wide as that with dots that move at
   its speed; the next picture goes on where they are, and without speed or under Reduce Motion nothing moves"
 

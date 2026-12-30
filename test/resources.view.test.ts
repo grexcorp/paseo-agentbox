@@ -15,6 +15,7 @@ import {
   type HostRead,
   hostsView,
   inSides,
+  resourcesGlance,
   resourcesPace,
   resourcesPlace,
   resourcesView,
@@ -437,7 +438,7 @@ test("B50: a host without a picture says why: not connected, no plugin that can 
 test("B45: the explanation's numbers are those of the bars, and it promises no log line that may not be there", () => {
   assert.equal(
     T.about.time(BAR_MS, BARS),
-    "Each bar is 6 seconds, all of them the last 3 minutes. Nothing is measured while this page is closed.",
+    "Each bar is 6 seconds, all of them the last 3 minutes. Nothing is measured while this page and the Overview are closed.",
   );
   // Without Podman on the PATH the log says nothing on purpose; the Boxes tab does.
   assert.doesNotMatch(JSON.stringify([T.noList, T.failed]), /\blog\b/);
@@ -451,4 +452,31 @@ test("L27: what the Resources screen says in a row is short: a title of at most 
     assert.ok(line.length <= 80, line);
     assert.doesNotMatch(line, /\.$/);
   }
+});
+
+test("B308: at a glance the host says its memory, its processor and how many boxes run, with as many figures and bars before the first answer and after a failed one", () => {
+  const read = (answers: Resources[], failed = false): HostRead => ({ answers, none: null, failed });
+  const glance = (of: HostRead) => {
+    const { line, figures } = resourcesGlance(of);
+    // The same height whatever is known: as many figures and bars, and a line that fits a phone's width in one.
+    assert.ok(`${line.look ?? ""}${line.text ?? ""}`.length <= 40);
+    assert.deepEqual(
+      figures.map(({ label, bars, parts }) => [label, bars.length, parts.length]),
+      [
+        [T.memory, BARS, 0],
+        [T.processor, BARS, 0],
+      ],
+    );
+    return [line.look ?? null, line.text ?? null, ...figures.map(({ now }) => now)];
+  };
+  assert.deepEqual(glance(read([])), [null, T.measuring, T.measuring, T.measuring]);
+  assert.deepEqual(glance(read([], true)), [T.unread, null, T.unknown, T.unknown]);
+  const one = answer(1_000, {}, { a: {}, b: {} });
+  assert.deepEqual(glance(read([one])), [null, "2 boxes running", "20.0 of 64 GB", T.measuring]);
+  const two = [one, answer(2_000, { ran: 2_000 }, { a: {} })];
+  assert.deepEqual(glance(read(two)), [null, "1 box running", "20.0 of 64 GB", "2.0 of 16 cores"]);
+  // A read that fails later leaves the figures and says that they are not of now.
+  assert.deepEqual(glance(read(two, true)), [T.unread, null, "20.0 of 64 GB", "2.0 of 16 cores"]);
+  assert.deepEqual(glance(read([answer(1_000, { uses: 60 * GB }, {})])).slice(0, 2), [T.full, T.noBoxes]);
+  assert.equal(glance(read([answer(1_000, {}, null)]))[1], T.noList.title);
 });

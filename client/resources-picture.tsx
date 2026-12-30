@@ -6,10 +6,10 @@ import { curves, type End } from "./connections-place";
 import { useSpots, type Mark } from "./connections-spots";
 import { List, type ListRow } from "./list";
 import { RESOURCES_TEXTS } from "./resources-texts";
-import { inSides, type BoxView, type Figure, type ResourcesPlace, type ResourcesView } from "./resources-view";
-import { ROW_PADDING, SPACE } from "./shapes";
+import { inSides, type BoxView, type ResourcesPlace, type ResourcesView } from "./resources-view";
+import { SPACE } from "./shapes";
 import type { ProjectRefs } from "./tab-projects";
-import { UseFigure } from "./use-figure";
+import { Figures } from "./use-figure";
 
 /*
  * The picture of the *Resources* screen: the host in a card, the running boxes beside it, each a row with its figures, and
@@ -125,35 +125,6 @@ const LONG = 4;
 /** The host's card among the marked views, and a box: named apart, also from what every object has (`constructor`). */
 const HOST = "host";
 const spotOf = (box: string) => `box:${box}`;
-
-function Figures({
-  figures,
-  full,
-  beside,
-  theme,
-}: {
-  figures: readonly Figure[];
-  /** The memory is nearly full. */
-  full: boolean;
-  /** Beside each other, else under each other. */
-  beside: boolean;
-  theme: PluginTheme;
-}) {
-  return (
-    <View
-      style={{
-        flexDirection: beside ? "row" : "column",
-        gap: SPACE.l,
-        paddingHorizontal: ROW_PADDING,
-        paddingBottom: SPACE.l,
-      }}
-    >
-      {figures.map((figure) => (
-        <UseFigure key={figure.label} figure={figure} full={full && figure.label === T.memory} theme={theme} />
-      ))}
-    </View>
-  );
-}
 
 /** Lies over all of what it stands in and says where that is; it lets every press through and draws nothing. */
 function Spot({ mark }: { mark: Mark }) {

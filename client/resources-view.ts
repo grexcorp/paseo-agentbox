@@ -268,6 +268,37 @@ export function resourcesView(
   };
 }
 
+/** What the *Overview* says of this host: one quiet line, and its two figures, each a name, a number and its bars. */
+export interface ResourcesGlance {
+  line: RowLine;
+  figures: readonly Figure[];
+}
+
+/**
+ * This host at a glance. Its figures stand from the start, with empty bars, and without what the boxes' part is in
+ * words, and every line is short, so the row keeps its height whatever comes.
+ */
+export function resourcesGlance({ answers, failed }: HostRead): ResourcesGlance {
+  const view = resourcesView(answers, new Map());
+  // Also after a read that worked: what stands is not of now then.
+  const why: RowLine | null = failed ? { look: T.unread } : null;
+  if (view === null) {
+    const now = failed ? T.unknown : T.measuring;
+    const empty = { now, bars: Array.from({ length: BARS }, () => null), most: null, parts: [] };
+    return {
+      line: why ?? { text: T.measuring },
+      figures: [T.memory, T.processor].map((label) => ({ label, ...empty })),
+    };
+  }
+  return {
+    line: why ?? {
+      look: view.host.full ? T.full : null,
+      text: view.boxes === null ? T.noList.title : T.running(view.boxes.length),
+    },
+    figures: view.host.figures.map((figure) => ({ ...figure, parts: [] })),
+  };
+}
+
 /** The boxes' part of `all` and everything else, in words; being measured while one of the two takes another answer. */
 function partsOf(all: number | null, boxes: number | null, said: (amount: number) => string): Part[] {
   const [part, rest] = all === null || boxes === null ? [T.measuring, T.measuring] : [said(boxes), said(all - boxes)];

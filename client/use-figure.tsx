@@ -2,16 +2,46 @@ import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { faintLineColor, meterColor, quietTextColor } from "./colors";
 import type { Bar, Figure } from "./resources-view";
-import { BARS, SPACE } from "./shapes";
+import { BARS, ROW_PADDING, SPACE } from "./shapes";
 import { typeScale } from "./type-scale";
 import { Words } from "./words";
+
+/** The figures of a row, under its line: the memory's first. */
+export function Figures({
+  figures,
+  full,
+  beside,
+  theme,
+}: {
+  figures: readonly Figure[];
+  /** The memory is nearly full. */
+  full: boolean;
+  /** Beside each other, else under each other. */
+  beside: boolean;
+  theme: PluginTheme;
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: beside ? "row" : "column",
+        gap: SPACE.l,
+        paddingHorizontal: ROW_PADDING,
+        paddingBottom: SPACE.l,
+      }}
+    >
+      {figures.map((figure, i) => (
+        <UseFigure key={figure.label} figure={figure} full={full && i === 0} theme={theme} />
+      ))}
+    </View>
+  );
+}
 
 /**
  * How much of something is used, now and over the last minutes: its name, the figure in words, and thin bars from old to
  * new. A screen reader hears the figure and what the highest bar is. Where a bar has two parts, what each is now stands
  * under them beside its colour; one whose parts are not known stands in one, as an outline.
  */
-export function UseFigure({ figure, full, theme }: { figure: Figure; full: boolean; theme: PluginTheme }) {
+function UseFigure({ figure, full, theme }: { figure: Figure; full: boolean; theme: PluginTheme }) {
   const { label, now, bars, most, parts } = figure;
   const { px } = typeScale(theme.fontSize);
   const { colors } = theme;

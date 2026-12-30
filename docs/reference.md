@@ -119,14 +119,15 @@ accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-g
 where it doesn't fit one; with several hosts Paseo shows such a page for each, folded to one row that says how that host is; a press opens it, and each keeps its own tab while the app runs. It
 opens on the *Overview* tab: while something needed is
 missing, its first line says what to do next (the step of the setup that keeps agents from starting, then *Next: connect
-Agent Vault*, which is optional) and leads to the tab where it is done; below, the *Connections* page and each tab have one row with what
-they would say first. How old that is, and reading it again, stands in the head of that section.
+Agent Vault*, which is optional) and leads to the tab where it is done; below, *At a glance* leads to the
+*Connections* page and to the *Resources* screen, with this host's memory and processor live, and under *Status* each tab has
+one row with what it would say first. How old that is, and reading it again, stands in the head of that section.
 While a workspace of the host is open, Paseo's search finds every tab by its title and by words such as *container* or *Infisical*, and all of them under
 *agentbox*.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshot-overview-dark.png">
-  <img alt="The Overview tab: a row for the Connections page and one per tab with what it would say first" src="images/screenshot-overview.png">
+  <img alt="The Overview tab: Connections and Resources at a glance, then one row per tab with what it would say first" src="images/screenshot-overview.png">
 </picture>
 
 Two things there are laid out by Paseo, not by the plugin. A pill inside one of Paseo's own settings rows
@@ -634,7 +635,7 @@ What they don't do: [Limits](limits.md#snapshots-of-a-box). Why they are built t
 
 ## The Resources screen
 
-A screen of Paseo's main window, opened from *Resources* in the *Boxes* tab or from Paseo's search. It shows what the
+A screen of Paseo's main window, opened from *Resources* on the *Overview* or in the *Boxes* tab, or from Paseo's search. It shows what the
 host and each running box use right now, and the last 3 minutes as bars; it changes nothing, and a press on a box opens
 the *Boxes* tab.
 
@@ -652,8 +653,8 @@ the *Boxes* tab.
   reach the top at its limit, the host's when nothing is left. The host's bars show the boxes' part apart from everything
   else; one drawn as an outline is of a time in which that part is not known, as while a box starts or stops.
 - **Processor** is how many cores are busy, as a mean over the last 2 seconds. The bars of all boxes share one scale, so a higher bar is a busier box.
-- **When it measures.** Every 2 seconds, and only while someone looks at the screen: nothing is measured
-  otherwise, so the bars begin anew each time it is opened, and those of a host that was not among the shown ones too.
+- **When it measures.** Every 2 seconds, and only while someone looks at the screen or the *Overview*: nothing is measured
+  otherwise, so the bars begin anew each time one is opened after that, and those of a host that was not among the shown ones too.
 - **More than one host.** Where the app knows several, the screen shows each with its boxes, this one first, and at the
   top you choose one of them instead of *All hosts*. A press on a box opens the *Boxes* tab of its host. A host that is not
   connected says so, after at most 10 seconds of *Connecting…*, and so does one whose plugin can't be asked: it is not installed or turned off there, an older version, or not
@@ -713,7 +714,7 @@ are saved at once, in [a file of the plugin's own](#files-the-plugin-keeps). Wha
 
 ## The Connections page
 
-A page of Paseo's main window, opened from *Connections* at the foot of Paseo's sidebar, from Paseo's search and from
+A page of Paseo's main window, opened from *Connections* at the foot of Paseo's sidebar or on the *Overview*, from Paseo's search and from
 every line of the plugin that leads to Connections; the settings have no tab for it. One thing stands in the middle: a
 project, a service or bundle of Agent Vault, or a Claude account. Around it stands what it is connected to, and beside it
 the list to choose from.
