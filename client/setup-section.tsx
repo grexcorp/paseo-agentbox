@@ -11,8 +11,9 @@ import { Facts, StatusPill } from "./visuals";
 
 /*
  * The setup checklist in the Boxes tab (S5, "Setup checklist"): what it shows comes from `setupView`. It only reads;
- * its requests that change something are the image build, sent by the tab's build dialog (`onBuild` opens it), and
- * box mode's setup, sent by the tab's box mode dialog (`onSetUpBoxMode` opens it).
+ * its requests that change something are the image build, sent by the tab's build dialog (`onBuild` opens it),
+ * box mode's setup, sent by the tab's box mode dialog (`onSetUpBoxMode` opens it), and the saved setting that this
+ * computer needs no Agent Vault (`onNotNeeded`).
  */
 
 export function SetupSection({
@@ -21,6 +22,7 @@ export function SetupSection({
   theme,
   onBuild,
   onSetUpBoxMode,
+  onNotNeeded,
   onDismiss,
 }: {
   view: SetupView;
@@ -29,6 +31,8 @@ export function SetupSection({
   theme: PluginTheme;
   onBuild(): void;
   onSetUpBoxMode(): void;
+  /** Saves that this computer needs no Agent Vault. */
+  onNotNeeded(): void;
   /** Puts away why the build or box mode's setup did not start. */
   onDismiss(of: SetupRequest): void;
 }) {
@@ -44,6 +48,7 @@ export function SetupSection({
     if (does.kind === "tab") return nav.openTab(does.tab);
     if (does.kind === "build") return onBuild();
     if (does.kind === "boxMode") return onSetUpBoxMode();
+    if (does.kind === "notNeeded") return onNotNeeded();
     return again.press();
   };
   /** Whether a button's reading again is under way: its row says so then. */
@@ -69,9 +74,13 @@ export function SetupSection({
     };
     if (opens === null) return row;
     if ("tab" in opens) return { ...row, go: () => nav.openTab(opens.tab) };
-    const { more, said, link } = opens;
+    const { more, said, link, buttons = [] } = opens;
     const notes = said === undefined ? [more] : [more, said];
-    return { ...row, more: <RowMore notes={notes} link={{ href: link, about: title }} actions={[]} theme={theme} /> };
+    const actions = buttons.map(actionOf);
+    return {
+      ...row,
+      more: <RowMore notes={notes} link={{ href: link, about: title }} actions={actions} theme={theme} />,
+    };
   });
   if (rest !== null)
     rows.push({

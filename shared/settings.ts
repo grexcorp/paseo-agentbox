@@ -61,6 +61,8 @@ export const UNTRUSTED_KEY = "agentbox.untrusted";
 export const settingsSchema = z.object({
   infisicalUrl: trimmed.max(512).default("https://app.infisical.com"),
   projectId: trimmed.max(64).default(""),
+  /** The user put connecting away: this computer needs no Agent Vault. Holds only while nothing is entered (`vaultUse`). */
+  notNeeded: z.boolean().default(false),
   clientIdFile: trimmed.max(1024).default(""),
   clientSecretFile: trimmed.max(1024).default(""),
   proxyUrl: trimmed.max(512).default(""),
@@ -197,6 +199,19 @@ export function missingConnectionSettings(settings: Settings): string[] {
   else if (!settings.clientSecretFile) missing.push("client secret file");
   if (!settings.proxyUrl) missing.push("proxy URL");
   return missing;
+}
+
+/**
+ * What this computer does with Agent Vault: something of the connection is entered (`begun`; the Infisical URL alone
+ * says nothing, it has a default), nothing yet (`unset`), or nothing and the user said that it is not needed.
+ */
+export type VaultUse = "begun" | "unset" | "notNeeded";
+
+/** The one judgement of `VaultUse`, for the daemon's checks and the app. */
+export function vaultUse(settings: Settings): VaultUse {
+  const { projectId, clientIdFile, clientSecretFile, proxyUrl, notNeeded } = settings;
+  if (projectId || clientIdFile || clientSecretFile || proxyUrl) return "begun";
+  return notNeeded ? "notNeeded" : "unset";
 }
 
 /** An address for a message, without any user name or password in it. */

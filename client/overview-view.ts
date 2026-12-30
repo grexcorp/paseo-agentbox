@@ -1,4 +1,5 @@
 import type { BoxesResult } from "../shared/rpc";
+import { VAULT_OPTIONAL } from "../shared/setup-checklist";
 import { boxCounts, boxLine, boxListState } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
@@ -42,6 +43,8 @@ interface NextFrom {
   /** Whether the service list, by which the connection says that it works, was read after the setup. */
   vaultNewer: boolean;
   setup: SetupView;
+  /** Whether the setup was read, or a read of it failed: before that nothing says that no other step comes first. */
+  setupRead: boolean;
 }
 
 export const OVERVIEW_TEXTS = {
@@ -57,8 +60,10 @@ export const OVERVIEW_TEXTS = {
   /** The one line above the rows, from what to do as a step's title says it: every title begins with its verb. */
   next: (step: string) => `Next: ${step.charAt(0).toLowerCase()}${step.slice(1)}`,
   connectVault: "Connect Agent Vault",
-  vaultWhy: "Agents get no services until then",
+  vaultWhy: VAULT_OPTIONAL,
   vaultNotSetUp: "Not set up yet. The Agent Vault tab asks for all it needs.",
+  /** The user put it away for this computer. */
+  vaultNotNeeded: "Not needed on this computer. The Agent Vault tab connects it any time.",
   /** Where the settings of `tab` can't be read: neither set up nor missing. */
   unreadSettings: (tab: "vault" | "claude") => `The settings can't be read; the ${tabTitle(tab)} tab says more`,
   vaultWrong: (state: string) => `${state}. The Agent Vault tab says why and what to do.`,
@@ -101,21 +106,23 @@ type Step = SetupView["steps"][number];
 const tabOf = ({ opens }: Step): TabId => (opens !== null && "tab" in opens ? opens.tab : "boxes");
 
 /**
- * What has to be done next, and in which tab: Agent Vault connected first, then the first step of the setup that keeps
- * agents from starting (`setupView` puts those that close every start first), in the tab where it is done. What is only
- * worth doing or turned off is none, nor what passes by itself; and while nothing says that something is missing, there
- * is none.
+ * What has to be done next, and in which tab: the first step of the setup that keeps agents from starting (`setupView`
+ * puts those that close every start first), in the tab where it is done; then Agent Vault connected, which is optional
+ * and no step once it is not needed on this computer. What is only worth doing or turned off is none, nor what passes
+ * by itself; and while nothing says that something is missing, there is none.
  * That Agent Vault is not connected is told by the saved settings alone, never by the setup's step for it, whose answer
  * can be older; and that Infisical doesn't answer is told no more once a newer service list was read.
  */
-function nextStep({ vault, vaultNewer, setup }: NextFrom): { tab: TabId; step: NextStep } | null {
+function nextStep({ vault, vaultNewer, setup, setupRead }: NextFrom): { tab: TabId; step: NextStep } | null {
   const { next, connectVault, vaultWhy } = OVERVIEW_TEXTS;
-  if (vault?.complete === false) return { tab: "vault", step: { title: next(connectVault), why: vaultWhy } };
   const answers = vaultNewer && vault?.tone === "success";
-  const step = setup.steps.find((s) => s.keeps && s.button?.does.kind !== "tab" && !(answers && tabOf(s) === "vault"));
-  return step === undefined
-    ? null
-    : { tab: tabOf(step), step: { title: next(step.title), why: step.line.text ?? null } };
+  const keeps = setup.steps.filter((s) => s.keeps);
+  const connects = (s: Step) => s.button?.does.kind === "tab";
+  const step = keeps.find((s) => !connects(s) && !(answers && tabOf(s) === "vault"));
+  if (step !== undefined) return { tab: tabOf(step), step: { title: next(step.title), why: step.line.text ?? null } };
+  if (!setupRead || vault === null || vault.complete || vault.notNeeded) return null;
+  // Where starts are refused without a session it is not optional: the setup's step says so.
+  return { tab: "vault", step: { title: next(connectVault), why: keeps.find(connects)?.line.text ?? vaultWhy } };
 }
 
 /**
@@ -125,10 +132,11 @@ function nextStep({ vault, vaultNewer, setup }: NextFrom): { tab: TabId; step: N
  * not so; one that runs goes on with those it had, so what it says of the connection holds.
  */
 export function vaultPart(
-  { steps, tone, label, hint, pill }: ConnectionState,
+  { steps, tone, label, hint, pill, notNeeded }: ConnectionState,
   saved: Exclude<KnownState, "reading">,
 ): OverviewPart {
   if (steps && saved === "failed") return unreadSettings("vault");
+  if (steps && notNeeded) return { line: OVERVIEW_TEXTS.vaultNotNeeded, tone: "muted", pill: "Off" };
   const line = steps
     ? OVERVIEW_TEXTS.vaultNotSetUp
     : tone === "danger"

@@ -18,6 +18,7 @@ import {
   type SetupReason,
 } from "../shared/setup-checklist";
 import type { BoxImageLine } from "../shared/box-image";
+import type { VaultUse } from "../shared/settings";
 import { BoxModeSetup, type BoxModeSetupOptions } from "./box-mode-setup";
 import type { Deadline } from "./deadline";
 import type { Lifetime } from "./lifetime";
@@ -164,6 +165,8 @@ export interface SetupFacts {
   podman: { onPath: boolean; info: PodmanInfo | Refused | Late | null };
   /** The image line of the boxes answer: present (null unknown), a build under way, whether the user is to be asked first, and whether one could run (`late` when Podman did not say in time). */
   image: Pick<BoxImageLine, "present" | "askFirst"> & { building: boolean; buildable: boolean | Late };
+  /** What this computer does with Agent Vault, by the saved settings. */
+  vault: VaultUse;
   infisical: { configured: boolean; failed: boolean; answered: boolean };
   proxy: { configured: boolean; failed: boolean; caReady: boolean };
   agentTools: AgentToolsConfig | null;
@@ -236,6 +239,12 @@ function judgeImage(image: SetupFacts["image"]): Judged {
   if (image.buildable === "late") return red("podmanLate");
   if (!image.buildable) return red("imageNotBuildable");
   return image.askFirst ? red("imageNotAllowed") : yellow("imageMissing");
+}
+
+/** Agent Vault is optional (B293): with nothing of it entered both its lines are yellow, or fine once it was put away. */
+function judgeVaultUse(vault: VaultUse): Judged | null {
+  if (vault === "begun") return null;
+  return vault === "notNeeded" ? green("vaultNotNeeded") : yellow("vaultUnset");
 }
 
 /** The connection to Infisical as the service list last went. */
@@ -413,8 +422,9 @@ function startLines(facts: StartFacts): SetupLine[] {
  */
 function setupLines(facts: SetupFacts): SetupLine[] {
   const lines = startLines(facts);
-  const infisical = judgeInfisical(facts.infisical);
-  const proxy = judgeProxy(facts.proxy);
+  const unused = judgeVaultUse(facts.vault);
+  const infisical = unused ?? judgeInfisical(facts.infisical);
+  const proxy = unused ?? judgeProxy(facts.proxy);
   lines.push(
     setupLine("infisical", infisical, facts.blockOnFailure && infisical.reason === "infisicalFailed"),
     setupLine("proxy", proxy, facts.blockOnFailure && facts.infisical.configured && proxy.reason === "proxyNotSetUp"),

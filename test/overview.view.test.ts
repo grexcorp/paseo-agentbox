@@ -90,21 +90,49 @@ const catalog = (patch: Partial<CatalogResult> = {}): CatalogResult => ({
 
 /** The step the overview names, and the tab its button opens; null for none. `vault`: null while its settings can't be read; `vaultNewer`: the service list was read after the setup. */
 function next(vault: ConnectionState | null, setup: Known<SetupResult>, { list = BOXES, vaultNewer = false } = {}) {
-  const from = { vault, vaultNewer, setup: setupView(setup, list) };
+  const from = { vault, vaultNewer, setup: setupView(setup, list), setupRead: setup.state !== "reading" };
   const rows = overviewRows(PARTS, from).filter((row) => row.next !== null);
   assert.ok(rows.length <= 1, "one step at most");
   return rows[0] === undefined ? null : { title: rows[0].next!.title, tab: rows[0].tab };
 }
 
-test("F23: with nothing set up the overview says Next: connect Agent Vault, before what else is missing", () => {
+test("F23: with nothing set up the overview names first what keeps agents from starting, then Agent Vault as optional, and no Agent Vault once it is not needed", () => {
   const vault = connectionState(
     catalog({ fetchedAt: null, configProblems: ["Set the proxy URL"] }),
     null,
     null,
     NOT_SET_UP,
   );
-  for (const setup of [checks(READY), checks(CLOSED)])
-    assert.deepEqual(next(vault, setup), { title: "Next: connect Agent Vault", tab: "vault" });
+  assert.deepEqual(next(vault, checks(CLOSED)), { title: "Next: install Podman", tab: "boxes" });
+  assert.deepEqual(next(vault, checks(READY)), { title: "Next: connect Agent Vault", tab: "vault" });
+  const rows = overviewRows(PARTS, {
+    vault,
+    vaultNewer: false,
+    setup: setupView(checks(READY), BOXES),
+    setupRead: true,
+  });
+  assert.equal(rows.find((row) => row.next !== null)?.next?.why, "Optional: agents get no services until then");
+  // Until the setup was asked nothing says that no other step comes first.
+  assert.equal(next(vault, { state: "reading" }), null);
+  // Put away for this computer: no step, and its row says so without a warning. The tab still asks to connect.
+  const away = connectionState(catalog({ fetchedAt: null }), null, null, { ...NOT_SET_UP, notNeeded: true });
+  assert.equal(next(away, checks(READY)), null);
+  assert.deepEqual(vaultPart(away, "read"), { line: OVERVIEW_TEXTS.vaultNotNeeded, tone: "muted", pill: "Off" });
+  assert.equal(away.steps, true);
+  // Something entered since: it is wanted after all.
+  const begun = connectionState(catalog(), null, null, { ...CONNECTED, proxyUrl: "", notNeeded: true });
+  assert.equal(next(begun, checks(READY))?.title, "Next: connect Agent Vault");
+  assert.equal(vaultPart(begun, "read").pill, "Not set up");
+});
+
+test("F23: where a start is refused without a session, the next step to connect Agent Vault says that agents can't start", () => {
+  const vault = connectionState(catalog(), null, null, { ...CONNECTED, proxyUrl: "" });
+  const setup = setupView(
+    checks([...READY, setupLine({ check: "proxy", light: "red", reason: "proxyNotSetUp", closes: true })]),
+    BOXES,
+  );
+  const row = overviewRows(PARTS, { vault, vaultNewer: false, setup, setupRead: true }).find((r) => r.next !== null);
+  assert.deepEqual([row?.tab, row?.next?.why], ["vault", "Agents can't start until then"]);
 });
 
 test("F23: connected, but with starts closed, the overview names the step of the setup that closes them", () => {
@@ -172,7 +200,7 @@ test("F23: with everything there the overview names no next step, also with Clau
       claude: { ...off, pill: "Not set up" },
       messages: off,
     },
-    { vault, vaultNewer: false, setup },
+    { vault, vaultNewer: false, setup, setupRead: true },
   );
   assert.deepEqual(
     rows.map((row) => [row.tab, row.pill, row.next]),
@@ -252,6 +280,7 @@ test("F23: the overview shows its next step above all else as a list's one main 
     vault: 'saved.state === "read" ? vault : null',
     vaultNewer: "catalog.dataUpdatedAt > setup.query.dataUpdatedAt",
     setup: "setupView(setup.last, boxes.last)",
+    setupRead: "setup.query.isFetched",
   });
   assert.equal(
     objectOf(parts).get("vault"),

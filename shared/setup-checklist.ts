@@ -167,6 +167,8 @@ export const SETUP_SENTENCES = Object.freeze({
    * daemon (client/setup-view.ts).
    */
   noBoxOverview: "Podman isn't on the daemon's PATH, or it didn't answer; the daemon log says which.",
+  vaultUnset: "Agent Vault isn't connected. It is optional: boxes and Claude accounts work without it.",
+  vaultNotNeeded: "Not needed on this computer, as you said. The Agent Vault tab connects it any time.",
   infisicalReady: "The plugin reads its services from Infisical.",
   infisicalNotSetUp: "The connection to Infisical isn't set up.",
   infisicalFailed: "Infisical didn't answer the last read of the services.",
@@ -255,6 +257,8 @@ export interface SetupStep {
   busy?: string;
   /** Null where there is nothing to press. */
   act: SetupStepAct | null;
+  /** Nothing needs it, so the user can put it away for this computer (*Not Needed*). */
+  putAway?: true;
 }
 
 /** Said in the step of a line that closes every start. */
@@ -262,8 +266,17 @@ export const SETUP_CLOSED = "Agents can't start until then";
 
 /** The `why` of a step whose reason stands in the daemon log: what is wrong, then that place. */
 const logSaysWhy = (wrong: string) => `${wrong}, the daemon log says why`;
+/** Why to connect Agent Vault while nothing asks for it, in the setup and on the Overview. */
+export const VAULT_OPTIONAL = "Optional: agents get no services until then";
 const VAULT_SAYS_WHY = "It doesn't answer, the Agent Vault tab says why";
 const CONNECT: SetupStep = { title: "Connect Agent Vault", means: "Agents get no services yet", act: "connect" };
+/** Connecting while nothing of it is entered: the one step the user can put away for this computer. */
+const CONNECT_OPTIONAL: SetupStep = {
+  ...CONNECT,
+  means: VAULT_OPTIONAL,
+  more: "It gives agents your services without showing them a key. Boxes and Claude accounts work without it.",
+  putAway: true,
+};
 const noAnswer = (more: string): SetupStep => ({
   title: "Check Podman",
   why: logSaysWhy("It doesn't answer"),
@@ -330,6 +343,8 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   },
   imageNotBuildable: { title: "Fix the box image's build", why: logSaysWhy("It can't be built"), act: "docs" },
   noBoxOverview: noAnswer(SETUP_SENTENCES.noBoxOverview),
+  vaultUnset: CONNECT_OPTIONAL,
+  vaultNotNeeded: NO_STEP,
   infisicalReady: NO_STEP,
   infisicalNotSetUp: CONNECT,
   infisicalFailed: {

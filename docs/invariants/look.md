@@ -831,10 +831,12 @@ once stays shown while it is read again or a read fails; it is never grey again.
 The Overview is drawn so (`client/overview.tsx`): its rows are grey until each read of the tab, that of the saved
 settings too, has answered or failed once for this host, and not again when the tab is opened anew. What has to be done
 next stands above them from the first answer that says so. The welcome never comes in above rows that stand.
-The next step (`overviewRows` in `client/overview-view.ts`) is to connect Agent Vault, by the saved settings alone: until
-they are read there is no step, and while they can't be read none to connect it. Then comes the first step of the setup
-that keeps agents from starting (`keeps` of a step, `client/setup-view.ts`): one that closes every start, or that Paseo has no provider, by the last answers that
-could be read. Its line and its button lead to the tab where it is done. No next step is what passes by itself (Paseo
+The next step (`overviewRows` in `client/overview-view.ts`) is the first step of the setup that keeps agents from
+starting (`keeps` of a step, `client/setup-view.ts`): one that closes every start, or that Paseo has no provider, by the
+last answers that could be read. Then comes to connect Agent Vault, which is optional (B293): by the saved settings
+alone, so not until they are read nor while they can't be, not before the setup was asked, and never once the user put
+it away for this computer (*Not Needed*) with nothing of it entered.
+Its line and its button lead to the tab where it is done. No next step is what passes by itself (Paseo
 still looks for its providers), what is done by a newer answer (the service list, read after the setup said that
 Infisical doesn't answer), and what is only worth doing or turned off.
 
@@ -846,7 +848,8 @@ Infisical doesn't answer), and what is only worth doing or turned off.
   once, never again while those answers are kept, and the welcome never comes in above rows that stand", "L28: a read
   that failed and is asked for again changes no row back to Checking: the overview's schedules, setup and boxes stay as
   failed until they answer", "F23: with nothing set up the overview
-  says Next: connect Agent Vault, before what else is missing", "F23: connected, but with starts closed, the overview
+  names first what keeps agents from starting, then Agent Vault as optional, and no Agent Vault once it is not needed",
+  "F23: where a start is refused without a session, the next step to connect Agent Vault says that agents can't start", "F23: connected, but with starts closed, the overview
   names the step of the setup that closes them", "F23: the next step's button leads to the tab where the step is done:
   Agent Vault where Infisical doesn't answer", "F23: the overview names no step that is done already or passes by itself,
   but what is open beside it", "F23: while it is read, or a read fails, the overview names no false next step", "F23: the

@@ -39,6 +39,7 @@ import {
   proxyUrlProblem,
   settingsDefinition,
   testedSettings,
+  vaultUse,
   type Settings,
 } from "../shared/settings";
 import { UNTRUSTED_KEY } from "../shared/settings";
@@ -413,13 +414,17 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     ...(deps.hostUser ? { hostUser: deps.hostUser } : {}),
   });
   /** Infisical, the proxy and "block on failure" for the checklist, as `connection` and the proxy's CA have them. */
-  function setupConnection(current: Connection | null): Pick<SetupFacts, "infisical" | "proxy" | "blockOnFailure"> {
+  function setupConnection(
+    current: Connection | null,
+  ): Pick<SetupFacts, "vault" | "infisical" | "proxy" | "blockOnFailure"> {
     const s = current?.settings ?? null;
     const snap = current?.vault?.catalog.snapshot();
     const proxyUsable = !!s?.proxyUrl && !proxyUrlProblem(s.proxyUrl);
     const ca = s && proxyUsable ? proxyCa.status(s.caFile, s.proxyUrl) : null;
     const caReady = ca !== null && ca.mode !== "missing";
     return {
+      // While the settings can't be read nothing says that nobody wants it.
+      vault: s === null ? "begun" : vaultUse(s),
       infisical: {
         // As the plugin builds its connection: every setting there and an Infisical URL it takes.
         configured:
@@ -1233,6 +1238,14 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   // Infisical's line as the status tab has it: the catalog read as of the last minute, so a tab opened first is not
   // left at "has not answered yet".
   host.handle(setupRpc, async (_input, { paseo }) => {
+    // What was saved just before the app asks counts, as the step it puts away (B293).
+    await stop
+      .within(
+        5_000,
+        changes.run(async () => undefined),
+        timeout(logLine`timeout`),
+      )
+      .catch(() => undefined);
     const vault = connection?.vault;
     if (vault) await stop.within(5_000, vault.catalog.get(60_000), timeout(logLine`timeout`)).catch(() => undefined);
     const lines = await stop.within(

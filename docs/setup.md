@@ -659,7 +659,9 @@ each with its light, why it matters and at most one button that does it or leads
 topic of [Recommended hardening](hardening.md#standard), whose paragraph *To put it right* has the commands. The steps
 come in the order they matter: first those without which no agent starts, then what does not work, then what is worth
 doing. Once an answer says that one of the first two is open, the section stands above the projects and the first of
-these steps with a button has the green one; else it stands below them. A read that fails moves nothing. What asks for
+these steps with a button has the green one; else it stands below them. A read that fails moves nothing. Agent Vault is
+optional: while nothing of it is entered, *Connect Agent Vault* is only worth doing, and *Not Needed* in the opened step
+puts it away for this computer, on every device; the *Agent Vault* tab connects it all the same. What asks for
 nothing is one last row (*Everything is set up*, or *Everything else is set up* while steps are left; where a check that
 only hardens this host is not fine, *Everything needed is set up*), which opens every other check with its sentence and,
 where it is not fine, its word, the stage the boxes stand at (invariant LW4), and the buttons for what can be done all

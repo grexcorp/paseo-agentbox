@@ -46,7 +46,7 @@ export type SetupDoes =
   | { kind: "docs"; link: string }
   | { kind: "copy"; text: string }
   | { kind: "tab"; tab: TabId }
-  | { kind: SetupRequest | "again" };
+  | { kind: SetupRequest | "again" | "notNeeded" };
 
 /** What the setup asks the daemon for, each through its dialog: the image's build, box mode's setup. */
 export type SetupRequest = "build" | "boxMode";
@@ -71,9 +71,10 @@ export interface SetupStepView {
   keeps: boolean;
   /**
    * What a press on the row opens: the tab that says more, or under it where to look further, with the docs, and
-   * what the setup itself said (`said`: text from outside, shown as it is and nowhere else); else null.
+   * what the setup itself said (`said`: text from outside, shown as it is and nowhere else) and what else can be done
+   * with the step (`buttons`); else null.
    */
-  opens: { tab: TabId } | { more: string; said?: string; link: string } | null;
+  opens: { tab: TabId } | { more: string; said?: string; link: string; buttons?: SetupButton[] } | null;
 }
 
 /** How the setup stands while something is open: it does not work, or it is only worth a look. */
@@ -348,10 +349,13 @@ function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, se
         : step.more === undefined
           ? null
           : line.said === undefined || step.saidBy === undefined
-            ? { more: step.more, link }
+            ? { more: step.more, link, ...(step.putAway ? { buttons: [NOT_NEEDED] } : {}) }
             : { more: `${step.more} ${step.saidBy}`, said: line.said, link },
   };
 }
+
+/** Puts the step away for this computer. */
+const NOT_NEEDED: SetupButton = { label: BOX_TEXTS.setup.notNeeded, does: { kind: "notNeeded" }, disabled: false };
 
 /** The button of a step: a command to copy, for the profile the line names, or what `buttonOf` makes. */
 function stepButton(line: SetupLine, act: Exclude<SetupStepAct, "look">, disabled: boolean, link: string) {

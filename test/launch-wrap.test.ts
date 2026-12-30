@@ -506,6 +506,7 @@ function launchesIn(
     image: boxes.image,
     consent: boxes.image.consent,
     connection: () => ({
+      vault: "begun" as const,
       infisical: { configured: true, failed: false, answered: true },
       proxy: { configured: true, failed: false, caReady: true },
       blockOnFailure: false,
@@ -1672,6 +1673,19 @@ test("LW2: with block on failure the setup tab says Infisical closes starts only
   const failed = (await setupAnswer(failing)).find((l) => l.check === "infisical");
   mock.failAll = null;
   assert.deepEqual([failed?.reason, failed?.closes], ["infisicalFailed", true]);
+});
+
+test("B293: Not Needed holds as soon as it is saved: the next setup answer has no Agent Vault step, and what is entered later counts again", async (t) => {
+  const { h } = builtIn(t, { settings: { projectId: "", clientIdFile: "", clientSecretFile: "", proxyUrl: "" } });
+  const said = async () => {
+    const lines = await setupAnswer(h);
+    return ["infisical", "proxy"].map((check) => lines.find((l) => l.check === check)?.reason);
+  };
+  assert.deepEqual(await said(), ["vaultUnset", "vaultUnset"]);
+  h.setSettings({ notNeeded: true });
+  assert.deepEqual(await said(), ["vaultNotNeeded", "vaultNotNeeded"]);
+  h.setSettings({ projectId: "vault-project" });
+  assert.deepEqual(await said(), ["infisicalNotSetUp", "proxyNotSetUp"]);
 });
 
 test("LW3: in built-in mode the setup tab reads Podman and the image anew at each read, so a build that ended shows at once", async (t) => {

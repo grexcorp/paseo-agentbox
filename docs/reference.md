@@ -118,8 +118,8 @@ accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-g
 (`boxes`, see [The Boxes tab](#the-boxes-tab)). The settings are one page with a bar of tabs, which breaks into lines
 where it doesn't fit one; with several hosts Paseo shows such a page for each, and each keeps its own tab while the app runs. It
 opens on the *Overview* tab: while something needed is
-missing, its first line says what to do next (*Next: connect Agent Vault*, then the step of the setup that keeps agents
-from starting) and leads to the tab where it is done; below, the *Connections* page and each tab have one row with what
+missing, its first line says what to do next (the step of the setup that keeps agents from starting, then *Next: connect
+Agent Vault*, which is optional) and leads to the tab where it is done; below, the *Connections* page and each tab have one row with what
 they would say first. How old that is, and reading it again, stands in the head of that section.
 
 <picture>

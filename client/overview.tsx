@@ -207,6 +207,7 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
           vault: saved.state === "read" ? vault : null,
           vaultNewer: catalog.dataUpdatedAt > setup.query.dataUpdatedAt,
           setup: setupView(setup.last, boxes.last),
+          setupRead: setup.query.isFetched,
         },
   );
   const step = rows.find((row) => row.next !== null);

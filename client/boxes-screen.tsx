@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { useServers } from "./box-ports-read";
 import { BoxSettingsSection } from "./box-settings";
 import { useBoxWork } from "./box-work";
@@ -14,7 +15,7 @@ import { RESOURCES_ICON, useNav } from "./nav";
 import { ProjectSheet, useProjectSheet } from "./project-sheet";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { RESOURCES_TEXTS } from "./resources-texts";
-import { useDeviceSetting } from "./settings-store";
+import { useDeviceSetting, useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { useSetup } from "./setup-read";
 import { SetupSection } from "./setup-section";
 import { setupLeads, setupView } from "./setup-view";
@@ -62,6 +63,14 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const checks = useSetup();
   const again = useReadAgain(BOXES_TAB_KEYS);
   const setup = setupView(checks.answer, answer, asked);
+  const updateVault = useSettingsUpdater(useVaultSettings());
+  const toast = useToast();
+  /** Agent Vault is not needed on this computer (B293): saved, then the checks are read again, which say so. */
+  const putVaultAway = async () => {
+    if (!(await updateVault((values) => ({ ...values, notNeeded: true }))))
+      return void toast.error(BOX_TEXTS.setup.notPutAway);
+    await checks.query.refetch();
+  };
 
   const saidRow = ({ key, tone, title, line, button }: SaidRow): ListRow => ({
     key,
@@ -129,6 +138,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       theme={theme}
       onBuild={work.openImage}
       onSetUpBoxMode={() => work.openBoxMode(setup.boxModeUnit)}
+      onNotNeeded={() => void putVaultAway()}
       onDismiss={work.dismissSetup}
     />
   );

@@ -4182,6 +4182,30 @@ test("the setup leads to the Agent Vault tab where Agent Vault is connected: Con
     assert.deepEqual([view.steps[0]?.button, view.steps[0]?.opens], [AGAIN, null]);
 });
 
+test("B293: without Agent Vault the setup has one yellow step that says it is optional, opened with the button to put it away, and the Boxes row is not Not working; put away it is no step", () => {
+  const line = (reason: SetupReason, light: SetupLine["light"]) => [
+    ...ALL_GREEN,
+    setupLine("infisical", light, reason),
+    setupLine("proxy", light, reason),
+  ];
+  const view = setupView(setupRead(line("vaultUnset", "yellow")), LISTED);
+  const [step] = view.steps;
+  assert.equal(view.steps.length, 1);
+  assert.deepEqual(
+    [step?.tone, step?.title, step?.line.text, step?.button?.label, step?.keeps],
+    ["warning", "Connect Agent Vault", "Optional: agents get no services until then", "Connect…", false],
+  );
+  const opens = step?.opens;
+  assert.ok(opens && "more" in opens);
+  assert.deepEqual(opens.buttons, [{ label: "Not Needed", does: { kind: "notNeeded" }, disabled: false }]);
+  assert.deepEqual([view.pill?.label, view.next], ["Needs a look", null]);
+  const away = setupView(setupRead(line("vaultNotNeeded", "green")), LISTED);
+  assert.deepEqual([away.steps, away.rest?.done, away.pill], [[], true, null]);
+  // Begun but not set up is no matter of taste: it stays wrong, without the button.
+  const begun = setupView(setupRead([setupLine("proxy", "red", "proxyNotSetUp")]), LISTED).steps[0];
+  assert.deepEqual([begun?.tone, begun?.opens], ["danger", null]);
+});
+
 test("why the build or box mode's setup did not start stands under its row until it is dismissed: at its step, else at the last row, which has the same button, else at the first step", () => {
   const refused = { build: "The image is already being built.", boxMode: "That didn't work. Try again." };
   const at = (lines: SetupLine[] | null) =>
