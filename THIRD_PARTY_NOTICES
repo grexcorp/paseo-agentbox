@@ -4,7 +4,7 @@ paseo-agentbox contains the parts of other projects named below. These parts, wi
 under the Apache License, Version 2.0, reproduced in full at the end of this file. MITNC-1.0, the license in the file
 LICENSE, applies to the rest of paseo-agentbox and not to these parts.
 
-Neither project has a NOTICE file at the version named (checked on 2026-12-23 for the first, on 2026-12-28 for the second).
+Neither project has a NOTICE file at the version named (checked on 2026-12-23 for the first, on 2026-12-30 for the second).
 
 
 1. Podman's default seccomp profile
@@ -24,7 +24,7 @@ Neither project has a NOTICE file at the version named (checked on 2026-12-23 fo
 2. Paseo
 
    Project:    Paseo, https://github.com/getpaseo/paseo
-   Source:     the npm package @getpaseo/server 0.23.0 (its compiled files in dist/server)
+   Source:     the npm package @getpaseo/server 0.23.2 (its compiled files in dist/server)
    Copyright:  "Copyright (c) 2025-present Mohamed Boudra"
    License:    Apache License, Version 2.0. Paseo's LICENSE says before its text:
                "Portions of this software are licensed as follows:
