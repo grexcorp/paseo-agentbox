@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.1.0-rc.2
+
+What has changed since 1.1.0-rc.1 (below, with what else comes with 1.1.0). It needs **Paseo 0.23.0 or later** too.
+
+### New
+
+- **SSH services of Agent Vault** can be assigned to a project like any other service. An agent runs commands on the server
+  with `infisical agent-vault connect <name>` and never sees the password or key. The box needs Infisical's CLI and
+  `ssh`, which the plugin's image doesn't have, and an `https://` proxy an address of its own for it
+  ([Setup](docs/setup.md#ssh-services)). **A project with a whole bundle gets the SSH servers in it too,** which were left
+  out until now: if it shouldn't, switch them off in the project's sheet.
+- **Upload whole folders into a box,** several at once: *Upload Folder…* in *Files*, or drag them onto the list
+  ([Reference](docs/reference.md#the-files-of-a-box)).
+- **The *Box files* tab** shows the files of the project's box in a workspace, beside Paseo's own *Files* and *Changes*
+  ([Reference](docs/reference.md#the-box-files-tab)).
+
+### Better
+
+- **Box mode is ready for Paseo's next release,** which keeps compiled code in a folder the boxes' user can write: neither
+  the daemon nor `paseo` runs any from there ([Security](docs/security.md#box-mode-the-daemons-module-search)).
+
+Install it with `paseo plugin install npm:paseo-agentbox@1.1.0-rc.2`; in box mode run
+`~/.local/lib/paseo-box/box-mode/setup.sh update --version 1.1.0-rc.2` instead
+([what it does](docs/setup.md#box-mode-update)). Your boxes then show *Update available* and go on as they are until you
+update them.
+
 ## 1.1.0-rc.1
 
 A prerelease to try what comes with 1.1.0. It needs **Paseo 0.23.0 or later**: update Paseo first, then the plugin. Don't
