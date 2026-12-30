@@ -257,7 +257,7 @@ const ASK_SPARE_MS = 5_000;
 const SESSIONS_GONE_MS = 5_000;
 
 /** How long the boxes answer waits for whose the projects' files are (`BuiltInBoxes.projectOwners`). */
-const OWNERS_MS = 2_000;
+export const OWNERS_MS = 2_000;
 
 /** The largest CA file a box gets the certificates of: a system's whole bundle fits. */
 const CA_MAX_BYTES = 1024 * 1024;
@@ -3077,6 +3077,12 @@ export class BuiltInBoxes {
     if (this.boxMode && copyFolder === null)
       return missing(logLine`no folder for the proxy's CA beside the Podman socket, the box gets none in box mode`);
     return { kind: "file", file, fetched: ca.fetched, pem: read.pem, copyFolder };
+  }
+
+  /** The path a box made now has the proxy's CA at; null when it would get none. Never throws. */
+  async caPath(): Promise<string | null> {
+    const source = await this.caSource();
+    return source.kind === "file" ? source.file : null;
   }
 
   /** The log line of a box that is made without the CA there is to be. */

@@ -75,6 +75,8 @@ export interface LaunchesOptions {
   netGuardPaths?: NetGuardPaths;
   /** The plugin's lifetime: every wait of a start is one of its deadlines. */
   lifetime: Pick<Lifetime, "time" | "wait">;
+  /** Hands on work no start waits for (`Registration.background`). */
+  background: (work: () => Promise<void>) => void;
   /** The setup checklist, whose gate each start passes first. */
   checklist: Pick<SetupChecklist, "gate">;
   /** A start's budget (`hookBudgetMs`), ending sooner with `sooner`; the caller releases it. */
@@ -262,12 +264,14 @@ export class Launches {
     }
   }
 
-  /** The variables of a start with the session `granted`, on `incoming`; throws without a proxy to send it to. */
-  private async sessionEnv(
-    { session, connection: { settings } }: VaultGranted,
-    incoming: Record<string, string>,
-    inBox: boolean,
-  ): Promise<ReturnType<typeof buildEnv>> {
+  /** Throws what a start with a session would, without a proxy to send it to: an agent then gains nothing by another. */
+  async proxyReady(): Promise<void> {
+    const connection = this.options.vault.current();
+    if (connection) await this.proxyCa(connection.settings);
+  }
+
+  /** The file of the proxy's CA; throws without a proxy, or the CA it is known to have. */
+  private proxyCa(settings: Connection["settings"]): Promise<string> {
     const wrong = settings.proxyUrl ? proxyUrlProblem(settings.proxyUrl) : "";
     if (wrong !== null) {
       throw new VaultUnavailableError(
@@ -276,12 +280,22 @@ export class Launches {
           : logLine`Set a valid proxy URL in the Agent Vault settings (${outside(wrong)})`,
       );
     }
+    return this.options.vault.caFileFor(settings);
+  }
+
+  /** The variables of a start with the session `granted`, on `incoming`; throws without a proxy to send it to. */
+  private async sessionEnv(
+    { session, connection: { settings } }: VaultGranted,
+    incoming: Record<string, string>,
+    inBox: boolean,
+  ): Promise<ReturnType<typeof buildEnv>> {
+    const caFile = await this.proxyCa(settings);
     const address = session.ssh.length > 0 ? connectAddress(settings) : null;
     const built = buildEnv(
       {
         proxyUrl: settings.proxyUrl,
         token: session.token,
-        caFile: await this.options.vault.caFileFor(settings),
+        caFile,
         gitUrls: settings.gitUrls,
         generalProxy: settings.generalProxy,
         hostKeys: session.hostKeys,
@@ -331,11 +345,19 @@ export class Launches {
       within: Deadline,
       by: AgentProcess | null,
     ): Promise<Granted | null> => {
-      const granted = await this.grant(paseo, request.workspaceId, given, within, wrap.inBox, by?.gone);
+      let without: string | null = null;
+      let over = false;
+      const none = (projectId: string) => {
+        if (over) vault.manager.noteWithout(request.agentId, by, projectId);
+        else without = projectId;
+      };
+      const granted = await this.grant(paseo, request.workspaceId, given, within, wrap.inBox, by?.gone, none);
       if (by?.gone.aborted) throw new Error("its process is gone");
       this.logStart(logLine`agent ${outside(request.agentId)} (${outside(what)})`, granted?.session ?? null);
-      const of = granted && { projectId: granted.projectId, sessionId: granted.session.id };
+      const projectId = granted?.projectId ?? without;
+      const of = projectId === null ? null : { projectId, sessionId: granted?.session.id ?? null };
       vault.manager.trackAgent(request.agentId, by, of);
+      over = true;
       return granted;
     };
     // The account's way through the gateway, beside its name.
@@ -561,17 +583,33 @@ export class Launches {
     inBox: boolean,
     /** Aborts once the process that asks is gone: then this throws, and says nothing under the project. */
     gone?: AbortSignal,
+    /**
+     * Told the project when the start goes on without a session it could have had with other services or another answer:
+     * once the start went on, where its time was up before the project was known.
+     */
+    none?: (projectId: string) => void,
   ): Promise<Granted | null> {
     if (!workspaceId) return null;
-    const { hookBudgetMs, lifetime, log, vault } = this.options;
+    const { background, hookBudgetMs, lifetime, log, vault } = this.options;
     const limit = this.options.startLimit(sooner);
     let projectId: string | null = null;
+    // Undefined until its workspace is read; null for a start that can never have a session.
+    let couldHave: string | null | undefined;
+    const without = () => {
+      if (couldHave) none?.(couldHave);
+      else if (couldHave === undefined && none)
+        background(async () => {
+          const ws = await this.options.workspace(paseo, workspaceId).catch(() => null);
+          if (ws && !ws.untrusted && ws.projectId !== null) none(ws.projectId);
+        });
+      return null;
+    };
     // Set once the settings are loaded; decides what a failure does.
     let entry: Connection | null = null;
     try {
       await lifetime.wait(vault.loaded(), limit, { resolve: undefined }).catch(() => undefined);
       entry = vault.current();
-      if (!entry) return null;
+      if (!entry) return without();
       const work = (async () => {
         // Past the budget the start gives up and its lease ends with the limit, so from then on it changes no session
         // state (see `SessionManager.acquire`); a fetch it started keeps a lease of its own.
@@ -580,14 +618,15 @@ export class Launches {
           const ws = await this.options.workspace(paseo, workspaceId);
           projectId = ws.projectId;
           // Without a project there is no session to give: the start goes on without one.
-          if (ws.untrusted || ws.projectId === null) return null;
+          couldHave = ws.untrusted ? null : ws.projectId;
+          if (couldHave === null) return null;
           // Not configured: the plugin stays out of the way. The vault cannot change while the lease is held.
           if (!vault.current()?.vault) return null;
-          const granted = await vault.manager.acquire(ws.projectId, ws.projectName, lease);
+          const granted = await vault.manager.acquire(couldHave, ws.projectName, lease);
           if (!granted) return null;
           // From here on, one connection: the one the session goes with.
           const built = await this.sessionEnv(granted, incoming, inBox);
-          return { session: granted.session, projectId: ws.projectId, built };
+          return { session: granted.session, projectId: couldHave, built };
         } finally {
           lease.release();
         }
@@ -598,7 +637,7 @@ export class Launches {
             logLine`Agent Vault did not answer within ${outside(Math.round(hookBudgetMs / 1000))} s`,
           ),
       });
-      if (!result) return null;
+      if (!result) return without();
       const { built } = result;
       if (built.warning) vault.manager.recordError(result.projectId, built.warning);
       return { env: built.env, session: result.session, projectId: result.projectId };
@@ -607,7 +646,7 @@ export class Launches {
       if (projectId) vault.manager.recordError(projectId, errorText(error));
       log(logLine`no session for workspace ${outside(workspaceId)}: ${failure(error)}`);
       if (entry?.settings.onFailure === "block") throw new RpcError(logLine`Agentbox: ${errorText(error)}`);
-      return null;
+      return without();
     } finally {
       limit.release();
     }

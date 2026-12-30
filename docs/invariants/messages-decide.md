@@ -47,7 +47,8 @@ the count is in memory only, so a restart starts it anew.
 The agent instructions name only the projects of allowed rules that a message reaches (`messageTargets`, the request
 path's rule, SN1: a name Paseo lists for that project alone, and a root path), by that name where it fits on one line,
 and tell a project's agents how to reply only where a message reaches that project; they name the header variables,
-never a badge, the token or the secret.
+never a badge, the token or the secret. They say that an answer comes by itself after the turn: Paseo's queue holds it back
+while the sender's turn runs, so one that waits for it in its turn never sees it.
 No text while stage 2 is off, the address for agents does not count, no rule or schedule setting applies to the project,
 or the settings or Paseo cannot be read; the messages screen's RPC says which (`messages-off`, `no-address`, `no-target`
 where rules start or end there but no message reaches where they lead by a name the text can give, `nothing`), and

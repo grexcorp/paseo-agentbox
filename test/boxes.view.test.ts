@@ -171,6 +171,7 @@ const answer = (boxes: Box[], patch: Partial<BoxesResult> = {}): Known<BoxesResu
     starter: false,
     image: null,
     attachmentsOld: [],
+    caMissing: [],
     homesWithoutRecord: [],
     updates: { run: null, waiting: [], cannot: [], failures: [] },
     weekly: null,
@@ -1164,6 +1165,21 @@ test("a box the answer names as mounting old attachment folders says on its row 
     }),
   );
   assert.deepEqual(row(busy, "Web shop").notices, []);
+});
+
+test("B29: a box without the proxy's certificate says on its row that it reaches no service, and to set it up again", () => {
+  const view = boxesView(PROJECTS, answer([box("web-shop"), box("web-tools")], { caMissing: ["web-shop"] }));
+  assert.deepEqual(
+    row(view, "Web shop").notices.map((n) => [n.tone, n.text]),
+    [
+      [
+        "danger",
+        "“web-shop” reaches no service of Agent Vault, as the proxy's certificate isn't in it. Choose Set Up Again… under the project's More to fix this.",
+      ],
+    ],
+  );
+  assert.ok(offers(row(view, "Web shop")).some(([label, can]) => label === "Set Up Again…" && can));
+  assert.deepEqual(row(view, "web-tools").notices, []);
 });
 
 test("a notice names where its button stands: for a project's box the row More of its sheet, for a box without a project its own row in the list", () => {

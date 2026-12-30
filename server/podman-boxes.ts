@@ -1268,7 +1268,8 @@ export function podmanRmMadeArgv(ids: string): PodmanArgv | null {
 export type ListRefusal = "output is not valid JSON" | "output is not a JSON array";
 
 /** The box list as the boxes answer holds it, or why there is none. */
-export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false; reason: ListRefusal };
+export type BoxList =
+  { ok: true; boxes: Box[]; skipped: number; caMissing: string[] } | { ok: false; reason: ListRefusal };
 
 /**
  * The box list from Podman's `ps --format json` output, checked by `boxSchemaFor(base)`: a container that is not a box
@@ -1278,9 +1279,15 @@ export type BoxList = { ok: true; boxes: Box[]; skipped: number } | { ok: false;
  * put aside (`asideName`), which are neither. Output that is not a JSON
  * array gives no list. Never throws; names no part of the output itself. `image` is the id of the image boxes
  * start from now (`BoxImage.currentId`), null when no box is up to date, or undefined while that is not known: then none is
- * called out of date. A box's previews are its ports' addresses at `base` (the host profile's `preview`).
+ * called out of date. A box's previews are its ports' addresses at `base` (the host profile's `preview`). `caMissing`
+ * names the boxes that mount nothing at `ca`, the path launches name for the proxy's CA; none without such a path.
  */
-export function boxListFromPodman(stdout: string, base: PreviewBase, image: string | null | undefined): BoxList {
+export function boxListFromPodman(
+  stdout: string,
+  base: PreviewBase,
+  image: string | null | undefined,
+  ca: string | null = null,
+): BoxList {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stdout);
@@ -1290,15 +1297,25 @@ export function boxListFromPodman(stdout: string, base: PreviewBase, image: stri
   if (!Array.isArray(parsed)) return { ok: false, reason: "output is not a JSON array" };
   const schema = boxSchemaFor(base);
   const valid: Box[] = [];
+  const withoutCa = new Set<string>();
   const containers = (parsed as unknown[]).filter((container) => !putAside(container));
   for (const container of containers) {
     const entry = schema.safeParse(boxFromContainer(container, base, image));
-    if (entry.success) valid.push(entry.data);
+    if (!entry.success) continue;
+    valid.push(entry.data);
+    if (ca !== null && !mountsAt(container, ca)) withoutCa.add(entry.data.name);
   }
   const claims = new Map<string, number>();
   for (const box of valid) claims.set(box.name, (claims.get(box.name) ?? 0) + 1);
   const boxes = valid.filter((box) => claims.get(box.name) === 1).slice(0, MAX_BOXES);
-  return { ok: true, boxes, skipped: containers.length - boxes.length };
+  const caMissing = boxes.map(({ name }) => name).filter((name) => withoutCa.has(name));
+  return { ok: true, boxes, skipped: containers.length - boxes.length, caMissing };
+}
+
+/** Whether `container` mounts something at `path`; also where the list doesn't say what it mounts, so none is accused. */
+function mountsAt(container: unknown, path: string): boolean {
+  const mounts = (container as { Mounts?: unknown } | null)?.Mounts;
+  return !Array.isArray(mounts) || mounts.includes(path);
 }
 
 /** Whether `container` is a box's old one, put aside by *Set Up Again* (`asideName`). */
