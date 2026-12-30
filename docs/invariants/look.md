@@ -888,8 +888,8 @@ The plugin registers one settings page with Paseo (`SETTINGS_PAGE` in `client/na
 had, and draws the bar of its tabs itself (`client/settings-tabs.tsx`, the `Segments` of L14): Paseo's own bar, which it
 draws from the second page on, cuts off the tabs that don't fit. Every tab is in sight at any width: where the bar
 doesn't fit one line, it breaks into more. It keeps clear of what stands above and below it.
-Every way to a tab (`openTab`, the panel, a tapped push, the Connections page) chooses the tab and opens that page, also
-when the page is open already. The chosen tab is kept for each host as long as the app runs; the first is the *Overview*.
+Every way to a tab (`openTab`, the panel, a tapped push, Paseo's search, the Connections page) chooses the tab and opens
+that page, also when the page is open already. The chosen tab is kept for each host as long as the app runs; the first is the *Overview*.
 A line that leads from one tab to another changes the page it stands on and never opens it once more: every page of a
 host draws its one chosen tab, so going back from a second one would show the same tab again. On the web the bar comes
 into sight again where it was not, and the focus goes to the tab's part; in the phone app, where a view can't be scrolled so, the page stays where it is.
@@ -913,3 +913,5 @@ last. A tab is as wide chosen as not, so choosing one moves none.
   to tab and around, Home and End to the first and the last; every other key, and a key with another held, is left to
   the app", "L30: every tab is in sight at any width: a row of segments breaks into lines, and a segment is as wide
   chosen as not, so choosing one moves none"
+- In `test/search.test.ts`: "B302: every tab has an entry in Paseo's search that opens exactly that tab, also when the
+  page is open already, and agentbox finds every entry of the plugin"

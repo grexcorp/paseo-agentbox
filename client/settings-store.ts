@@ -43,10 +43,12 @@ export function useSettingsUpdater<Values = Settings>(settings: Updatable<Values
  * A change is applied to its own value of the latest stored document, and everything else stays as
  * stored (`withDeviceValue`). It holds on this page at once; a change made while the document
  * loads is held and written once it is read (`deviceWriteStep`, `heldChange`). When the document
- * cannot be read or saved, it still holds on this page, and the page says so once, in one sentence.
+ * cannot be read or saved, it still holds on this page, and the page says so once, in one sentence; `quiet` for what the
+ * plugin only remembers by itself, where nobody changed anything that could be lost.
  */
 export function useDeviceSetting<K extends DeviceKey>(
   key: K,
+  { quiet = false }: { quiet?: boolean } = {},
 ): { value: DeviceValue<K>; ready: boolean; change(change: (current: DeviceValue<K>) => DeviceValue<K>): void } {
   const device = useSettings(deviceSettings);
   const update = useSettingsUpdater<DeviceDocument>(device);
@@ -63,7 +65,7 @@ export function useDeviceSetting<K extends DeviceKey>(
   }, [settled]);
   const value = kept !== null ? kept.value : (stored ?? deviceValue({}, key));
   const unsaved = () => {
-    if (told.current) return;
+    if (told.current || quiet) return;
     told.current = true;
     toast.error(DEVICE_TEXTS.unsaved);
   };

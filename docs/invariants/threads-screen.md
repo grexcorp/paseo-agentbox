@@ -36,21 +36,30 @@ none.
 
 ### TH3
 
-The screen is registered once, with a sidebar footer row and a global command center entry that open it, both named as
+The screen is registered once, with a sidebar footer row and an entry in Paseo's search that open it, both named as
 its title (*Threads*), and the Messages tab's row *Threads* opens it too; a row opens its message agent through Paseo's
 navigation and is no button where the app has none.
+The sidebar row and the search's entry are there only while there is something to see: messages are on here, or a thread
+of the last 7 days is left. Until the host has answered, the row stands as it stood last on this device, and a read that
+fails takes neither away.
 Paseo writes the screen's title over it, so the page does not say it again.
 
 **Test:**
 
-- "TH3: the screen is registered once: a sidebar footer row and a command center entry named as its title open it, and a
+- "TH3: the screen is registered once: a sidebar footer row and an entry in the search named as its title open it, and a
   row opens its agent"
 - "TH3's check of the registration reads code, not text: a registration kept only in a comment and replaced fails it,
   and one written in another key order passes"
 - "the page never says Threads again: Paseo writes the screen's title over it, and no head or title of the page is that
   word"
+- "B304: Threads stands in the sidebar only while there is something to show; until the host answers it stands as it
+  stood last on this device"
+- In `test/sb-threads.test.ts`: "B304: Threads has something to show while messages are on, and once they are off while
+  a thread of the last days is left"
+- In `test/search.test.ts`: "B304: Threads is in the search only while there is something to show: asked once by itself,
+  then as the sidebar's row hears it; a failed read and an end change nothing"
 
-Not covered by a test, seen only in a real Paseo: the sidebar row and the command center entry, the screen's
+Not covered by a test, seen only in a real Paseo: the sidebar row and the search's entry, the screen's
 scrolling, and a row opening its agent.
 
 ### TH4

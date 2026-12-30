@@ -121,6 +121,8 @@ opens on the *Overview* tab: while something needed is
 missing, its first line says what to do next (the step of the setup that keeps agents from starting, then *Next: connect
 Agent Vault*, which is optional) and leads to the tab where it is done; below, the *Connections* page and each tab have one row with what
 they would say first. How old that is, and reading it again, stands in the head of that section.
+Paseo's search finds every tab by its title and by words such as *container* or *Infisical*, and all of them under
+*agentbox*.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshot-overview-dark.png">
@@ -621,7 +623,7 @@ What they don't do: [Limits](limits.md#snapshots-of-a-box). Why they are built t
 
 ## The Resources screen
 
-A screen of Paseo's main window, opened from *Resources* in the *Boxes* tab or from the command center. It shows what the
+A screen of Paseo's main window, opened from *Resources* in the *Boxes* tab or from Paseo's search. It shows what the
 host and each running box use right now, and the last 3 minutes as bars; it changes nothing, and a press on a box opens
 the *Boxes* tab.
 
@@ -700,7 +702,7 @@ are saved at once, in [a file of the plugin's own](#files-the-plugin-keeps). Wha
 
 ## The Connections page
 
-A page of Paseo's main window, opened from *Connections* at the foot of Paseo's sidebar, from the command center and from
+A page of Paseo's main window, opened from *Connections* at the foot of Paseo's sidebar, from Paseo's search and from
 every line of the plugin that leads to Connections; the settings have no tab for it. One thing stands in the middle: a
 project, a service or bundle of Agent Vault, or a Claude account. Around it stands what it is connected to, and beside it
 the list to choose from.

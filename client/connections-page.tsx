@@ -39,7 +39,7 @@ import { grow, SearchField, Words } from "./words";
 /*
  * The Connections page: one project, service or account in the middle, at its left who may message it, at its right what
  * it uses and whom it may message, and beside it the list to choose from. A screen of Paseo's main window, opened from
- * the sidebar's footer, the command center and every line that leads to Connections. What it shows comes from the view
+ * the sidebar's footer, Paseo's search and every line that leads to Connections. What it shows comes from the view
  * (`client/connections-focus.ts`), where things stand from `client/connections-place.ts`. It writes nothing itself but a
  * connection (`client/connections-changing.tsx`): the cross beside a row takes it away, and *Change…* at a service, an
  * account or *Can be messaged by* opens the choice of the projects. Every other *Change…* opens the project's sheet

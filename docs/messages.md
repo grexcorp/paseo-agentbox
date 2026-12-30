@@ -237,8 +237,8 @@ agent stays readable; opened again, it may still reply within the thread's limit
 
 ### Threads
 
-*Threads* at the foot of Paseo's sidebar (you can hide it in Paseo's sidebar settings) and in the command center opens
-the threads screen, as does the row *Threads* on the *Messages* tab. It lists the threads of the last 7 days, open ones
+*Threads* at the foot of Paseo's sidebar (you can hide it in Paseo's sidebar settings) and in Paseo's search opens the
+threads screen; both are there while messages are on or a thread of the last 7 days is left. So does the row *Threads* on the *Messages* tab. The screen lists the threads of the last 7 days, open ones
 first (failed ones first among them, then newest first), finished ones folded under *Finished*. A row shows the
 thread's title, the two projects, how long ago it started, the replies left and, as its pill, the state of the agent the
 message started: *Busy* (working on the message or a reply), *Needs a look* (stopped without marking the thread done),

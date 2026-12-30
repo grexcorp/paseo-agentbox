@@ -1,7 +1,7 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
-import { cappedRecord } from "../shared/capped";
+import { cappedArray, cappedRecord } from "../shared/capped";
 import { QUEUE_PUSH_KIND } from "../shared/queue-rpc";
 import { SCHEDULE_PUSH_KIND } from "../shared/switchboard/rpc";
 import { collapsedSchema } from "./collapsed";
@@ -24,17 +24,23 @@ export const SETTINGS_PAGE = "settings";
 /**
  * The plugin's settings tabs, in their order; the first opens when the plugin's settings open. `connections` is a page
  * of its own (`isPage`): it has no tab, and `openTab("connections")` opens the page, so a line that leads there says
- * and does the same as one that leads to a tab.
+ * and does the same as one that leads to a tab. `find`: the words Paseo's search finds it by besides its title
+ * (`client/search.ts`).
  */
 export const SETTINGS_TABS = [
-  { id: "settings", title: "Overview", icon: "LayoutDashboard" },
-  { id: "boxes", title: "Boxes", icon: "Boxes" },
-  { id: "connections", title: "Connections", icon: CONNECTIONS_ICON },
-  { id: "vault", title: "Agent Vault", icon: "KeyRound" },
-  { id: "claude", title: "Claude accounts", icon: "Users" },
-  { id: "queue", title: "Queue", icon: "ListOrdered" },
-  { id: "runs", title: "Scheduled runs", icon: "CalendarClock" },
-  { id: "messages", title: "Messages", icon: "MessagesSquare" },
+  { id: "settings", title: "Overview", icon: "LayoutDashboard", find: ["status", "settings", "setup"] },
+  { id: "boxes", title: "Boxes", icon: "Boxes", find: ["box", "container", "podman", "image", "setup"] },
+  {
+    id: "connections",
+    title: "Connections",
+    icon: CONNECTIONS_ICON,
+    find: ["projects", "services", "accounts", "map"],
+  },
+  { id: "vault", title: "Agent Vault", icon: "KeyRound", find: ["vault", "services", "infisical", "secrets"] },
+  { id: "claude", title: "Claude accounts", icon: "Users", find: ["account", "limits", "usage"] },
+  { id: "queue", title: "Queue", icon: "ListOrdered", find: ["tasks"] },
+  { id: "runs", title: "Scheduled runs", icon: "CalendarClock", find: ["schedule", "schedules", "cron"] },
+  { id: "messages", title: "Messages", icon: "MessagesSquare", find: ["message", "routes", "switchboard"] },
 ] as const;
 export type TabId = (typeof SETTINGS_TABS)[number]["id"];
 
@@ -165,13 +171,24 @@ export const deviceSettings = defineSettings({
 });
 export type DeviceDocument = z.output<typeof deviceSettings.schema>;
 
+/** Most hosts this device remembers for *Threads*; the oldest goes first. */
+export const MAX_THREADS_HOSTS = 100;
+
 /** Each value of the device settings this version reads, with its default. */
 const DEVICE_FIELDS = {
   introDone: z.boolean().catch(false).default(false),
   collapsedGroups: collapsedSchema,
+  /** The hosts whose sidebar showed *Threads* last (`ThreadsSidebarRow`), so the row stands there before they answer. */
+  threadsHosts: cappedArray(z.string().max(128), MAX_THREADS_HOSTS).catch([]).default([]),
 };
 export type DeviceKey = keyof typeof DEVICE_FIELDS;
 export type DeviceValue<K extends DeviceKey> = z.output<(typeof DEVICE_FIELDS)[K]>;
+
+/** The hosts whose sidebar shows *Threads* (`threadsHosts`), with `host` among them or not. */
+export function threadsHostsWith(hosts: readonly string[], host: string, there: boolean): string[] {
+  const others = hosts.filter((id) => id !== host);
+  return there ? [...others, host].slice(-MAX_THREADS_HOSTS) : others;
+}
 
 /** One value of the stored document, as this version reads it: its default when it is missing or does not fit. */
 export function deviceValue<K extends DeviceKey>(stored: DeviceDocument, key: K): DeviceValue<K> {
