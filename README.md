@@ -106,7 +106,7 @@ Then:
    from Docker Hub, Git and other packages from Debian, and Claude Code and Codex from npm; it takes a few GB and some
    minutes. Nothing is downloaded before you confirm; later versions of the plugin build their image without asking
    again.
-4. **Turn off Paseo's agent tools:** *Enable tools* in the host's settings in Paseo. They use one token for all agents
+4. **Turn off Paseo's agent tools:** press *Turn Off…* in that *Setup*. They use one token for all agents
    and know no project boundary, so nothing starts while they are on.
 5. **Press** *Create Box* next to a project, or just start an agent there: the first start creates the box. The
    project's files then belong to the box: you no longer write them yourself, and files only their owner may read, such

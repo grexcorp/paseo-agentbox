@@ -37,7 +37,7 @@ import type { ClaudeSettings } from "../shared/claude-settings";
 import { settingsSchema } from "../shared/settings";
 import { Lifetime } from "../server/lifetime";
 import { hostProfile } from "../server/host-profile";
-import { boxesRpc, setupRpc } from "../shared/rpc";
+import { agentToolsOffRpc, boxesRpc, setupRpc } from "../shared/rpc";
 import {
   createHarness,
   openRequest as harnessOpenRequest,
@@ -1696,6 +1696,17 @@ test("LW3: in built-in mode the setup tab reads Podman and the image anew at eac
   assert.equal(await image(), "imageMissing");
   writeFileSync(join(run, "podman-images"), `${BOX_IMAGE}\n`);
   assert.equal(await image(), "imageReady");
+});
+
+test("B297: a start refused for Paseo's agent tools goes on once they are turned off, without a restart, and nothing else of Paseo's settings changes", async (t) => {
+  const { h } = builtIn(t);
+  h.providers.push({ provider: "claude", launchWrap: true });
+  h.daemonConfig.value = { tools: { enabled: true, groups: { browser: true } }, other: "kept" };
+  const start = () => h.runHook("agent.open.before", { request: openRequest() });
+  await assert.rejects(start(), (error: Error) => error.message === closedStart("Turn off Paseo's agent tools"));
+  assert.deepEqual(await h.rpc(agentToolsOffRpc.name, {}), { ok: true });
+  assert.deepEqual(h.daemonConfig.value, { tools: { enabled: false, groups: { browser: true } }, other: "kept" });
+  assert.ok((await start())?.wrap);
 });
 
 test("B296: with a saved proxy at localhost a start that needs its services is refused with the reason", async (t) => {

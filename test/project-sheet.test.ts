@@ -220,7 +220,14 @@ function boxWorkOf() {
   const none = () => undefined;
   const work = mounted<[object], BoxWork>("client/box-work.tsx", "useBoxWork", {
     ...{ NONE_FOLDED: new Set(), EMPTY_GROUPS, boxesView, dialogShown, loaded, resetOffered, keep },
-    ...{ boxActionRpc: {}, boxUpdateRpc: {}, boxImageBuildRpc: {}, boxModeSetupRpc: {}, boxGroupsDefinition: {} },
+    ...{
+      boxActionRpc: {},
+      boxUpdateRpc: {},
+      boxImageBuildRpc: {},
+      boxModeSetupRpc: {},
+      agentToolsOffRpc: {},
+      boxGroupsDefinition: {},
+    },
     withoutTaken: (refusals: unknown) => refusals,
     useQueryClient: none,
     useRpc: none,

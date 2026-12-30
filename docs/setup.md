@@ -10,8 +10,8 @@ You need:
 - **Rootless Podman** 4.2.0 or later on the daemon host, with a recent pasta, its network helper from the package
   `passt` ([which one](#built-in-boxes)). Without it no agent, terminal or command starts.
 - **Claude Code or Codex** on the daemon host too, though the agents run in boxes ([why](#setup-checklist)).
-- **Paseo's agent tools off** (*Enable tools* in the host's settings in Paseo). They are on until you turn them off, and
-  nothing starts while they are ([why](hardening.md#paseos-agent-tools-off)); box mode turns them off itself.
+- **Paseo's agent tools off** (*Turn Off…* in the plugin's *Setup*, or *Enable tools* in the host's settings in Paseo).
+  They are on until you turn them off, and nothing starts while they are ([why](hardening.md#paseos-agent-tools-off)); box mode turns them off itself.
 - **For services without tokens in a box:** an Infisical Agent Vault project (Agent Vault is a preview feature) with a
   running [proxy](https://infisical.com/docs/documentation/platform/agent-vault/proxies), and access bundles that hold
   the [services](https://infisical.com/docs/documentation/platform/agent-vault/services) you want to hand out.
@@ -668,8 +668,9 @@ only hardens this host is not fine, *Everything needed is set up*), which opens 
 where it is not fine, its word, the stage the boxes stand at (invariant LW4), and the buttons for what can be done all
 the same.
 
-Behind the steps stand the plugin's checks, each with a light (green, yellow, red). They only read; they never change
-the host: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0 or later), the
+Behind the steps stand the plugin's checks, each with a light (green, yellow, red). They only read; what
+changes something is a button, and each asks first: *Build Image…*, *Set Up Box Mode…*, and *Turn Off…*, which turns off
+Paseo's agent tools for every agent of this host and nothing else in Paseo's settings. The checks: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0 or later), the
 box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off, the daemon user without
 admin group, the Git identity, and box mode (with the button *Set Up Box Mode…*, [Box mode: set up from the
 app](#box-mode-set-up-from-the-app)). The admin group, and box mode that is merely off, never become a step: they only

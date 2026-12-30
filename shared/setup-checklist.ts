@@ -178,7 +178,8 @@ export const SETUP_SENTENCES = Object.freeze({
   proxyFailed: "The Agent Vault proxy's CA couldn't be fetched.",
   proxyUnchecked: "The proxy's CA hasn't been fetched yet.",
   agentToolsOff: "No provider behind the wrap gets Paseo's agent tools.",
-  agentToolsOn: "A provider behind the wrap gets Paseo's agent tools: turn them off in Paseo's config.json.",
+  agentToolsOn: "A provider behind the wrap gets Paseo's agent tools: turn them off here.",
+  agentToolsOnInBoxMode: "A provider behind the wrap gets Paseo's agent tools: turn them off in Paseo's config.json.",
   agentToolsUnknown: "Paseo's settings couldn't be read.",
   agentToolsLoading:
     "Paseo is still looking for a provider that would get its agent tools: turn them off in Paseo's config.json, or wait.",
@@ -234,12 +235,12 @@ export type SetupReason = keyof typeof SETUP_SENTENCES;
 /**
  * What a step comes with: a button that opens the docs at the step's topic, the Agent Vault tab (`connect`, where it is
  * connected), the build dialog or the box mode dialog, that copies a command to run on this computer (`copyPath`,
- * `copyOff`, `copyUpdate`), or that reads the checks again (Infisical too, the setup's call
+ * `copyOff`, `copyUpdate`), that opens the dialog which turns off Paseo's agent tools, or that reads the checks again (Infisical too, the setup's call
  * asks it anew); or no button and a row that leads to the Agent Vault tab (`look`), which says why a connection does
  * not answer.
  */
 export type SetupStepAct =
-  "copyPath" | "copyOff" | "copyUpdate" | "docs" | "connect" | "look" | "build" | "boxMode" | "again";
+  "copyPath" | "copyOff" | "copyUpdate" | "docs" | "connect" | "look" | "build" | "boxMode" | "agentTools" | "again";
 
 /** What an open check asks for, as the tab says it: short, in plain words, what is exact in its sentence and the docs. */
 export interface SetupStep {
@@ -283,6 +284,7 @@ const noAnswer = (more: string): SetupStep => ({
   more,
   act: "again",
 });
+const AGENT_TOOLS = { title: "Turn off Paseo's agent tools", why: "They let agents reach other projects" };
 /** Nothing to do: the check is fine, or it only hardens this computer further, which the tab says apart (LW4). */
 const NO_STEP = null;
 
@@ -374,7 +376,12 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
     act: "again",
   },
   agentToolsOff: NO_STEP,
-  agentToolsOn: { title: "Turn off Paseo's agent tools", why: "They let agents reach other projects", act: "docs" },
+  agentToolsOn: {
+    ...AGENT_TOOLS,
+    more: "The switch is Enable tools in Paseo's settings for this host. Messages between projects and scheduled runs stay, where you allow them.",
+    act: "agentTools",
+  },
+  agentToolsOnInBoxMode: { ...AGENT_TOOLS, act: "docs" },
   agentToolsUnknown: { title: "Read Paseo's settings again", why: "They couldn't be read", act: "again" },
   // Passes by itself once Paseo has looked, unless it finds a provider that gets the tools.
   agentToolsLoading: {

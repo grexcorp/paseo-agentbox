@@ -206,14 +206,17 @@ closed to others, such as your keys. What listens on this computer stays reachab
 Paseo's agent tools let an agent talk to the daemon, with one token for all agents and no project boundary. While a
 provider whose agents start in boxes has them on, every start is refused ([Setup](setup.md#setup-checklist)).
 
-**To put it right.** Turn off *Enable tools* in the host's settings in Paseo, or set it in the daemon's `config.json` and
-restart the daemon:
+**To put it right.** Press *Turn Off…* in the *Setup* of the Boxes tab and confirm: it turns off that one switch of Paseo's
+for every agent of the host, without a restart. Or turn off *Enable tools* in the host's settings in Paseo yourself, or set
+it in the daemon's `config.json` and restart the daemon:
 
 ```json
 { "daemon": { "tools": { "enabled": false } } }
 ```
 
-[Messages and scheduled runs](messages.md) gives back the two things agents lose (asking another project, scheduling
+In box mode there is no button: its starter asks each provider's own switch (`paseoTools.enabled`), which the setup of box
+mode turned off, so turn it off there again. Agents lose Paseo's tools for other agents, schedules, change requests and the
+browser. [Messages and scheduled runs](messages.md) gives back the two things agents lose (asking another project, scheduling
 a check), only where you allow them.
 
 <a id="simple-box-mode"></a>

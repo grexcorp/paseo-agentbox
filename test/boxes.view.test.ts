@@ -105,6 +105,8 @@ import { drawnIn, mounted, type Drawn } from "./source-code";
 import { propertyOptions } from "./property";
 import { boxNote, boxSays, boxShares, moreSays, noticesOf } from "../client/project-sheet-view";
 import {
+  agentToolsDialog,
+  NOTHING_SENT,
   BOX_MODE_BACK_URL,
   boxModeDialog,
   imageBuildDialog,
@@ -3777,7 +3779,7 @@ const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", 
 /** A box list as read: Podman answered, so the setup lines show as the daemon judged them. */
 const LISTED = answer([]);
 /** What this tab sent whose job no answer shows yet. */
-const SENT = { build: { build: true, boxMode: false }, boxMode: { build: false, boxMode: true } };
+const SENT = { build: { ...NOTHING_SENT, build: true }, boxMode: { ...NOTHING_SENT, boxMode: true } };
 const SETUP_REASONS_BOX_MODE = (Object.keys(SETUP_SENTENCES) as SetupReason[]).filter((r) => r.startsWith("boxMode"));
 
 test("F23: the overview's Boxes row says Not working while the setup does, else the boxes' counts with the setup's word, or Not working while a box is", () => {
@@ -4008,7 +4010,7 @@ test("one state of the boxes on the Boxes tab: wherever a project's row says tha
   fc.assert(
     fc.property(fc.array(anySetupLine, { maxLength: 4 }), anyBoxList, fc.boolean(), (lines, list, build) => {
       const unknown = boxesView(PROJECTS, list).projects.every((r) => r.line.text === BOX_TEXTS.unread);
-      const sent = { build, boxMode: false };
+      const sent = { ...NOTHING_SENT, build };
       const view = setupView(setupRead(lines), list, sent);
       const both = lines.filter((line) => line.check === "podman" || line.check === "image");
       const judged = setupView(setupRead(lines), LISTED, sent);
@@ -4124,7 +4126,7 @@ test("the setup says what is left to do, a row per step: first what keeps agents
         "danger",
         "Turn off Paseo's agent tools",
         "They let agents reach other projects. Agents can't start until then.",
-        "Show How",
+        "Turn Off…",
       ],
       // Infisical and the proxy ask for the same: one step.
       ["danger", "Connect Agent Vault", "Agents get no services yet", "Connect…"],
@@ -4151,10 +4153,34 @@ test("the setup says what is left to do, a row per step: first what keeps agents
   // The report has every line, whether it asks for something or not.
   assert.equal(view.report, setupReport(lines, PLUGIN_VERSION));
   // Show How opens the docs at the step's topic.
-  assert.deepEqual(view.steps[0]?.button?.does, {
+  assert.deepEqual(view.steps[3]?.button?.does, {
     kind: "docs",
-    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.agentTools}`,
+    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.gitIdentity}`,
   });
+});
+
+test("B297: the step of Paseo's agent tools asks before it turns them off, names every group of tools that goes, says under its row what came of it, and keeps the way to the docs", () => {
+  const on = (sent = NOTHING_SENT, reason: SetupReason = "agentToolsOn") =>
+    setupView(setupRead([setupLine("agentTools", "red", reason, true)]), LISTED, sent);
+  const link = `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.agentTools}`;
+  const [step] = on().steps;
+  assert.deepEqual(step?.button, { label: "Turn Off…", does: { kind: "agentTools" }, disabled: false });
+  assert.ok(step.opens && "more" in step.opens && step.opens.link === link);
+  const dialog = agentToolsDialog();
+  assert.equal(dialog.confirm, "Turn Off");
+  assert.match(dialog.text, /every agent on this host/);
+  const goes = dialog.facts.find(({ label }) => label === "What goes")?.value ?? "";
+  for (const part of ["other agents", "schedules", "change requests", "browser"]) assert.ok(goes.includes(part), part);
+  // Under way the row says so and its button waits.
+  const [busy] = on({ ...NOTHING_SENT, agentTools: true }).steps;
+  assert.deepEqual([busy?.line.state?.word, busy?.button?.disabled], ["Turning off…", true]);
+  // Each end that isn't "off" stands under the row until dismissed, and goes with the step.
+  const refused = { ...NOTHING_SENT, refused: { agentTools: "Paseo refused." } };
+  assert.deepEqual(on(refused).notes, [{ of: "agentTools", at: "agentTools", text: "Paseo refused." }]);
+  const off = setupView(setupRead([setupLine("agentTools", "green", "agentToolsOff")]), LISTED, refused);
+  assert.deepEqual(off.notes, []);
+  // In box mode it would not open the starts: no button that says so.
+  assert.deepEqual(on(NOTHING_SENT, "agentToolsOnInBoxMode").steps[0]?.button?.does, { kind: "docs", link });
 });
 
 test("the setup leads to the Agent Vault tab where Agent Vault is connected: Connect… opens it, and a connection that does not answer is a row that leads there as a whole; one not answered yet is read again", () => {
@@ -4201,7 +4227,7 @@ test("B293: without Agent Vault the setup has one yellow step that says it is op
   assert.deepEqual([view.pill?.label, view.next], ["Needs a look", null]);
   // Pressed, the row says so at once and the button can't be pressed again; a save that failed is said under the row.
   const pressed = (away: "saving" | "failed") =>
-    setupView(setupRead(line("vaultUnset", "yellow")), LISTED, { build: false, boxMode: false, away });
+    setupView(setupRead(line("vaultUnset", "yellow")), LISTED, { ...NOTHING_SENT, away });
   const [saving] = pressed("saving").steps;
   assert.deepEqual(saving?.line.state, { word: "Saving…", dot: "busy" });
   assert.ok(saving.opens && "more" in saving.opens);
@@ -4221,8 +4247,7 @@ test("why the build or box mode's setup did not start stands under its row until
   const refused = { build: "The image is already being built.", boxMode: "That didn't work. Try again." };
   const at = (lines: SetupLine[] | null) =>
     setupView(lines === null ? { state: "failed" } : setupRead(lines), LISTED, {
-      build: false,
-      boxMode: false,
+      ...NOTHING_SENT,
       refused,
     }).notes.map((n) => [n.of, n.at, n.text]);
   const said = (build: string, boxMode: string) => [

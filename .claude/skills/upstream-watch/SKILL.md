@@ -506,6 +506,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   undefined on older apps (the rows are then no buttons). A footer row hidden beside a sidebar view, an `openAgent`
   that needs the host's `serverId`, or `navigation` given to settings screens too, is a question for the screen and
   its registration.
+- **Paseo, its switch for the agent tools** (`turnOffAgentTools` in `server/setup-checklist.ts`): `config.patch` takes
+  `{ tools: { enabled: false } }`, keeps what the patch leaves out, answers with the config as it is then, and it holds
+  without a restart (`onFieldChange` of `tools` in `bootstrap.js`); a refusal is an error named `DaemonRpcError`. The four
+  tool groups the dialog names are `BUILTIN_TOOL_GROUPS` in `@getpaseo/protocol`: a new one belongs in its text.
 - **Paseo, what docs/messages.md tells the owner** (no code relies on it): Paseo's agent tools are switched off with
   `"daemon": { "tools": { "enabled": false } }` in its `config.json` (`resolveDaemonToolsFromMutableConfig` in
   `server/tools-config.ts`, open by default). A renamed or moved switch is a question for that page's "Why".

@@ -668,6 +668,29 @@ export const BOX_TEXTS = {
     pageFailed: "The page didn't open. Try again.",
     /** After the box mode line's sentence: the daemon variable whose value box mode does not take. */
     variable: (name: string) => `Variable: ${name}.`,
+    /** The button that turns off Paseo's agent tools, the dialog it opens first, and why they may still be on. */
+    agentTools: {
+      button: "Turn Off…",
+      title: "Turn Off Paseo's Agent Tools",
+      what: "Paseo's tools use one token for all agents and know no boundary between projects. This turns them off for every agent on this host.",
+      goes: {
+        label: "What goes",
+        value: "Paseo's own tools for agents: other agents, schedules, change requests, the browser",
+      },
+      stays: { label: "What stays", value: "Messages between projects and scheduled runs, where you allow them" },
+      back: {
+        label: "Way back",
+        value: "Enable tools in Paseo's settings for this host; no agent starts while they are on",
+      },
+      confirm: "Turn Off",
+      busy: "Turning off…",
+      refusals: {
+        unavailable: "That isn't possible in box mode. The setup shows how.",
+        refused: "Paseo refused. Turn off Enable tools in Paseo's settings for this host.",
+        unanswered: "Paseo didn't answer. The setup shows whether they are off.",
+        error: TRY_AGAIN,
+      },
+    },
     /** The box mode line's button and the dialog it opens before the setup starts. */
     boxMode: {
       button: "Set Up Box Mode…",

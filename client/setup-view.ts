@@ -49,8 +49,8 @@ export type SetupDoes =
   | { kind: "tab"; tab: TabId }
   | { kind: SetupRequest | PutAway | "again" };
 
-/** What the setup asks the daemon for, each through its dialog: the image's build, box mode's setup. */
-export type SetupRequest = "build" | "boxMode";
+/** What the setup asks the daemon for, each through its dialog: the image's build, box mode's setup, no agent tools. */
+export type SetupRequest = "build" | "boxMode" | "agentTools";
 
 /** Saves that this computer needs no Agent Vault (B293); no dialog asks first. */
 export type PutAway = "notNeeded";
@@ -132,7 +132,7 @@ export type SetupSent = Readonly<Record<SetupRequest, boolean>> & {
   away?: "saving" | "failed" | null;
 };
 
-const NOTHING_SENT: SetupSent = { build: false, boxMode: false };
+export const NOTHING_SENT: SetupSent = { build: false, boxMode: false, agentTools: false };
 
 /** Where the docs give the steps in Infisical and Paseo (docs/setup.md, "In Infisical and Paseo"). */
 export const SETUP_GUIDE_URL = `${DOCS_URL}setup.md#in-infisical-and-paseo`;
@@ -280,11 +280,16 @@ const nextOf = (steps: readonly SetupStepView[]) =>
 function notesOf(sent: SetupSent, steps: readonly SetupStepView[], rest: SetupRest | null): SetupView["notes"] {
   const at = (check: SetupLine["check"]) =>
     steps.find((step) => step.key === check)?.key ?? rest?.key ?? steps[0]?.key ?? check;
-  const { build, boxMode } = sent.refused ?? {};
+  const { build, boxMode, agentTools } = sent.refused ?? {};
+  const tools = steps.find(({ key }) => key === "agentTools");
   const vault = steps.find(({ opens }) => opens !== null && "buttons" in opens);
   return [
     ...(build === undefined ? [] : [{ of: "build", at: at("image"), text: build } as const]),
     ...(boxMode === undefined ? [] : [{ of: "boxMode", at: at("boxMode"), text: boxMode } as const]),
+    // Gone with its step: turned off all the same, the note would say what no longer holds.
+    ...(agentTools === undefined || tools === undefined
+      ? []
+      : [{ of: "agentTools", at: tools.key, text: agentTools } as const]),
     ...(sent.away === "failed" && vault !== undefined
       ? [{ of: "notNeeded", at: vault.key, text: BOX_TEXTS.setup.notPutAway } as const]
       : []),
@@ -340,13 +345,17 @@ function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, se
       : sentences([step.why, line.closes ? SETUP_CLOSED : step.means].filter((part) => part !== undefined));
   const link = setupLink(line);
   const saving = step.putAway === true && sent.away === "saving";
-  const busy = saving ? BOX_TEXTS.setup.puttingAway : step.busy;
+  const turningOff = step.act === "agentTools" && sent.agentTools;
+  const busy = saving ? BOX_TEXTS.setup.puttingAway : turningOff ? BOX_TEXTS.setup.agentTools.busy : step.busy;
   return {
     key: line.check,
     tone: TONES[line.light],
     title: step.title,
     line: { ...(busy === undefined ? {} : { state: { word: busy, dot: "busy" } }), text: said },
-    button: step.act === null || step.act === "look" ? null : stepButton(line, step.act, step.busy !== undefined, link),
+    button:
+      step.act === null || step.act === "look"
+        ? null
+        : stepButton(line, step.act, step.busy !== undefined || turningOff, link),
     keeps: keepsAgents(line),
     opens:
       step.act === "look"
@@ -381,6 +390,7 @@ const LABELS: Readonly<Record<Exclude<SetupStepAct, "look" | "copyPath" | "copyO
   connect: BOX_TEXTS.setup.connect,
   build: BOX_TEXTS.image.build,
   boxMode: BOX_TEXTS.setup.boxMode.button,
+  agentTools: BOX_TEXTS.setup.agentTools.button,
   again: BOX_TEXTS.setup.again,
 };
 
@@ -528,4 +538,10 @@ export function boxModeDialog(unit: string | null): BoxModeDialog {
     back: { label: BOX_TEXTS.setup.goBack, href: BOX_MODE_BACK_URL },
     confirm: words.confirm,
   };
+}
+
+/** The dialog *Turn Off…* opens before Paseo's agent tools are turned off: what goes for every agent, what stays, the way back. */
+export function agentToolsDialog(): Omit<BoxModeDialog, "back"> {
+  const { title, what, goes, stays, back, confirm } = BOX_TEXTS.setup.agentTools;
+  return { title, text: what, facts: [goes, stays, back], confirm };
 }

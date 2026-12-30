@@ -6,6 +6,7 @@ import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import {
+  AGENT_TOOLS_OFF_MS,
   PROVIDERS_LOADING_MS,
   PROVIDERS_POLL_MS,
   SetupChecklist,
@@ -114,6 +115,9 @@ function checklistOf(
       startRead: () => ({ facts: Promise.resolve(startOf(read())), soFar: () => null }),
     },
     boxMode: {
+      get on() {
+        return read().boxMode.on;
+      },
       start: async (_paseo, offered) => {
         options.offered?.(offered(read().boxMode));
         return null;
@@ -409,7 +413,10 @@ test("Paseo's agent tools: off globally or for each enabled provider is green; o
   ];
   assert.equal((await agentToolsLine({ globalOff: true, providersOff: [] }, providers)).light, "green");
   assert.equal((await agentToolsLine({ globalOff: false, providersOff: ["claude"] }, providers)).light, "green");
-  assert.equal((await agentToolsLine({ globalOff: false, providersOff: ["pi"] }, providers)).reason, "agentToolsOn");
+  assert.equal(
+    (await agentToolsLine({ globalOff: false, providersOff: ["pi"] }, providers)).reason,
+    "agentToolsOnInBoxMode",
+  );
   assert.equal((await agentToolsLine(null, providers)).reason, "agentToolsUnknown");
 });
 
@@ -665,6 +672,50 @@ test("Paseo's provider snapshot: off only when it says so, a wrap only when it s
   ]);
 });
 
+/** Paseo's `config` as `turnOffAgentTools` meets it: `patch` answers it, `asked` holds each change it got. */
+function toolsOff(patch: () => Promise<unknown>, inBoxMode = false) {
+  const asked: unknown[] = [];
+  const logs: string[] = [];
+  const manual = manualClock();
+  const host: SetupFacts = { ...readyHost(), ...(inBoxMode ? {} : { boxMode: off({}) }), inBoxMode };
+  const checklist = checklistOf(host, { logs, lifetime: new Lifetime({ clock: manual.clock }) });
+  const config = { patch: (change: unknown) => (asked.push(change), patch()) };
+  return { asked, logs, manual, done: checklist.turnOffAgentTools({ config } as unknown as PaseoCalls) };
+}
+
+test("B297: turning off Paseo's agent tools sends that one switch once, and counts as done only when Paseo's answer has them off", async () => {
+  const done = toolsOff(async () => ({ config: { tools: { enabled: false, groups: { browser: true } } } }));
+  assert.equal(await done.done, null);
+  assert.deepEqual(done.asked, [{ tools: { enabled: false } }]);
+  assert.deepEqual(done.logs, []);
+  assert.equal(await toolsOff(async () => ({ config: { tools: { enabled: true } } })).done, "refused");
+});
+
+test("B297: only an answer of Paseo's is a refusal; a cut connection and no answer in time leave it open, box mode asks nothing, and no log line has Paseo's words", async () => {
+  const failed = (name: string, code?: string) =>
+    Object.assign(new Error("cannot write /home/user/.paseo/config.json"), { name, code });
+  const refused = toolsOff(() => Promise.reject(failed("DaemonRpcError", "access_denied")));
+  assert.equal(await refused.done, "refused");
+  assert.deepEqual(refused.logs, ["turning off Paseo's agent tools failed: error (access_denied)"]);
+  const cut = toolsOff(() => Promise.reject(failed("DaemonConnectionError")));
+  assert.equal(await cut.done, "unanswered");
+  assert.ok(!cut.logs.join().includes("config.json"));
+  const late = toolsOff(() => new Promise(() => undefined));
+  await until(() => late.manual.dueIn().length > 0, "the call waits");
+  late.manual.advance(AGENT_TOOLS_OFF_MS);
+  assert.equal(await late.done, "unanswered");
+  const inBoxMode = toolsOff(async () => ({ config: {} }), true);
+  assert.equal(await inBoxMode.done, "unavailable");
+  assert.deepEqual(inBoxMode.asked, []);
+});
+
+test("B297: in box mode the agent tools' line says config.json, as the button of the setup would not open its starts", async () => {
+  const claude = { id: "claude", enabled: true, launchWrap: true, loading: false };
+  const on = { agentTools: { globalOff: false, providersOff: [] }, providers: [claude] };
+  const reason = async (inBoxMode: boolean) => (await judged("agentTools", { ...on, inBoxMode })).reason;
+  assert.deepEqual([await reason(false), await reason(true)], ["agentToolsOn", "agentToolsOnInBoxMode"]);
+});
+
 test("a provider Paseo cannot start (status unavailable: its program is not installed) counts as off, so its agent tools close nothing; one loading or in error counts", async () => {
   const facts = providerFacts([
     { provider: "claude", enabled: true, launchWrap: true, status: "ready" },
@@ -721,7 +772,7 @@ test("Paseo's agent tools: a provider still loading that would have them on is r
   );
   assert.deepEqual((await agentToolsLine({ globalOff: true, providersOff: [] }, [claude, copilot])).light, "green");
   const pi = { id: "pi", enabled: true, launchWrap: true, loading: false };
-  assert.deepEqual((await agentToolsLine(tools, [claude, copilot, pi])).reason, "agentToolsOn");
+  assert.deepEqual((await agentToolsLine(tools, [claude, copilot, pi])).reason, "agentToolsOnInBoxMode");
   assert.deepEqual(
     providerFacts([{ provider: "copilot", status: "loading" }]).map((p) => p.loading),
     [true],

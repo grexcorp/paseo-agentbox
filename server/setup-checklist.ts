@@ -1,4 +1,5 @@
-import type { BoxModeSetupRefusal } from "../shared/rpc";
+import { AGENT_TOOLS_OFF, agentToolsConfig } from "../shared/paseo-config.mjs";
+import type { AgentToolsOffRefusal, BoxModeSetupRefusal } from "../shared/rpc";
 import {
   ADMIN_GROUPS,
   BOX_MODE_OFFERED,
@@ -53,6 +54,9 @@ import type { AgentToolsConfig } from "../shared/paseo-config.mjs";
  */
 export const PROVIDERS_LOADING_MS = 5_000;
 export const PROVIDERS_POLL_MS = 250;
+
+/** How long turning Paseo's agent tools off waits for Paseo: below its 30 s for a plugin call. */
+export const AGENT_TOOLS_OFF_MS = 20_000;
 
 /**
  * One provider of Paseo's snapshot: its ID, whether it is on (enabled and its program there, so Paseo may start it),
@@ -265,16 +269,23 @@ function judgeProxy(proxy: SetupFacts["proxy"]): Judged {
 /**
  * Paseo's agent tools for the providers behind the wrap (every enabled one): off when the global switch is off
  * (`daemon.tools.enabled: false` turns them off for every provider, docs/limits.md) or each such provider has its own
- * `paseoTools.enabled: false`.
+ * `paseoTools.enabled: false`. In box mode the red line has no button, as its starter takes only the provider's own
+ * (box-mode/paseo-tools.mjs).
  */
-function judgeAgentTools(config: AgentToolsConfig | null, providers: readonly ProviderFact[] | null): Judged {
+function judgeAgentTools(
+  config: AgentToolsConfig | null,
+  providers: readonly ProviderFact[] | null,
+  inBoxMode: boolean,
+): Judged {
   if (config === null || providers === null) return red("agentToolsUnknown");
   if (config.globalOff) return green("agentToolsOff");
   const off = new Set(config.providersOff);
   const on = providers.filter((p) => p.enabled && !off.has(p.id));
   if (on.length === 0) return green("agentToolsOff");
   // Only providers still loading: Paseo may yet find them not installed, so the start waits for it (`SetupChecklist.gate`).
-  return on.every((p) => p.loading) ? red("agentToolsLoading") : red("agentToolsOn");
+  return on.every((p) => p.loading)
+    ? red("agentToolsLoading")
+    : red(inBoxMode ? "agentToolsOnInBoxMode" : "agentToolsOn");
 }
 
 /** The daemon user's groups: yellow at most. */
@@ -405,7 +416,7 @@ function startLines(facts: StartFacts): SetupLine[] {
     // No provider on is no gap in the boundary: terminals and commands still start behind the wrap.
     setupLine("wrap", wrap, wrap.reason !== "wrapNoProvider"),
     ...hostLines(facts),
-    setupLine("agentTools", judgeAgentTools(facts.agentTools, facts.providers), true),
+    setupLine("agentTools", judgeAgentTools(facts.agentTools, facts.providers, facts.inBoxMode), true),
   ];
   if (facts.boxMode?.on) {
     const judged = judgeBoxMode(facts.boxMode);
@@ -475,10 +486,10 @@ export interface SetupFactsReader {
 
 export interface SetupChecklistParts {
   reader: SetupFactsReader;
-  /** Box mode's setup, the button's one action. */
-  boxMode: Pick<BoxModeSetup, "start">;
-  /** The gate's waits and their deadlines. */
-  lifetime: Pick<Lifetime, "wait" | "deadline">;
+  /** Whether box mode is on, and its setup, the button's one action. */
+  boxMode: Pick<BoxModeSetup, "on" | "start">;
+  /** The waits of the gate and of turning off the agent tools, and their deadlines. */
+  lifetime: Pick<Lifetime, "wait" | "deadline" | "within">;
   log: (line: LogText) => void;
 }
 
@@ -589,5 +600,24 @@ export class SetupChecklist {
   /** *Set Up Box Mode…*: starts box mode's setup only while its line offers it, by the line's rule on facts read now. */
   setUpBoxMode(paseo: PaseoCalls): Promise<BoxModeSetupRefusal | null> {
     return this.parts.boxMode.start(paseo, boxModeOffered);
+  }
+
+  /**
+   * *Turn Off…*: turns Paseo's agent tools off for every agent, and changes nothing else (B297). Null once Paseo's
+   * answer says they are off. Only an answer of Paseo's is a refusal: any other end leaves open whether it took them.
+   */
+  async turnOffAgentTools(paseo: PaseoCalls): Promise<AgentToolsOffRefusal | null> {
+    const { boxMode, lifetime, log } = this.parts;
+    if (boxMode.on) return "unavailable";
+    try {
+      const answer = await lifetime.within(AGENT_TOOLS_OFF_MS, paseo.config.patch(AGENT_TOOLS_OFF), { resolve: null });
+      if (answer !== null) return agentToolsConfig(answer.config)?.globalOff === true ? null : "refused";
+      log(logLine`turning off Paseo's agent tools: Paseo didn't answer in time`);
+      return "unanswered";
+    } catch (error) {
+      log(logLine`turning off Paseo's agent tools failed: ${failure(error)}`);
+      // By its name: the class of Paseo's own copy of its client, not of the plugin's.
+      return error instanceof Error && error.name === "DaemonRpcError" ? "refused" : "unanswered";
+    }
   }
 }

@@ -438,7 +438,13 @@ test("L27: the overview's own texts are short: a quiet line of at most 80 charac
       "imageNotBuildable",
       "infisicalFailed",
     ] as const),
-    ...(["agentToolsOn", "agentToolsUnknown", "agentToolsLoading", "boxModeNoNetGuard"] as const),
+    ...([
+      "agentToolsOn",
+      "agentToolsOnInBoxMode",
+      "agentToolsUnknown",
+      "agentToolsLoading",
+      "boxModeNoNetGuard",
+    ] as const),
     "boxModeNetGuardUnknown",
   ];
   for (const reason of closing) {

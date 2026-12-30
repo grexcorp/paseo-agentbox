@@ -12,6 +12,7 @@ import {
   boxImageBuildRpc,
   boxPortsRpc,
   boxUpdateRpc,
+  agentToolsOffRpc,
   boxModeSetupRpc,
   setupRpc,
   catalogRpc,
@@ -1264,6 +1265,12 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       checklist.setUpBoxMode(paseo),
       timeout(logLine`the box mode setup did not start in time`),
     );
+    return refusal === null ? { ok: true as const } : { ok: false as const, reason: refusal };
+  });
+
+  // *Turn Off…* of Paseo's agent tools: the one change the plugin makes in Paseo's settings; the request carries nothing.
+  host.handle(agentToolsOffRpc, async (_input, { paseo }) => {
+    const refusal = await checklist.turnOffAgentTools(paseo);
     return refusal === null ? { ok: true as const } : { ok: false as const, reason: refusal };
   });
 

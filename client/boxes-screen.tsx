@@ -147,6 +147,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       theme={theme}
       onBuild={work.openImage}
       onSetUpBoxMode={() => work.openBoxMode(setup.boxModeUnit)}
+      onTurnOffAgentTools={work.openAgentTools}
       onNotNeeded={() => void putVaultAway()}
       onDismiss={(of) => (of === "notNeeded" ? setAway(null) : work.dismissSetup(of))}
     />
