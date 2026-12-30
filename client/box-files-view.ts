@@ -73,6 +73,7 @@ export const FILES_TEXTS = {
     ambiguous: `${BOX_TEXTS.ambiguous}.`,
     notMade: "This project has no box yet. Create it in Boxes.",
   },
+  noPodman: "Podman didn't answer. Boxes says why.",
   folders: "Folders",
   places: { project: "Project folder", worktrees: "Worktrees", home: "Home" } satisfies Record<FilePlace, string>,
   up: (name: string) => `Up to ${name}`,
@@ -294,9 +295,12 @@ export interface PlaceRow {
 const needsBox = (why: FileRefusal): boolean => why === "noBox" || why === "notRunning";
 /** How often is asked again while the box has to be made or started first, which this screen doesn't hear of. */
 const BOX_AGAIN_MS = 15_000;
-/** When a read with the answer `last` is asked again by itself. */
-export const boxAgainMs = (last: { ok: true } | { ok: false; why: FileRefusal } | undefined): number | false =>
-  last?.ok === false && needsBox(last.why) ? BOX_AGAIN_MS : false;
+/** When a read with the answer `last` is asked again by itself; `places`: one of the places, which fails only without Podman. */
+export const boxAgainMs = (
+  last: { ok: true } | { ok: false; why: FileRefusal } | undefined,
+  places = false,
+): number | false =>
+  last?.ok === false && (needsBox(last.why) || (places && last.why === "failed")) ? BOX_AGAIN_MS : false;
 
 /**
  * The box whose files a workspace's tab shows: that of its project, found by the projects as everywhere
@@ -305,7 +309,7 @@ export const boxAgainMs = (last: { ok: true } | { ok: false; why: FileRefusal } 
 export function boxToShow(
   projects: ReadonlyArray<{ id: string; rootPath: string }>,
   projectId: string | null,
-): { box: string } | { box: null; why: string } | null {
+): { box: string; why: null } | { box: null; why: string } | null {
   const T = FILES_TEXTS.noBoxHere;
   if (projectId === null) return { box: null, why: T.noProject };
   const project = projects.find(({ id }) => id === projectId);
@@ -313,7 +317,7 @@ export function boxToShow(
   const { kind } = boxesForProjects(projects, []).projects.find(({ id }) => id === projectId)!.match;
   if (kind === "ambiguous") return { box: null, why: T.ambiguous };
   const box = boxNameOf(project.rootPath);
-  return box === null ? { box: null, why: T.noName } : { box };
+  return box === null ? { box: null, why: T.noName } : { box, why: null };
 }
 
 /** Where the folder `folder` of the host lies in a box with these `places`; null where none of them holds it. */
@@ -347,8 +351,9 @@ function answered<T extends { ok: boolean }>(
 /** The box's places; `ofProject`: whether it was found by a project, so one that isn't there may not be made yet. */
 export function placesView(read: Known<Places>, ofProject = false): FilesView<PlaceRow> {
   const answer = answered(read);
-  if (ofProject && read.state === "read" && !read.value.ok && read.value.why === "noBox")
-    return { state: "refused", why: FILES_TEXTS.noBoxHere.notMade, boxes: true };
+  const why = read.state === "read" && !read.value.ok ? read.value.why : null;
+  if (why === "failed") return { state: "refused", why: FILES_TEXTS.noPodman, boxes: true };
+  if (ofProject && why === "noBox") return { state: "refused", why: FILES_TEXTS.noBoxHere.notMade, boxes: true };
   if (answer.state !== "read") return answer;
   const rows = answer.value.places.map(({ place, folder }) => ({
     key: place,

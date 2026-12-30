@@ -1838,8 +1838,9 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   never a name of a file.
 - **The tab of a workspace** (`client/box-files-panel.tsx`) is the same screen (`BoxFiles`) for the box of the workspace's project, found by all
   projects as in *Boxes* (`boxToShow`): where two share the folder name, none is shown. It begins where a place the box answers holds the
-  workspace's folder (`beginAt`), and sends that folder nowhere. While something runs it reports unsaved work to Paseo, which then keeps
-  the tab mounted and asks before it closes.
+  workspace's folder (`beginAt`), and sends that folder nowhere. While something runs, an upload waits for an answer or a failure isn't
+  dismissed it reports unsaved work to Paseo, which then keeps the tab mounted within its workspace and asks before it closes; so long the box
+  shown stays, also when the project's box can't be told any more. Without Podman's answer no place is offered.
 
 **Test:**
 
@@ -1885,6 +1886,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   - "B43: a workspace's tab shows the box of its project, found by all projects as in Boxes, or says why there is none"
   - "B43: a workspace's tab begins in the workspace's own folder, a worktree in its own, and with the places where none holds it"
   - "B43: a workspace's tab opens its folder once, and tells Paseo while an upload runs, so the tab stays and asks before it closes"
+  - "B43: a workspace's tab keeps its files while they hold something, also when the project's box can't be told any more"
   - "B43: a project's box that was never made is offered to be created in Boxes, and a box that is missing or stopped is asked for again by itself"
   - "B43: a folder's rows open the folders and offer files for download, never a link or a thing that is no file"
   - "B43: what a list leaves out is said, and an app that can't pick or save files says so instead of offering it"

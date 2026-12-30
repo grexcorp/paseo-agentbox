@@ -106,8 +106,8 @@ interface BoxFilesProps extends Surface {
   box: string;
   /** The folder on the host it opens first, where a place of the box holds it; without one it begins with the places. */
   beginsIn?: string;
-  /** Is told whether something runs that ends when this goes. */
-  onBusy?(busy: boolean): void;
+  /** Is told whether something would be lost if this went: what runs, an upload it asks about, or what went wrong and wasn't dismissed. */
+  onHolds?(holds: boolean): void;
 }
 
 /** The files of a box, as the screen and as a workspace's tab. */
@@ -176,7 +176,7 @@ type FilesDialog =
   | { kind: "large"; at: At; tree: Tree }
   | { kind: "replace"; at: At; names: string[]; upload(to: At): void };
 
-function Files({ box, beginsIn, onBusy, zone, theme, layout }: BoxFilesProps & { zone: RefObject<View | null> }) {
+function Files({ box, beginsIn, onHolds, zone, theme, layout }: BoxFilesProps & { zone: RefObject<View | null> }) {
   const nav = useNav();
   const queryClient = useQueryClient();
   const again = useReadAgain(FILES_KEYS);
@@ -237,7 +237,7 @@ function Files({ box, beginsIn, onBusy, zone, theme, layout }: BoxFilesProps & {
     queryKey: boxPlacesKey(box),
     queryFn: () => getPlaces({ box }),
     enabled: at === null,
-    refetchInterval: ({ state }) => boxAgainMs(state.data),
+    refetchInterval: ({ state }) => boxAgainMs(state.data, true),
   });
   const list = useQuery({
     queryKey: boxFolderKey(box, at),
@@ -405,10 +405,12 @@ function Files({ box, beginsIn, onBusy, zone, theme, layout }: BoxFilesProps & {
     });
 
   const busy = moving !== null;
+  const asksToUpload = dialog?.kind === "large" || dialog?.kind === "replace";
+  const holds = busy || asksToUpload || outcomes.some(({ tone }) => tone === "danger" || tone === "warning");
   useEffect(() => {
-    onBusy?.(busy);
-    return () => onBusy?.(false);
-  }, [busy, onBusy]);
+    onHolds?.(holds);
+    return () => onHolds?.(false);
+  }, [holds, onHolds]);
   const ask = (does: FilesDialog) => ({ disabled: busy, onPress: () => show(does) });
   const targetActions = (target: Target): RowAction[] => [
     { label: FILES_TEXTS.rename, ...ask({ kind: "rename", target }) },

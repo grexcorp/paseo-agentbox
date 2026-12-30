@@ -582,7 +582,8 @@ way: [Security](security.md#box-files).
 **The *Box files* tab** shows the same in a workspace, for the box of its project. Add it once per workspace with the plus of the side
 panel that holds *Files* and *Changes*; it can stand in the main area too. It begins in the workspace's own folder, in a worktree in that one, and with the
 box's folders where the box holds neither. While the box isn't there or doesn't run, it says so and looks again every 15 seconds. While an upload,
-download, move or deletion runs, the tab goes on behind another one, and Paseo asks before it closes it; closing it ends what runs.
+download, move or deletion runs, the tab goes on behind another one of the workspace, and Paseo asks before it closes it, as it does while something
+that went wrong isn't dismissed. Closing it ends what runs, and so does a long stay in other workspaces ([Limits](limits.md#files-of-a-box)).
 
 The calls behind it take the box's name, `place` (`project`, `worktrees` or `home`) and `path`, the list of names below it, and
 answer `{ ok: true, … }` or `{ ok: false, why }` with one of `FILE_REFUSALS`: `agentbox.files.places` (only the box),

@@ -112,7 +112,7 @@ test("B43: a workspace's tab shows the box of its project, found by all projects
     { id: "b", rootPath: "/b/api" },
   ];
   const why = (id: string | null) => boxToShow(projects, id);
-  assert.deepEqual(why("shop"), { box: "web-shop" });
+  assert.deepEqual(why("shop"), { box: "web-shop", why: null });
   assert.deepEqual(why("odd"), {
     box: null,
     why: "This project has no box, as its folder name can't be a box name.",
@@ -151,6 +151,14 @@ test("B43: a project's box that was never made is offered to be created in Boxes
   const again = FILE_REFUSALS.filter((why) => boxAgainMs({ ok: false, why }) !== false);
   assert.deepEqual(again.toSorted(), ["noBox", "notRunning"]);
   assert.deepEqual([boxAgainMs({ ok: true }), boxAgainMs(undefined)], [false, false]);
+  // The places fail only where Podman gives no answer, which says nothing of a box.
+  const failed = { ok: false as const, why: "failed" as const };
+  assert.deepEqual(placesView({ state: "read", value: failed }, true), {
+    state: "refused",
+    why: "Podman didn't answer. Boxes says why.",
+    boxes: true,
+  });
+  assert.notEqual(boxAgainMs(failed, true), false);
 });
 
 test("B43: a folder's rows open the folders and offer files for download, never a link or a thing that is no file", () => {
@@ -589,7 +597,7 @@ function filesScreen(...more: string[]) {
 }
 
 /** The same with what a workspace's tab hands it besides. */
-function filesScreenWith(tab: { beginsIn?: string; onBusy?(busy: boolean): void }, ...more: string[]) {
+function filesScreenWith(tab: { beginsIn?: string; onHolds?(holds: boolean): void }, ...more: string[]) {
   const waiting: Record<
     "change" | "changeEach" | "read" | "write" | "put" | "there",
     Array<(answer: object) => void>
@@ -717,7 +725,7 @@ function filesScreenWith(tab: { beginsIn?: string; onBusy?(busy: boolean): void 
 
 test("B43: a workspace's tab opens its folder once, and tells Paseo while an upload runs, so the tab stays and asks before it closes", async () => {
   const told: boolean[] = [];
-  const screen = filesScreenWith({ beginsIn: "/projects/web-shop/src", onBusy: (busy) => void told.push(busy) });
+  const screen = filesScreenWith({ beginsIn: "/projects/web-shop/src", onHolds: (holds) => void told.push(holds) });
   assert.equal(screen.row("This folder").line!.text, "Project folder / src");
   // The way up is free: it isn't led back.
   screen.go("Up to Project folder");
@@ -732,8 +740,48 @@ test("B43: a workspace's tab opens its folder once, and tells Paseo while an upl
   await pick({ name: "a.txt", size: 1, slice: () => new Blob(["a"]) } as unknown as PickedFile);
   screen.rows();
   assert.equal(told.at(-1), true);
+  // What went wrong stays told until it is dismissed.
+  await screen.answer("write", { ok: false, why: "full" });
+  // The upload given up is taken away.
+  await screen.answer("change", { ok: true });
+  assert.equal(screen.told().length, 1);
+  assert.equal(told.at(-1), true);
+  screen.dismiss("This folder");
+  screen.rows();
+  assert.equal(told.at(-1), false);
+  // So does an upload that waits for an answer to its question.
+  const again = screen.upload();
+  await again.pick({ name: "old", size: 1, slice: () => new Blob(["a"]) } as unknown as PickedFile);
+  assert.deepEqual(screen.dialogs(), ["ReplaceModal"]);
+  assert.equal(told.at(-1), true);
   screen.leave();
   assert.equal(told.at(-1), false);
+});
+
+test("B43: a workspace's tab keeps its files while they hold something, also when the project's box can't be told any more", () => {
+  const shop = { id: "shop", rootPath: "/a/api" };
+  let projects = [shop];
+  let workspace: object | null = { projectId: "shop", directory: "/a/api" };
+  const modified: boolean[] = [];
+  const draw = mounted<[object], Drawn>("client/box-files-panel.tsx", "BoxFilesPanel", {
+    ...{ boxToShow, FILES_TEXTS, useWorkspace: () => workspace, useTabProjects: () => ({ projects }) },
+    useCallback: (fn: unknown) => fn,
+  });
+  const shows = () =>
+    draw({ host: { id: "h" }, workspaceId: "w", tab: { setModified: (is: boolean) => void modified.push(is) } });
+  const files = () => drawnIn(shows(), "BoxFiles")[0]?.props as { key: string; onHolds(is: boolean): void } | undefined;
+  const { key } = files()!;
+  files()!.onHolds(true);
+  projects = [shop, { id: "other", rootPath: "/b/api" }];
+  assert.equal(files()?.key, key);
+  workspace = null;
+  assert.equal(files()?.key, key);
+  files()!.onHolds(false);
+  assert.equal(files(), undefined);
+  assert.equal(drawnIn(shows(), "ReadingSection").length, 1);
+  workspace = { projectId: "shop", directory: "/a/api" };
+  assert.match(String(drawnIn(shows(), "Notice")[0]!.props.text), /^Two projects/);
+  assert.deepEqual(modified, [true, false]);
 });
 
 test("B43: what an archive lacks and what became of another action stand side by side, whichever ends first, until each is dismissed", async () => {

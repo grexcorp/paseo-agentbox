@@ -95,8 +95,9 @@ export class BoxFiles {
     const asked = filePlacesRpc.input.safeParse(input);
     if (!asked.success) return NOT_ONE;
     const { box } = asked.data;
-    const why = await this.notThere(box);
-    if (why !== null) return refused(why);
+    const state = await this.stateOf(box);
+    // Without Podman's answer nobody knows whether there is a box: its home is not offered as if there were.
+    if (state !== "running") return refused(state ?? "failed");
     const folders = await this.folders(box);
     const places = (["project", "worktrees", "home"] as const).flatMap((place) => {
       const folder = folders[place];
@@ -224,21 +225,21 @@ export class BoxFiles {
     const answer = run.ok && run.code === 0 ? fileAnswer(run.stdout, kind) : null;
     if (answer !== null) return answer;
     if (!run.ok && run.kind === "timeout") return refused("late");
-    const why = await this.notThere(box);
-    if (why !== null) return refused(why);
+    const state = await this.stateOf(box);
+    if (state !== null && state !== "running") return refused(state);
     const reason = !run.ok ? run.reason : run.code === 0 ? outside("no answer") : logLine`exit ${outside(run.code)}`;
     this.options.log(logLine`box files: ${outside(box)}: ${outside(request.does)} failed (${reason})`);
     return refused("failed");
   }
 
-  /** Why nothing can run in the box, null when it runs; also null when Podman does not say, as the run then does. */
-  private async notThere(box: string): Promise<"noBox" | "notRunning" | null> {
+  /** Whether the box runs, or why nothing can run in it; null when Podman does not say. */
+  private async stateOf(box: string): Promise<"running" | "noBox" | "notRunning" | null> {
     const limits: RunLimits = { timeoutMs: STATE_MS, maxBytes: ANSWER_BYTES, whenOver: "fail", stderr: false };
     const listed = await this.options.command.podman(podmanBoxContainersArgv(box), limits);
     const states = listed.ok && listed.code === 0 ? boxContainers(listed.stdout, box) : null;
     if (states === null) return null;
     if (states.box === null) return "noBox";
-    return states.box === "running" ? null : "notRunning";
+    return states.box === "running" ? "running" : "notRunning";
   }
 
   private note(box: string, place: FilePlace, does: keyof typeof DONE, answer: FileAnswer<"done">): void {
