@@ -68,6 +68,17 @@ export const OVERVIEW_TEXTS = {
   /** Where the settings of `tab` can't be read: neither set up nor missing. */
   unreadSettings: (tab: "vault" | "claude") => `The settings can't be read; the ${tabTitle(tab)} tab says more`,
   vaultWrong: (state: string) => `${state}. The Agent Vault tab says why and what to do.`,
+  /** The row of one of several hosts, which opens and folds its settings. */
+  host: (label: string) => `Agentbox on ${label}`,
+  hostFine: "Nothing needs a look",
+  hostUnchecked: "Not everything is checked yet",
+  /** The tabs whose rows need a look, the worst first. */
+  lookAt: (worst: string, others: readonly string[]) =>
+    others.length === 0
+      ? `Look at ${worst}`
+      : others.length === 1
+        ? `Look at ${worst} and ${others[0]}`
+        : `Look at ${worst} and ${others.length} more tabs`,
   connections: (projects: number) =>
     projects === 0
       ? "No projects yet. Their boxes, accounts, services and routes show here."
@@ -147,6 +158,39 @@ export function vaultPart(
         ? `${label}. ${hint}.`
         : `${label}…`;
   return { line, tone, pill };
+}
+
+/** What the row of a folded host says: how the host is, and a pill only where something needs a look. */
+export interface HostVerdict {
+  line: string;
+  pill: { word: PillWord; tone: Tone } | null;
+}
+export const HOST_CHECKING: HostVerdict = { line: OVERVIEW_TEXTS.checking, pill: null };
+/** Some answer is missing: never the same as a host where all is well. */
+export const HOST_UNCHECKED: HostVerdict = {
+  line: OVERVIEW_TEXTS.hostUnchecked,
+  pill: { word: "Not checked", tone: "muted" },
+};
+
+/**
+ * A folded host by the rows of its Overview (B307): the worst of them gives the pill, and the line names the tabs that
+ * need a look. A row that can't say how it is counts as unknown, not as fine.
+ */
+export function hostVerdict(rows: readonly OverviewRow[], reading: boolean): HostVerdict {
+  if (reading) return HOST_CHECKING;
+  const loud = (["danger", "warning"] as const).flatMap((tone) => rows.filter((row) => row.tone === tone));
+  const [worst, ...others] = loud;
+  if (worst === undefined)
+    return rows.some(({ pill }) => pill === "Not checked" || pill === "Checking")
+      ? HOST_UNCHECKED
+      : { line: OVERVIEW_TEXTS.hostFine, pill: null };
+  return {
+    line: OVERVIEW_TEXTS.lookAt(
+      worst.title,
+      others.map((row) => row.title),
+    ),
+    pill: worst.pill === null ? null : { word: worst.pill, tone: worst.tone },
+  };
 }
 
 /** What the rows of Agent Vault and Claude accounts say until what they go by was read. */

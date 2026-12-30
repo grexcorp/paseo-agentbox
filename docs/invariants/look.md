@@ -319,7 +319,8 @@ Where touch leads a text field and the search field are at least as high as what
 These move softly, nothing else: what a row of a list or a section's info sign opens and a section of lists that folds
 away (`client/list.tsx`: a box's row, the setup's last one, an own group of the Boxes tab, a schedule's row, *Settings*
 in Messages, the threads screen's sections), what needs a look under the head of the Connections page, and what a row of
-the Agent Vault tab's settings opens and More settings under its form. Dialogs and the sheet change at once.
+the Agent Vault tab's settings opens and More settings under its form. Dialogs, the sheet and the settings under a host's row
+(L30) change at once.
 Apart from these, the dots on the lines of the Resources screen move for as long as a box works (B45): they run in the
 frame's own page (N12), change no place of anything, and stand under Reduce Motion.
 One home moves a value: `client/soft.tsx` (`SoftPart` for a part that opens and closes, `useGlide` for a value between
@@ -895,6 +896,13 @@ host draws its one chosen tab, so going back from a second one would show the sa
 into sight again where it was not, and the focus goes to the tab's part; in the phone app, where a view can't be scrolled so, the page stays where it is.
 A line there to the Connections page opens that.
 A tab that fails while it is drawn takes neither the bar nor another tab with it: its part alone says so, with *Try Again*.
+With several hosts Paseo draws such a page for each, one under the other. Each is folded to one row to begin with, a List
+row with the host's name that opens and folds it as a whole. Folded it says how the host is by the rows of its Overview:
+the worst state as its pill and the tabs that need a look; what is not known never reads as fine. The row stays pressable
+whatever becomes of those reads. Any way to a tab opens that host alone and brings its row to the top. Open or folded
+holds for each host as long as the app runs. What was drawn once stays drawn while it is folded, only out of sight
+(`display: "none"`), so nothing typed is lost; so it opens at once, not softly (L11). With one host there is no such row, and
+that host stays open when a second one comes while its page stands.
 The bar is a tab list to a screen reader and what stands under it the chosen tab's part. On the web the Tab key reaches the
 chosen tab, the arrow keys go to the next and the one before, around at the ends, and Home and End to the first and the
 last. A tab is as wide chosen as not, so choosing one moves none.
@@ -915,3 +923,11 @@ last. A tab is as wide chosen as not, so choosing one moves none.
   chosen as not, so choosing one moves none"
 - In `test/search.test.ts`: "B302: every tab has an entry in Paseo's search that opens exactly that tab, also when the
   page is open already, and agentbox finds every entry of the plugin"
+- In `test/settings-tabs.test.ts`: "B307: with several hosts each host's settings begin folded to one row that opens and
+  folds them, and folding keeps the tab drawn; with one host nothing is added", "B307: every way to a tab opens that host
+  alone and shows it at the top: the page Paseo opens for it, or the one that stands where it opens none", "B307: a second
+  host that comes while the page stands folds nothing, also where Paseo draws the page anew; once the only host's page
+  was left it is folded like every other", "B307: a folded host's row says how the host is, by reads that are held beside
+  it: a failure of them leaves a row that can be pressed and says that not everything is checked"
+- In `test/overview.view.test.ts`: "B307: a folded host says the worst state of its Overview and names the tabs that need
+  a look, never fine while something is not known"

@@ -17,6 +17,7 @@ import {
   READING_PART,
   vaultPart,
   type OverviewPart,
+  type OverviewRow,
 } from "./overview-view";
 import { SettingsRow } from "./paseo-rows";
 import { useSetup } from "./setup-read";
@@ -101,14 +102,11 @@ function useSbTiles(): { tiles: SbTile[]; reading: boolean } {
   };
 }
 
-/** A row as `overviewRows` gives it. */
-type Row = ReturnType<typeof overviewRows>[number];
-
 /**
  * What has to be done next, above all else: one line with the tab's one main button; the button and the whole line lead
  * where it is done.
  */
-function NextStep({ row, theme }: { row: Row } & Pick<PluginSurfaceProps, "theme">) {
+function NextStep({ row, theme }: { row: OverviewRow } & Pick<PluginSurfaceProps, "theme">) {
   const nav = useNav();
   if (row.next === null) return null;
   const open = () => nav.openTab(row.tab);
@@ -147,13 +145,10 @@ function useStood(read: boolean): boolean {
 }
 
 /**
- * The overview tab: what has to be done next, from the first answer that says that something needed is missing, then the
- * welcome, then one row per tab with what it would say first (F23), how old that is and reading it again in the
- * section's head. The rows are grey until each read they go by has answered or failed once (L28).
+ * The rows of a host's overview by everything they read, and whether they are still read for the first time (`reading`):
+ * the Overview draws them, and a folded host goes by the same (`client/settings-tabs.tsx`), so the two never disagree.
  */
-export function Overview({ theme, host }: PluginSurfaceProps) {
-  const nav = useNav();
-  const again = useReadAgain(OVERVIEW_KEYS);
+export function useOverview(host: PluginSurfaceProps["host"]): { rows: OverviewRow[]; reading: boolean } {
   const connectionTest = useConnectionTest();
   const catalog = useCatalog(connectionTest.settings);
   const claude = useSettings(claudeSettingsDefinition);
@@ -165,7 +160,6 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
   const boxesNow = steady(boxes.query, boxes.answer);
   const queue = useQueueAsItIs();
   const { projects } = useTabProjects(host.id);
-  const intro = useDeviceSetting("introDone");
   const vault = connectionState(
     catalog.data,
     catalog.isError ? messageOf(catalog.error) : null,
@@ -186,9 +180,6 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
     [catalog, setup.query, boxes.query, queue].every((query) => query.isFetched);
   const stood = useStood(read);
   const reading = !read && !stood;
-  // The welcome stands as soon as this device's settings are read, never above rows that stand already without it.
-  const [without, setWithout] = useState(false);
-  if (!reading && !intro.ready && !without) setWithout(true);
   const rows = overviewRows(
     {
       connections: connectionsPart(projects.length),
@@ -210,8 +201,24 @@ export function Overview({ theme, host }: PluginSurfaceProps) {
           setupRead: setup.query.isFetched,
         },
   );
+  return { rows, reading };
+}
+
+/**
+ * The overview tab: what has to be done next, from the first answer that says that something needed is missing, then the
+ * welcome, then one row per tab with what it would say first (F23), how old that is and reading it again in the
+ * section's head. The rows are grey until each read they go by has answered or failed once (L28).
+ */
+export function Overview({ theme, host }: PluginSurfaceProps) {
+  const nav = useNav();
+  const again = useReadAgain(OVERVIEW_KEYS);
+  const intro = useDeviceSetting("introDone");
+  const { rows, reading } = useOverview(host);
+  // The welcome stands as soon as this device's settings are read, never above rows that stand already without it.
+  const [without, setWithout] = useState(false);
+  if (!reading && !intro.ready && !without) setWithout(true);
   const step = rows.find((row) => row.next !== null);
-  const rowOf = (row: Row): ListRow => ({
+  const rowOf = (row: OverviewRow): ListRow => ({
     key: row.tab,
     lead: { icon: row.icon },
     title: row.title,

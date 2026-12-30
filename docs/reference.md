@@ -116,7 +116,7 @@ of them drops it.
 The Claude accounts have a settings document of their own (`claude-accounts`), described in [Claude
 accounts](claude-accounts.md). The *Boxes* tab's own groups have one too (`box-groups`), and so have the boxes' settings
 (`boxes`, see [The Boxes tab](#the-boxes-tab)). The settings are one page with a bar of tabs, which breaks into lines
-where it doesn't fit one; with several hosts Paseo shows such a page for each, and each keeps its own tab while the app runs. It
+where it doesn't fit one; with several hosts Paseo shows such a page for each, folded to one row that says how that host is; a press opens it, and each keeps its own tab while the app runs. It
 opens on the *Overview* tab: while something needed is
 missing, its first line says what to do next (the step of the setup that keeps agents from starting, then *Next: connect
 Agent Vault*, which is optional) and leads to the tab where it is done; below, the *Connections* page and each tab have one row with what

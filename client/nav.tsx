@@ -51,29 +51,81 @@ export const isPage = (id: TabId): id is "connections" => id === "connections";
 export type SettingsTab = Exclude<TabId, "connections">;
 export const settingsTabs: readonly SettingsTab[] = SETTINGS_TABS.flatMap(({ id }) => (isPage(id) ? [] : [id]));
 
-/** The tab a host's settings page shows. */
+/** What a host's settings page shows: its tab and, where the app has several hosts, whether the host is open. */
 export interface ChosenTab {
   get(): SettingsTab;
   choose(id: SettingsTab): void;
+  /** Whether the host is open: folded to begin with, and open while its page is the only one (`alone`). */
+  isOpen(): boolean;
+  setOpen(open: boolean): void;
+  /** A way from elsewhere to a tab: chooses it, opens the host and asks a page to show the place (`takeAsked`). */
+  lead(id: SettingsTab): void;
+  /** Whether a way led here that no page has shown yet; it counts as shown then. */
+  takeAsked(): boolean;
+  /**
+   * A page of the app's only host stands. Such a host is open, and stays so when a second one comes, for which Paseo
+   * draws the page anew; once the page was left for longer than that takes, it is as folded as every other. The answer
+   * says that the page is gone.
+   */
+  alone(): () => void;
   subscribe(changed: () => void): () => void;
 }
 
+/** How long Paseo may take to draw the settings page anew when a second host comes. */
+export const DRAWN_ANEW_MS = 1_000;
+
 /**
- * The tab the settings page shows, the first one to begin with, kept for as long as the app keeps the plugin. Paseo runs
- * the plugin once for each host, and each run makes one, so no host changes the tab of another.
+ * What the settings page shows: the first tab to begin with, and the host folded, kept for as long as the app keeps the
+ * plugin. Paseo runs the plugin once for each host, and each run makes one, so no host changes the tab of another.
  */
 export function chosenTab(): ChosenTab {
   let chosen = settingsTabs[0]!;
+  let open = false;
+  let asked = false;
+  // Pages of the only host that stand, and whether the host is open for them alone, not by the user.
+  let pagesAlone = 0;
+  let lent = false;
   const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
+  const choose = (id: SettingsTab) => {
+    chosen = id;
+    changed();
+  };
   return {
     get: () => chosen,
-    choose: (id) => {
-      chosen = id;
-      for (const changed of listeners) changed();
+    choose,
+    isOpen: () => open,
+    setOpen: (now) => {
+      open = now;
+      lent = false;
+      changed();
     },
-    subscribe: (changed) => {
-      listeners.add(changed);
-      return () => void listeners.delete(changed);
+    lead: (id) => {
+      open = true;
+      asked = true;
+      choose(id);
+    },
+    takeAsked: () => {
+      const was = asked;
+      asked = false;
+      return was;
+    },
+    alone: () => {
+      pagesAlone += 1;
+      open = lent = true;
+      return () => {
+        pagesAlone -= 1;
+        setTimeout(() => {
+          if (pagesAlone > 0 || !lent) return;
+          open = lent = false;
+        }, DRAWN_ANEW_MS);
+      };
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
   };
 }
@@ -82,8 +134,13 @@ export function chosenTab(): ChosenTab {
 export const useChosenTab = (chosen: ChosenTab): SettingsTab =>
   useSyncExternalStore(chosen.subscribe, chosen.get, chosen.get);
 
+/** Whether the host is open (`isOpen`), drawn anew when it changes. */
+export const useHostOpen = (chosen: ChosenTab): boolean =>
+  useSyncExternalStore(chosen.subscribe, chosen.isOpen, chosen.isOpen);
+
 /**
- * The navigation every surface of the plugin gets: a tab by the settings page with that tab chosen, a page by its screens.
+ * The navigation every surface of the plugin gets: a tab by the settings page with that tab chosen and this host open, a
+ * page by its screens.
  */
 export const navOf = (
   client: { openSettings(id: string): void; openScreen(input: { screenId: string }): void },
@@ -91,7 +148,7 @@ export const navOf = (
 ): Omit<Nav, "openThreads" | "openResources" | "openFiles" | "openSnapshots"> => ({
   openTab: (id) => {
     if (isPage(id)) return client.openScreen({ screenId: CONNECTIONS_SCREEN });
-    chosen.choose(id);
+    chosen.lead(id);
     client.openSettings(SETTINGS_PAGE);
   },
 });

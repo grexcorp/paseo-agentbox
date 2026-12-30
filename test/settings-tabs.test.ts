@@ -8,6 +8,7 @@ import ts from "typescript";
 import { SCHEDULE_PUSH_KIND } from "../shared/switchboard/rpc";
 import {
   chosenTab,
+  DRAWN_ANEW_MS,
   isPage,
   navOf,
   openPushTab,
@@ -20,6 +21,7 @@ import {
 import type { ListRow } from "../client/list";
 import { SPACE, TARGET } from "../client/shapes";
 import { typeScale } from "../client/type-scale";
+import { HOST_CHECKING, HOST_UNCHECKED, OVERVIEW_TEXTS, type HostVerdict } from "../client/overview-view";
 import { TAB_FAILED_TEXTS } from "../client/ui-texts";
 import { drawnIn, functionIn, jsxIn, mounted, nodesIn, objectOf, parseSource, type Drawn } from "./source-code";
 import { ROOT } from "./sources";
@@ -87,27 +89,32 @@ test("L30: the entry hands every way to a tab to the one that knows the tab: the
   assert.doesNotMatch(code, /client\.openSettings\(/);
 });
 
-/** The page run with one host's chosen tab; `scrolls` as the web, else as the phone app. */
-function page(scrolls: boolean) {
-  const chosen = chosenTab();
+/** The page run with one host's chosen tab, the app's only one but for `others`; `scrolls` as the web, else as the phone app. */
+function page(scrolls: boolean, { chosen = chosenTab(), others = [] as string[] } = {}) {
   const outside: TabId[] = [];
   const done: string[] = [];
   const views = [
+    { ...(scrolls ? { scrollIntoView: () => done.push("host scrolled") } : {}) },
     { ...(scrolls ? { scrollIntoView: () => done.push("scrolled") } : {}) },
     { focus: (how?: { preventScroll?: boolean }) => done.push(how?.preventScroll ? "focused in place" : "focused") },
   ];
   let asked = 0;
+  let labels = ["h", ...others];
   const draw = mounted<[object], Drawn>(PAGE, "SettingsTabs", {
-    ...{ isPage, settingsTabs, tabTitle, SPACE: {} },
-    useRef: () => ({ current: views[asked++ % 2] }),
+    ...{ isPage, settingsTabs, tabTitle, SPACE: {}, DRAWN_ANEW_MS },
+    useRef: () => ({ current: views[asked++ % 3] }),
     useChosenTab: (of: typeof chosen) => of.get(),
+    useHostOpen: (of: typeof chosen) => of.isOpen(),
+    useHosts: () => labels.map((id) => ({ serverId: id, label: `server ${id}`, status: "online" })),
     Screen: "Screen",
     NavProvider: "NavProvider",
   });
   const screens = Object.fromEntries(settingsTabs.map((id) => [id, id]));
   const nav = { openTab: (id: TabId) => outside.push(id), openThreads: () => undefined };
   return {
-    ...{ chosen, outside, done },
+    ...{ chosen, outside, done, leave: draw.leave },
+    /** The app gets another host while the page stands. */
+    joins: (id: string) => void (labels = [...labels, id]),
     draw: () => draw({ chosen, screens, nav, host: { id: "h" }, theme: {}, layout: { compact: false } }),
   };
 }
@@ -206,6 +213,10 @@ test("L30: a tab that fails while it is drawn leaves the bar in place: its part 
   assert.deepEqual([failed.tag, failed.props.theme], ["TabFailed", "theme"]);
   failed.props.onAgain();
   assert.deepEqual([it.render(), again], ["the tab", 1]);
+  // Where something else is to stand in its place, that does.
+  it.state = Caught.getDerivedStateFromError(new Error("no"));
+  it.props = { ...it.props, instead: "something else" };
+  assert.equal(it.render(), "something else");
 
   // What stands there then: one row that says it, whose button tries again.
   let pressed = 0;
@@ -220,6 +231,124 @@ test("L30: a tab that fails while it is drawn leaves the bar in place: its part 
   );
   rows[0]!.action!.onPress();
   assert.equal(pressed, 1);
+});
+
+/** The host's row as the page draws it, null without one, and whether its tabs are out of sight or not there at all. */
+function hostOf(drawn: Drawn) {
+  const row = drawnIn(drawn, "HostRow")[0]?.props as { label: string; open: boolean; onToggle(): void } | undefined;
+  const hidden = drawnIn(drawn, "View").some(
+    ({ props, children }) =>
+      (props.style as { display?: string } | undefined)?.display === "none" &&
+      children.some((child) => drawnIn(child, "Segments").length > 0),
+  );
+  return { row: row ?? null, tabs: drawnIn(drawn, "Segments").length === 0 ? "none" : hidden ? "hidden" : "shown" };
+}
+
+test("B307: with several hosts each host's settings begin folded to one row that opens and folds them, and folding keeps the tab drawn; with one host nothing is added", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const alone = hostOf(page(true).draw());
+  assert.deepEqual([alone.row, alone.tabs], [null, "shown"]);
+  const { draw, chosen } = page(true, { others: ["b"] });
+  const first = hostOf(draw());
+  assert.deepEqual([first.row?.label, first.row?.open, first.tabs], ["server h", false, "none"]);
+  first.row!.onToggle();
+  const open = hostOf(draw());
+  assert.deepEqual([open.row!.open, open.tabs], [true, "shown"]);
+  chosen.choose("vault");
+  open.row!.onToggle();
+  // Still drawn, so what was typed there is kept, but out of sight.
+  assert.deepEqual([hostOf(draw()).tabs, barOf(draw()).chosen], ["hidden", "vault"]);
+  // Another page of the same host shows the same, one of another host is folded.
+  chosen.setOpen(true);
+  assert.equal(hostOf(page(true, { chosen, others: ["b"] }).draw()).tabs, "shown");
+  assert.equal(hostOf(page(true, { others: ["b"] }).draw()).tabs, "none");
+});
+
+test("B307: every way to a tab opens that host alone and shows it at the top: the page Paseo opens for it, or the one that stands where it opens none", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const [a, b] = [page(true, { others: ["b"] }), page(true, { others: ["a"] })];
+  a.draw();
+  b.draw();
+  navOf(app(), b.chosen).openTab("messages");
+  assert.deepEqual([hostOf(a.draw()).tabs, hostOf(b.draw()).tabs], ["none", "shown"]);
+  assert.equal(barOf(b.draw()).chosen, "messages");
+  // The page over it shows the place once; the covered one takes neither the scroll nor the focus.
+  const over = page(true, { chosen: b.chosen, others: ["a"] });
+  over.draw();
+  over.draw();
+  t.mock.timers.tick(DRAWN_ANEW_MS);
+  b.draw();
+  assert.deepEqual([over.done, b.done, a.done], [["focused in place", "host scrolled"], [], []]);
+  // Without a new page the one that stands does it.
+  navOf(app(), b.chosen).openTab("vault");
+  over.leave();
+  t.mock.timers.tick(DRAWN_ANEW_MS);
+  b.draw();
+  assert.deepEqual(b.done, ["focused in place", "host scrolled"]);
+  // The app's only host stays as it stands, and leaves nothing to be shown later.
+  const one = page(true);
+  navOf(app(), one.chosen).openTab("vault");
+  one.draw();
+  assert.deepEqual([one.done, one.chosen.takeAsked()], [[], false]);
+});
+
+test("B307: a second host that comes while the page stands folds nothing, also where Paseo draws the page anew; once the only host's page was left it is folded like every other", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const still = page(true);
+  still.draw();
+  still.joins("b");
+  assert.equal(hostOf(still.draw()).tabs, "shown");
+  t.mock.timers.tick(DRAWN_ANEW_MS);
+  assert.equal(hostOf(still.draw()).row!.open, true);
+
+  const before = page(true);
+  before.draw();
+  before.leave();
+  const anew = page(true, { chosen: before.chosen, others: ["b"] });
+  anew.draw();
+  t.mock.timers.tick(DRAWN_ANEW_MS);
+  assert.equal(hostOf(anew.draw()).tabs, "shown");
+
+  // A way to a tab while it was the only one opens nothing for later either.
+  const left = page(true);
+  left.draw();
+  navOf(app(), left.chosen).openTab("vault");
+  const over = page(true, { chosen: left.chosen });
+  over.draw();
+  over.leave();
+  t.mock.timers.tick(DRAWN_ANEW_MS);
+  assert.equal(left.chosen.isOpen(), true, "a page below it still stands");
+  left.leave();
+  t.mock.timers.tick(DRAWN_ANEW_MS);
+  assert.equal(hostOf(page(true, { chosen: left.chosen, others: ["b"] }).draw()).tabs, "none");
+});
+
+test("B307: a folded host's row says how the host is, by reads that are held beside it: a failure of them leaves a row that can be pressed and says that not everything is checked", () => {
+  const pressed: string[] = [];
+  const draw = mounted<[object], Drawn>(PAGE, "HostRow", { HOST_CHECKING, HOST_UNCHECKED, OVERVIEW_TEXTS });
+  const row = (open: boolean) => {
+    const drawn = draw({ label: "server-a", open, onToggle: () => pressed.push("row"), host: { id: "h" }, theme: {} });
+    return { drawn, row: (drawnIn(drawn, "List")[0]!.props.rows as ListRow[])[0]! };
+  };
+  const first = row(false);
+  assert.deepEqual(
+    [first.row.title, first.row.line?.text, first.row.pill],
+    ["Agentbox on server-a", "Checking…", null],
+  );
+  assert.deepEqual([first.row.opened?.open, first.row.opened?.held, first.row.more], [false, false, null]);
+  first.row.opened!.onToggle();
+  assert.deepEqual(pressed, ["row"]);
+  // The reads are in the piece that catches, the row is not.
+  const [caught] = drawnIn(first.drawn, "Caught");
+  assert.deepEqual([drawnIn(caught!, "Watch").length, drawnIn(caught!, "List").length], [1, 0]);
+  const told = drawnIn(first.drawn, "Watch")[0]!.props.tell as (verdict: HostVerdict) => void;
+  told({ line: "Look at Boxes", pill: { word: "Not working", tone: "danger" } });
+  assert.deepEqual([row(false).row.line?.text, row(false).row.pill?.word], ["Look at Boxes", "Not working"]);
+  const instead = caught!.props.instead as Drawn;
+  assert.deepEqual([instead.tag, instead.props.verdict], ["Tell", HOST_UNCHECKED]);
+  // Open it says no more than its name, and nothing is read for it.
+  const open = row(true);
+  assert.deepEqual([open.row.line, open.row.pill, drawnIn(open.drawn, "Watch").length], [null, null, 0]);
 });
 
 test("L30: the arrow keys go from tab to tab and around, Home and End to the first and the last; every other key, and a key with another held, is left to the app", () => {
