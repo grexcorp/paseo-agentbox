@@ -899,7 +899,8 @@ A tab that fails while it is drawn takes neither the bar nor another tab with it
 With several hosts Paseo draws such a page for each, one under the other. Each is folded to one row to begin with, a List
 row with the host's name that opens and folds it as a whole. Folded it says how the host is by the rows of its Overview:
 the worst state as its pill and the tabs that need a look; what is not known never reads as fine. The row stays pressable
-whatever becomes of those reads. Any way to a tab opens that host alone and brings its row to the top. Open or folded
+whatever becomes of those reads. Any way to a tab opens that host alone and scrolls its row to the top, as far as the page
+is long enough by then. Open or folded
 holds for each host as long as the app runs. What was drawn once stays drawn while it is folded, only out of sight
 (`display: "none"`), so nothing typed is lost; so it opens at once, not softly (L11). With one host there is no such row, and
 that host stays open when a second one comes while its page stands.

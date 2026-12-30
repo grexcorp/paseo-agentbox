@@ -121,7 +121,7 @@ opens on the *Overview* tab: while something needed is
 missing, its first line says what to do next (the step of the setup that keeps agents from starting, then *Next: connect
 Agent Vault*, which is optional) and leads to the tab where it is done; below, the *Connections* page and each tab have one row with what
 they would say first. How old that is, and reading it again, stands in the head of that section.
-Paseo's search finds every tab by its title and by words such as *container* or *Infisical*, and all of them under
+While a workspace of the host is open, Paseo's search finds every tab by its title and by words such as *container* or *Infisical*, and all of them under
 *agentbox*.
 
 <picture>
