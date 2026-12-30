@@ -188,12 +188,12 @@ export const unreadIn = ({ cause, measuredAt, allKnown }: QueueStatus): boolean 
     ? cause.why === "unreadable" || cause.why === "settingsUnread" || cause.why === "settingsInvalid"
     : measuredAt !== null && !allKnown;
 
-/** The steps to be done in another tab before anything can start, and the tab each is done in. */
+/** The steps to be done elsewhere before anything can start, and where each is done: a tab, or box mode's guide. */
 export function firstSteps({ first }: Pick<QueueStatus, "first">) {
   const steps = first.map((step) => ({
     ...T.first[step],
     key: step,
-    tab: step === "gateway" ? ("claude" as const) : ("boxes" as const),
+    to: step === "gateway" ? ("claude" as const) : step === "boxMode" ? ("guide" as const) : ("boxes" as const),
   }));
   return { steps, title: T.first.title(steps.length), doFirst: T.first.doFirst(steps.length) };
 }

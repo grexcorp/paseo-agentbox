@@ -253,22 +253,20 @@ export type SetupReason = keyof typeof SETUP_SENTENCES;
 
 /**
  * What a step comes with: a button that opens the docs at the step's topic, the Agent Vault tab (`connect`, where it is
- * connected), the build dialog or the box mode dialog, that copies a command to run on this computer (`copyPath`,
- * `copyOff`, `copyUpdate`; `copyPodman`, the docs where the daemon names no distribution), that opens the dialog which
+ * connected), the build dialog, that copies a command to run on this computer (`copyUpdate`; `copyPodman`, the docs where the daemon names no distribution), that opens the dialog which
  * turns off Paseo's agent tools or takes the boxes' Git name, or that reads the checks again (Infisical too, the setup's call
  * asks it anew); or no button and a row that leads to the Agent Vault tab (`look`), which says why a connection does
- * not answer.
+ * not answer, or to the screen that leads through box mode's setup (`guide`), whose button is there
+ * (`client/box-mode-view.ts`).
  */
 export type SetupStepAct =
-  | "copyPath"
-  | "copyOff"
   | "copyUpdate"
   | "copyPodman"
   | "docs"
   | "connect"
   | "look"
   | "build"
-  | "boxMode"
+  | "guide"
   | "agentTools"
   | "gitIdentity"
   | "again";
@@ -455,63 +453,63 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   boxModeNoNetGuard: {
     title: "Turn on box mode's network guard",
     why: "Boxes can reach the daemon without it",
-    act: "docs",
+    act: "guide",
   },
   boxModeNetGuardUnknown: {
     title: "Read the network guard again",
     why: "It couldn't be read, boxes may reach the daemon",
-    act: "again",
+    act: "guide",
   },
   boxModeOff: NO_STEP,
   boxModeSettingUp: {
     title: "Set up box mode",
     why: "Paseo restarts, then the app connects again",
     busy: "Setting up…",
-    act: null,
+    act: "guide",
   },
   boxModeFailed: {
     title: "Set up box mode again",
     why: "The setup didn't finish",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
-    act: "boxMode",
+    act: "guide",
   },
   boxModeSetupRefused: {
     title: "Set up box mode again",
     why: "A check failed, so nothing was changed",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     saidBy: "The setup said:",
-    act: "boxMode",
+    act: "guide",
   },
   boxModeSetupPutBack: {
     title: "Set up box mode again",
     why: "A step failed, so Paseo runs as before",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     saidBy: "The step that failed:",
-    act: "boxMode",
+    act: "guide",
   },
   boxModeSetupStuck: {
     title: "Undo box mode's setup",
-    why: "Run the command here, as it stopped halfway",
+    why: "It stopped halfway and left changes behind",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     saidBy: "The step that failed:",
-    act: "copyOff",
+    act: "guide",
   },
   boxModeSetUpAlready: {
     title: "Start Paseo in box mode",
     why: "Box mode is set up, but Paseo runs without it",
-    act: "docs",
+    act: "guide",
   },
   boxModeNoCliPath: {
     title: "Get this computer ready for box mode",
-    why: "Run the command on it, then try again",
-    more: "It adds a line to your shell's profile, so paseo in a terminal runs box mode's own command.",
-    act: "copyPath",
+    why: "paseo in a terminal has to be box mode's own",
+    more: "The command adds a line to your shell's profile. Run it on this computer, then check again.",
+    act: "guide",
   },
   boxModeNoCliPathUnit: {
     title: "Get this computer ready for box mode",
     why: "The systemd unit's PATH needs one more folder",
     more: `Your login shell's PATH couldn't be read, so the one of the unit that runs Paseo counts. Put %h/${BOX_MODE_LIB}/cli first in it.`,
-    act: "docs",
+    act: "guide",
   },
   boxModeSetpriv: NO_STEP,
   boxModeLandlock: NO_STEP,

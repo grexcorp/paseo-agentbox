@@ -172,7 +172,7 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
 ### L7
 
 A card's edge is the strong card line (`cardLineColor(colors, "strong")`) only in the tabs made of plugin cards alone
-(Boxes, Queue, Connections, Scheduled runs, Messages), the Files screen, the Snapshots screen, the threads screen and Resources; every plugin card elsewhere takes Paseo's border
+(Boxes, Queue, Connections, Scheduled runs, Messages), Box mode, the Files screen, the Snapshots screen, the threads screen and Resources; every plugin card elsewhere takes Paseo's border
 as the plugin draws a line (`themeLineColor`).
 That holds in a dark theme; in a light one both kinds are the strong line, also beside Paseo's pale cards (T2).
 Inside a card, between its rows and the lines of what a row opens, stands one faint line (`cardDivider`,
@@ -810,7 +810,7 @@ what stays, what goes) stands under them as facts (`DialogFacts`), each a label 
 above them; without one there is no line. A list of names, which may be long, is under its label everywhere and scrolls by itself (`DIALOG_NAMES`);
 commands that cover several addresses are under theirs everywhere too (B49).
 Its title ends with a question mark only where something is deleted (its button is the red one).
-The two are checked for every text of the Boxes tab and its setup, for the Overview's own and for the Claude accounts tab,
+The two are checked for every text of the Boxes tab and its setup, for the Box mode screen, for the Overview's own and for the Claude accounts tab,
 the first also for that tab's row on the Overview, for the workspace panel and for the Agent Vault tab, and a row's for
 the Resources screen and for what the Messages tab says under its switch; a tab drawn before them is moved to them when it is changed.
 

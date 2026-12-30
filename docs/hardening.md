@@ -228,16 +228,15 @@ a check), only where you allow them.
 In box mode the daemon runs as the boxes' user in a namespace of its own: it reads and saves the boxes' files without
 following a link a box put there, and no Git config or port script a box wrote runs as you
 ([Security](security.md#box-mode-the-boundary-between-daemon-and-boxes)). The kernel must offer [what box mode
-needs](limits.md#box-mode-what-the-kernel-must-offer), and the daemon's unit must name your projects' folder and one for
-the boxes' homes, both [given to the boxes' user](setup.md#box-mode-hand-over-the-folders) before (the setup refuses a folder
-of yours). *Setup* in the *Boxes* tab says what is missing, in the row that opens at its end; with all of it there, *Set
-Up Box Mode…* stands in the same place and starts the setup ([Box mode: set up from the
-app](setup.md#box-mode-set-up-from-the-app)). The way back: [Box mode: set up and
-back](setup.md#box-mode-set-up-and-back), `off`. One step needs root once: box mode's network guard, which keeps every
+needs](limits.md#box-mode-what-the-kernel-must-offer). *Box mode*, a row at the end of the *Boxes* tab, opens a screen that
+leads through it: it names your projects' folder and one for the boxes' homes in Paseo's service, gives them to the boxes'
+user, starts the setup and turns on the network guard ([Box mode: set up from the
+app](setup.md#box-mode-set-up-from-the-app)). The way back stands at the end of the same screen ([Box mode: set up and
+back](setup.md#box-mode-set-up-and-back), `off`). One step needs root once: box mode's network guard, which keeps every
 box from the host's addresses ([Box mode: the network guard](setup.md#box-mode-the-network-guard)); nothing starts until
 it runs.
 
-**To put it right**, by what the step asks for. Before the daemon runs in box mode:
+**To put it right**, by what the step or the screen asks for. Before the daemon runs in box mode:
 
 - *Get this computer ready for box mode*, with *Copy Command*: run the command in a terminal on this computer, then
   press *Set Up Box Mode…*. Without a command to copy, your login shell's `PATH` could not be read (the daemon log says

@@ -106,7 +106,7 @@ In an app that gives a tab no way to a chat, no button leads to one.
 
 ### QT4
 
-What is to be done in another tab first stands above everything, and what the daemon would refuse then can't be pressed.
+What is to be done in another tab or on the Box mode screen first stands above everything, and what the daemon would refuse then can't be pressed.
 Beside *Turn On* stands what starts then, as *Reset…* leaves the entries, or what keeps everything from starting. The daemon
 doesn't say of a queue that is off whether it is paused too, so what would start is said to do so unless it is paused.
 A closed entry says how and when, and which one still holds its task.

@@ -34,7 +34,7 @@ import { asSentence, headCount, quoted, RAN_OUT, SUMMARY_TEXTS, titleCase } from
 /** The longest an image build may take, in minutes, from its constant. */
 const BUILD_MINUTES = IMAGE_BUILD_TIMEOUT_MS / 60_000;
 /** How long an image build takes, in the build dialog and the Set Up Again dialog. */
-const BUILD_TAKES = `About ${IMAGE_BUILD_USUALLY}, at most ${BUILD_MINUTES}`;
+export const BUILD_TAKES = `About ${IMAGE_BUILD_USUALLY}, at most ${BUILD_MINUTES}`;
 
 /** A call that did not work, for a reason the reader can do nothing about but try again. */
 const TRY_AGAIN = "That didn't work. Try again.";
@@ -753,7 +753,6 @@ export const BOX_TEXTS = {
     commandCopied: "Command copied. Run it in a terminal on this computer.",
     commandNotCopied: "The command couldn't be copied.",
     /** In box mode, in the opened last row: the docs on the way back, also linked in box mode's dialog. */
-    goBack: "How to Go Back",
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",
     notCopied: "The report couldn't be copied.",
@@ -780,43 +779,6 @@ export const BOX_TEXTS = {
         unavailable: "That isn't possible in box mode. The setup shows how.",
         refused: "Paseo refused. Turn off Enable tools in Paseo's settings for this host.",
         unanswered: "Paseo didn't answer. The setup shows whether they are off.",
-        error: TRY_AGAIN,
-      },
-    },
-    /** The box mode line's button and the dialog it opens before the setup starts. */
-    boxMode: {
-      button: "Set Up Box Mode…",
-      title: "Set Up Box Mode",
-      what:
-        "Box mode runs Paseo as the boxes' user, so Paseo reads and saves box files safely and runs nothing a box wrote. " +
-        "The setup restarts Paseo, and the app connects again after about a minute.",
-      /** What else it means, one line each under `what`. */
-      ends: { label: "Running now", value: "Agents and terminals end when Paseo restarts" },
-      providers: {
-        label: "Providers",
-        value: "Only Claude and Codex; the setup turns every other one off in Paseo's config",
-      },
-      folder: { label: "Paseo's folder", value: "Handed to the boxes' user" },
-      /** The setup's confirm agrees to the image build too, as box mode builds the image at its start (B38). */
-      image: {
-        label: "Box image",
-        value: `Built once Paseo runs again, where it's missing; takes ${BUILD_TAKES}, and a few GB of disk space`,
-      },
-      /** The daemon's systemd user service the setup stops, as the box mode line names it. */
-      stops: (unit: string) => ({
-        label: "Paseo's service",
-        value: `The setup stops and turns off ${unit}, with everything that runs in it; box mode has a service of its own`,
-      }),
-      fails: {
-        label: "If it fails",
-        value: "A failed check changes nothing; after a failed step everything is put back and Paseo runs as before",
-      },
-      back: { label: "Way back", value: "The setup's off step on this computer brings Paseo back as it was" },
-      confirm: "Set Up Box Mode",
-      /** Why the request did not start the setup, by its fixed reason. */
-      refusals: {
-        unavailable: "Box mode can't be set up right now. The setup's checks say why.",
-        failed: "The setup couldn't start. The daemon log says why.",
         error: TRY_AGAIN,
       },
     },

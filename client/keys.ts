@@ -31,6 +31,8 @@ export const BOX_SNAPSHOTS_KEY = ["agentbox", "box-snapshots"];
 export const boxSnapshotsKey = (box: string) => [...BOX_SNAPSHOTS_KEY, box];
 /** The setup checklist of the Boxes tab. */
 export const SETUP_KEY = ["agentbox", "setup"];
+/** What the daemon names to box mode's guide, read after each read of the checklist. */
+export const BOX_MODE_PLACE_KEY = ["agentbox", "box-mode-place"];
 /** The queue of tasks as the daemon says it is, for the Queue tab and the Overview; `queueTextKey` is one entry's whole task. */
 export const QUEUE_KEY = ["agentbox", "queue"];
 export const queueTextKey = (number: number) => ["agentbox", "queue-text", number];

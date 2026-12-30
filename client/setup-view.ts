@@ -1,9 +1,6 @@
 import {
-  BOX_MODE_OFF_COMMAND,
   BOX_MODE_RUNS,
   BOX_MODE_UPDATE_COMMAND,
-  BOX_MODE_OFFERED,
-  cliPathCommand,
   HARDENING_NEXT_URL,
   HARDENING_PAGE_URL,
   linesThatAsk,
@@ -50,8 +47,8 @@ export type SetupDoes =
   | { kind: "tab"; tab: TabId }
   | { kind: SetupRequest | PutAway | "gitIdentity" | "again" };
 
-/** What the setup asks the daemon for, each through its dialog: the image's build, box mode's setup, no agent tools. */
-export type SetupRequest = "build" | "boxMode" | "agentTools";
+/** What the setup asks the daemon for, each through its dialog: the image's build, no agent tools. */
+export type SetupRequest = "build" | "agentTools";
 
 /** Saves that this computer needs no Agent Vault (B293); no dialog asks first. */
 export type PutAway = "notNeeded";
@@ -75,11 +72,11 @@ export interface SetupStepView {
   /** Whether no agent starts until someone does it: the next step the overview names. */
   keeps: boolean;
   /**
-   * What a press on the row opens: the tab that says more, or under it where to look further, with the docs, and
+   * What a press on the row opens: the tab that says more, box mode's guide, or under it where to look further, with the docs, and
    * what the setup itself said (`said`: text from outside, shown as it is and nowhere else) and what else can be done
    * with the step (`buttons`); else null.
    */
-  opens: { tab: TabId } | { more: string; said?: string; link: string; buttons?: SetupButton[] } | null;
+  opens: { tab: TabId } | { guide: true } | { more: string; link: string; buttons?: SetupButton[] } | null;
 }
 
 /** How the setup stands while something is open: it does not work, or it is only worth a look. */
@@ -115,8 +112,6 @@ export interface SetupView {
   rest: SetupRest | null;
   /** The copyable report, once the checks are read. */
   report: string | null;
-  /** The daemon's systemd user service box mode's setup stops, for its dialog; null while the line names none. */
-  boxModeUnit: string | null;
   /** Why what was asked for did not start, each under the row `at` until it is dismissed. */
   notes: Array<{ of: SetupRequest | PutAway; at: string; text: string }>;
   /** Whether a step closes every start. */
@@ -133,13 +128,10 @@ export type SetupSent = Readonly<Record<SetupRequest, boolean>> & {
   away?: "saving" | "failed" | null;
 };
 
-export const NOTHING_SENT: SetupSent = { build: false, boxMode: false, agentTools: false };
+export const NOTHING_SENT: SetupSent = { build: false, agentTools: false };
 
 /** Where the docs give the steps in Infisical and Paseo (docs/setup.md, "In Infisical and Paseo"). */
 export const SETUP_GUIDE_URL = `${DOCS_URL}setup.md#in-infisical-and-paseo`;
-
-/** Where the docs say how to leave box mode again (docs/setup.md, "Box mode: set up and back"). */
-export const BOX_MODE_BACK_URL = `${DOCS_URL}setup.md#box-mode-set-up-and-back`;
 
 /** The tab where Agent Vault is connected and says what is wrong with its connection. */
 const VAULT_TAB: TabId = "vault";
@@ -174,7 +166,6 @@ function linesShown(lines: readonly SetupLine[], list: Known<BoxesResult>, sent:
     if (unread && LISTED_CHECKS.has(line.check) && !found) return { ...line, light: "red", reason: "noBoxOverview" };
     if (building && (line.reason === "imageMissing" || line.reason === "imageNotAllowed"))
       return { ...line, light: "yellow", closes: false, reason: "imageBuilding" };
-    if (sent.boxMode && line.check === "boxMode") return { ...line, light: "yellow", reason: "boxModeSettingUp" };
     return line;
   });
 }
@@ -187,6 +178,10 @@ function imageJob(list: Known<BoxesResult>, sent: SetupSent): "running" | { fail
   if (job?.state === "running") return "running";
   return job?.state === "failed" && job.reason !== null ? { failed: BOX_TEXTS.image.failed[job.reason] } : null;
 }
+
+/** The box mode line of the checks, for its own screen (`client/box-mode-view.ts`); undefined when they have none. */
+export const boxModeLine = ({ lines }: SetupResult): SetupLine | undefined =>
+  lines.find(({ check }) => check === "boxMode");
 
 /**
  * The checklist as the tab shows it, with the box list as the tab reads it (`list`) and what the tab sent whose job no
@@ -241,7 +236,6 @@ export function setupView(
     next: nextOf(steps),
     rest,
     report: setupReport(lines, PLUGIN_VERSION),
-    boxModeUnit: lines.find((line) => line.check === "boxMode")?.daemonUnit ?? null,
     notes: notesOf(sent, steps, rest),
     summary: rest.done ? rest.title : left === 0 ? words.underWay : words.left(left, closes),
     closes,
@@ -268,7 +262,7 @@ const WORTH_A_LOOK: SetupPill = { tone: "warning", label: "Needs a look" };
 
 /** Whether a step asks for something: it has a button to press, or leads to the tab where it is put right. */
 const asks = ({ button, opens }: SetupStepView) =>
-  (button !== null && !button.disabled) || (opens !== null && "tab" in opens);
+  (button !== null && !button.disabled) || (opens !== null && ("tab" in opens || "guide" in opens));
 
 /** The step with the main button (`SetupView.next`). */
 const nextOf = (steps: readonly SetupStepView[]) =>
@@ -281,12 +275,11 @@ const nextOf = (steps: readonly SetupStepView[]) =>
 function notesOf(sent: SetupSent, steps: readonly SetupStepView[], rest: SetupRest | null): SetupView["notes"] {
   const at = (check: SetupLine["check"]) =>
     steps.find((step) => step.key === check)?.key ?? rest?.key ?? steps[0]?.key ?? check;
-  const { build, boxMode, agentTools } = sent.refused ?? {};
+  const { build, agentTools } = sent.refused ?? {};
   const tools = steps.find(({ key }) => key === "agentTools");
   const vault = steps.find(({ opens }) => opens !== null && "buttons" in opens);
   return [
     ...(build === undefined ? [] : [{ of: "build", at: at("image"), text: build } as const]),
-    ...(boxMode === undefined ? [] : [{ of: "boxMode", at: at("boxMode"), text: boxMode } as const]),
     // Gone with its step: turned off all the same, the note would say what no longer holds.
     ...(agentTools === undefined || tools === undefined
       ? []
@@ -302,7 +295,6 @@ const UNREAD = {
   title: BOX_TEXTS.setup.title,
   rest: null,
   report: null,
-  boxModeUnit: null,
   closes: false,
   pill: null,
 } as const;
@@ -354,18 +346,18 @@ function stepView(line: SetupLine, step: SetupStep, list: Known<BoxesResult>, se
     title: step.title,
     line: { ...(busy === undefined ? {} : { state: { word: busy, dot: "busy" } }), text: said },
     button:
-      step.act === null || step.act === "look"
+      step.act === null || step.act === "look" || step.act === "guide"
         ? null
         : stepButton(line, step.act, step.busy !== undefined || turningOff, link),
     keeps: keepsAgents(line),
     opens:
-      step.act === "look"
-        ? { tab: VAULT_TAB }
-        : step.more === undefined
-          ? null
-          : line.said === undefined || step.saidBy === undefined
-            ? { more: step.more, link, ...(step.putAway ? { buttons: [notNeeded(saving)] } : {}) }
-            : { more: `${step.more} ${step.saidBy}`, said: line.said, link },
+      step.act === "guide"
+        ? { guide: true }
+        : step.act === "look"
+          ? { tab: VAULT_TAB }
+          : step.more === undefined
+            ? null
+            : { more: step.more, link, ...(step.putAway ? { buttons: [notNeeded(saving)] } : {}) },
   };
 }
 
@@ -376,27 +368,22 @@ const notNeeded = (saving: boolean): SetupButton => ({
   disabled: saving,
 });
 
-/** The button of a step: a command to copy, for the profile or the distribution the line names, or what `buttonOf` makes. */
-function stepButton(line: SetupLine, act: Exclude<SetupStepAct, "look">, disabled: boolean, link: string) {
+/** The button of a step: a command to copy, for the distribution the line names, or what `buttonOf` makes. */
+function stepButton(line: SetupLine, act: Exclude<SetupStepAct, "look" | "guide">, disabled: boolean, link: string) {
   const copy = (text: string): SetupButton => ({ label: BOX_TEXTS.setup.copy, does: { kind: "copy", text }, disabled });
-  if (act === "copyOff") return copy(BOX_MODE_OFF_COMMAND);
   if (act === "copyUpdate") return copy(BOX_MODE_UPDATE_COMMAND);
   if (act === "copyPodman")
     return line.podmanFrom === undefined
       ? buttonOf("docs", disabled, link)
       : copy(PODMAN_FROM[line.podmanFrom].command);
-  if (act !== "copyPath") return buttonOf(act, disabled, link);
-  return line.profile === undefined ? null : copy(cliPathCommand(line.profile));
+  return buttonOf(act, disabled, link);
 }
 
 /** The word of each button of a step, by what it does (`SetupStepAct`). */
-const LABELS: Readonly<
-  Record<Exclude<SetupStepAct, "look" | "copyPath" | "copyOff" | "copyUpdate" | "copyPodman">, string>
-> = {
+const LABELS: Readonly<Record<Exclude<SetupStepAct, "look" | "guide" | "copyUpdate" | "copyPodman">, string>> = {
   docs: BOX_TEXTS.setup.show,
   connect: BOX_TEXTS.setup.connect,
   build: BOX_TEXTS.image.build,
-  boxMode: BOX_TEXTS.setup.boxMode.button,
   agentTools: BOX_TEXTS.setup.agentTools.button,
   gitIdentity: BOX_TEXTS.git.enter,
   again: BOX_TEXTS.setup.again,
@@ -442,12 +429,6 @@ function restOf(
   const job = imageJob(list, sent);
   const built = quiet.some((line) => line.reason === "imageReady");
   const own = list.state === "read" && list.value.image?.own === true;
-  const goBack: SetupButton = {
-    label: words.goBack,
-    does: { kind: "docs", link: BOX_MODE_BACK_URL },
-    disabled: false,
-  };
-  const offered = boxMode !== undefined && BOX_MODE_OFFERED.includes(boxMode.reason) && !open.includes(boxMode);
   return {
     key: "rest",
     done,
@@ -470,8 +451,6 @@ function restOf(
       pill: isFine(line) ? null : isRed(line) || line.closes ? NOT_WORKING : WORTH_A_LOOK,
     })),
     buttons: [
-      ...(runs ? [goBack] : []),
-      ...(offered ? [buttonOf("boxMode")] : []),
       // Also once built, so the image can be built anew without setting a box up again (F13).
       ...(built ? [buttonOf("build", job === "running")] : []),
     ],
@@ -498,7 +477,7 @@ function linesFromList(list: Known<BoxesResult>, sent: SetupSent): SetupLine[] {
  * by itself from then on (B38), then Cancel or Build Image; with an own
  * Containerfile (`own`) also that it builds this computer's additions on top.
  */
-export function imageBuildDialog(own = false): Omit<BoxModeDialog, "back"> {
+export function imageBuildDialog(own = false): SetupDialog {
   const { title, what, takes, loads, later, adds, confirm } = BOX_TEXTS.image;
   return { title, text: what, facts: [takes, loads, ...(own ? [adds] : []), later], confirm };
 }
@@ -515,41 +494,18 @@ export function openDocs<T>(link: string | null, open: (url: string) => T): T | 
   return own ? open(link) : null;
 }
 
-export interface BoxModeDialog {
+/** What a dialog of the setup says before it asks the daemon. */
+export interface SetupDialog {
   title: string;
-  /** What happens, such as what box mode is and that Paseo restarts. */
+  /** What happens. */
   text: string;
-  /** What that means, a line each: for box mode what ends, the providers, what is downloaded, the service it stops, a failure, the way back. */
+  /** What that means, a line each. */
   facts: Array<{ label: string; value: string }>;
-  /** The docs on the way back. */
-  back: { label: string; href: string };
   confirm: string;
 }
 
-/** The dialog *Set Up Box Mode…* opens before the setup starts, naming the service it stops (the line's `daemonUnit`). */
-export function boxModeDialog(unit: string | null): BoxModeDialog {
-  const words = BOX_TEXTS.setup.boxMode;
-  return {
-    title: words.title,
-    text: words.what,
-    facts: [
-      words.ends,
-      words.providers,
-      words.folder,
-      words.image,
-      BOX_TEXTS.image.loads,
-      BOX_TEXTS.image.later,
-      ...(unit === null ? [] : [words.stops(unit)]),
-      words.fails,
-      words.back,
-    ],
-    back: { label: BOX_TEXTS.setup.goBack, href: BOX_MODE_BACK_URL },
-    confirm: words.confirm,
-  };
-}
-
 /** The dialog *Turn Off…* opens before Paseo's agent tools are turned off: what goes for every agent, what stays, the way back. */
-export function agentToolsDialog(): Omit<BoxModeDialog, "back"> {
+export function agentToolsDialog(): SetupDialog {
   const { title, what, goes, stays, back, confirm } = BOX_TEXTS.setup.agentTools;
   return { title, text: what, facts: [goes, stays, back], confirm };
 }

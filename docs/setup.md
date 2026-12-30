@@ -694,11 +694,11 @@ where it is not fine, its word, the stage the boxes stand at (invariant LW4), an
 the same.
 
 Behind the steps stand the plugin's checks, each with a light (green, yellow, red). They only read; what
-changes something on this computer is a button that asks first: *Build Image…*, *Set Up Box Mode…*, and *Turn Off…*,
+changes something on this computer is a button that asks first: *Build Image…*, and *Turn Off…*,
 which turns off Paseo's agent tools for every agent of this host and nothing else in Paseo's settings. *Enter Name…* and
 *Not Needed* change only the plugin's own settings. The checks: Paseo can wrap starts (every enabled provider applies the launch wrap), Podman rootless (4.2.0 or later), the
 box image (with the build button), Infisical, the Agent Vault proxy, Paseo's agent tools off, the daemon user without
-admin group, the Git identity, and box mode (with the button *Set Up Box Mode…*, [Box mode: set up from the
+admin group, the Git identity, and box mode (its row opens a screen of its own, [Box mode: set up from the
 app](#box-mode-set-up-from-the-app)). Without Podman its step copies the command that installs it, on Debian from 13,
 Ubuntu from 26.04, Fedora from 42 and Arch, whose packages have a recent enough pasta; elsewhere it leads to [Standard: rootless Podman](hardening.md#standard-rootless-podman). The admin group, and box mode that is merely off, never become a step: they only
 make this host harder to break into. A provider counts in these checks while Paseo may start it: enabled and its program
@@ -1088,43 +1088,57 @@ configuration goes there, and the other entries of that file stay. Commits from 
 
 ## Box mode: set up from the app
 
-The setup's check *Box mode* says whether the daemon runs in box mode and, while it does not, whether this host can take
-it, without a step on the command line. It stands in the opened last row of the setup, with its sentence and, where
-there is something to do, its button. What asks for something is a step of its own: what does not work in box mode, its
-files older than the plugin, box mode set up but not running, a `PATH` to put right, and a setup under way or not finished.
+*Box mode*, a row at the end of the *Boxes* tab, opens a screen that leads through the whole setup. It says first what box
+mode brings, what it costs and what it needs, then five steps, of which only the next one can be pressed. How far you are
+is read from this computer each time and kept nowhere: after a cut, a restart or on another device you stand at the same
+step. The plugin runs nothing with `sudo` and hands over no folder: such commands you copy and run in a terminal on this
+computer, not in one of Paseo's, as that ends when Paseo restarts. After each one press *Check Again*.
 
-- **While box mode runs and nothing in it is red**, the button *How to Go Back ↗* leads to the way back, `off`
-  ([below](#box-mode-set-up-and-back)).
+1. **Name the folders:** *Choose Folders…* asks for the folders that hold your projects, one for new worktrees and one for
+   the boxes' homes, filled in from what Paseo knows. The command it copies makes them, sets the worktrees folder in
+   Paseo's config, writes them into Paseo's service (`agentbox-box-mode.conf` beside its unit) and restarts Paseo. What
+   you type is not sent and not saved. Your home folder itself, a hidden folder in it and Paseo's own are refused, as
+   whatever is named goes to the boxes' user in the next step.
+2. **Give the folders to the boxes:** *Give Folders…* copies the command that hands them over
+   ([what it does](#box-mode-hand-over-the-folders)). Stop what runs in them first.
+3. **Get this computer ready:** only where your login shell's `PATH` lacks box mode's `paseo`: [the CLI wrapper's
+   folder](#in-your-terminal-in-box-mode) has to come before every other `paseo`. *Copy Command* copies the command that adds
+   the line to your shell's profile ([which `PATH` counts](#box-mode-which-path-counts)).
+4. **Set up box mode:** *Set Up Box Mode…* asks first (that it runs only Claude and Codex and turns every other provider
+   off in Paseo's config, that Paseo restarts, the systemd user service the setup stops and turns off, the one it passes as
+   `--old-unit`, what the [box image](#image-build-allowed) downloads, how to go back), then starts `box-mode/setup.sh on`.
+   A request that did not start it says so under its row. When it doesn't finish, the step says how it ended, opened also
+   with the setup's own words, which the copied report leaves out:
+   - *refused*: a check failed and nothing was changed; the button stays.
+   - *put back*: a step failed, and Paseo runs as before; the button stays.
+   - *stopped halfway*: a step failed and could not be put back, or the setup was killed. Red, and *Copy Command* copies
+     `~/.local/lib/paseo-box/box-mode/setup.sh off`. It stays so over a restart, and `on` refuses until then. A setup
+     killed before it had changed anything but its own notes is no such case: the next one begins anew.
+   - no reason to read: the step names the journal (see below) and claims nothing else; the button stays.
+   - *set up already*, but this daemon runs outside it: a second setup would change nothing. *Show How ↗* says how to
+     start the right daemon ([Hardening](hardening.md#simple-box-mode)).
+5. **Turn on the network guard:** the one command with `sudo` ([Box mode: the network
+   guard](#box-mode-the-network-guard)). Until it runs nothing starts.
+
+In place of the steps stands what is in the way:
+
 - **This host can't run it** while the kernel lacks [a feature box mode
-  needs](limits.md#box-mode-what-the-kernel-must-offer). The sentence names the first one missing; there is no button.
-- **Everything the setup needs is there:** the button *Set Up Box Mode…*. The sentence says that box mode runs
-  only Claude and Codex and that the setup turns every other provider off in Paseo's config. The button asks first
-  (what box mode is, that it runs only Claude and Codex, that Paseo restarts, the systemd user service the setup stops and turns off, the one it passes as `--old-unit`,
-  what the [box image](#image-build-allowed) downloads, how to go back), then starts `box-mode/setup.sh on`. While it runs a step says so. A request that did not start the
-  setup says so under its row.
-- **Your login shell's `PATH` lacks box mode's `paseo`:** everything else is there, but
-  [the CLI wrapper's folder](#in-your-terminal-in-box-mode) does not come before every other `paseo`. *Set Up Box Mode…*
-  is not offered yet: *Copy Command* copies the command that adds the line to your shell's profile. The next read of the
-  checks offers the setup ([which `PATH` counts](#box-mode-which-path-counts)).
-- **The last setup did not finish:** the step says how it ended, opened also with the setup's own words, which the
-  copied report leaves out:
-  - *refused*: a check failed and nothing was changed; the button stays.
-  - *put back*: a step failed, and Paseo runs as before; the button stays.
-  - *stopped halfway*: a step failed and could not be put back, or the setup was killed. Red, and *Copy Command* copies
-    `~/.local/lib/paseo-box/box-mode/setup.sh off`, to run on this computer. It stays so over a restart, and `on`
-    refuses until then. A setup killed before it had changed anything but its own notes is no such case: the next one
-    begins anew.
-  - no reason to read: the step names the journal (see below) and claims nothing else; the button stays.
-- **Box mode is set up, but this daemon runs outside it:** no *Set Up Box Mode…*, as a second setup would change
-  nothing. *Show How ↗* says how to start the right daemon ([Hardening](hardening.md#simple-box-mode)).
-- **A value the setup needs is missing:** the sentence names it, without a button. So too while one of the own files'
-  variables or `AGENTBOX_BOX_PROJECT_RULES` names something that is not an absolute path a box can mount (the check
-  the plugin makes of them outside box mode), or `AGENTBOX_PREVIEW_BASE` a base the plugin does not take; the check
-  names that variable. The setup never leaves such a value out, or box mode would run without it and nothing would
-  say so.
+  needs](limits.md#box-mode-what-the-kernel-must-offer). The sentence names the first one missing.
+- **It can't be set up from here:** the daemon runs in no systemd user service of its own, or a value in it can't be used:
+  one of the own files' variables or `AGENTBOX_BOX_PROJECT_RULES` names something that is not an absolute path a box can
+  mount (the check the plugin makes of them outside box mode), or `AGENTBOX_PREVIEW_BASE` a base the plugin does not take.
+  The sentence names it. The setup never leaves such a value out, or box mode would run without it and nothing would say so.
 
-The button's request carries nothing. Every argument comes from the daemon's environment, which you write into the
-daemon's unit, and from the daemon's own process, never from the plugin's settings:
+**Go back**, folded away at the end of the screen, leads the other way: *Turn Off…* copies `setup.sh off`
+([what it keeps](#box-mode-set-up-and-back)). Once that has ended, the network guard, the folders and their lines in the
+service follow there, each while it is still there. Turning the guard off removes box mode's last files, `off` among them,
+so it is offered only then.
+
+The check *Box mode* of the setup says the same in one sentence; what asks for something, such as a setup that stopped
+halfway or files older than the plugin, is a step of the setup too, which opens this screen.
+
+The request of *Set Up Box Mode…* carries nothing. Every argument comes from the daemon's environment, which the first
+step or you write into the daemon's unit, and from the daemon's own process, never from the plugin's settings:
 
 | `setup.sh on` gets | From |
 | --- | --- |
@@ -1139,7 +1153,7 @@ daemon's unit, and from the daemon's own process, never from the plugin's settin
 | `--provider` | `claude` and `codex`, the providers box mode runs; the setup turns every other provider off |
 | `--cli-path` | the `PATH` of your login shell ([below](#box-mode-which-path-counts)); could it not be read, the argument is left out |
 
-For example, in the daemon's unit:
+The first step writes lines such as these into the daemon's unit:
 
 ```ini
 [Service]
@@ -1167,8 +1181,9 @@ computer), where the checklist reads it. The setup's own checks and refusals sta
 
 ## Box mode: hand over the folders
 
-Box mode's setup takes only folders that belong to the boxes' user, and refuses yours. You hand over the folder with your
-projects and one for the boxes' homes, here `~/projects` and `~/box-homes`, with everything in them. As in a project with
+Box mode's setup takes only folders that belong to the boxes' user, and refuses yours. The [screen *Box
+mode*](#box-mode-set-up-from-the-app) copies one command for all of it; here it is by hand. You hand over the folder with your
+projects, the one for worktrees where it lies elsewhere, and one for the boxes' homes, here `~/projects` and `~/box-homes`, with everything in them. As in a project with
 a box, you then no longer write there, and read only what everyone may read. Stop what runs in these folders first.
 
 1. Make the folder for the boxes' homes:
@@ -1183,7 +1198,7 @@ a box, you then no longer write there, and read only what everyone may read. Sto
 
    ```bash
    find ~/projects -type f -links +1 \
-     -exec sh -c 'for f; do cp --preserve=all -- "$f" "$f.own" && mv -f -- "$f.own" "$f"; done' sh {} +
+     -exec sh -c 'for f; do t=$(mktemp -- "$f.XXXXXX") && cp --preserve=all -- "$f" "$t" && mv -fT -- "$t" "$f"; done' sh {} +
    ```
 
    Afterwards `find ~/projects -type f -links +1` must print nothing.
