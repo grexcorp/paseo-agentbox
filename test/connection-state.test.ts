@@ -7,6 +7,7 @@ import { QueryClient } from "@tanstack/react-query";
 import {
   asksToConnect,
   awayText,
+  behaviorLine,
   connect,
   CONNECT_ROWS,
   connectionState,
@@ -976,4 +977,14 @@ test("the services of the list Infisical gave: an answer of the plugin before In
   assert.deepEqual(read({ fetchedAt: null, configProblems: ["Set the proxy URL"] }), { state: "failed" });
   assert.deepEqual(listedServices({ state: "reading" }), { state: "reading" });
   assert.deepEqual(listedServices({ state: "failed" }), { state: "failed" });
+});
+
+test("the Behavior row asks for the proxy's address for SSH only when an SSH service is granted and connect has no address", () => {
+  const tls: Settings = { ...DEFAULT_SETTINGS, proxyUrl: "https://vault.example.com:17324" };
+  const asked = { look: "SSH services need the proxy's address for SSH" };
+  assert.deepEqual(behaviorLine(tls, [{ type: "http" }, { type: "ssh" }]), asked);
+  const usual = { text: "Sessions of 24 hours, 0 Git addresses" };
+  assert.deepEqual(behaviorLine(tls, [{ type: "http" }]), usual);
+  assert.deepEqual(behaviorLine({ ...tls, sshProxy: "192.0.2.10:17323" }, [{ type: "ssh" }]), usual);
+  assert.deepEqual(behaviorLine({ ...tls, proxyUrl: "http://vault.example.com:17323" }, [{ type: "ssh" }]), usual);
 });

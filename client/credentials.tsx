@@ -230,6 +230,11 @@ export const SETTING_TEXTS = {
     hint: "Several with commas, others connect directly; needs Git 2.31 or later",
     placeholder: "e.g. https://github.com/acme/",
   },
+  sshProxy: {
+    title: "Proxy address for SSH",
+    hint: "Only for an https:// proxy: host and port without the TLS in front",
+    placeholder: "e.g. 192.0.2.10:17323",
+  },
   caFile: {
     title: "Proxy CA file, as agents see it",
     hint: "Empty: fetched from the proxy. A path here isn't checked.",

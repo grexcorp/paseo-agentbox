@@ -10,6 +10,7 @@ import {
   infisicalUrlProblem,
   proxyUrlProblem,
   sessionTtlProblem,
+  sshProxyProblem,
   withoutAssignments,
   type Settings,
 } from "../shared/settings";
@@ -31,6 +32,7 @@ import {
 import { useConnectionTest } from "./connection-test";
 import {
   asksToConnect,
+  behaviorLine,
   hostOf,
   listFor,
   NOT_READ,
@@ -41,7 +43,6 @@ import {
   type StatusRowView,
 } from "./connection-state";
 import { useSbLists } from "./connections-sheet-reads";
-import { count } from "./count";
 import {
   ConnectForm,
   CREDENTIALS_KEY,
@@ -77,7 +78,7 @@ const PARTS = {
   connection: ["infisicalUrl", "projectId", "proxyUrl"],
   credentials: ["clientIdFile", "clientSecretFile"],
   ca: ["caFile"],
-  behavior: ["sessionTtlHours", "gitUrls"],
+  behavior: ["sessionTtlHours", "gitUrls", "sshProxy"],
 } as const satisfies Record<string, readonly Field[]>;
 
 type Part = keyof typeof PARTS;
@@ -112,6 +113,7 @@ function draftProblems(d: Draft): Partial<Record<Field, string | null>> {
     proxyUrl: proxyUrlProblem(d.proxyUrl),
     sessionTtlHours: sessionTtlProblem(d.sessionTtlHours),
     gitUrls: git.length > 0 ? git.join("; ") : null,
+    sshProxy: sshProxyProblem(d.sshProxy.trim()),
   };
 }
 
@@ -307,7 +309,7 @@ function NotConnected(tab: Tab) {
         edit={edit}
         pair={pair}
         wrongElsewhere={
-          problems.gitUrls != null || problems.sessionTtlHours != null
+          problems.gitUrls != null || problems.sessionTtlHours != null || problems.sshProxy != null
             ? "Fix the marked value under More settings"
             : null
         }
@@ -336,6 +338,7 @@ function NotConnected(tab: Tab) {
                 <Opened theme={theme}>
                   {typedLine(tab, "sessionTtlHours")}
                   {typedLine(tab, "gitUrls")}
+                  {typedLine(tab, "sshProxy")}
                   {typedLine(tab, "caFile")}
                   {chosenLines(shown, choose, saving)}
                   {typedLine(tab, "clientIdFile")}
@@ -501,10 +504,11 @@ function Connected(tab: Tab) {
     ),
     row(
       "behavior",
-      { title: "Behavior", line: { text: behaviorLine(values) } },
+      { title: "Behavior", line: behaviorLine(values, cat?.services ?? []) },
       <Opened theme={theme}>
         {typed("sessionTtlHours")}
         {typed("gitUrls")}
+        {typed("sshProxy")}
         {chosenLines(values, choose, saving)}
       </Opened>,
     ),
@@ -684,9 +688,4 @@ function credentialsLine({ there, status }: Pair): string {
   if (status === null) return NOT_READ;
   if (there === "files") return status.unused ? "Files you manage; a stored pair isn't in use" : "Files you manage";
   return status.storedAt === null ? "Not stored" : `Stored on ${storedAtText(status.storedAt)}`;
-}
-
-/** What the Behavior row says while it is closed. */
-function behaviorLine({ sessionTtlHours, gitUrls }: Settings): string {
-  return `Sessions of ${count(sessionTtlHours, "hour")}, ${count(gitUrls.length, "Git address", "Git addresses")}`;
 }

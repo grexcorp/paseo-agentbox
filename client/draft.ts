@@ -8,7 +8,7 @@ import type { Settings } from "../shared/settings";
  */
 export type Draft = Pick<
   Settings,
-  "infisicalUrl" | "projectId" | "clientIdFile" | "clientSecretFile" | "proxyUrl" | "caFile"
+  "infisicalUrl" | "projectId" | "clientIdFile" | "clientSecretFile" | "proxyUrl" | "sshProxy" | "caFile"
 > & { gitUrls: string; sessionTtlHours: string };
 
 export type Field = keyof Draft;
@@ -19,6 +19,7 @@ export const DRAFT_FIELDS: readonly Field[] = [
   "projectId",
   "proxyUrl",
   "gitUrls",
+  "sshProxy",
   "sessionTtlHours",
   "clientIdFile",
   "clientSecretFile",
@@ -44,6 +45,7 @@ export function toDraft(v: Settings): Draft {
     clientIdFile: v.clientIdFile,
     clientSecretFile: v.clientSecretFile,
     proxyUrl: v.proxyUrl,
+    sshProxy: v.sshProxy,
     caFile: v.caFile,
     gitUrls: v.gitUrls.join(", "),
     sessionTtlHours: String(v.sessionTtlHours),
@@ -91,6 +93,7 @@ export function applyDraft(v: Settings, draft: Draft, fields: readonly Field[]):
     ...(edited("clientIdFile") ? { clientIdFile: draft.clientIdFile.trim() } : {}),
     ...(edited("clientSecretFile") ? { clientSecretFile: draft.clientSecretFile.trim() } : {}),
     ...(edited("proxyUrl") ? { proxyUrl: withoutTrailing(draft.proxyUrl.trim(), "/") } : {}),
+    ...(edited("sshProxy") ? { sshProxy: draft.sshProxy.trim() } : {}),
     ...(edited("caFile") ? { caFile: draft.caFile.trim() } : {}),
     ...(edited("gitUrls") ? { gitUrls: parseGitUrls(draft.gitUrls) } : {}),
     ...(edited("sessionTtlHours") ? { sessionTtlHours: Number(draft.sessionTtlHours) } : {}),
