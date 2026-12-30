@@ -562,7 +562,7 @@ things have to be there:
    USER 1000:1000
    ```
 
-What such a service can't do stands in [Limits](limits.md#ssh-services).
+What such a service can't do, and how to use it without losing output, stands in [Limits](limits.md#ssh-services).
 
 ### Built-in boxes: own Containerfile and agent rules
 

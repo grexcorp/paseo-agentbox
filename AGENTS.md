@@ -42,7 +42,9 @@ Paseo plugin "Agentbox".
   before more is built on it, ask the owner to try it on a real host, with a short list of what to do there.
 - No `dev` script: the plugin runs only inside the Paseo daemon and app, there is no server of its own to start.
   `npm run smoke` runs the server bundle with Paseo's loader against the fake Infisical.
-- Releasing stays a section of CONTRIBUTING.md, not a repo skill: three steps, read by maintainers too.
+- Releasing stays a section of CONTRIBUTING.md, not a repo skill: it is short and read by maintainers too.
+  Before a version without a prerelease part, its prerelease is tried through on a real host, by the plan that section
+  asks for.
 - Tests live in `test/`, the folder Node's test runner looks in by default, not `tests/`.
 - An open point that needs a decision becomes a backlog ticket
   ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)). Weights of findings: [docs/review.md](docs/review.md).

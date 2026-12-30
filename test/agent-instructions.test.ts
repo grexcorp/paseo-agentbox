@@ -104,6 +104,10 @@ test("AI1: SSH services by name with how to reach them, or that they can't be re
   assert.match(there, /infisical agent-vault connect <name>/);
   assert.match(there, /`lab`/);
   assert.match(there, /2>&1/);
+  // Once a command's input ends, the proxy soon stops passing on its output (docs/limits.md, "SSH services").
+  assert.match(there, /input open: no `<\/dev\/null` and no `ssh -n`/);
+  assert.match(there, /`scp`, then compare checksums/);
+  assert.match(there, /long command in the background on the server/);
   assert.ok(!there.includes("192.0.2.10"), "no value of a variable");
   const missing = ssh(null);
   assert.match(missing, /can't be reached/);

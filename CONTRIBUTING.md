@@ -195,6 +195,18 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
    then is it live. The npm tag comes from `scripts/npm-tag.mjs`: a prerelease (`1.0.0-rc.1`) is staged under
    `next`, and `latest` moves only with a version without a prerelease part (`1.0.0`).
 
+Every release is tried through before users get it: a version without a prerelease part is tagged only once a
+prerelease with the same code passed on a real host, as the tests' stand-ins pass what a real host refuses.
+
+- The plan stands in `tmp/release-<x.y.z>/test-plan.md` before the prerelease is installed: one step with its expected
+  result for each entry of the version's `CHANGELOG.md` section, and these each time: install and update, an agent's start
+  with a session, a call through the proxy, a box created and set up again, and with an SSH service a command that runs
+  longer than 10 seconds and a file of more than 2 MiB copied both ways with its checksum compared.
+- An agent does the steps its box can reach, the maintainer the others. Each step notes what came out; one nobody
+  ran is named as not tried, never as passed.
+- What fails is fixed and tried again in the next prerelease. A failure of Infisical or Paseo itself goes into
+  [docs/limits.md](docs/limits.md) with its way around, and the maintainer decides whether the release waits for it.
+
 ## UI design
 
 1. The task comes first: a screen leads through it in few, clear steps, and the first view shows only what most
