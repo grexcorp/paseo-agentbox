@@ -28,10 +28,10 @@ export const SETTINGS_PAGE = "settings";
  */
 export const SETTINGS_TABS = [
   { id: "settings", title: "Overview", icon: "LayoutDashboard" },
+  { id: "boxes", title: "Boxes", icon: "Boxes" },
   { id: "connections", title: "Connections", icon: CONNECTIONS_ICON },
   { id: "vault", title: "Agent Vault", icon: "KeyRound" },
   { id: "claude", title: "Claude accounts", icon: "Users" },
-  { id: "boxes", title: "Boxes", icon: "Boxes" },
   { id: "queue", title: "Queue", icon: "ListOrdered" },
   { id: "runs", title: "Scheduled runs", icon: "CalendarClock" },
   { id: "messages", title: "Messages", icon: "MessagesSquare" },

@@ -849,6 +849,8 @@ Infisical doesn't answer), and what is only worth doing or turned off.
   that failed and is asked for again changes no row back to Checking: the overview's schedules, setup and boxes stay as
   failed until they answer", "F23: with nothing set up the overview
   names first what keeps agents from starting, then Agent Vault as optional, and no Agent Vault once it is not needed",
+  "B303: Boxes stands right after the Overview and first among its rows, and the welcome says first what a box is and that
+  the rest is optional",
   "F23: where a start is refused without a session, the next step to connect Agent Vault says that agents can't start", "F23: connected, but with starts closed, the overview
   names the step of the setup that closes them", "F23: the next step's button leads to the tab where the step is done:
   Agent Vault where Infisical doesn't answer", "F23: the overview names no step that is done already or passes by itself,

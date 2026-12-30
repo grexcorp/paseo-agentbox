@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SETTINGS_TABS, tabTitle } from "../client/nav";
+import { SETTINGS_TABS, settingsTabs, tabTitle } from "../client/nav";
 import { claudeTile } from "../client/claude-view";
 import { connectionState, type ConnectionState } from "../client/connection-state";
 import type { Known } from "../client/known";
@@ -56,6 +56,14 @@ test("F23: the overview has one row per tab, in the tabs' order, each named by t
     tone: "muted",
     pill: null,
   });
+});
+
+test("B303: Boxes stands right after the Overview and first among its rows, and the welcome says first what a box is and that the rest is optional", () => {
+  assert.deepEqual(settingsTabs.slice(0, 2), ["settings", "boxes"]);
+  assert.equal(overviewRows(PARTS)[0]?.tab, "boxes");
+  const [first, second] = OVERVIEW_TEXTS.welcomeLines;
+  assert.match(first, /in a box: a container of its own/);
+  assert.match(second, /^Boxes are all you need\. Everything else is optional/);
 });
 
 const setupLine = (patch: Partial<SetupLine>): SetupLine => ({
@@ -205,10 +213,10 @@ test("F23: with everything there the overview names no next step, also with Clau
   assert.deepEqual(
     rows.map((row) => [row.tab, row.pill, row.next]),
     [
+      ["boxes", null, null],
       ["connections", null, null],
       ["vault", null, null],
       ["claude", "Not set up", null],
-      ["boxes", null, null],
       ["queue", "Off", null],
       ["runs", "Off", null],
       ["messages", "Off", null],

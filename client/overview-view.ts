@@ -50,7 +50,8 @@ interface NextFrom {
 export const OVERVIEW_TEXTS = {
   welcome: "Welcome",
   welcomeLines: [
-    "This plugin gives your agents what they need to work without seeing any secret: sessions for the services of Agent Vault, and the Claude account each agent uses.",
+    "Agentbox runs each project's agents in a box: a container of its own, apart from your other projects and your files.",
+    "Boxes are all you need. Everything else is optional: services without keys, Claude accounts, the queue, scheduled runs and messages.",
     "The rows below show how each part is doing. Press one to open its tab.",
   ],
   shownOnce: "Shown once on this device",
