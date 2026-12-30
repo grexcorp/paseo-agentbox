@@ -1792,7 +1792,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "mbBytes",
     ],
     "shared/box-image.ts": ["IMAGE_BUILD_TIMEOUT_MS", "IMAGE_BUILD_USUALLY", "ImageJobFailure"],
-    "shared/box-idle.ts": ["IDLE_HOURS", "IdleHours", "IdleStopped", "idleHoursOf"],
+    "shared/box-idle.ts": ["DEFAULT_IDLE_HOURS", "IDLE_HOURS", "IdleHours", "IdleStopped", "idleHoursOf"],
     "shared/box-memory.ts": [
       "BOX_MEMORY",
       "BoxMemory",

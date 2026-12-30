@@ -2121,6 +2121,13 @@ test("B41: under Update boxes automatically stand the last run, also one that fa
     assert.ok(hint.length <= 80, `${hint}: ${hint.length}`);
 });
 
+test("B48: restoring the default settings says after how many hours idle boxes stop then, also those set to keep running", () => {
+  const hours = `after ${DEFAULT_BOX_SETTINGS.idleHours} hours`;
+  const { restoreHint, resetDialog } = BOX_TEXTS.settings;
+  assert.ok(restoreHint.includes(`idle stop ${hours}`), restoreHint);
+  assert.match(resetDialog.text.join(" "), new RegExp(`stopped ${hours}, also one set to keep running`));
+});
+
 test("B206: under settings that can't be read stands what the boxes get without them only while the values are invalid; after a failed read nobody knows it", () => {
   const hint = (status: string) => unreadSettingsHint(resetOffered({ status, reset: async () => true }));
   assert.match(hint("invalid"), new RegExp(`gets ${DEFAULT_BOX_SETTINGS.previews} preview address\\b`));

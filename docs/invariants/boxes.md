@@ -2257,7 +2257,8 @@ In doubt a box runs on.
   push is a use, and in a box that is being stopped nothing is fetched"
   (`test/app-git.test.ts`)
 - "B48: a box stopped as nothing ran in it says so while it stands still; an opened row says what is chosen for it, and its
-  button changes that for this box alone", "B48: the setting offers the hours the daemon takes, and says what an idle box
+  button changes that for this box alone", "B48: restoring the default settings says after how many hours idle boxes stop then, also those set to keep running",
+  "B48: the setting offers the hours the daemon takes, and says what an idle box
   is" (`test/boxes.view.test.ts`)
 
 ### B49
