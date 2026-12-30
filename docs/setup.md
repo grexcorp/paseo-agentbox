@@ -1183,10 +1183,11 @@ a box, you then no longer write there, and read only what everyone may read. Sto
 
    ```bash
    find ~/projects -type f -links +1 \
-     -exec sh -c 'for f; do cp --preserve=all -- "$f" "$f.own" && mv -f -- "$f.own" "$f"; done' sh {} +
+     -exec sh -c 'for f; do t=$(mktemp -- "$f.XXXXXX") && cp --preserve=all -- "$f" "$t" && mv -fT -- "$t" "$f"; done' sh {} +
    ```
 
-   Afterwards `find ~/projects -type f -links +1` must print nothing.
+   Afterwards `find ~/projects -type f -links +1` must print nothing. `mktemp` gives each copy a new name: under a fixed one
+   an agent could have left a link that leads the copy into another file of yours.
 
 3. Hand both over:
 
