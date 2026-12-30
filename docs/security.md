@@ -590,8 +590,8 @@ Once the job is this plugin's (MT6) and messages between projects are on, the Sw
 address and port the document names, over plain HTTP: an IP literal of one interface, never `0.0.0.0` or `::`, so the
 listener is reachable only at the address the owner chose; what kind of network that is, the plugin cannot tell ([The
 path to the listener](messages.md#the-path-to-the-listener)). Each agent gets `SWITCHBOARD_BADGE`, an HMAC of its agent
-ID under the part's secret; a request counts only with the service token (stored as its SHA-256 hash, compared in
-constant time), an agent ID and that agent's badge, and the agent as Paseo has it then, not archived and placed in a
+ID under the part's secret; a request counts only with the service token (typed, or made in the app with *Generate* and
+then shown until the form is left; stored as its SHA-256 hash, compared in constant time), an agent ID and that agent's badge, and the agent as Paseo has it then, not archived and placed in a
 project. Every failed check gets the same 404 body, so a request learns nothing of which one failed; the few answers
 told apart, and their statuses, are one table ([Messages](messages.md#status-codes), SL8). The listener closes when the
 plugin's stop begins, when the document is invalid or cannot be read, and when the job is turned off (invariants SL1 to

@@ -139,9 +139,11 @@ As long as one of the four things messages can't do without is missing, the *Mes
 them:
 
 1. *Listen address*: where the listener waits for Agent Vault's proxy (the section before this one says which address).
-2. *Listen port*: a free port of this computer.
+2. *Listen port*: a free port of this computer. The form offers one that is most likely free; if another program holds
+   it, the tab says so once messages are on.
 3. *Secret*: the service token that Agent Vault adds to every request. Only a fingerprint is kept; the tab says whether
-   one is stored, never the token. Give Agent Vault the same token for the messages service.
+   one is stored, never the token. *Generate* makes one and copies it, and shows it only until you leave the form. Give
+   Agent Vault the same token for the messages service.
 4. *Messages service*: the Agent Vault service through which agents reach the listener, chosen from Agent Vault's list.
    While Agent Vault isn't connected, the field says so and leads there with *Open in Agent Vault*.
 

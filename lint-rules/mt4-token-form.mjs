@@ -1,6 +1,7 @@
 // @ts-check
 // The secret is write-only (invariant MT4): `useSecretField` in `client/sb-messages-screen.tsx`, the field the form and
-// the dialog type it into with the one call that sends it, never shows or echoes the typed secret. This rule reports,
+// the dialog type it into with the one call that sends it, never shows or echoes the typed secret. (One made with
+// *Generate* is shown once, by `SecretMaker` in `client/sb-secret.tsx`, never from here.) This rule reports,
 // inside `useSecretField`: a `Field` without `secureTextEntry` (or with a value other than `true`); a `Field` given a
 // `value`, `initialValue` or `defaultValue`; an `onChangeText` that is no inline function taking `text` first (so the
 // text keeps a name the rule follows); a use of `typed` other than `typed.current` (so `typed["current"]` or an alias of

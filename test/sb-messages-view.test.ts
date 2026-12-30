@@ -37,6 +37,9 @@ import {
   withEdit,
   type Draft,
   type TurnOnForm,
+  newSecret,
+  offeredPort,
+  withOffer,
 } from "../client/sb-messages-edits";
 import {
   besideForm,
@@ -1171,6 +1174,34 @@ const message = (values: Settings, patch: Partial<MessagesReads & { threads: Kno
   const tile = messagesTile(values, { ...READS, threads: read([]), ...patch });
   return { tone: tile.tone, pill: tile.pill, line: tile.line };
 };
+
+test("B301: the Messages tile asks No Agent Vault? only where Agent Vault is not set up; connected, still read or not readable it leaves that out", () => {
+  const connected = vaultSchema.parse({
+    infisicalUrl: "https://infisical.example.com",
+    projectId: "project",
+    clientIdFile: "/etc/agent-vault/client-id",
+    clientSecretFile: "/etc/agent-vault/client-secret",
+    proxyUrl: "http://agent-vault.example.com:17323",
+  });
+  const asks = "No Agent Vault? Turn it off.";
+  const steps: [Settings, Partial<MessagesReads>][] = [
+    [ON, { token: read({ set: false, usable: true }) }],
+    [ON, { token: read({ set: false, usable: true }), services: { state: "reading" } }],
+    [
+      { ...ON, pairs: [] },
+      { notes: read([]), token: read({ set: false, usable: true }) },
+    ],
+  ];
+  for (const [values, reads] of steps) {
+    const line = (vault: MessagesReads["vault"]) => message(values, { ...reads, vault }).line;
+    for (const vault of [read(connected), { state: "reading" }, { state: "failed" }] as const) {
+      const said = line(vault);
+      assert.match(said, /^Not finished\. .*\.$/);
+      assert.ok(!said.includes(asks), said);
+    }
+    assert.match(line(read(vaultSchema.parse({}))), /^Not finished\. .*\. No Agent Vault\? Turn it off\.$/);
+  }
+});
 
 test("Messages tile: off, a phase of the job, steps left, routes that do not work, or working with the open threads", () => {
   assert.deepEqual(message({ ...ON, stage2Enabled: false }), {
@@ -2758,11 +2789,59 @@ test("what became of a write stands where it was asked for, never in a toast; th
   assert.deepEqual(
     [...objectOf(form)],
     [
-      ["listenAddress", 'shownText(entered.draft, values, "listenAddress")'],
-      ["listenPort", 'shownText(entered.draft, values, "listenPort")'],
+      ["listenAddress", 'shownText(entered.draft, under, "listenAddress")'],
+      ["listenPort", 'shownText(entered.draft, under, "listenPort")'],
       ["secretTyped", "secret.filled"],
       ["messagesService", "entered.service ?? values.messagesService"],
     ],
+  );
+});
+
+test("B301: the form offers a port of its own per host until one is saved; one saved elsewhere goes before it, one emptied stays empty, and nothing of it is an edit", () => {
+  const lowest = offeredPort("offer-a", () => 0);
+  assert.equal(lowest, 20_000);
+  assert.equal(
+    offeredPort("offer-b", () => 0.999999),
+    26_999,
+  );
+  assert.equal(
+    offeredPort("offer-a", () => 0.5),
+    lowest,
+    "it stays while the plugin is loaded",
+  );
+  assert.equal(problemOf("listenPort", String(lowest)), null);
+
+  const none = settingsSchema.parse({ listenPort: null });
+  const under = withOffer(none, lowest);
+  assert.equal(shownText({}, under, "listenPort"), "20000");
+  assert.equal(shownText(withEdit({}, under, "listenPort", ""), under, "listenPort"), "");
+  assert.deepEqual(withEdit({}, under, "listenPort", "20000"), {}, "the offer typed again is no edit");
+  const saved = settingsSchema.parse({ listenPort: 8080 });
+  assert.equal(withOffer(saved, lowest), saved);
+  const [base] = initializers(functionIn(SCREEN, "SetUpForm"), "under");
+  assert.equal(printed(base!), "withOffer(values, offeredPort(hostId))");
+});
+
+test("B301: Generate makes a secret of 64 hex digits, new each time, which only its own component shows and copies, in the field's place until it is cleared", () => {
+  const made = [newSecret(), newSecret()];
+  for (const secret of made) assert.match(secret, /^[0-9a-f]{64}$/);
+  assert.notEqual(made[0], made[1]);
+
+  const maker = functionIn("client/sb-secret.tsx", "SecretMaker");
+  const uses = nodesIn(maker).flatMap((n) =>
+    ts.isPropertyAccessExpression(n) && printed(n) === "secret.current" ? [printed(n.parent)] : [],
+  );
+  assert.deepEqual(uses, [
+    "copy(secret.current, T.copied, T.notCopied)",
+    "secret.current = newSecret()",
+    "onMade(secret.current)",
+    'secret.current = ""',
+    "{secret.current}",
+  ]);
+  const users = sourcesIn(["client"]).filter(([, code]) => /from "\.\/sb-secret"/.test(code));
+  assert.deepEqual(
+    users.map(([file]) => file),
+    [SCREEN],
   );
 });
 

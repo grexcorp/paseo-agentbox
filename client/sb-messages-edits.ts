@@ -168,6 +168,35 @@ export interface TypedForm {
   service: string | null;
 }
 
+const HEX = "0123456789abcdef";
+
+/** A new secret for the messages service: 64 random hex digits (256 bits), safe in a header and one word to select. */
+export function newSecret(): string {
+  return [...crypto.getRandomValues(new Uint8Array(64))].map((byte) => HEX[byte % 16]).join("");
+}
+
+/**
+ * Where the form's port comes from until one is saved: below the ports Linux hands out by itself (32768) and apart from
+ * the proxy's own (17323) and the previews' (27100 to 27599), so one picked here is as good as never taken. The
+ * listener's own bind alone finds out, and the tab says so then; nothing relies on it (docs/classes/free-port-race.md).
+ */
+const OFFERED_PORTS = { from: 20_000, count: 7_000 };
+const offeredPorts = new Map<string, number>();
+
+/** The port the form offers on the host `hostId`: picked once, so it stays while the tab is closed. */
+export function offeredPort(hostId: string, pick: () => number = Math.random): number {
+  const port = offeredPorts.get(hostId) ?? OFFERED_PORTS.from + Math.floor(pick() * OFFERED_PORTS.count);
+  offeredPorts.set(hostId, port);
+  return port;
+}
+
+/**
+ * What the form's fields show beneath what is typed: the saved values, with `port` where none is saved. So a port saved
+ * elsewhere meanwhile goes before the offered one, and one emptied by hand stays empty.
+ */
+export const withOffer = (values: Settings, port: number): Settings =>
+  values.listenPort === null ? { ...values, listenPort: port } : values;
+
 /**
  * That per host, kept while the plugin is loaded, for when the tab opens again: Paseo closes a tab without asking, and
  * the form itself leads to Agent Vault where there is no service to choose.
