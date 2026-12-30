@@ -2394,8 +2394,9 @@ the boxes answer): the user's, the box's, partly, or another user's.
   and no other box takes a folder in or above it, also once the deleted box's record is gone. *Delete Box* looks whether
   the project can come back before it deletes anything; when only the files fail, its job says that the box is gone.
 - **No box without its files.** *Set Up Again* makes no container where there is none for a project that was given back.
-- **Another user's folder** with nothing that says why, as after box mode was turned off, is said as that; taking it back
-  changes nothing of it and leaves no note.
+- **Another user's folder** with nothing that says why, as after box mode was turned off, is said as that. What a box's
+  user has in it comes back, as the boxes of box mode have the same one; where that is nothing, it says so and leaves no
+  note.
 - **Box mode** changes no owner: nothing is said, noted or taken back.
 
 **Test:**

@@ -202,7 +202,7 @@ at once, and the tab follows the job in the box list. A box has at most one job 
 finished job shows for 10 minutes, or until the next job for that box; at most 50 finished jobs are kept, the oldest go
 first. *Create Box* and *Set Up Again* may take up to 15 minutes, *Set Up Again* also the image build's 30 before, and
 *Create Box* the build's 30 before only when it builds the image (that is, when it is not built yet); *Restart* 4 minutes, *Stop*, *Start*
-and *Delete Box* 2; then Podman's process group is killed. After a normal end nothing is killed, so the
+and *Delete Box* 2, *Take Project Back* 15, also after a *Delete Box* that takes the project back; then Podman's process group is killed. After a normal end nothing is killed, so the
 containers Podman started keep running. Of each output the plugin reads at most 64 KiB and drops the rest; none of it
 is shown, and only why Podman refused is logged. The daemon log gets one line per finished job, with the action, the box and how it went; a job
 Podman refused names the step, its exit code and Podman's reason there, and the step in the tab. The plugin never deletes the shared box
@@ -342,8 +342,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     takes disk space and, with very many files, a few minutes; if one cannot (no space, a folder of yours whose mode locks
     you out), no box is made and the daemon log names it. A folder of another user that you cannot read, such as a rootless
     database's, is not checked, and the log names it (invariant B37). After that the plugin
-    never changes owners or rights there, but for the rights of what you
-    [restore from a snapshot](#snapshots). The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
+    never changes owners or rights there until you [take the project back](#take-a-project-back), but for the rights of what you
+    [restore from a snapshot](#snapshots). *Create Box…* says so first while the files are not the box's yet; the first
+    start of an agent makes the box without asking, and the project's sheet then says whose the files are. The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
     and the project's transcripts folder 755 itself, with one `podman exec` right after its start.
   - **Fixed options:** `--init --network=pasta:--map-guest-addr,none,--map-host-loopback,none --pull=never
     --http-proxy=false --userns=nomap --user 1000:1000 --cap-drop=all
@@ -450,7 +451,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
 - **Delete Box** removes the box's container (`podman rm --force`), also an old one of this box *Set Up Again* put aside. With *Also delete the box's chats and settings* it
   also removes its [snapshots](#snapshots) (`podman volume rm`), its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
   worktrees') and its record, which frees the preview ports. The project folder and its files always stay, and stay the
-  box's ([Take a project back](#take-a-project-back)).
+  box's unless you switch on *Also take the project back* ([Take a project back](#take-a-project-back)).
 - **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined),
   then replaces the box's container with one from the new image: the same project folder, home and preview port,
   and Paseo's `uploads` folder, the CA file and Paseo's worktrees folder of the project as they are now. It reads
@@ -521,16 +522,34 @@ Claude needs no login in the box while it runs through [a gateway of yours](clau
 
 ### Take a project back
 
-Outside box mode the plugin gives a project's files to its box and never takes them back by itself, not with *Delete
-Box* and not when you remove the plugin. To own them again, delete the box, then run in a terminal on the computer Paseo
-runs on, as the user Podman runs as:
+Outside box mode the plugin gives a project's files to its box, and they stay the box's until you take them back: not
+with *Delete Box* alone, and not when you remove the plugin. To own them again:
+
+- Switch on *Also take the project back* in the dialog of *Delete Box…*, or
+- once the box is deleted, choose *Take Project Back…* in the row *Box* of the project's sheet.
+
+Only what the box's user owns in the project folder becomes yours; what another user has there stays theirs, and the
+box's kept home, with its logins and chats, stays the box's. It takes up to a few minutes with very many files. If it
+stops midway, the row says that some of the files may still belong to a box: choose it again and it goes on, or *Create
+Box…*, which first takes everything back and then gives it to the new box. It waits for nothing: while the box is still
+there, or something still changes the files, it ends and says so (invariant B52).
+
+Know before you do it:
+
+- The next start of an agent, a terminal or a command in the project makes a box again and gives it the files again.
+- What agents changed stays, also Git hooks and settings in the project. In the box they ran there; now they run as
+  you. Look at them before you use Git in the project yourself.
+- Files whose rights lock out their owner, such as a folder of mode 000 an agent made, are now yours with those rights,
+  and *Create Box* ends at them until you change that (`chmod -R u+rwX`).
+
+Without the app, or for a project Paseo doesn't list any more, run in a terminal on the computer Paseo runs on, as the
+user Podman runs as, once the box is deleted:
 
 ```bash
-podman unshare chown -R -h 0:0 /path/to/the/project
+podman unshare chown -R -P -h --from=1001 0:0 /path/to/the/project
 ```
 
-`0:0` is you, as rootless Podman counts. While the plugin runs, the next start of an agent, a terminal or a command in
-the project makes a box again and gives it the files again.
+`0:0` is you, as rootless Podman counts, and `1001` the box's user.
 
 Not in box mode: there you gave the folders to the boxes' user yourself, and `off` gives only `PASEO_HOME` back
 ([Box mode: hand over the folders](#box-mode-hand-over-the-folders)).
@@ -1167,7 +1186,7 @@ a box, you then no longer write there, and read only what everyone may read. Sto
    ```
 
 To take them back, go back with [`off`](#box-mode-set-up-and-back), delete the boxes that are left on the *Boxes* tab, then
-run `podman unshare chown -R -P -h 0:0 ~/projects ~/box-homes`. `off` itself gives back only `PASEO_HOME`.
+run `podman unshare chown -R -P -h 0:0 ~/projects ~/box-homes`, or choose *Take Project Back…* project by project. `off` itself gives back only `PASEO_HOME`.
 
 ## Box mode: set up and back
 

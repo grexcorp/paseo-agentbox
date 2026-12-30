@@ -4700,7 +4700,7 @@ test("B52: a project without a box whose files are not the user's says whose the
     assert.deepEqual(fact(there(projectOwners), "Project's files"), []);
     assert.deepEqual(remove(there(projectOwners)), { kind: "delete", name: "web-shop", back: null });
     const none = row(boxesView(PROJECTS, answer([], { projectOwners })), "Web shop");
-    assert.deepEqual([none.line.text, offers(none)], [null, []]);
+    assert.deepEqual([none.line.text, offers(none)], ["No box yet", []]);
   }
   const plain = deleteDialog("web-shop", true, "web-shop", { project: "p-shop", takes: false });
   assert.deepEqual(plain?.back?.facts, [BOX_TEXTS.removeFiles]);

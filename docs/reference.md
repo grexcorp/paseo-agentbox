@@ -239,6 +239,8 @@ Paseo does not remove it when you uninstall the plugin.
   Q17). It is removed as the plugin stops; one of a process that was killed is removed by the next that takes the queue.
 - `own-starter.mjs` (mode 600): the own starter of built-in boxes, before each start written anew unless it is as it should be
   ([Setup](setup.md#built-in-boxes)). In box mode `neutral-start.sh` beside it is how box mode's guard reaches it.
+- `project-owners/<hash>.json` (mode 600): per project folder outside box mode, whether its files are being given to a box,
+  are the box's, or are being taken back (invariant B52); gone once they are yours again.
 - `box-seccomp.json`: the boxes' [seccomp profile](security.md#box-seccomp).
 - `image-build-allowed.json` (mode 600): when you agreed to the box image's build, which downloads software
   ([Setup](setup.md#image-build-allowed)).
@@ -388,10 +390,11 @@ project's, how to get the update, what it waits for, and when and why the last o
 as Podman reported it where the row's word does not say it, and the last error. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Preview on Other Devices…* where the preview base is a name in your tailnet ([Setup](setup.md#built-in-boxes)), *Files* for a box that runs
 ([The files of a box](#the-files-of-a-box)), *Snapshots* ([The snapshots of a box](#the-snapshots-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
-row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…* and *Delete
-Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
+row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…*, *Take Project Back…*
+for a project without a box whose files are not yours ([Setup](setup.md#take-a-project-back)) and *Delete Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete the box's chats and settings* is the only way the tab deletes them, and the box's snapshots with them; with it on, *Delete Box and Chats*
-stays disabled until the box name is typed exactly (case counts, no spaces trimmed).
+stays disabled until the box name is typed exactly (case counts, no spaces trimmed). Outside box mode, while the project's files are the box's, a second option,
+*Also take the project back*, makes them yours again in the same job.
 
 An action answers at once; the row's line then shows the job under way, its button keeps its word and can't be pressed,
 until a list read that began after the job ended, so the state never jumps back. How often the tab reads the list:
