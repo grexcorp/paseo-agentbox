@@ -409,7 +409,7 @@ test("S11: an agent without access is left alone while another start would get n
 });
 
 test("S11: an agent whose process got no session as its time was up before its project was known gets one by itself", async (t) => {
-  const { h, advance, logs, round, run, stop } = start({ onFailure: "start-without" }, { pruneIntervalMs: UPKEEP_MS });
+  const { h, advance, run, soon, stop } = start({ onFailure: "start-without" });
   const { process, answer } = await run();
   await process.end();
   // Another address of the same Infisical: every start waits until the sessions of the one before are revoked.
@@ -426,10 +426,11 @@ test("S11: an agent whose process got no session as its time was up before its p
     async () => (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded?.waiting === 1,
     "it is noted once its project is known",
   );
-  // The new connection is there once the revocation has ended; a try before that is made again five minutes later.
-  await until(() => logs.some((l) => /after a connection change|of the previous connection/.test(l)), "it has ended");
-  advance(REOPEN_AGAIN_MS);
-  await round();
+  // The new connection is there once the revocation has ended, and looks for leftover sessions at once.
+  const lists = () => mock.calls.filter(({ method, path }) => method === "GET" && path.endsWith("/sessions")).length;
+  const before = lists();
+  await until(() => lists() > before, "the new connection is there");
+  soon();
   await until(() => h.reloaded.length === 1, "it is opened again");
   await stop();
 });
