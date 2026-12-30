@@ -140,6 +140,8 @@ export type StartRefusal =
   | "programRefused"
   | "systemdRun"
   | "otherBox"
+  | "homeLeft"
+  | "recordUnread"
   | "sharedHistory"
   | "worktreesInProject"
   | "busy"
@@ -555,7 +557,16 @@ export class Boxes {
     const { box, folder, workdir } = start;
     const own = await this.builtIn.ofProject(box, folder);
     if ("notThis" in own)
-      return { ok: false, refusal: "otherBox", why: logLine`the box ${outside(box)}: ${outside(own.why)}` };
+      return {
+        ok: false,
+        refusal:
+          own.notThis === "otherProject"
+            ? "otherBox"
+            : (await this.builtIn.recordGone(box))
+              ? "homeLeft"
+              : "recordUnread",
+        why: logLine`the box ${outside(box)}: ${outside(own.why)}`,
+      };
     const { record } = own;
     const mark = await creationMark(boxStateFolder(data, box));
     const missing = record === null || mark === "missing";

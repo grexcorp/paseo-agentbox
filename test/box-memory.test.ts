@@ -167,7 +167,7 @@ test("B246: a limit is one of the fixed ones, for all boxes or for one; a docume
     snapshotGb: 2,
     memory: DEFAULT_BOX_MEMORY,
     ownMemory: {},
-    idleHours: 0,
+    idleHours: 24,
     keepRunning: {},
     fileLimitMb: 100,
     gitName: "",

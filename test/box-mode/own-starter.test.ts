@@ -2,7 +2,7 @@
 // publishes them) as the daemon's plugin, so every start runs behind the
 // plugin's own starter (server/own-starter.ts) in the project's built-in box, which the first start creates over the
 // Podman socket. The box image is a small one built from a node image under the plugin version's name (BOX_IMAGE), so
-// the plugin's own build (10 to 20 minutes) does not run; the image holds a pinned Codex (CODEX_VERSION), the agent,
+// the plugin's own build (1 to 20 minutes) does not run; the image holds a pinned Codex (CODEX_VERSION), the agent,
 // started in the box as setup's config names it (box mode runs only Claude and Codex, BM33). The
 // project folder is mounted on its own path, so the
 // agent's command and every folder are the same inside and outside. Not part of `npm test`: `npm run test:box-mode`,

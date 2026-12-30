@@ -1,5 +1,5 @@
 import { withoutTrailing } from "../shared/outside-text";
-import type { Settings } from "../shared/settings";
+import { isPlainHttp, type Settings } from "../shared/settings";
 
 /**
  * The typed fields of the settings screen as text, and the bookkeeping of unsaved edits to them.
@@ -77,7 +77,7 @@ export function moreIsWrong(
   { draft, changed }: { draft: Draft; changed: readonly Field[] },
 ): boolean {
   if (problems.gitUrls != null || problems.sessionTtlHours != null) return true;
-  const used = changed.includes("sshProxy") || !draft.proxyUrl.trim().toLowerCase().startsWith("http://");
+  const used = changed.includes("sshProxy") || !isPlainHttp(draft.proxyUrl);
   return problems.sshProxy != null && used;
 }
 

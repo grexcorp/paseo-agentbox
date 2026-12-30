@@ -315,7 +315,7 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
   with its content, mode and times but without its extended attributes, such as a comment set with `setfattr` or an access list set
   with `setfacl`: Node can neither read nor write those. Without its access list, the file's group may do what the list allowed
   others at most. To keep them, give the file such a copy yourself before you press *Create Box*:
-  `cp --preserve=all -- file file.own && mv -f -- file.own file`.
+  `t=$(mktemp -- file.XXXXXX) && { cp --preserve=all -- file "$t" && mv -fT -- "$t" file || rm -f -- "$t"; }`.
 
 ## Files of a box
 

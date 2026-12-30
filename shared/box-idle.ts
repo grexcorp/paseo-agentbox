@@ -9,6 +9,11 @@ import { cappedArray, cappedRecord } from "./capped";
 
 /** After how many hours without a session a running box is stopped; 0 is never. The settings document takes no other. */
 export const IDLE_HOURS = Object.freeze([0, 1, 2, 4, 8, 24] as const);
+/**
+ * What holds until the user chooses: long enough for a preview left running overnight, and what was forgotten in a box
+ * still ends within a day.
+ */
+export const DEFAULT_IDLE_HOURS: IdleHours = 24;
 export const idleHoursSchema = z.literal(IDLE_HOURS);
 export type IdleHours = z.output<typeof idleHoursSchema>;
 

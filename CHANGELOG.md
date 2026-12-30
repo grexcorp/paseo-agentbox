@@ -21,7 +21,7 @@ What has changed since 1.1.0-rc.1 (below, with what else comes with 1.1.0). It n
 - **Box mode is ready for Paseo's next release,** which keeps compiled code in a folder the boxes' user can write: neither
   the daemon nor `paseo` runs any from there ([Security](docs/security.md#box-mode-the-daemons-module-search)).
 
-Install it with `paseo plugin install npm:paseo-agentbox@1.1.0-rc.2`; in box mode run
+Install it with `paseo plugin update agentbox --version 1.1.0-rc.2`; in box mode run
 `~/.local/lib/paseo-box/box-mode/setup.sh update --version 1.1.0-rc.2` instead
 ([what it does](docs/setup.md#box-mode-update)). Your boxes then show *Update available* and go on as they are until you
 update them.
@@ -53,7 +53,7 @@ go back to an earlier Paseo afterwards, as 0.23.0 moves your workspaces and chat
 - **Agents that wait for a Claude account** go on at once when you change what they wait for, and take the next account
   when the one they wait for is refused. Every switch of an account is listed.
 - **Preview on Other Devices…** says what its command does, who can then open the preview and how to end it.
-- **A compressed archive says what it leaves out,** such as files that can't be read.
+- **A compressed archive says what it leaves out,** such as sockets.
 
 ### Fixed
 
@@ -69,7 +69,7 @@ go back to an earlier Paseo afterwards, as 0.23.0 moves your workspaces and chat
 A message to a huge old chat may still show *No response to send_agent_message_request after 150000ms*. It arrives all the
 same, so don't send it again ([why](docs/limits.md#huge-old-chats)).
 
-Install it with `paseo plugin install npm:paseo-agentbox@1.1.0-rc.1`; in box mode run
+Install it with `paseo plugin update agentbox --version 1.1.0-rc.1`; in box mode run
 `~/.local/lib/paseo-box/box-mode/setup.sh update --version 1.1.0-rc.1` instead
 ([what it does](docs/setup.md#box-mode-update)). Your boxes then show *Update available* and go on as they are until you
 update them.
