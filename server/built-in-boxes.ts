@@ -3079,6 +3079,12 @@ export class BuiltInBoxes {
     return { kind: "file", file, fetched: ca.fetched, pem: read.pem, copyFolder };
   }
 
+  /** The path a box made now has the proxy's CA at; null when it would get none. Never throws. */
+  async caPath(): Promise<string | null> {
+    const source = await this.caSource();
+    return source.kind === "file" ? source.file : null;
+  }
+
   /** The log line of a box that is made without the CA there is to be. */
   private saidNoCa(source: CaSource): void {
     if (source.kind === "missing" && source.why !== null) this.options.log(logLine`box new: ${source.why}`);

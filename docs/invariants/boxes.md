@@ -790,7 +790,8 @@ plugin's data folder, gives the box no CA, with a log line that says why and nev
 the certificates are written to `box-proxy-ca.pem` (0644) in the data folder, which the box mounts read-only on the CA
 file's path; a copy that can't be written ends the job `failed` as *could not start* (at *Set Up Again* with the box left
 as it was). Only the CA the plugin fetched itself, which it writes as a certificate alone, is mounted there from its own
-file, so a renewed one reaches the box with its next start. In box mode, when the file lies outside every data root and the box homes' folder, and the folder
+file, so a renewed one reaches the box with its next start. A box that mounts nothing at the path launches name for the CA reaches no service: while a box made now
+would get it, the answer names such a box in `caMissing` when its project gets services, by Podman's list alone (`boxListFromPodman`). In box mode, when the file lies outside every data root and the box homes' folder, and the folder
 `proxy-ca` beside the socket `CONTAINER_HOST` names (the links above it resolved) is neither Paseo's home, a data root
 nor the box homes' folder nor in one, exactly `run --rm --pull=never --network=none
 --label=paseo-agentbox.helper --user=0:0 --entrypoint=/bin/sh --volume=<socket folder>:<socket folder> <image> -c <script> sh <folder> <CA text>`
@@ -952,6 +953,10 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   an own folder, fail as no project folder" (`test/built-in-boxes.test.ts`)
 - "B29: in the daemon user's home a project folder may lie anywhere but in a hidden folder directly in it"
   (`test/built-in-boxes.test.ts`)
+- "B29: the answer names the boxes without the proxy's CA whose project gets services, not while a new box would get none
+  either" (`test/boxes-interface.test.ts`), "B29: a box without the proxy's certificate says on its row that it reaches no
+  service, and to set it up again" (`test/boxes.view.test.ts`), "F23: boxes that reach no service make the Boxes row say
+  so, also beside a step that is only worth doing" (`test/overview.view.test.ts`)
 - "B29: a box record that is not one of the plugin's ends the job, never leaves it running"
   (`test/built-in-boxes.test.ts`)
 - "B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step;

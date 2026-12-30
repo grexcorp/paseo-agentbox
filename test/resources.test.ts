@@ -66,6 +66,7 @@ function measuring(boxes: Record<string, GroupFixture | null>) {
           imageCurrent: true,
           preview: null,
         })),
+        caMissing: [],
         skipped: 0,
         checkedAt: "",
         previewBase: DEFAULT_PREVIEW_BASE,

@@ -91,6 +91,8 @@ export interface BoxesOptions {
   lifetime: Registrar;
   /** The CA file whose certificates a new box gets: the one launches get now, null for none. */
   caFile: () => Promise<CaFileNow>;
+  /** Whether the project's starts get services of Agent Vault, by the settings now; none does when not given. */
+  getsServices?: ((projectId: string) => boolean) | undefined;
   /** How many preview addresses a box made now gets (`shared/box-settings.ts`); 1 when not given. Never rejects. */
   previews?: (() => Promise<number>) | undefined;
   /** The Git name and e-mail chosen for the boxes, as saved now; null while that can't be read. Never rejects. */
@@ -234,7 +236,13 @@ export class Boxes {
     this.tools?.begin(() => this.image.comparable());
     // A box is up to date when it runs from the image boxes start from now, with an own Containerfile its own image,
     // unless npm has newer tools than at its build.
-    this.source = new BoxSource({ command, currentImage: (failed) => this.image.currentId(failed), log, ...timing });
+    this.source = new BoxSource({
+      command,
+      currentImage: (failed) => this.image.currentId(failed),
+      caPath: () => this.builtIn.caPath(),
+      log,
+      ...timing,
+    });
     const choice = options.memory ?? (async () => null);
     this.memory = new BoxMemoryLimits({
       command,
@@ -347,6 +355,7 @@ export class Boxes {
     const starter = builtIn && list.available;
     // In box mode, the built-in boxes that mount Paseo's attachment folders as they no longer are.
     const attachmentsOld = starter ? await this.builtIn.attachmentsOld(list.boxes.map((b) => b.name)) : [];
+    const caMissing = starter ? await this.caMissing(list.caMissing, projects) : [];
     const homesWithoutRecord = await this.builtIn.homesWithoutRecord();
     // A box the own starter found without a network (server/box-lock.ts), while it runs.
     const boxes = await Promise.all(
@@ -369,6 +378,7 @@ export class Boxes {
       starter,
       image,
       attachmentsOld,
+      caMissing,
       homesWithoutRecord,
       updates,
       weekly,
@@ -376,6 +386,19 @@ export class Boxes {
       idleStopped,
       projectOwners,
     };
+  }
+
+  /** Of the boxes `names`, which lack the proxy's CA, those whose project gets services: no call of theirs gets through. */
+  private async caMissing(
+    names: readonly string[],
+    projects: () => Promise<readonly ProjectFolder[]>,
+  ): Promise<string[]> {
+    const { getsServices } = this.options;
+    if (names.length === 0 || getsServices === undefined) return [];
+    const uses = new Set<string | null>();
+    for (const { id, rootPath } of await projects().catch(() => []))
+      if (getsServices(id)) uses.add(boxNameOf(rootPath));
+    return names.filter((name) => uses.has(name));
   }
 
   /** What the host and each running box use now, for the *Resources* screen. Never throws. */

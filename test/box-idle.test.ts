@@ -42,7 +42,14 @@ function looks(states: Record<string, string>, choice: IdleChoice | null) {
     read: async () => {
       now.reads++;
       now.whileRead();
-      return { available: now.listed, boxes: list(), skipped: 0, checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE };
+      return {
+        available: now.listed,
+        boxes: list(),
+        skipped: 0,
+        caMissing: [],
+        checkedAt: "",
+        previewBase: DEFAULT_PREVIEW_BASE,
+      };
     },
   };
   const list = () =>

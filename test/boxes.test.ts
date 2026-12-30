@@ -372,6 +372,7 @@ test("B1 B91: the box list writes a built-in box's preview at the base it is rea
     ok: true,
     boxes: [{ name: "web", state: "running", imageCurrent: true, preview: "http://192.0.2.10:47100/" }],
     skipped: 0,
+    caMissing: [],
   });
   const loopback = boxListFromPodman(JSON.stringify([container("web", { 47100: true })]), DEFAULT_PREVIEW_BASE, IMAGE);
   assert.ok(loopback.ok);
@@ -560,7 +561,7 @@ test("B1: a name two containers claim is not guessed at; extra keys are dropped"
     DEFAULT_PREVIEW_BASE,
     IMAGE,
   );
-  assert.deepEqual(result, { ok: true, boxes: [box("b", "exited")], skipped: 2 });
+  assert.deepEqual(result, { ok: true, boxes: [box("b", "exited")], skipped: 2, caMissing: [] });
 });
 
 const NAME_POOL = ["alpha", "beta", "gamma", "d-1", "0x", "e".repeat(63)];

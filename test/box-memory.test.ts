@@ -113,6 +113,7 @@ function looks(
         imageCurrent: true,
         preview: null,
       })),
+      caMissing: [],
       skipped: now.skipped,
       checkedAt: "",
       previewBase: DEFAULT_PREVIEW_BASE,

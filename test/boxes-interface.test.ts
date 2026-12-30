@@ -112,6 +112,8 @@ function psDir(behavior: string): string {
 const CURRENT = "c".repeat(64);
 
 /** A container as `podman ps --format json` prints it, a built-in box unless the fields say otherwise. */
+const CA_PEM = readFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), "utf8");
+
 const container = (box: string, fields: Record<string, unknown> = {}) => ({
   Names: [containerName(box)],
   Labels: { [BOX_LABEL]: box, other: "x" },
@@ -980,7 +982,7 @@ test("B27: without Podman on the PATH there is no box list and no log line; a Po
   const none = await absent.list.read();
   assert.deepEqual(
     { ...none, checkedAt: "" },
-    { available: false, boxes: [], skipped: 0, checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE },
+    { available: false, boxes: [], skipped: 0, caMissing: [], checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE },
   );
   assert.deepEqual(absent.logs, []);
 
@@ -1743,7 +1745,7 @@ test("B3: a Podman list that fails gives no box list, no error, and a log line w
     const answer = await list.read();
     assert.deepEqual(
       { ...answer, checkedAt: "" },
-      { available: false, boxes: [], skipped: 0, checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE },
+      { available: false, boxes: [], skipped: 0, caMissing: [], checkedAt: "", previewBase: DEFAULT_PREVIEW_BASE },
       behavior,
     );
     assert.deepEqual(logs, [line], behavior);
@@ -2030,6 +2032,46 @@ test("B40: while the proxy can't be reached and its CA was never fetched, a box 
   await stop();
 });
 
+test("B29: the answer names the boxes without the proxy's CA whose project gets services, not while a new box would get none either", async () => {
+  const dir = runDir();
+  const ca = join(dir, "proxy-ca.pem");
+  writeFileSync(ca, CA_PEM);
+  const mounts = (...paths: string[]) => ({ Mounts: ["/home/node", ...paths] });
+  writeFileSync(
+    join(dir, "podman-ps.json"),
+    JSON.stringify([
+      container("with", mounts(ca)),
+      container("without", mounts()),
+      container("asleep", { ...mounts(), State: "exited" }),
+      container("no-services", mounts()),
+      container("no-project", mounts()),
+      // A list that doesn't say what the box mounts accuses none.
+      container("untold"),
+    ]),
+  );
+  const given = { path: ca as string | null };
+  const daemonEnv = env(dir);
+  const boxes = new Boxes({
+    data: new DataFolder(tempDir("av-boxes-data-"), { land: (write) => write() }),
+    daemonEnv,
+    profile: hostProfile(daemonEnv),
+    lifetime: new Lifetime(),
+    caFile: async () => (given.path === null ? null : { path: given.path, fetched: false }),
+    getsServices: (id) => id !== "no-services",
+    log: () => undefined,
+  });
+  const names = ["with", "without", "asleep", "no-services", "untold"];
+  const projects = async () => names.map((id) => ({ id, rootPath: join(dir, id) }));
+  assert.deepEqual((await boxes.answer(projects)).caMissing, ["without", "asleep"]);
+  // Paseo doesn't say which projects there are: nothing is claimed.
+  assert.deepEqual((await boxes.answer(() => Promise.reject(new Error("no answer")))).caMissing, []);
+  // No CA by the settings, or a file that is none: Set Up Again would change nothing.
+  given.path = null;
+  assert.deepEqual((await boxes.answer(projects)).caMissing, []);
+  given.path = join(dir, "gone.pem");
+  assert.deepEqual((await boxes.answer(projects)).caMissing, []);
+});
+
 test("boxes rpc: without Podman on the PATH, no box list and no log line", async () => {
   const off = startPlugin({});
   const none = await off.h.rpc("agentbox.boxes", {});
@@ -2044,6 +2086,7 @@ test("boxes rpc: without Podman on the PATH, no box list and no log line", async
       starter: false,
       image: null,
       attachmentsOld: [],
+      caMissing: [],
       homesWithoutRecord: [],
       updates: { run: null, waiting: [], cannot: [], failures: [] },
       // The manual clock stands at the start of 2026.

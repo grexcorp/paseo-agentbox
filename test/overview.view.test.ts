@@ -218,6 +218,20 @@ test("F23: with everything there the overview names no next step, also with Clau
   );
 });
 
+test("F23: boxes that reach no service make the Boxes row say so, also beside a step that is only worth doing", () => {
+  if (BOXES.state !== "read") return assert.fail("no box list");
+  const list = (n: number) =>
+    ({ state: "read", value: { ...BOXES.value, caMissing: Array.from({ length: n }, (_, i) => `box-${i}`) } }) as const;
+  const worth = setupLine({ check: "gitIdentity", light: "yellow", reason: "gitIdentityMissing" });
+  for (const lines of [READY, [...READY, worth]]) {
+    const part = (n: number) => boxesPart(setupView(checks(lines), list(n)), "read", list(n));
+    assert.match(part(1).line, /1 box reaches no service/);
+    assert.match(part(2).line, /2 boxes reach no service/);
+    assert.deepEqual([part(1).tone, part(1).pill], ["danger", "Not working"]);
+    assert.doesNotMatch(part(0).line, /service/);
+  }
+});
+
 test("F23: while it is read, or a read fails, the overview names no false next step", () => {
   const reading = connectionState(undefined, null, null, null);
   const failed = connectionState(undefined, "The daemon does not answer", null, null);

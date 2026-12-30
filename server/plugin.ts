@@ -364,6 +364,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     profile,
     lifetime: stop,
     caFile: boxCaFile,
+    getsServices: (projectId) => connection !== null && assignedServices(connection.settings, projectId).length > 0,
     previews: previewsNow,
     git: gitNow,
     weekly: weeklyNow,
