@@ -991,6 +991,61 @@ test("S11: a service added after Revoke in the panel gives no agent its access b
   await stop();
 });
 
+test("S11: Revoke in the panel while a session with a service added since is fetched leaves the project without one until a start asks", async () => {
+  const started = start();
+  const { h, logs, open, run, soon, stop } = started;
+  await run();
+  let revoked: Promise<{ revoked: number }> | null = null;
+  mock.atSession = async () => {
+    mock.atSession = null;
+    revoked = h.rpc("agentbox.revoke", { projectId: "prj-a" });
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const began = performance.now();
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  await roundBegins(started);
+  await until(() => revoked !== null, "Revoke is pressed while the session is fetched");
+  assert.equal((await revoked!).revoked, 2);
+  const took = performance.now() - began;
+  for (let i = 0; i < 5; i++) {
+    soon();
+    await waitAsLongAgain(took);
+  }
+  assert.equal(logs.filter((l) => l.includes("fetched session")).length, 2, "none for nobody");
+  assert.deepEqual(h.reloaded, []);
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).liveSessions, 0);
+  assert.ok(token(await open("new")), "a start gets one");
+  await stop();
+});
+
+test("S11: a session for an added service whose turn comes only after Revoke in the panel is not fetched", async () => {
+  const { h, logs, looks, run, soon, stop } = start();
+  await run();
+  const status = () => h.rpc("agentbox.status", { projectId: "prj-a" });
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  await until(async () => (await status()).behind !== null, "the plugin knows of the change");
+  // Renew Session holds the project's turn, Revoke waits for it, and the round's fetch for both.
+  let answer: (() => void) | null = null;
+  mock.atSession = () => {
+    mock.atSession = null;
+    return new Promise((resolve) => (answer = resolve));
+  };
+  const renewed = h.rpc("agentbox.renew", { projectId: "prj-a" });
+  await until(() => answer !== null, "Renew Session asks for a session");
+  const revoked = h.rpc("agentbox.revoke", { projectId: "prj-a" });
+  const began = performance.now();
+  soon();
+  await until(() => looks() > 0, "a round begins");
+  await waitAsLongAgain(performance.now() - began, { times: 2, atLeastMs: 30 });
+  answer!();
+  await renewed;
+  assert.equal((await revoked).revoked, 2);
+  await waitAsLongAgain(performance.now() - began);
+  assert.equal(logs.filter((l) => l.includes("fetched session")).length, 2, "none for nobody");
+  assert.equal((await status()).liveSessions, 0);
+  await stop();
+});
+
 test("S11: Renew in the panel reads the services anew first, so the new session has what a bundle just gained", async () => {
   const { h, open, run, stop } = start({ defaultServices: ["bundle:code"] });
   const first = token((await run()).env);

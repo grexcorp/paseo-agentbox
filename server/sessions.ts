@@ -280,9 +280,10 @@ export class SessionManager {
     projectName: string | null,
     lease: Lease,
     upToDate: boolean,
+    awaited?: () => boolean,
   ): Promise<Granted | null> {
     for (;;) {
-      const granted = await this.sessionFor(projectId, projectName, lease, upToDate);
+      const granted = await this.sessionFor(projectId, projectName, lease, upToDate, awaited);
       if (!granted || this.now() - granted.session.askedAt < ASK_AT_START_MS) return granted;
       await this.confirm(granted.session, granted.connection);
     }
@@ -342,12 +343,16 @@ export class SessionManager {
     await Promise.all(due.map((s) => this.confirm(s, connection)));
   }
 
-  /** `acquire`; with `upToDate` it waits for a session with all the assignment reaches with the catalog as last read. */
+  /**
+   * `acquire`; with `upToDate` it waits for a session with all the assignment reaches with the catalog as last read. One
+   * no start asks for is fetched only while it is still `awaited` once its turn comes, such as not after *Revoke*; else null.
+   */
   private async sessionFor(
     projectId: string,
     projectName: string | null,
     lease: Lease,
     upToDate: boolean,
+    awaited: () => boolean = () => true,
   ): Promise<Granted | null> {
     const quick = held(lease, (own) => {
       const state = this.state(projectId);
@@ -360,6 +365,7 @@ export class SessionManager {
       held(lease, async (own) => {
         const turn = this.decide(state, projectId, projectName, own, upToDate);
         if (turn !== "wait") return turn;
+        if (!awaited()) return null;
         const connection = this.usable();
         const entries = assignedServices(connection.settings, projectId);
         return { session: await this.mint(connection, state, projectId, projectName, entries), connection };
@@ -1055,10 +1061,11 @@ export class SessionManager {
   async agentsBehind(projectId: string, lease: Lease): Promise<string[]> {
     const state = this.projects.get(projectId);
     if (!state) return [];
+    const awaited = () => this.agentsLacking(projectId, state).length > 0;
     for (;;) {
       // Asked anew each time: the service may have been taken back meanwhile.
-      if (this.agentsLacking(projectId, state).length === 0) return [];
-      const granted = await this.confirmed(projectId, state.projectName, lease, true);
+      if (!awaited()) return [];
+      const granted = await this.confirmed(projectId, state.projectName, lease, true, awaited);
       const now = this.reachNow(projectId);
       if (!granted || !now || sameList(granted.session.minted, now.reach)) return this.agentsLacking(projectId, state);
     }
@@ -1147,14 +1154,15 @@ export class SessionManager {
   /**
    * Makes sure the project has a session to reopen its agents with: fetched now when none is there, nothing when the
    * project has no services any more. As in `agentsBehind`, what was assigned or taken away meanwhile counts, as far as a
-   * start would fetch another session for it. With `added` the session also has every service added since. Whether there
-   * is one. Throws as `acquire` does, whose `lease` it takes.
+   * start would fetch another session for it. With `added` the session also has every service added since. None is fetched
+   * once no agent waits for one any more (`toReopen`). Whether there is one. Throws as `acquire` does, whose `lease` it takes.
    */
   async ready(projectId: string, added: boolean, lease: Lease): Promise<boolean> {
     if (added) await this.agentsBehind(projectId, lease);
     for (;;) {
       const state = this.projects.get(projectId);
-      const granted = await this.confirmed(projectId, state?.projectName ?? null, lease, false);
+      const awaited = () => state !== undefined && this.toReopen(projectId, state).length > 0;
+      const granted = await this.confirmed(projectId, state?.projectName ?? null, lease, false, awaited);
       const now = this.reachNow(projectId);
       if (!state || !granted || !now) return !!granted;
       if (!holdsMore(granted.session, now.reach) && !this.startWaits(state, granted.session, now.reach)) return true;
