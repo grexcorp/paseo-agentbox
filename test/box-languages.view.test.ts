@@ -345,7 +345,7 @@ test("B53: the choice is offered where the box image is built first: until the f
 /** What `useBuildLanguages` gives a dialog that builds the image. */
 interface BuildLanguages {
   picker: Choice | null;
-  facts: Array<{ label: string; value: string }>;
+  loads: Array<{ label: string; value: string }>;
   unread: boolean;
   busy: boolean;
   confirm(build: () => void): void;
@@ -356,7 +356,7 @@ function builder(values: BoxSettings, image: BoxImageLine | null = { ...IMAGE, p
   const { world, now: choose, closed, leave } = chooser(values);
   const did: string[] = [];
   const use = mounted<[BoxImageLine | null, () => void], BuildLanguages>(FILE, "useBuildLanguages", {
-    ...{ asksLanguages, languageFacts, languageLoads, useLanguageChoice: choose },
+    ...{ asksLanguages, languageLoads, useLanguageChoice: choose },
   });
   const now = (line = image) => use(line, () => did.push("closed"));
   return { world, now, leave, closed, did, build: () => void did.push(`build after ${world.saves.length} saves`) };
@@ -390,7 +390,7 @@ test("B53: the dialog that builds the image first saves the choice, then sends o
 
 test("B53: with nothing ticked on a host nothing was ever saved on, nothing is written and the build starts", async () => {
   const { world, now, did, build } = builder(DEFAULT_BOX_SETTINGS);
-  assert.deepEqual([now().unread, now().facts], [false, []]);
+  assert.deepEqual([now().unread, now().loads], [false, []]);
   now().confirm(build);
   await settled();
   assert.deepEqual([world.saves, did], [[], ["build after 0 saves"]]);
@@ -399,12 +399,12 @@ test("B53: with nothing ticked on a host nothing was ever saved on, nothing is w
 test("B53: settings that can't be read hold the build back only where the choice is offered; elsewhere it starts at once and the dialog says what the saved languages load", async () => {
   const first = builder(settings(["go"]));
   first.world.state = "failed";
-  assert.deepEqual([first.now().unread, first.now().facts], [true, []]);
+  assert.deepEqual([first.now().unread, first.now().loads], [true, []]);
   const later = builder(settings(["go"]), IMAGE);
   assert.deepEqual([later.now().picker, later.now().unread], [null, false]);
-  assert.deepEqual(later.now().facts, languageLoads(["go"]));
+  assert.deepEqual(later.now().loads, languageLoads(["go"]));
   later.world.state = "failed";
-  assert.deepEqual([later.now().unread, later.now().facts], [false, []]);
+  assert.deepEqual([later.now().unread, later.now().loads], [false, []]);
   later.now().confirm(later.build);
   assert.deepEqual([later.did, later.world.saves], [["closed", "build after 0 saves"], []]);
 });
@@ -415,21 +415,23 @@ test("B53: a choice once offered stays in its dialog, whatever a later read of t
   for (const line of [IMAGE, null]) assert.deepEqual(now(line).picker?.picked, ["rust"]);
 });
 
-test("B53: the build dialog and box mode's hand the choice to one block, say what is ticked among their facts, and wait with it", () => {
+test("B53: the build dialog and box mode's say first what they do, with what the saved languages load, then offer the languages with what those ticked mean, and wait with them", () => {
   const sent: string[] = [];
-  const more = languageFacts(["go"]);
+  const more = languageLoads(["go"]);
   for (const [file, name, given, dialog] of [
     ["client/box-work.tsx", "ImageModal", { build: () => sent.push("build") }, imageBuildDialog()],
     ["client/box-mode-screen.tsx", "SetUpModal", { unit: null, setUp: () => sent.push("setUp") }, boxModeDialog(null)],
   ] as const) {
     const image = { ...IMAGE, askFirst: true };
     for (const unread of [false, true]) {
-      const languages = { picker: {}, facts: more, unread, busy: false, confirm: (build: () => void) => build() };
+      const languages = { picker: {}, loads: more, unread, busy: false, confirm: (build: () => void) => build() };
       const drawn = mounted<[object], Drawn>(file, name, {
         ...{ afterLoads, imageBuildDialog, boxModeDialog, BOX_TEXTS },
         useBuildLanguages: (line: unknown) => (assert.equal(line, image), languages),
       })({ ...given, image, close: () => {}, theme: { colors: {} }, lines: "strong" });
       const [offer] = drawnIn(drawn, "LanguageOffer");
+      const order = drawn.children.map(({ tag }) => tag);
+      assert.ok(order.indexOf("DialogFacts") < order.indexOf("LanguageOffer"), name);
       assert.equal(offer!.props.languages, languages, name);
       const facts = drawnIn(drawn, "DialogFacts")[0]!.props.facts as typeof dialog.facts;
       assert.deepEqual(facts, afterLoads(dialog.facts, more));
@@ -439,4 +441,12 @@ test("B53: the build dialog and box mode's hand the choice to one block, say wha
     }
   }
   assert.deepEqual(sent, ["build", "setUp"]);
+  const offer = (picker: object | null) =>
+    mounted<[object], Drawn | null>(FILE, "LanguageOffer", { BOX_TEXTS, languageFacts, SPACE: {} })({
+      ...{ languages: { picker }, lines: "strong", theme: {} },
+    });
+  assert.equal(offer(null), null);
+  const drawn = offer({ picked: ["go"] })!;
+  assert.equal(drawnIn(drawn, "LanguagePicker").length, 1);
+  assert.deepEqual(drawnIn(drawn, "DialogFacts")[0]!.props.facts, languageFacts(["go"]));
 });

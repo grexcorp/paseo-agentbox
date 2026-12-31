@@ -19,6 +19,7 @@ import { SettingsRow, SettingsSelect } from "./paseo-rows";
 import { RemoveRow } from "./remove-row";
 import { resetAndSay } from "./settings-update";
 import { SNAPSHOT_SPACES, SNAPSHOTS_TEXTS } from "./snapshots-view";
+import { LIST_TEXTS } from "./ui-texts";
 import { AttentionCard, Button, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
 
 const UPDATES = (["off", "weekly"] as const).map((value) => ({
@@ -168,10 +169,22 @@ export function BoxSettingsSection({
               label={BOX_TEXTS.languages.row}
               hint={languagesHint(saved.value.languages, languagesMissing)}
             >
-              <Button size="small" label={BOX_TEXTS.languages.change} onPress={changeLanguages} theme={theme} />
+              <Button
+                size="small"
+                label={BOX_TEXTS.languages.change}
+                accessibilityLabel={LIST_TEXTS.actionOn(BOX_TEXTS.languages.change, BOX_TEXTS.languages.row)}
+                onPress={changeLanguages}
+                theme={theme}
+              />
             </SettingsRow>,
             <SettingsRow key="git" label={BOX_TEXTS.git.row} hint={gitHint(chosenGit(saved.value))}>
-              <Button size="small" label={BOX_TEXTS.git.change} onPress={changeGit} theme={theme} />
+              <Button
+                size="small"
+                label={BOX_TEXTS.git.change}
+                accessibilityLabel={LIST_TEXTS.actionOn(BOX_TEXTS.git.change, BOX_TEXTS.git.row)}
+                onPress={changeGit}
+                theme={theme}
+              />
             </SettingsRow>,
           ]
         ) : (

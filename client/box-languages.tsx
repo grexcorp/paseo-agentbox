@@ -139,8 +139,8 @@ export function useBuildLanguages(image: BoxImageLine | null, close: () => void)
   const picker = offered.current ? choice : null;
   return {
     picker,
-    /** What the languages add to what the dialog says of the build: of those ticked, or else of those saved. */
-    facts: picker === null ? languageLoads(choice.saved ?? []) : languageFacts(picker.picked ?? []),
+    /** What the saved languages add to the dialog's downloads; where they are offered, the offer says it of those ticked. */
+    loads: picker === null ? languageLoads(choice.saved ?? []) : [],
     /** The choice is offered but can't be read, so nothing can be saved nor built. */
     unread: picker !== null && picker.picked === null,
     busy: choice.busy,
@@ -152,7 +152,10 @@ export function useBuildLanguages(image: BoxImageLine | null, close: () => void)
   };
 }
 
-/** The languages where the box image is built first, free to leave as they are; nothing where they are not offered. */
+/**
+ * The languages where the box image is built first, free to leave as they are, with what those ticked mean; nothing where
+ * they are not offered. Last in the dialog: what its verb does comes first, and a tick moves nothing above it.
+ */
 export function LanguageOffer({
   languages: { picker },
   lines,
@@ -165,12 +168,15 @@ export function LanguageOffer({
   const T = BOX_TEXTS.languages.offer;
   if (picker === null) return null;
   return (
-    <View style={{ gap: SPACE.s }}>
-      <View style={{ gap: SPACE.xs }}>
-        <DialogText text={T.what} theme={theme} />
-        <DialogText text={T.later} tone="quiet" theme={theme} />
+    <>
+      <View style={{ gap: SPACE.s }}>
+        <View style={{ gap: SPACE.xs }}>
+          <DialogText text={T.what} theme={theme} />
+          <DialogText text={T.later} tone="quiet" theme={theme} />
+        </View>
+        <LanguagePicker choice={picker} lines={lines} theme={theme} />
       </View>
-      <LanguagePicker choice={picker} lines={lines} theme={theme} />
-    </View>
+      <DialogFacts facts={languageFacts(picker.picked ?? [])} theme={theme} />
+    </>
   );
 }

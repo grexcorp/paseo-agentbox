@@ -642,8 +642,8 @@ function ImageModal({
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />
+      <DialogFacts facts={afterLoads(dialog.facts, languages.loads)} theme={theme} />
       <LanguageOffer languages={languages} lines={lines} theme={theme} />
-      <DialogFacts facts={afterLoads(dialog.facts, languages.facts)} theme={theme} />
       <DialogButtons
         confirm={dialog.confirm}
         disabled={languages.unread}
