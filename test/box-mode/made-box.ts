@@ -56,7 +56,8 @@ export async function madeBox(base: string, name: string, image: string) {
   const source: BuiltInBoxesOptions["image"] = {
     fresh: async () => ({ ok: true, image }),
     job: () => null,
-    target: async () => ({ ok: true, image, layers: [] }),
+    target: async () => ({ ok: true, image, layers: [], languages: [] }),
+    standIn: async () => null,
     recent: async () => true,
     ready: async () => null,
     missed: () => null,

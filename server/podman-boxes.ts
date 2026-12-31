@@ -22,7 +22,7 @@ import type { PreviewBase } from "../shared/preview-base";
 import { BOX_FILES_SOURCE } from "./box-files-source";
 import { BOX_SNAPSHOTS_SOURCE } from "./box-snapshots-source";
 import type { SnapshotAsk, SnapshotBounds, SnapshotPlace, SnapshotRequest } from "./box-snapshots.mjs";
-import { BOX_IMAGE, BOX_IMAGE_REPOSITORY, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
+import { BOX_IMAGE, BOX_IMAGE_REPOSITORY, boxImageName, layerImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
 import { BOX_CA_FILE, PROXY_CA_FILE } from "./ca-file";
 
@@ -883,13 +883,13 @@ export function podmanOwnReadArgv(file: string, maxBytes: number): PodmanArgv {
 }
 
 /**
- * Podman's build of the own image `image` (`ownImageName`) from the Containerfile in `folder`, on the image `base`
+ * Podman's build of the layer `image` (`ownImageName`, `languagesImageName`) from the Containerfile in `folder`, on the image `base`
  * (`--build-arg=BOX_IMAGE`; this plugin version's unless said), with the options of the plugin's own build
  * (`podmanBuildArgv`) but for the pull, which takes an image that is here as it is. Pure.
  */
 export function podmanOwnBuildArgv(folder: string, image: string, base: string = BOX_IMAGE): PodmanArgv {
   if (!mountable(folder)) throw new Error("not a mountable path");
-  if (image === BOX_IMAGE || !boxImageName(image)) throw new Error("not an own image");
+  if (!layerImageName(image)) throw new Error("not an own image");
   if (base === image || !boxImageName(base)) throw new Error("not a base");
   // `--pull=missing`: the base is an image of the plugin's, which lies only here; no registry is asked for it.
   return podman([

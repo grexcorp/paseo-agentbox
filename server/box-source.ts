@@ -1,6 +1,6 @@
 import type { BoxesResult } from "../shared/rpc";
 import type { BoxCommand, RunLimits } from "./box-command";
-import { CONTAINERFILE_UNREAD, type CurrentImage } from "./box-image";
+import { TARGET_UNREAD, type CurrentImage } from "./box-image";
 import { logLine, outside, type LogText } from "./log-text";
 import { boxListFromPodman, PODMAN_LIST_ARGV } from "./podman-boxes";
 import { podmanExit } from "./podman-exit";
@@ -19,7 +19,7 @@ export interface BoxSourceOptions {
    * The id of the image a box has to run from to be up to date (`BoxImage.currentId`); null when no box is, as
    * without this. With why to `failed`, and whether its time ran out: undefined when Podman did not say, and then there
    * is no list either;
-   * `CONTAINERFILE_UNREAD` when only that is not known, and then the list calls no box out of date.
+   * `TARGET_UNREAD` when only that is not known, and then the list calls no box out of date.
    */
   currentImage?: (failed: (why: LogText, late: boolean) => void) => Promise<CurrentImage>;
   /** Whether the plugin's own work on its image holds Podman now (`BoxImage.holdsPodman`); never without this. */
@@ -109,15 +109,15 @@ export class BoxSource {
       if (!command.stopping) log(unread);
       return late ? outOfTime() : none;
     }
-    const containerfileUnread = image === CONTAINERFILE_UNREAD;
+    const targetUnread = image === TARGET_UNREAD;
     const ca = (await this.options.caPath?.()) ?? null;
-    const list = boxListFromPodman(outcome.stdout, previewBase, containerfileUnread ? undefined : image, ca);
+    const list = boxListFromPodman(outcome.stdout, previewBase, targetUnread ? undefined : image, ca);
     if (!list.ok) {
       log(logLine`box list: ${outside(list.reason)}`);
       return none;
     }
-    // The file may be unreadable for long: the boxes are listed all the same, and the log says so once.
-    if (containerfileUnread) log(unread);
+    // What decides the image may be unreadable for long: the boxes are listed all the same, and the log says so once.
+    if (targetUnread) log(unread);
     else this.failed = null;
     return {
       available: true,

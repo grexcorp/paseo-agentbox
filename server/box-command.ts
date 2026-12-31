@@ -95,6 +95,10 @@ export type RunFailure =
   | "ownContainerfile"
   /** Built-in way: Podman's build of the own image ended with an exit code other than 0. */
   | "ownBuildFailed"
+  /** Built-in way: Podman's build of the image with the chosen languages ended with an exit code other than 0. */
+  | "languagesBuildFailed"
+  /** Built-in way: the chosen languages could not be read, and no image of a build before is there. */
+  | "languagesUnread"
   /** Built-in way: an agent rules file of the host cannot be used (`server/own-files.ts`): no box started. */
   | "ownRules"
   /** Built-in way: Podman's pasta is too old for the box's network (`pastaTooOld` in `server/podman-boxes.ts`). */

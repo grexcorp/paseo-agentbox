@@ -1805,6 +1805,8 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "HOME_CHOICES",
       "HomeChoice",
       "KEPT_WITHOUT_RECORD",
+      "LANGUAGES_BUILD_FAILED",
+      "LANGUAGES_UNREAD",
       "LINKED_FILES",
       "OTHER_PROJECTS_DATA",
       "OWN_BUILD_FAILED",

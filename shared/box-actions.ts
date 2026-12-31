@@ -182,6 +182,10 @@ export const BUILD_FAILED = "build failed";
 export const OWN_CONTAINERFILE_INVALID = "own Containerfile not usable";
 /** Built-in way: Podman's build of the own image from the host's Containerfile ended with an exit code other than 0. */
 export const OWN_BUILD_FAILED = "own build failed";
+/** Built-in way: Podman's build of the image with the languages chosen for the boxes ended with an exit code other than 0. */
+export const LANGUAGES_BUILD_FAILED = "languages build failed";
+/** Built-in way: the boxes' settings could not be read, so which languages the image gets is not known; nothing built. */
+export const LANGUAGES_UNREAD = "chosen languages not read";
 /** Built-in way: an agent rules file of the host (`AGENTBOX_BOX_CLAUDE_SETTINGS`, ..._CODEX_REQUIREMENTS) cannot be used. */
 export const OWN_RULES_INVALID = "agent rules not usable";
 
@@ -294,6 +298,8 @@ export const BOX_JOB_FAILURES = [
   BUILD_NOT_ALLOWED,
   OWN_CONTAINERFILE_INVALID,
   OWN_BUILD_FAILED,
+  LANGUAGES_BUILD_FAILED,
+  LANGUAGES_UNREAD,
   /** Built-in way: *Create Box* and *Set Up Again* start no box without the host's agent rules. */
   OWN_RULES_INVALID,
   PASTA_TOO_OLD,

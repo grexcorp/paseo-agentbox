@@ -377,6 +377,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     weekly: weeklyNow,
     memory: choiceNow,
     idle: choiceNow,
+    languages: async () => (await choiceNow())?.languages ?? null,
     fileLimit: async () => (await stop.within(SETTINGS_READ_MS, choiceNow(), { resolve: null }))?.fileLimitMb ?? null,
     cgroups: deps.boxCgroups,
     snapshots: snapshotsNow,

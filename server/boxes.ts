@@ -1,5 +1,5 @@
 import type { ChosenGit } from "../shared/git-identity";
-import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
+import { LANGUAGES_UNREAD, NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
 import type { FileLimitMb } from "../shared/box-files";
 import type { IdleChoice } from "../shared/box-idle";
 import { DEFAULT_BOX_MEMORY, memoryOf, type BoxMemoryView, type MemoryChoice } from "../shared/box-memory";
@@ -14,6 +14,7 @@ import { boxNameOf } from "../shared/boxes";
 import { BOX_JOB_KEPT_MS, BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxFiles } from "./box-files";
+import type { BoxLanguage } from "../shared/box-languages";
 import { BoxImage } from "./box-image";
 import {
   CREATE_IMAGE_FAILED,
@@ -113,6 +114,8 @@ export interface BoxesOptions {
   hostMemory?: (() => number) | undefined;
   /** Where the kernel shows the control groups (`server/box-cgroup.ts`), for tests; its own folder by default. */
   cgroups?: string | undefined;
+  /** The languages chosen for the boxes, as saved now; null while that can't be read; none when left out. Never rejects. */
+  languages?: (() => Promise<readonly BoxLanguage[] | null>) | undefined;
   /** Whether the boxes are updated every week, as saved now; null, or left out, while that can't be read. */
   weekly?: (() => Promise<boolean | null>) | undefined;
   /** Whether snapshots are taken by themselves and what they may take, as saved now; null while that can't be read. */
@@ -248,10 +251,11 @@ export class Boxes {
     // The host's own Containerfile and agent rules, from the daemon's environment only (server/own-files.ts).
     const own = new OwnFiles({ command, daemonEnv, profile, dataDir: data.dir, ...timing });
     this.tools = options.npm && new NewestTools({ fetch: options.npm, data, lifetime, log, ...timing });
-    this.image = new BoxImage({ command, data, log, own, tools: this.tools, ...timing });
+    const { languages } = options;
+    this.image = new BoxImage({ command, data, log, own, languages, tools: this.tools, ...timing });
     this.tools?.begin(() => this.image.comparable());
-    // A box is up to date when it runs from the image boxes start from now, with an own Containerfile its own image,
-    // unless npm has newer tools than at its build.
+    // A box is up to date when it runs from the image boxes start from now, with chosen languages or an own Containerfile
+    // the last one built for them, unless npm has newer tools than at its build.
     this.source = new BoxSource({
       command,
       currentImage: (failed) => this.image.currentId(failed),
@@ -498,8 +502,12 @@ export class Boxes {
     return this.updates.begin();
   }
 
-  /** The boxes' settings were saved: whether the weekly update is on is read anew, and the running boxes get their memory. */
+  /**
+   * The boxes' settings were saved: the languages and whether the weekly update is on are read anew, and the running
+   * boxes get their memory.
+   */
   settingsChanged(): void {
+    this.image.choiceChanged();
     this.weekly.changed();
     this.memory.changed();
   }
@@ -601,7 +609,9 @@ export class Boxes {
   async neutralHeld(): Promise<boolean> {
     const image = await this.image.read();
     const asks = image?.present === false && image.askFirst;
-    const failed = this.image.job()?.state === "failed" && image?.present !== true;
+    // One that ended as the chosen languages could not be read built nothing and says nothing of the next.
+    const job = this.image.job();
+    const failed = job?.state === "failed" && job.reason !== LANGUAGES_UNREAD && image?.present !== true;
     // An image that is there may not be ready for boxes: each try takes minutes in which Podman answers nothing. Only the
     // one boxes start from now counts, not one of an own Containerfile that has been changed back since.
     const now = await this.image.listImage();

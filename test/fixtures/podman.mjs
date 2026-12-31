@@ -10,10 +10,11 @@
 // never ends, `grandchild` starts a program of its own that keeps the output open (its pid in grandchild-ps.pid) and
 // ends, `background` starts one that holds no output (`<its pid> <this pid>` in background-ps.pid) and ends. `image exists TAG` ends 0 when TAG is a line of
 // $XDG_RUNTIME_DIR/podman-images, else 1 (125 when `image` is a line of podman-fail). `build` prints a marker on both outputs and behaves by the file
-// $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `fail-own` so only for a
-// build with a `--build-arg=` (the own image's), `hang` never ends, `gate`
+// $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `fail-own` and
+// `fail-languages` so only for the own image's or the languages' build, by its `--tag=`, `hang` never ends, `gate`
 // waits for the file $XDG_RUNTIME_DIR/podman-build-go and then builds, else it copies the Containerfile its `--file=` names
-// to $XDG_RUNTIME_DIR/podman-built and adds the `--tag=` to podman-images. Any other start prints the marker on both
+// to $XDG_RUNTIME_DIR/podman-built and adds the `--tag=` to podman-images. One on a `--build-arg=BOX_IMAGE=` that is no
+// line of podman-images ends 125. Any other start prints the marker on both
 // outputs and behaves by how its container (the argument that begins `paseo-agentbox-`, the `--name=` of `run`, else the
 // last argument) begins:
 //   paseo-agentbox-refuse   exit 125, as Podman for a container it does not know
@@ -437,7 +438,11 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   process.stdout.write(`${read("podman-build-prints") ?? ""}${MARKER}`);
   process.stderr.write(`${MARKER}\n`);
   const behavior = (read("podman-build") ?? "").trim();
-  if (behavior === "fail" || (behavior === "fail-own" && args.some((a) => a.startsWith("--build-arg=")))) {
+  const base = option("build-arg")?.replace(/^BOX_IMAGE=/, "");
+  const noBase = base !== undefined && !(read("podman-images") ?? "").split("\n").includes(base);
+  const failsOnly = /^fail-(own|languages)$/.exec(behavior)?.[1];
+  const failsThis = failsOnly !== undefined && option("tag").startsWith(`localhost/paseo-agentbox-box-${failsOnly}:`);
+  if (behavior === "fail" || failsThis || noBase) {
     process.exitCode = 125;
   } else if (behavior === "hang") setInterval(() => undefined, 60_000);
   else {

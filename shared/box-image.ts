@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { BUILD_FAILED, OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, STOPPED_WITH_PLUGIN } from "./box-actions";
+import {
+  BUILD_FAILED,
+  LANGUAGES_BUILD_FAILED,
+  LANGUAGES_UNREAD,
+  OWN_BUILD_FAILED,
+  OWN_CONTAINERFILE_INVALID,
+  STOPPED_WITH_PLUGIN,
+} from "./box-actions";
 
 /*
  * The box image of the built-in Podman way, as the boxes answer shows it: whether the image of this plugin version
@@ -23,6 +30,8 @@ export const IMAGE_JOB_FAILURES = [
   STOPPED_WITH_PLUGIN,
   OWN_CONTAINERFILE_INVALID,
   OWN_BUILD_FAILED,
+  LANGUAGES_BUILD_FAILED,
+  LANGUAGES_UNREAD,
 ] as const;
 export type ImageJobFailure = (typeof IMAGE_JOB_FAILURES)[number];
 

@@ -1,5 +1,7 @@
 import {
   BUILD_FAILED,
+  LANGUAGES_BUILD_FAILED,
+  LANGUAGES_UNREAD,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
   STOPPED_WITH_PLUGIN,
@@ -146,6 +148,8 @@ export const BOX_TEXTS = {
       "could not start": "The last build couldn't start. The daemon log says why.",
       [OWN_CONTAINERFILE_INVALID]: "This computer's own Containerfile can't be used. The daemon log says why.",
       [OWN_BUILD_FAILED]: "This computer's own additions couldn't be built. The daemon log says why.",
+      [LANGUAGES_BUILD_FAILED]: "The last build failed at the languages. The daemon log says why.",
+      [LANGUAGES_UNREAD]: "The boxes' settings can't be read, so nothing was built. Reload them.",
     } satisfies Record<ImageJobFailure, string>,
     /** Said after the line's hint when this computer adds its own Containerfile to the image. */
     own: "With this computer's own additions.",
