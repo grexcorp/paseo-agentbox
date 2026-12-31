@@ -180,6 +180,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     time: stop,
     paseoCallMs: limits.paseoCallMs,
     stopped: () => stop.begun,
+    looks: stop,
     log,
   });
 

@@ -76,6 +76,18 @@ const CHANGES: Change[] = [
     // The list of open agents is the workspace's decision's last read: nothing lies between it and the archive.
     rest: () => new Set(),
   },
+  {
+    what: "something runs in the run's background",
+    make: (_, run) => {
+      if (run.archivedAt !== null) return false;
+      run.backgroundWork = { count: 1 };
+      return true;
+    },
+    seenBy: new Set(["agent.refresh"]),
+    forbids: new Set(["agent.archive"]),
+    // After the run's last read, the settings read follows.
+    rest: () => new Set(["settings.read"]),
+  },
 ];
 
 /**

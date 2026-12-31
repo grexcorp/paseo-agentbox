@@ -10,6 +10,7 @@ import { boundText } from "../../shared/outside-text";
 import { paseoTime } from "../../shared/paseo-values";
 import type { Lists } from "../../shared/switchboard/rpc";
 import type { Settings, settingsDefinition } from "../../shared/switchboard/settings";
+import { isDaemons } from "../agent-reopen";
 import type { Deadline } from "../deadline";
 import { openAgents, type AgentEntry } from "../open-agents";
 import { pagedList } from "../paged-list";
@@ -114,6 +115,18 @@ export interface Reads {
    * archiving; a read that fails or exceeds the time limit counts as unreadable. Never rejects.
    */
   firstTurn(agentId: string, turnId: string | null): Promise<FirstTurn>;
+  /**
+   * As `firstTurn`, for a run that waited for its background work to end after the turn `turnId`: the turns it began by
+   * itself since, each on the notice that some of that work has ended, belong to it, and the last of them that says
+   * anything has the answer. Any other turn after `turnId`, or more of its own than `WOKEN_TURNS`, counts as more than
+   * one turn. Never rejects.
+   */
+  turnsSince(agentId: string, turnId: string | null): Promise<FirstTurn>;
+  /**
+   * How many items of the agent's background work are Paseo's daemon's own (`isDaemons`) and not the agent's. Not read
+   * when Paseo has no list or doesn't answer in time.
+   */
+  daemonsWork(agentId: string): Promise<Read<number>>;
   /** The settings as saved, unread told apart from invalid. Never rejects. */
   settings(): Promise<SettingsNow>;
   /** Paseo's schedule list from one `paseo schedule ls --json` (`readListed`). Never rejects. */
@@ -152,6 +165,31 @@ async function read<T>(work: () => Promise<T>): Promise<Read<T>> {
     return { ok: false, error };
   }
 }
+
+/** The most turns a run began by itself that are read back (`Reads.turnsSince`). */
+const WOKEN_TURNS = 20;
+
+/**
+ * Whether `page`, a whole turn, is one Claude began by itself as something in its background ended: Paseo begins such a
+ * turn with the notice of it (0.23.0, `agent/providers/claude/task-notification-tool-call.js`). A page cut within its
+ * turn shows no beginning, so it is none.
+ */
+const wokenTurn = ({ entries: [first] }: TimelinePage): boolean =>
+  first?.item.type === "tool_call" && first.item.name === "task_notification";
+
+/** The text of a turn's last assistant message (`FirstTurn`). */
+function answerIn({ entries }: TimelinePage): string | null {
+  let answer: string | null = null;
+  for (const entry of entries) {
+    // Bounded before anything reads it: an agent writes it, and nothing else bounds it.
+    if (entry.item.type === "assistant_message") answer = boundText(entry.item.text, ANSWER_MAX);
+  }
+  return answer;
+}
+
+/** Whether an entry of `page` names another turn than `turnId`. */
+const ofAnotherTurn = ({ entries }: TimelinePage, turnId: string | null): boolean =>
+  turnId !== null && entries.some((e) => e.turnId !== undefined && e.turnId !== turnId);
 
 export function createReads(deps: ReadsDeps): ReadsModule {
   const plain: ReadTime = {
@@ -278,16 +316,42 @@ export function createReads(deps: ReadsDeps): ReadsModule {
           if (latest === undefined || first.entries[0]?.turnId !== latest) return { kind: "more-than-one-turn" };
         }
         // A turn other than the event's: the event's turn is gone or another one took its place.
-        if (turnId !== null && page.entries.some((e) => e.turnId !== undefined && e.turnId !== turnId)) {
-          return { kind: "more-than-one-turn" };
-        }
-        let answer: string | null = null;
-        for (const entry of page.entries) {
-          // Bounded before anything reads it: an agent writes it, and nothing else bounds it.
-          if (entry.item.type === "assistant_message") answer = boundText(entry.item.text, ANSWER_MAX);
-        }
-        return { kind: "one-turn", answer };
+        if (ofAnotherTurn(page, turnId)) return { kind: "more-than-one-turn" };
+        return { kind: "one-turn", answer: answerIn(page) };
       },
+
+      async turnsSince(agentId, turnId) {
+        const { timeline } = paseo.agents.ref(agentId);
+        let cursor: TimelinePage["startCursor"] = null;
+        for (let read = 0; read <= WOKEN_TURNS; read++) {
+          let page: TimelinePage;
+          const from = cursor === null ? { direction: "tail" as const } : { direction: "before" as const, cursor };
+          try {
+            page = await paseoCall(time, () =>
+              timeline.refetch({ ...from, limit: 1, wholeTurns: true, projection: "projected" }),
+            );
+          } catch {
+            return { kind: "unreadable" };
+          }
+          // Not the page before the last one: the history changed since.
+          if (page.error || (cursor !== null && (page.reset || page.staleCursor))) return { kind: "unreadable" };
+          if (!wokenTurn(page)) {
+            if (ofAnotherTurn(page, turnId)) return { kind: "more-than-one-turn" };
+            return { kind: "one-turn", answer: answerIn(page) };
+          }
+          // Only the notice, to which Claude said nothing: the turn before it still has the answer.
+          if (page.entries.length > 1) return { kind: "one-turn", answer: answerIn(page) };
+          if (!page.hasOlder || page.startCursor === null) break;
+          cursor = page.startCursor;
+        }
+        return { kind: "more-than-one-turn" };
+      },
+
+      daemonsWork: (agentId) =>
+        read(async () => {
+          const items = await paseoCall(time, () => paseo.agents.ref(agentId).backgroundWork.list());
+          return items.filter(isDaemons).length;
+        }),
 
       settings: () => settings(time),
 

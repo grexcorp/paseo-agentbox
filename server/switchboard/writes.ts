@@ -10,8 +10,10 @@
 // The writes and what decides each:
 //
 // Stage 1 (`decideRun`, reads: the run and the settings, for an agent schedule Paseo's schedule list, the run's
-// timeline, then the run and the settings again, last; for the workspace the list of open agents after them, last):
-// - the run record (`markRun`): `decideRun` before the run record;
+// timeline and, where Paseo counts background work of a silent run, its list, then the run and the settings again, last;
+// for the workspace the list of open agents after them, last):
+// - the run record (`markRun`): `decideRun` before the run record; none for a silent run that still does something in its
+//   background, which is decided again later (`stage1.ts`);
 // - the push for a report (`pushReport`): `decideRun` after the run record, which must still say
 //   "report" for the same schedule; the push text is the one it builds;
 // - the archive of a silent run (`archiveRun`): `decideRun` after the run record, "archive" for the same
@@ -176,8 +178,10 @@ export type Marked =
   | { kind: "not-marked"; scheduleId: string; error: unknown }
   /** The plugin's stop had begun: no run record, nothing done. */
   | { kind: "stopped"; scheduleId: string }
+  /** Something of the silent run still runs, or may start by itself: no run record, decided again later (SR12). */
+  | ({ kind: "waits" } & Omit<Extract<RunDecision, { row: "wait" }>, "row">)
   /** The run record is written; `decision` says what follows. */
-  | { kind: "marked"; decision: Extract<RunDecision, { scheduleId: string }> };
+  | { kind: "marked"; decision: Exclude<Extract<RunDecision, { scheduleId: string }>, { row: "wait" }> };
 
 type Report = Extract<RunDecision, { row: "report" }>;
 type Archive = Extract<RunDecision, { row: "archive" }>;
@@ -238,6 +242,7 @@ function changed<D extends { scheduleId: string }>(
   write: AfterRecord<D>,
 ): D | KeptReason {
   if (now.row === "nothing" || now.row === "unread" || now.row === "skip") return now.reason;
+  if (now.row === "wait") return "background-work";
   const picked = write.pick(now);
   if (picked === null) return write.other;
   return picked.scheduleId === scheduleId ? picked : "schedule-changed";
@@ -249,6 +254,10 @@ export async function markRun(deps: RunWriteDeps, event: TurnAfter, paseo: Paseo
   if (decision.row === "nothing") return { kind: "nothing" };
   if (decision.row === "unread") return { kind: "unread", error: decision.error };
   if (deps.stopped()) return { kind: "stopped", scheduleId: decision.scheduleId };
+  if (decision.row === "wait") {
+    const { scheduleId, lastUserMessageAt, rested } = decision;
+    return { kind: "waits", scheduleId, lastUserMessageAt, rested };
+  }
   const outcome = decision.row === "skip" ? "skipped" : decision.row === "archive" ? "archived" : "reported";
   try {
     const record = { [RUN_RECORD_KEY]: { outcome, at: deps.now().toISOString() } };

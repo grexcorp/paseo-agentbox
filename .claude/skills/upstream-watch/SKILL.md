@@ -480,7 +480,11 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   workspace archive that leave the files on disk; and `notifications.send`'s answers (`sent`, `deduplicated`,
   `rate_limited`, `suppressed`; any other is logged as a status the plugin does not know), none of which is
   retried. A new outcome kind or label name, or a smaller bound of a timeline page, is a question
-  for the decision table.
+  for the decision table. A turn Claude begins by itself as something in its background ended begins in the timeline with a
+  tool call named `task_notification`, and sets no `lastUserMessageAt` (premise `own-turn-begins-with-notice`:
+  `packages/server/src/server/agent/providers/claude/task-notification-tool-call.ts`,
+  `packages/server/src/server/agent/providers/claude/agent.ts`, as of 0.23.0; invariant SR12): another name leaves such
+  runs open.
 - **Paseo, the Scheduled runs tab** (`client/sb-runs-screen.tsx`, `client/nav.tsx`): `client.onNotificationOpen`
   gets a tapped push's `data` as the server sent it (`{ kind: "agent-schedule" }` for a schedule an agent set up,
   `SCHEDULE_PUSH_KIND`) and may call `openSettings(<id>)`; a handler that throws lets Paseo fall back to the push's

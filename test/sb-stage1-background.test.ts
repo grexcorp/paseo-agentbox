@@ -1,0 +1,338 @@
+// Stage 1 and what a silent run still does in its background (invariant SR12): archiving it would end that work, so the
+// run is left as it is, unmarked, and looked at every minute until nothing of it runs. The time is a manual clock's, so
+// a look comes only when the test lets a minute pass.
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import fc from "fast-check";
+import { BACKGROUND_LOOK_MS } from "../server/switchboard/limits";
+import { manualClock } from "./manual-clock";
+import { propertyOptions } from "./property";
+import { answer, openPart, prompt, toolCall, type FakeAgent, type Host } from "./switchboard/harness";
+import { active, addRun, archivedAgents, archivedWorkspaces, NOW, runRecord, turnAfter } from "./switchboard/runs";
+
+const SCHEDULED = active({ schedules: [{ scheduleId: "sched-1", push: true }] });
+/** What Paseo writes into the chat when something in the background ends: Claude answers it with a turn of its own. */
+const woken = (turnId: string) => toolCall("task_notification", turnId);
+
+/** The part on a manual clock; `look` lets the next look come and waits until its reads are over. */
+async function opened() {
+  const time = manualClock({ wall: Date.parse(NOW) });
+  const part = await openPart({ settings: SCHEDULED, time: time.clock });
+  const { host } = part;
+  const ends = (run: FakeAgent, over: Record<string, unknown> = {}) =>
+    host.fire("agent.turn.after", turnAfter(run, over));
+  const look = async () => {
+    time.advance(BACKGROUND_LOOK_MS);
+    await part.stop.idle();
+  };
+  const looks = async (times: number) => {
+    for (let i = 0; i < times; i++) await look();
+  };
+  const pushes = () => host.ops("notifications.send").length;
+  return { part, host, time, ends, look, looks, pushes };
+}
+
+async function started(t: TestContext) {
+  const on = await opened();
+  t.after(() => on.part.close());
+  return on;
+}
+
+const untouched = (host: Host) => {
+  assert.equal(runRecord(host), undefined, "no run record");
+  assert.deepEqual(archivedAgents(host), []);
+  assert.deepEqual(archivedWorkspaces(host), []);
+};
+const tidied = (host: Host) => {
+  assert.equal((runRecord(host) as { outcome: string }).outcome, "archived");
+  assert.deepEqual(archivedAgents(host), ["run-1"]);
+  assert.deepEqual(archivedWorkspaces(host), ["ws-run-1"]);
+};
+const left = (host: Host) => {
+  assert.equal((runRecord(host) as { outcome: string }).outcome, "skipped");
+  assert.deepEqual(archivedAgents(host), []);
+  assert.deepEqual(archivedWorkspaces(host), []);
+};
+
+test("a silent run stays open while something runs in its background, and is archived with its workspace once that has ended", async (t) => {
+  const { host, ends, looks, look } = await started(t);
+  const run = addRun(host, { backgroundWork: { count: 1 } });
+  await ends(run);
+  untouched(host);
+  await looks(5);
+  untouched(host);
+  const said = host.logs.filter((line) => line.includes("run-1"));
+  assert.deepEqual(said, [
+    "switchboard: run run-1 of schedule sched-1: waits, as something still runs in its background",
+  ]);
+  run.backgroundWork = { count: 0 };
+  // Claude may answer the end of the work with a turn of its own, so the first quiet look only notes it.
+  await look();
+  untouched(host);
+  await look();
+  tidied(host);
+  await looks(3);
+  tidied(host);
+});
+
+test("what Paseo itself does for a run holds nothing back: heartbeats and watches on a pull request", async (t) => {
+  for (const backgroundWork of [
+    { count: 0 },
+    { count: 2, heartbeatCount: 2 },
+    { count: 3, heartbeatCount: 1, daemonCount: 2 },
+  ]) {
+    const { host, ends } = await started(t);
+    await ends(addRun(host, { backgroundWork }));
+    tidied(host);
+  }
+});
+
+test("background work that can't be read counts as running, until it can be read", async (t) => {
+  const broken: [string, (host: Host, run: FakeAgent) => void, (host: Host, run: FakeAgent) => void][] = [
+    [
+      "the list fails",
+      (host) => (host.fail["agentBackgroundWork.list"] = true),
+      (host) => (host.fail["agentBackgroundWork.list"] = false),
+    ],
+    [
+      "the count is no number",
+      (_, run) => (run.backgroundWork = { count: "?" as unknown as number }),
+      (_, run) => (run.backgroundWork = { count: 0 }),
+    ],
+  ];
+  for (const [what, breaks, mends] of broken) {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1, daemonCount: 1 } });
+    breaks(host, run);
+    await ends(run);
+    await looks(3);
+    assert.equal(runRecord(host), undefined, what);
+    mends(host, run);
+    await looks(2);
+    tidied(host);
+  }
+});
+
+test("a run that waits is kept waiting while Paseo or the settings can't be read", async (t) => {
+  for (const op of ["agent.refresh", "settings.read", "agentTimeline.refetch"] as const) {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    await ends(run);
+    run.backgroundWork = { count: 0 };
+    host.fail[op] = true;
+    await looks(3);
+    untouched(host);
+    host.fail[op] = false;
+    await looks(2);
+    tidied(host);
+  }
+});
+
+test("a turn a run began by itself, as its background work ended, decides by its answer: silent is archived, anything else is left open without a push", async (t) => {
+  for (const says of ["silent", "The backup is done."]) {
+    const { host, ends, looks, pushes } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    await ends(run);
+    run.backgroundWork = { count: 0 };
+    run.running = true;
+    (run.timeline as unknown[]).push(woken("t2"));
+    await looks(3);
+    untouched(host);
+    run.running = false;
+    (run.timeline as unknown[]).push(answer(says, "t2"));
+    await ends(run, { turnId: "t2" });
+    if (says === "silent") tidied(host);
+    else left(host);
+    await looks(3);
+    assert.equal(pushes(), 0);
+    assert.equal(archivedAgents(host).length, says === "silent" ? 1 : 0);
+  }
+});
+
+test("a run whose own turn starts more in its background waits on, and one that never answers the end of its work goes by the answer before", async (t) => {
+  const { host, ends, looks } = await started(t);
+  const run = addRun(host, { backgroundWork: { count: 1 } });
+  await ends(run);
+  (run.timeline as unknown[]).push(woken("t2"), answer("silent", "t2"));
+  await ends(run, { turnId: "t2" });
+  await looks(3);
+  untouched(host);
+  // The notice of the end is a turn of its own, and Claude says nothing to it.
+  (run.timeline as unknown[]).push(woken("t3"));
+  run.backgroundWork = { count: 0 };
+  await looks(2);
+  tidied(host);
+});
+
+test("a run that waits is left to its owner once somebody wrote to it, its own turn failed, or it asks something", async (t) => {
+  const cases: [string, (run: FakeAgent) => unknown[], Record<string, unknown>][] = [
+    [
+      "the owner wrote",
+      (run) => {
+        run.lastUserMessageAt = "2026-12-04T08:31:00.000Z";
+        return [prompt("And now?", "t2"), answer("silent", "t2")];
+      },
+      { turnId: "t2" },
+    ],
+    [
+      "the owner wrote, then it woke",
+      (run) => {
+        run.lastUserMessageAt = "2026-12-04T08:31:00.000Z";
+        return [prompt("And now?", "t2"), answer("silent", "t2"), woken("t3"), answer("silent", "t3")];
+      },
+      { turnId: "t3" },
+    ],
+    ["another agent wrote", () => [toolCall("agent_message", "t2"), answer("silent", "t2")], { turnId: "t2" }],
+    [
+      "its own turn failed",
+      () => [woken("t2"), answer("silent", "t2")],
+      { turnId: "t2", outcome: { kind: "failed", error: { message: "limit" } } },
+    ],
+    [
+      "it asks",
+      (run) => {
+        run.pendingPermissions = [{ id: "p" }];
+        return [];
+      },
+      {},
+    ],
+  ];
+  for (const [what, then, event] of cases) {
+    for (const byItself of [true, false]) {
+      // A failed turn is known by its end alone.
+      if (!byItself && what === "its own turn failed") continue;
+      const { host, ends, looks } = await started(t);
+      const run = addRun(host, { backgroundWork: { count: 1 } });
+      await ends(run);
+      (run.timeline as unknown[]).push(...then(run));
+      run.backgroundWork = { count: 0 };
+      if (byItself) await ends(run, event);
+      await looks(3);
+      assert.deepEqual(archivedAgents(host), [], what);
+      left(host);
+    }
+  }
+});
+
+test("a run that waits is left as it is, and no longer looked at, once its schedule or the job is off, or it is gone", async (t) => {
+  const cases: [string, (host: Host, run: FakeAgent) => unknown][] = [
+    ["the schedule is off", (host) => host.setSettings(active({ schedules: [] }))],
+    ["the job is off", (host) => host.setSettings({ activeIn: "not-here" })],
+    ["the run is gone", (host, run) => host.agents.delete(run.id)],
+  ];
+  for (const [what, ends] of cases) {
+    const on = await started(t);
+    const run = addRun(on.host, { backgroundWork: { count: 1 } });
+    await on.ends(run);
+    await ends(on.host, run);
+    run.backgroundWork = { count: 0 };
+    await on.looks(3);
+    assert.equal(run.metadata["switchboard/handled"], undefined, what);
+    assert.deepEqual(archivedAgents(on.host), [], what);
+    const before = on.host.calls.length;
+    await on.looks(3);
+    assert.equal(on.host.calls.length, before, `${what}: no look any more`);
+  }
+});
+
+test("a report is told at once, whatever still runs in its background, and stays open", async (t) => {
+  const { host, ends, looks, pushes } = await started(t);
+  const run = addRun(host, { says: "2 deadline", backgroundWork: { count: 1 } });
+  await ends(run);
+  assert.equal(pushes(), 1);
+  run.backgroundWork = { count: 0 };
+  await looks(3);
+  assert.equal(pushes(), 1);
+  assert.deepEqual(archivedAgents(host), []);
+});
+
+test("once the plugin's stop has begun a run that waits is no longer looked at", async (t) => {
+  const { part, host, ends, looks } = await started(t);
+  const run = addRun(host, { backgroundWork: { count: 1 } });
+  await ends(run);
+  run.backgroundWork = { count: 0 };
+  part.stop.begin();
+  const before = host.calls.length;
+  await looks(3);
+  assert.equal(host.calls.length, before);
+  untouched(host);
+});
+
+test("over random work, turns and looks a run is never archived while something of it runs, and always once two looks found it at rest", async () => {
+  await fc.assert(
+    fc.asyncProperty(
+      fc.array(
+        fc.oneof(
+          {
+            arbitrary: fc.record({ do: fc.constant("work" as const), count: fc.nat(2), daemons: fc.nat(2) }),
+            weight: 3,
+          },
+          { arbitrary: fc.record({ do: fc.constant("wakes" as const), ends: fc.boolean() }), weight: 2 },
+          { arbitrary: fc.record({ do: fc.constant("fails" as const), fails: fc.boolean() }), weight: 1 },
+          { arbitrary: fc.record({ do: fc.constant("look" as const) }), weight: 4 },
+        ),
+        { maxLength: 14 },
+      ),
+      async (steps) => {
+        const on = await opened();
+        try {
+          const { host } = on;
+          const run = addRun(host, { backgroundWork: { count: 1 } });
+          const works = () => {
+            const { count, daemonCount = 0 } = run.backgroundWork!;
+            return count > daemonCount || run.running === true;
+          };
+          let turn = 1;
+          const checked = (what: string, before: boolean) => {
+            if (before) assert.deepEqual(archivedAgents(host), [], `${what}: archived while it works`);
+          };
+          await on.ends(run);
+          checked("its first turn's end", true);
+          for (const step of steps) {
+            if (run.archivedAt !== null) break;
+            if (step.do === "work")
+              run.backgroundWork = { count: step.count + step.daemons, daemonCount: step.daemons };
+            else if (step.do === "fails") host.fail["agentBackgroundWork.list"] = step.fails;
+            else if (step.do === "wakes" && !run.running) {
+              run.running = true;
+              (run.timeline as unknown[]).push(woken(`t${++turn}`));
+            }
+            if (step.do === "wakes" && step.ends) {
+              (run.timeline as unknown[]).push(answer("silent", `t${turn}`));
+              run.running = false;
+              const working = works();
+              await on.ends(run, { turnId: `t${turn}` });
+              checked("its own turn's end", working);
+            }
+            if (step.do === "look") {
+              const working = works();
+              await on.look();
+              checked("a look", working);
+            }
+          }
+          if (run.archivedAt === null) {
+            host.fail["agentBackgroundWork.list"] = false;
+            run.backgroundWork = { count: 0 };
+            if (run.running) {
+              (run.timeline as unknown[]).push(answer("silent", `t${turn}`));
+              run.running = false;
+              await on.ends(run, { turnId: `t${turn}` });
+            }
+            await on.looks(2);
+          }
+          tidied(host);
+        } finally {
+          await on.part.close();
+        }
+      },
+    ),
+    propertyOptions({ seed: 20261231, numRuns: 60 }),
+  );
+});
+
+test("docs/messages.md names the time between two looks at a run that waits", () => {
+  assert.equal(BACKGROUND_LOOK_MS, 60_000, "the page says every minute");
+  const page = readFileSync("docs/messages.md", "utf8").replaceAll("\n", " ");
+  assert.ok(page.includes("the plugin looks every minute, and archives it at the second look in a row"));
+});
