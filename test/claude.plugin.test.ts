@@ -268,6 +268,9 @@ function failedTurn(agentId = "agent-1") {
   };
 }
 
+/** An account as the settings hold one with nothing chosen but its name. */
+const account = (name: string) => ({ name, label: "", tokenCreated: "", autoSelect: true });
+
 test("C1: a check goes only to the gateway address, as Claude Code asks, with a placeholder token, and keeps no text", async () => {
   const { h, stop } = start();
   const status = await h.rpc("agentbox.claude.check", { account: "a" });
@@ -362,7 +365,6 @@ test("C1: a dropped answer has the other address checked only when nobody did me
     },
   );
   const check = () => run.h.rpc("agentbox.claude.check", { account: "a" });
-  const account = (name: string) => ({ name, label: "", tokenCreated: "", autoSelect: true });
   try {
     const first = check();
     await until(() => asked.length === 1, "the old gateway is asked");
@@ -582,19 +584,19 @@ test("C1: a full disk at a change of the gateway address leaves no checks that c
 });
 
 test("C1: an account nobody checked yet is checked as soon as the settings name it and a gateway: with the first address, and one added later", async () => {
-  const { h, stop } = start({ gatewayUrl: "", accounts: [{ name: "a" }], probe: true });
-  await settle();
+  const { h, stop } = start({ gatewayUrl: "", accounts: [account("a")], probe: true });
+  await h.rpc("agentbox.claude.check", {});
   assert.equal(gateway.seen.length, 0);
-  const paths = () => gateway.seen.map(({ path }) => path);
+  const asked = () => gateway.seen.map(({ path }) => path.split("/")[2]);
   h.setClaudeSettings({ gatewayUrl: `${gateway.url}/account/{account}` });
-  await until(() => paths().length === 1, "the first address is asked at once");
-  h.setClaudeSettings({ accounts: [{ name: "a" }, { name: "b" }] });
-  await until(() => paths().length === 2, "the added account is checked at once");
-  assert.deepEqual(paths(), ["/account/a/v1/messages", "/account/b/v1/messages"]);
-  // Nothing new to ask: another change makes no check.
+  await until(() => asked().length === 1, "the first address is asked at once");
+  h.setClaudeSettings({ accounts: [account("a"), account("b")] });
+  await until(() => asked().length === 2, "the added account is checked at once");
+  // A change that adds none asks nobody again.
   h.setClaudeSettings({ activeAccount: "b" });
-  await settle();
-  assert.equal(paths().length, 2);
+  h.setClaudeSettings({ accounts: ["a", "b", "c"].map(account) });
+  await until(() => asked().includes("c"), "the next one is checked at once");
+  assert.deepEqual(asked(), ["a", "b", "c"]);
   await stop();
 });
 

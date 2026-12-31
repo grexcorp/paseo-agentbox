@@ -470,7 +470,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     // Nothing is known of a new address's accounts, or of an account just listed: neither what to show nor where to move
     // an agent to. The checks at a start are `beginChecks`'s.
     const unasked =
-      before !== null && settings.accounts.some(({ name }) => probeUrl(gatewayUrl, name) && !store.history(name).length);
+      before !== null &&
+      settings.accounts.some(({ name }) => probeUrl(gatewayUrl, name) && !store.history(name).length);
     if ((moved || unasked) && (settings.probe || settings.autoSwitch))
       void (round ?? Promise.resolve()).then(() => {
         if (!lifetime.begun) void runRound();
