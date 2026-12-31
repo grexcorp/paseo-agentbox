@@ -135,7 +135,7 @@ type PaseoApi = PluginHookContext["paseo"];
 /**
  * The calls of Paseo's API the plugin makes, each named a read (changes nothing, never refused) or a
  * change (refused once the stop has begun), by the handle they are made on: `agents`, `workspaces`, `projects`,
- * `providers` and `config` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` and `agentBackgroundWork`
+ * `terminals`, `providers` and `config` of the API, `agent` and `workspace` of `ref(id)`, `agentTimeline` and `agentBackgroundWork`
  * of an agent's `timeline` and `backgroundWork`. A call not listed here cannot be made from plugin code.
  */
 export const PASEO_CALLS = {
@@ -146,6 +146,7 @@ export const PASEO_CALLS = {
   workspace: { refresh: "read", setMetadata: "change", archive: "change" },
   workspaces: { list: "read" },
   projects: { list: "read" },
+  terminals: { list: "read" },
   providers: { snapshot: "read" },
   config: { get: "read", patch: "change" },
 } as const;
@@ -176,6 +177,7 @@ export interface PaseoCalls {
     create(options: Parameters<PaseoApi["agents"]["create"]>[0]): Promise<{ readonly id: string }>;
   };
   projects: Pick<PaseoApi["projects"], keyof typeof PASEO_CALLS.projects>;
+  terminals: Pick<PaseoApi["terminals"], keyof typeof PASEO_CALLS.terminals>;
   providers: Pick<PaseoApi["providers"], keyof typeof PASEO_CALLS.providers>;
   config: Pick<PaseoApi["config"], keyof typeof PASEO_CALLS.config>;
 }
@@ -707,6 +709,7 @@ export class PluginStop implements Landing {
         create: async (options) => ({ id: (await agents.create(options)).id }),
       },
       projects: wrap(api.projects, PASEO_CALLS.projects) as unknown as PaseoCalls["projects"],
+      terminals: wrap(api.terminals, PASEO_CALLS.terminals) as unknown as PaseoCalls["terminals"],
       providers: wrap(api.providers, PASEO_CALLS.providers) as unknown as PaseoCalls["providers"],
       config: wrap(api.config, PASEO_CALLS.config) as unknown as PaseoCalls["config"],
     };

@@ -81,7 +81,7 @@ import {
   printed,
   type Drawn,
 } from "./source-code";
-import { instructionsAnswer } from "../server/switchboard/instructions";
+import { instructionsAnswer, shownInstructions } from "../server/switchboard/instructions";
 import { startRoot } from "../server/switchboard/targets";
 import type { PaseoProject } from "../server/switchboard/reads";
 
@@ -1121,10 +1121,12 @@ test("N2 for the sheet: no address, port, token or folder path of any document o
         // What the server tells its agents, made as the server makes it, with messages on so it names the address:
         // the address for agents, or without one the listen address and port.
         instructions: read(
-          instructionsAnswer(
-            { ...messages, stage2Enabled: true, agentAddress: agentAddress ? messages.agentAddress : null },
-            projectId,
-            paseoProjects(i.projects),
+          shownInstructions(
+            instructionsAnswer(
+              { ...messages, stage2Enabled: true, agentAddress: agentAddress ? messages.agentAddress : null },
+              projectId,
+              paseoProjects(i.projects),
+            ),
           ),
         ),
         // The messages service on a host of the secrets: no text of the sheet names a service's host.

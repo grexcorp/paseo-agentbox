@@ -218,12 +218,22 @@ that run in separate containers.
 
 While messages are on, an agent in a project that an allowed route starts or ends in (one a message can travel:
 Paseo lists its target under a name no other project has, with a root path), or that allows schedules set by agents,
-gets a short text at the end of its system prompt when Paseo opens it: which projects it may message (only when you ask), that a message may start it and how it replies, how it sets
-up a schedule (only when you ask, with the project's limits), the address, the headers by their variable names
-(never the badge or a token) and what the answers mean. The project's sheet shows the text under *May message*, *What
-agents here are told*. The text is read when Paseo opens the agent, so an agent already open learns a change only once Paseo
-opens it again; every request is checked on its own either way. Reading it holds an agent's start at most 2 seconds;
-when the reads fail, the agent starts without it. A provider that Paseo says does not apply such a text gets its
+gets a short text at the end of its system prompt when Paseo opens it: how it messages another project (only when you
+ask), that a message may start it and how it replies, how it sets up a schedule (only when you ask), the address, the
+headers by their variable names (never the badge or a token) and what the answers mean. The text is the same for every
+such agent and changes only with the address, so a chat keeps its cached prompt and the model's earlier thinking. What its project may do
+stands in two variables:
+
+| Variable | Content |
+|---|---|
+| `SWITCHBOARD_PROJECTS` | The names of the projects the agent may message, separated by commas; not set when there is none |
+| `SWITCHBOARD_SCHEDULES` | The project's limits for schedules set by agents; not set while the project allows none |
+
+The project's sheet shows the text and what the variables hold under *May message*, *What
+agents here are told*. The variables are filled when Paseo opens the agent, so an agent already open learns a change only once Paseo
+opens it again; every request is checked on its own either way. Reading what they hold makes an agent's start wait at most 2
+seconds; when the reads fail, the agent gets what was last read, and the text in any case. While a change of the settings can't be read, that holds too,
+but the agent gets no badge. A provider that Paseo says does not apply such a text gets its
 badge and no text.
 
 Each agent gets its own badge in `SWITCHBOARD_BADGE` when Paseo opens it; agents already open get one only once Paseo
@@ -304,7 +314,7 @@ them, each with *Delete…*. Their runs are tidied up on the *Scheduled runs* ta
 ### Asking an agent
 
 While a project allows schedules set by agents, its agents learn at start how to set one up: only when you ask, never
-because a message from another project asks, with the requests below and the project's limits. Ask an agent there in
+because a message from another project asks, with the requests below and within the project's limits. Ask an agent there in
 your own words.
 
 ### What an agent can send

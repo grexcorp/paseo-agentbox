@@ -126,7 +126,8 @@ A session is not revoked while every service it holds stayed assigned (`stillAss
 nothing else (an operation, another connection) ended it.
 A stop also ends what a start still asks for after the stop's time ran out.
 A service added, in the settings or to a whole bundle in Infisical, revokes nothing, also when it takes the host of a
-service of another whole bundle: running agents keep their access, and the next launch gets it.
+service of another whole bundle: running agents keep their access until they change over (S11), and the next launch
+gets it.
 *Reopen Agents* for added services fetches a session with them first, also with those assigned while it is fetched: when
 none can be fetched, no agent is reopened.
 A launch waits for a session with what the settings added, and gets none while Infisical gives none; what a bundle
@@ -432,8 +433,12 @@ Agent Vault project the proxy belongs to. Until the proxy accepts one, it is ask
 ### S11
 
 An agent whose session ended gets another by itself once it rests (`server/agent-reopen.ts`), and so does one whose
-session *Renew* in the panel replaced. After *Revoke* in the panel nothing gives it access back but *Reopen Agents*, or
-the next start of its process; that also holds for one whose session had ended before.
+session *Renew Session* replaced or lacks a service added since, in the settings or, once the list was read, to a whole
+bundle in Infisical. For an added service a session with it is fetched first; while there is none, the agent keeps the
+one it has. *Renew Session* reads the service list anew before it fetches; when either fails, nothing changes. After
+*Revoke* in the panel nothing gives it access back but *Reopen Agents*, or the next start of its process; that also
+holds for one whose session had ended before. Pressed while a session for agents is fetched, or before its turn comes, it
+ends that one too, and no further one is fetched until a start or an agent needs it.
 A start of the project that got no session is noted too: without services, before Agent Vault was connected, while it gave
 none, or when its time was up before its project was known. Once the project has services that fit into a session, the agent
 counts as one that needs a restart and gets its first session the same way, but not after *Revoke*. Nothing is ended for a
@@ -462,7 +467,9 @@ process by itself, as Paseo reopens the chat with the first message after the ba
 `reopen-waits-for-background-work`); *Reopen Agents* reloads it.
 Paseo also keeps a process for what is not in that list: a subagent that runs on, or because its provider says that it may
 not end (for Claude a planned wakeup or a job of its session). With nothing else such a chat is not found.
-Without a session to be had the agent stays as it is, and it is tried again after 5 minutes; so is a reload that failed.
+Without a session to be had the agent stays as it is, and it is tried again after 5 minutes, or at the next look once
+another session is there that serves it, whoever had it fetched (*Renew Session*, a start); a reload that failed is tried
+again after 5 minutes too.
 That also holds when a service is assigned or taken away while the session is fetched, as the agent's next start then
 waits for another one.
 *Rest windows:* a message sent in the moment the process ends fails and has to be sent again. A wakeup the chat planned
@@ -483,8 +490,17 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
   changes over while any of its processes has an ended session, whatever session another one got", "S11: without a
   session to be had no agent is opened again, and it is tried again five minutes later", "S11: a reload that fails, or
   changes nothing, is not repeated at every round", "S11: an agent whose session expired is opened again by itself",
-  "S11: Renew in the panel fetches a new session; the old one goes on until its agents changed over", "S11: an agent
-  whose session still works keeps it while Infisical gives none with a service assigned meanwhile", "S11: an agent whose
+  "S11: Renew in the panel fetches a new session; the old one goes on until its agents changed over", "S11: Renew in the
+  panel reads the services anew first, so the new session has what a bundle just gained", "S11: an agent at rest gets a
+  service added since by itself, one at work after its turn", "S11: an agent at rest gets by itself what a whole bundle
+  gained in Infisical, once the list was read", "S11: an agent keeps the session it has while Infisical gives none with a
+  service added since, and it is tried again five minutes later", "S11: a service added after Revoke in the panel gives
+  no agent its access back", "S11: Revoke in the panel while a session with a service added since is fetched leaves the
+  project without one until a start asks", "S11: once a session with what was added is there, whoever fetched it, no
+  agent waits for the end of the five minutes", "S11: nor does an agent without access, once there is a session for it",
+  "S11: a session that is there but can't be used, as there is no proxy, is not tried again before the five minutes end", "S11: a session for an added service whose turn comes only after Revoke in the
+  panel is not fetched", "S11: an agent whose session still works keeps it while Infisical gives none with a service
+  assigned meanwhile", "S11: an agent whose
   session still works keeps it while Infisical gives none without a service taken away meanwhile"
 - In `test/agent-starts.test.ts`, with Paseo's own Claude client: "S11: at rest the chat's process is ended by itself,
   with no reload and no failure in the chat, and the next message starts one that works", "S11: a chat at work keeps its
@@ -532,7 +548,7 @@ ticket would have Paseo reload every chat, also without services, and refuse for
 process has ended: such a chat Paseo never reloads by itself.
 Refused, or without an answer, the process does not start, and the chat shows why. A start whose process is gone before its
 answer changes nothing and says nothing, but for the line of a slow one below.
-The agent's instructions stay those of the open, so `AGENTBOX_SERVICES` names the services the process has.
+The agent's instructions are the same at every open (AI2), so `AGENTBOX_SERVICES` names the services the process has.
 An agent's start ends within `AGENT_START_MS` (100 s) of its begin with a sentence that says why: Paseo gives up on the
 message after two minutes, with an error that names no reason, while the start would go on. That holds up to the plugin's
 answer: for the wait for a *Set Up Again* or *Restart* (OS2), which ends 20 s sooner so the box can still be started, for
@@ -614,8 +630,30 @@ Into a built-in box goes no variable of these names but the plugin's; elsewhere 
   "S16: without an SSH service, an address or a CA none of connect's variables is set, nor left from an earlier start",
   "S16: the address for connect is the proxy's own when nothing stands before it, else the one set for SSH"
   (`test/units.test.ts`)
-- "S16: a start gets connect's variables and its instructions only when its session holds an SSH service"
+- "S16: a start gets connect's variables only when its session holds an SSH service"
   (`test/plugin.test.ts`)
 - "S16: a built-in box gets no variable of connect's that is not the plugin's" (`test/launch-wrap.test.ts`)
 - "S12: a start without a session gets nothing of an earlier one's, neither from its request nor from the daemon"
   (`test/rejected-sessions.test.ts`)
+
+### S17
+
+A terminal that was closed counts no more as one that started with a session that has ended, or before a service was added
+(`OpenTerminals` in `server/open-terminals.ts`). Paseo tells the plugin of a terminal only before it starts, without its ID,
+and its list names a workspace's terminals by ID, without their variables; so a terminal is told by what the list has more
+than right before its start. The list is read before each terminal's start, beside the fetch of its session, and once
+the status has a terminal to count, each time within `TERMINALS_MS` (1 s).
+A list that can't be read or doesn't come changes nothing: every terminal counts as before, and a start goes on.
+No terminal that may be open is ever left out. Where the lists leave open which of two starts a terminal belongs to, the
+count may be too high until that one is closed too: one closed before any list had it, with another started within
+`APPEARS_MS` (a minute) after it.
+
+**Test:**
+
+- "S17: a closed terminal counts no more as one whose session has ended; the open ones do until they are closed or
+  dismissed", "S17: while Paseo's list of terminals can't be read or doesn't come, every terminal counts as before",
+  "S17: a start of a terminal does not fail for a list Paseo can't give, and waits a second for it at most"
+  (`test/rejected-sessions.test.ts`)
+- "S17: no open terminal is ever left out of the count, whatever order starts, lists and closings come in", "S17: where
+  each terminal was in a list before the next one started or it was closed, the count is exact"
+  (`test/open-terminals.properties.test.ts`)

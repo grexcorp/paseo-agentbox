@@ -47,8 +47,8 @@ export function carriesToken(value: string | undefined): boolean {
 }
 
 /**
- * The variable with the names of the session's services. The agent's instructions stay as they were at the open, while a process
- * Paseo starts later can have another session (invariant S13): its services stand here.
+ * The variable with the names of the session's services (`servicesValue`). The agent's instructions name no service
+ * (invariant AI2), as each process of a chat can have another session (invariant S13).
  */
 export const SERVICES_ENV = "AGENTBOX_SERVICES";
 

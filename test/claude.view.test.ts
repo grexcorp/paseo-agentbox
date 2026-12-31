@@ -670,9 +670,9 @@ test("L27: a row of the Claude accounts tab and of the workspace panel is short:
         if (notice) notes.push(notice.text);
       }
 
-  for (const file of ["client/claude-screen.tsx", "client/panel.tsx"]) {
-    const own = written(file);
-    assert.ok(own.length > 9, `${file}: ${own.length}`);
+  for (const files of [["client/claude-screen.tsx"], ["client/panel.tsx", "client/session-in-use.ts"]]) {
+    const own = files.flatMap(written);
+    assert.ok(own.length > 9, `${files.join(", ")}: ${own.length}`);
     for (const [key, text] of own) (key === "note" ? notes : /^(title|label)$/.test(key) ? titles : lines).push(text);
   }
   assert.deepEqual(

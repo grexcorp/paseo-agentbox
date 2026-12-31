@@ -39,8 +39,9 @@
 - <a id="start-socket"></a>The starts of an agent's process ask the plugin over a socket in its data folder. Linux takes no socket path over 107
   bytes, and the plugin needs 9 of them for a moment: with a path of that folder longer than 86 bytes chats keep the session and the Claude account they were opened with, the log says so, and Paseo's
   reload gives them another.
-- An agent's instructions name the services it had when its chat was opened. When they change, `AGENTBOX_SERVICES` in its
-  environment names those of its process.
+- An agent's instructions name no service: they are the same at every open, so a chat keeps its cached prompt and the
+  model's earlier thinking. `AGENTBOX_SERVICES` in its environment names the services of its process, so an agent that
+  doesn't look there doesn't know them. A plugin release that changes the instructions still changes them once for each chat.
 - A plugin reload (also an update) or daemon restart ends all sessions. Paseo then reopens a chat before its next
   message with a new session; a running step is not interrupted. While something the chat started still runs in the
   background, such as a server or a subagent, or while its provider says that the process may not end, as Claude's does
