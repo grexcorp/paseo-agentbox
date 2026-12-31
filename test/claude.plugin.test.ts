@@ -581,6 +581,23 @@ test("C1: a full disk at a change of the gateway address leaves no checks that c
     }
 });
 
+test("C1: an account nobody checked yet is checked as soon as the settings name it and a gateway: with the first address, and one added later", async () => {
+  const { h, stop } = start({ gatewayUrl: "", accounts: [{ name: "a" }], probe: true });
+  await settle();
+  assert.equal(gateway.seen.length, 0);
+  const paths = () => gateway.seen.map(({ path }) => path);
+  h.setClaudeSettings({ gatewayUrl: `${gateway.url}/account/{account}` });
+  await until(() => paths().length === 1, "the first address is asked at once");
+  h.setClaudeSettings({ accounts: [{ name: "a" }, { name: "b" }] });
+  await until(() => paths().length === 2, "the added account is checked at once");
+  assert.deepEqual(paths(), ["/account/a/v1/messages", "/account/b/v1/messages"]);
+  // Nothing new to ask: another change makes no check.
+  h.setClaudeSettings({ activeAccount: "b" });
+  await settle();
+  assert.equal(paths().length, 2);
+  await stop();
+});
+
 test("C1: no gateway address, no check; a redirect is not followed", async () => {
   const { h, stop } = start({ gatewayUrl: "" });
   await h.rpc("agentbox.claude.check", {});
