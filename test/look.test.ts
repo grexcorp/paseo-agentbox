@@ -2710,6 +2710,13 @@ test("L26: a row that is marked for what is done with several is one checkbox, i
   assert.deepEqual(boxes, ["client/list.tsx tick.on"]);
 });
 
+test("L26: a tick that can't be changed now, as its dialog saves, takes no press and says so", () => {
+  const [tick] = jsxIn(functionIn("client/list.tsx", "Row"), "Pressable");
+  assert.equal(tick?.attributes.get("accessibilityRole"), '"checkbox"');
+  assert.equal(tick?.attributes.get("disabled"), "tick.disabled");
+  assert.match(tick?.attributes.get("accessibilityState") ?? "", /\bdisabled: tick\.disabled === true\b/);
+});
+
 test("L26: a row's cross stands before the chevron, says in full what goes, is as big as a finger needs, and keeps the keyboard's focus while it takes no press", () => {
   const row = functionIn("client/list.tsx", "Row").getText();
   assert.ok(row.indexOf("<Toggle") < row.indexOf("<Cross") && row.indexOf("<Cross") < row.indexOf("<Chevron"));

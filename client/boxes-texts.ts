@@ -335,7 +335,7 @@ export const BOX_TEXTS = {
     unread: "The settings can't be read",
     /** By why they can't be read (`unreadSettingsHint`): of invalid values the daemon takes none, but the defaults. */
     unreadHint: {
-      invalid: `No weekly update, idle stop or snapshots; a new box gets 1 preview address, ${DEFAULT_BOX_MEMORY} GB`,
+      invalid: `No image build, idle stop or snapshots; a new box gets 1 preview address, ${DEFAULT_BOX_MEMORY} GB`,
       error: "What is saved stays as it is; what the boxes get isn't known right now",
     },
     reload: "Reload",
@@ -345,7 +345,7 @@ export const BOX_TEXTS = {
       open: "Reset…",
       title: "Restore the Default Settings?",
       text: [
-        `The number of preview addresses goes back to 1, the weekly update and the hourly snapshots are off, a box nothing runs in is stopped after ${DEFAULT_IDLE_HOURS} hours, also one set to keep running, new boxes get this computer's own Git name, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again, and their snapshots.`,
+        `The number of preview addresses goes back to 1, the weekly update and the hourly snapshots are off, no language is chosen, a box nothing runs in is stopped after ${DEFAULT_IDLE_HOURS} hours, also one set to keep running, new boxes get this computer's own Git name, and each box may use ${DEFAULT_BOX_MEMORY} GB of memory, also one with a limit of its own. Your boxes keep their addresses until they are set up again, and their snapshots.`,
       ],
       confirm: "Restore Defaults",
       working: "Restoring…",
@@ -374,6 +374,41 @@ export const BOX_TEXTS = {
       name: { missing: "Enter a name", long: "At most 256 characters" },
       email: { missing: "Enter an e-mail address", long: "At most 256 characters" },
     } satisfies Record<GitKey, Record<GitProblem, string>>,
+    confirm: "Save",
+    working: "Saving…",
+  },
+
+  /** The languages the boxes get (B53), chosen in the settings and where the box image is built first. */
+  languages: {
+    row: "Languages",
+    change: "Change…",
+    none: "None",
+    lacks: (names: string) => `Not in the box image: ${names}`,
+    notRead: "Box image not read",
+    checking: "Checking the box image…",
+    title: "Choose Languages",
+    what: "Boxes get the tools and the language server of each language you tick. Claude then looks code up through the server instead of only searching the text.",
+    /** Under a language: what it needs, about twice what it adds to the image. */
+    takes: (size: string) => `About ${size} of disk space`,
+    /** Of what is saved, by the finished image. */
+    missing: (names: string) =>
+      `Not in the box image: ${names}. The last stage of this computer's own Containerfile isn't built on BOX_IMAGE.`,
+    facts: [
+      { label: "Boxes there now", value: "Get the change with Update…" },
+      { label: "Codex", value: "Gets the tools, not the language servers" },
+    ],
+    /** Once something is ticked. */
+    disk: (size: string) => ({ label: "More disk space", value: `About ${size}, once for all boxes` }),
+    loads: (hosts: string, inBox: string) => ({
+      label: "More downloads",
+      value: `With every new image, by Podman from ${hosts}; in a box, Claude loads its language plugins from ${inBox}`,
+    }),
+    memory: {
+      label: "More memory",
+      value: "Each chat runs language servers of its own; in a large project one can take 2 GB of the box's memory",
+    },
+    /** In the picker's place while the boxes' settings can't be read. */
+    unread: "The boxes' settings can't be read, so this can't start. Reload or reset them at the end of the Boxes tab.",
     confirm: "Save",
     working: "Saving…",
   },

@@ -13,6 +13,7 @@ import {
   type BoxGroups,
   type GroupsChange,
 } from "../shared/box-groups";
+import type { BoxLanguage } from "../shared/box-languages";
 import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import { agentToolsOffRpc, boxActionRpc, boxImageBuildRpc, boxUpdateRpc, type HomeWithoutRecord } from "../shared/rpc";
@@ -31,6 +32,8 @@ import { useHolds } from "./box-programs-read";
 import { withKeepRunning } from "./box-idle-view";
 import { keep, nextId, useBoxKept } from "./box-kept";
 import { boxSent, useBoxList } from "./box-list";
+import { LanguagesModal } from "./box-languages";
+import { afterLoads, languageLoads, missingLanguages } from "./box-languages-view";
 import { MemoryModal } from "./box-memory";
 import { otherDevicesDialog } from "./box-ports-view";
 import { useBoxSettings } from "./box-settings-read";
@@ -111,6 +114,8 @@ type BoxDialog =
   | { kind: "groups" }
   /** Turning off Paseo's agent tools, asked first (what goes, what stays, the way back). */
   | { kind: "agentTools" }
+  /** The languages the boxes get. */
+  | { kind: "languages" }
   /** The Git name and e-mail of commits in the boxes. */
   | { kind: "gitIdentity" }
   | null;
@@ -385,6 +390,7 @@ export function useBoxWork(
       {dialog?.kind === "update" || dialog?.kind === "updateAll" ? (
         <UpdateModal
           name={dialog.kind === "update" ? dialog.name : null}
+          languages={boxesSet?.languages ?? []}
           theme={theme}
           close={close}
           ask={(input) => void ask(input)}
@@ -445,6 +451,9 @@ export function useBoxWork(
       {dialog?.kind === "agentTools" ? (
         <AgentToolsModal theme={theme} close={close} turnOff={() => void sendAgentToolsOff()} />
       ) : null}
+      {dialog?.kind === "languages" ? (
+        <LanguagesModal missing={missingLanguages(answer)} close={close} lines={lines} theme={theme} />
+      ) : null}
       {dialog?.kind === "gitIdentity" ? (
         <GitIdentityModal saved={chosenGit(boxesSet)} write={changeGit} close={close} theme={theme} />
       ) : null}
@@ -462,6 +471,7 @@ export function useBoxWork(
     dismissSetup: (of: SetupRequest) => noteAsked(of, asked[of]),
     openImage: () => setDialog({ kind: "image" }),
     openAgentTools: () => setDialog({ kind: "agentTools" }),
+    openLanguages: () => setDialog({ kind: "languages" }),
     openGitIdentity: () => setDialog({ kind: "gitIdentity" }),
     /** How often the boxes are read now, for a read that goes with them. */
     pace,
@@ -542,9 +552,15 @@ function ForceUpdateModal({ name, ...props }: AskUpdateProps & { name: string })
   return <AskUpdateModal dialog={forceUpdateDialog(name, useHolds(name, true), Date.now())} {...props} />;
 }
 
-/** *Update* of a box (`name`) or *Update All* (null). */
-function UpdateModal({ name, ...props }: AskUpdateProps & { name: string | null }) {
-  return <AskUpdateModal dialog={updateDialog(name)} {...props} />;
+/** *Update* of a box (`name`) or *Update All* (null), whose build loads the chosen `languages` too. */
+function UpdateModal({
+  name,
+  languages,
+  ...props
+}: AskUpdateProps & { name: string | null; languages: readonly BoxLanguage[] }) {
+  const dialog = updateDialog(name);
+  const facts = afterLoads(dialog.facts, languageLoads(languages));
+  return <AskUpdateModal dialog={{ ...dialog, facts }} {...props} />;
 }
 
 /** What an update does, then Cancel or the verb; asks for what the dialog said. */
