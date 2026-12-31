@@ -42,6 +42,12 @@ export const MORE_PREVIEW_PORTS_LABEL = "paseo-agentbox.more-preview-ports";
 
 /** The label with the one `podman run` that made a box's container, so a refused run removes only what it made itself. */
 export const RUN_LABEL = "paseo-agentbox.run";
+/**
+ * The label of an image with the languages the owner chose, their names in the fixed order with a comma between
+ * (`server/box-languages.ts`). It says what is in the image, never whose the image is: another one built on it, or by
+ * hand, carries it too (docs/classes/recognised-by-resemblance.md).
+ */
+export const LANGUAGES_LABEL = "paseo-agentbox.languages";
 /** The label of the plugin's throwaway containers (`hostHelper`, `podmanReadyArgv`), so one never started is found again. */
 export const HELPER_LABEL = "paseo-agentbox.helper";
 
