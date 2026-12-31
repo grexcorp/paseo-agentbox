@@ -145,6 +145,24 @@ export function withoutSession(
 }
 
 /**
+ * The addresses Git gets an entry for when `address` is entered: itself, and for a repository the same one with `.git`
+ * or without it, as Git compares paths only at slashes, so `repo` is no prefix of `repo.git`. The second may only differ
+ * in the last name of the path: a host alone, a folder (a slash at the end) and a name that is nothing but `.git` have
+ * none, as theirs would be another host or everything around them.
+ */
+function gitForms(address: string): string[] {
+  const other = address.endsWith(".git") ? address.slice(0, -".git".length) : `${address}.git`;
+  const [bare, git] = address.endsWith(".git") ? [other, address] : [address, other];
+  try {
+    const path = new URL(bare).pathname;
+    return !path.endsWith("/") && new URL(git).pathname === `${path}.git` ? [address, other] : [address];
+  } catch {
+    // As with a port alone, which `.git` would spoil.
+    return [address];
+  }
+}
+
+/**
  * Returns `incoming` plus this plugin's variables. Git entries continue the numbering of the
  * incoming `GIT_CONFIG_COUNT`, else the daemon's, so entries set by others stay intact. What an
  * earlier launch of this plugin put into `incoming` is replaced, not added to, so building again
@@ -173,10 +191,11 @@ export function buildEnv(
 
   let warning: LogText | null = null;
   // Only addresses the session can serve; the proxy would refuse the others (host_not_allowed).
-  const gitUrls = options.gitUrls.filter((address) => {
+  const covered = options.gitUrls.filter((address) => {
     const key = urlHostKey(address);
     return key !== null && keyCovered(key, options.hostKeys);
   });
+  const gitUrls = [...new Set(covered.flatMap(gitForms))];
   if (gitUrls.length > 0) {
     const source = "GIT_CONFIG_COUNT" in incoming ? incoming.GIT_CONFIG_COUNT : daemonEnv.GIT_CONFIG_COUNT;
     const base = parseGitConfigCount(source);

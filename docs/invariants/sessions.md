@@ -597,8 +597,9 @@ table of its own ([Security](../security.md#settings-that-name-an-address-or-a-f
   neither" (`test/settings-places.tree.test.ts`)
 - What goes to a place: S9 (Infisical and the files with the client ID and secret), B29 (the CA file), OS8 (the
   gateway's route), SL1 to SL9 (the listener); for `proxyUrl` and `gitUrls` "env: own names only, deterministic, git
-  entries continue the count" (`test/units.test.ts`) and "review: Git goes through the proxy only for hosts in the
-  session" (`test/plugin.test.ts`)
+  entries continue the count" (`test/units.test.ts`), "review: Git goes through the proxy only for hosts in the
+  session" (`test/plugin.test.ts`) and "a Git address of a repository catches no other repository, account, port or
+  host" (`test/git-addresses.test.ts`)
 
 ### S15
 

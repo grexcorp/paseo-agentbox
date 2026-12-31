@@ -24,7 +24,7 @@ on a permission, are archived, have more than one turn or work on their next one
 message queued behind the first turn only later; such a run gets no push either) are never archived; settings or Paseo that cannot be read allow
 nothing.
 A silent run that still does something in its background waits (SR12), and the turns it began by itself since are its own:
-the last of them that says anything has its answer.
+it is archived only when each of them was silent too or said nothing.
 Your files on disk are never touched.
 
 **Test:**
@@ -251,18 +251,25 @@ The runs that wait are looked at every `BACKGROUND_LOOK_MS` (`server/switchboard
 turns' ends, and decided as at the end of their latest turn. The second look in a row that finds one at rest acts, as
 Claude begins a turn of its own only a moment after the work has ended; the end of that turn decides at once.
 Such a turn begins with Paseo's notice of the ended work (`Reads.turnsSince`; Paseo 0.23.0, premise
-`own-turn-begins-with-notice`): silent again, the run is archived;
-anything else it says leaves the run to its owner, without a push.
+`own-turn-begins-with-notice`): when every one of them was silent again or said nothing, the run is archived;
+anything else one of them says leaves the run to its owner, without a push, whatever the later ones say and in whatever
+order their ends are told. For that all of them are read back: while one can't be read the run waits, and a run with more
+than `WOKEN_TURNS` (`server/switchboard/reads.ts`) is left to its owner.
+A row without a turn ID, such as one another plugin adds, joins the turns around it to one page of Paseo's: they are told
+apart by their IDs, each with its own last message. A message without a turn ID, as in a history Paseo built anew, may
+have ended a turn: unless it is silent, the run is left to its owner.
 The turn Claude begins as a subagent or a workflow ended has no notice, and nothing sure tells it from one that another
 agent's message began: it counts as such a turn, so the run is left to its owner, also when it is silent again.
-A turn of its own that says nothing, whatever tools it used, leaves the answer before it.
+A turn of its own that says nothing, whatever tools it used, changes nothing.
 A run somebody wrote to since the wait began (`lastUserMessageAt`, a turn that begins with anything else, or another
 agent's message within one) is left to its owner, and so is one whose own turn failed or was canceled, whatever a later
 one says, or that asks something.
 No run is archived on the end of a turn that is not its last: the end of a turn is noted before anything is read
 (`ended` in `stage1.ts`). One that comes while the run is being decided, for the first time too, keeps it from being
-archived on the end before, and is decided on next. Of several, the latest counts, but one that failed or was canceled
-stays the one decided on.
+archived on the end before. It is decided on next unless the run record is being written by then: one that comes later,
+before the archive, leaves the run open for good, and so does one whose turn the first decision still finds in the
+timeline, as that decision takes a run of one turn only. Of several, the latest is decided on, but one that failed or was
+canceled stays the one decided on.
 While the snapshot of a run that waited names another turn as ended last (`lastSettledTurnId`, Paseo 0.23.2, premise
 `settled-turn-in-snapshot`) the run waits, for good when that end is never told.
 Without the job or the schedule the wait ends and the run stays open; what cannot be read, Paseo's schedule list too, keeps
@@ -287,7 +294,15 @@ A report waits for nothing: it is told at once and never archived.
   answers the end of its work goes by the answer before", "a run that waits is left to its owner once somebody wrote
   to it, its own turn failed, or it asks something", "a run that waits is left to its owner when its own turn failed
   or was canceled as the settings couldn't be read, also once a later one is silent", "an own turn that ends while the
-  run's first decision is made decides, one that failed also over a later one", "a run is never archived on the end of a
+  run's first decision is made decides, one that failed also over a later one", "a run stays open once any of its own
+  turns said something else than silent, also when none was decided before the last one ended", "a run stays open once any
+  of its own turns said something else than silent, also when they all ended within its first decision", "a run stays open
+  once any of its own turns said something else than silent, also with a row without a turn ID between them, and is
+  archived when none did", "what a run that waits said is read turn by turn, and a page whose turns can't be told apart
+  leaves it to its owner", "a run whose first turn's end came without a turn ID is read back to its chat's start", "a run
+  waits while the turns before a silent one of its own can't be read, and is left to its owner with more of them than are read
+  back", "a silent own turn that ends within the first decision is decided on next only between the decision's timeline
+  read and the run record: before and after, the run stays open", "a run is never archived on the end of a
   turn once a later one was told, whichever read that comes at", "a run whose own turn completed
   as the settings couldn't be read is decided by that turn once they can be", "a run that waits is never archived
   while a turn of it ended that the plugin did not hear of", "a run that waits is left as it is, and no longer looked

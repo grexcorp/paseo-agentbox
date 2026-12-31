@@ -12,12 +12,14 @@ import { jobStatusRpc } from "../shared/switchboard/rpc";
 import { manualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
 import { fakePaseo } from "./switchboard/fake-paseo";
+import type { TimelineEntry } from "./fake-host";
 import { answer, openPart, prompt, toolCall, type FakeAgent, type Host } from "./switchboard/harness";
 import {
   active,
   addRun,
   archivedAgents,
   archivedWorkspaces,
+  duringTimelineRead,
   fireTurn,
   NOW,
   runRecord,
@@ -27,7 +29,7 @@ import { ALPHA, ALPHA_ON } from "./switchboard/stage3";
 
 const SCHEDULED = active({ schedules: [{ scheduleId: "sched-1", push: true }] });
 /** What Paseo writes into the chat when something in the background ends: Claude answers it with a turn of its own. */
-const woken = (turnId: string) => toolCall("task_notification", turnId);
+const woken = (turnId?: string) => toolCall("task_notification", turnId);
 
 /** The part on a manual clock; `look` lets the next look come and waits until its reads are over. */
 async function opened(settings = SCHEDULED) {
@@ -388,6 +390,227 @@ test("an own turn that ends while the run's first decision is made decides, one 
     await looks(3);
     assert.deepEqual(archivedAgents(host), then === tidied ? ["run-1"] : [], what);
     then(host);
+  }
+});
+
+/** Lets the run take a turn of its own that says `says`, or nothing. */
+const speaks = (run: FakeAgent, turnId: string, says: string | null) =>
+  void (run.timeline as unknown[]).push(woken(turnId), ...(says === null ? [] : [answer(says, turnId)]));
+
+const NEWS = "The backup failed, please look.";
+
+/** The answers of a run's own turns, in order, and what becomes of the run. */
+const OWN_TURNS: [string, (string | null)[], typeof tidied][] = [
+  ["news, then silent", [NEWS, "silent"], left],
+  ["news, then nothing, then silent", [NEWS, null, "silent"], left],
+  ["silent, then news, then silent", ["silent", NEWS, "silent"], left],
+  ["silent, then news", ["silent", NEWS], left],
+  ["news, then nothing", [NEWS, null], left],
+  ["silent each time", ["silent", "Silent.", "silent"], tidied],
+  ["silent or nothing", ["silent", null, "silent", null], tidied],
+];
+
+test("a run stays open once any of its own turns said something else than silent, also when none was decided before the last one ended", async (t) => {
+  for (const [what, answers, then] of OWN_TURNS) {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    await ends(run);
+    run.backgroundWork = { count: 0 };
+    for (const [i, says] of answers.entries()) {
+      speaks(run, `t${i + 2}`, says);
+      host.fail["settings.read"] = i < answers.length - 1;
+      await ends(run, { turnId: `t${i + 2}` });
+    }
+    await looks(3);
+    assert.deepEqual(archivedAgents(host), then === tidied ? ["run-1"] : [], what);
+    then(host);
+  }
+});
+
+test("a run stays open once any of its own turns said something else than silent, also when they all ended within its first decision", async (t) => {
+  const plain = await started(t);
+  const calls = await fireTurn(plain.host, turnAfter(addRun(plain.host, { backgroundWork: { count: 1 } })));
+  for (const [what, answers, then] of OWN_TURNS) {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    const later: Promise<void>[] = [];
+    await fireTurn(host, turnAfter(run), (_, index) => {
+      if (index !== calls.length - 1) return;
+      run.backgroundWork = { count: 0 };
+      for (const [i, says] of answers.entries()) {
+        speaks(run, `t${i + 2}`, says);
+        later.push(ends(run, { turnId: `t${i + 2}` }));
+      }
+    });
+    await Promise.all(later);
+    await looks(3);
+    assert.deepEqual(archivedAgents(host), then === tidied ? ["run-1"] : [], what);
+    then(host);
+  }
+});
+
+/** A row Paseo has no turn ID for, as another plugin adds one: Paseo reads the turns around it as one page. */
+const foreign = {
+  item: { type: "plugin", pluginId: "other", id: "note", kind: "note", data: {} },
+} as unknown as TimelineEntry;
+
+test("a run stays open once any of its own turns said something else than silent, also with a row without a turn ID between them, and is archived when none did", async (t) => {
+  const plain = await started(t);
+  const calls = await fireTurn(plain.host, turnAfter(addRun(plain.host, { backgroundWork: { count: 1 } })));
+  /** Whether the turns end within the first decision, and whether a row stands before the first of them too. */
+  for (const [within, before] of [
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ] as const) {
+    for (const [what, answers, then] of OWN_TURNS) {
+      await t.test(`${what}, within: ${within}, before: ${before}`, async (t) => {
+        const { host, ends, looks } = await started(t);
+        const run = addRun(host, { backgroundWork: { count: 1 } });
+        const later: Promise<void>[] = [];
+        const turns = async () => {
+          run.backgroundWork = { count: 0 };
+          for (const [i, says] of answers.entries()) {
+            if (before || i > 0) (run.timeline as TimelineEntry[]).push(foreign);
+            speaks(run, `t${i + 2}`, says);
+            host.fail["settings.read"] = !within && i < answers.length - 1;
+            const end = ends(run, { turnId: `t${i + 2}` });
+            if (within) later.push(end);
+            else await end;
+          }
+        };
+        await fireTurn(host, turnAfter(run), async (_, index) => {
+          if (within && index === calls.length - 1) await turns();
+        });
+        if (!within) await turns();
+        await Promise.all(later);
+        await looks(3);
+        then(host);
+      });
+    }
+  }
+});
+
+test("what a run that waits said is read turn by turn, and a page whose turns can't be told apart leaves it to its owner", async (t) => {
+  const first = [prompt("Write the status report.", "t1"), answer("Let me look.", "t1"), answer("silent", "t1")];
+  const last = [woken("t3"), answer("silent", "t3")];
+  const silent = [woken("t2"), answer("Let me look.", "t2"), answer("silent", "t2")];
+  const news = [woken("t2"), answer(NEWS, "t2")];
+  const bare = (rows: TimelineEntry[]) => rows.map(({ item }) => ({ item }));
+  const many = (turns: number) =>
+    Array.from({ length: turns }, (_, i) => [woken(`own-${i}`), answer("silent", `own-${i}`), foreign]).flat();
+  const cases: [string, TimelineEntry[], typeof tidied][] = [
+    ["a row within an own turn", [...first, silent[0]!, foreign, ...silent.slice(1), ...last], tidied],
+    ["a row after the last turn", [...first, ...silent, ...last, foreign], tidied],
+    ["a row after news", [...first, ...news, foreign, ...last, foreign], left],
+    ["a turn without a notice", [...first, foreign, answer("silent", "t2"), foreign, ...last], left],
+    ["another agent wrote", [...first, ...silent, toolCall("agent_message", "t2"), foreign, ...last], left],
+    ["a message without a turn ID", [...first, ...silent, answer("[System Error] limit"), ...last], left],
+    ["a late row of the first turn", [...first, ...silent, toolCall("Task", "t1"), ...last], tidied],
+    ["a late row of the first turn after news", [...first, ...news, toolCall("Task", "t1"), ...last], left],
+    ["one joined to the news", [...first, ...news, foreign, toolCall("Task", "t1"), ...last], left],
+    ["no turn IDs, silent", bare([first[0]!, first[2]!, woken(), answer("silent"), ...last]), tidied],
+    ["no turn IDs, news", bare([first[0]!, first[2]!, ...news, ...last]), left],
+    ["no turn IDs, text before an answer", bare([...first, ...last]), left],
+    ["as many joined turns as are read back", [...first, ...many(19), ...last], tidied],
+    ["one more", [...first, ...many(20), ...last], left],
+  ];
+  for (const [what, timeline, then] of cases) {
+    await t.test(what, async (t) => {
+      const { host, ends, looks } = await started(t);
+      const run = addRun(host, { timeline: first, backgroundWork: { count: 1 } });
+      await ends(run);
+      run.backgroundWork = { count: 0 };
+      run.timeline = timeline;
+      await ends(run, { turnId: "t3" });
+      await looks(3);
+      then(host);
+    });
+  }
+});
+
+test("a run whose first turn's end came without a turn ID is read back to its chat's start", async (t) => {
+  const cases: [string, TimelineEntry[], typeof tidied][] = [
+    ["silent", [woken("t2"), answer("silent", "t2")], tidied],
+    ["news, then a turn without a notice", [woken("t2"), answer(NEWS, "t2"), answer("silent", "t3")], left],
+  ];
+  for (const [what, timeline, then] of cases) {
+    await t.test(what, async (t) => {
+      const { host, ends, looks } = await started(t);
+      const run = addRun(host, { backgroundWork: { count: 1 } });
+      await ends(run, { turnId: null });
+      run.backgroundWork = { count: 0 };
+      (run.timeline as TimelineEntry[]).push(...timeline);
+      await ends(run, { turnId: timeline.at(-1)!.turnId });
+      await looks(3);
+      then(host);
+    });
+  }
+});
+
+test("a run waits while the turns before a silent one of its own can't be read, and is left to its owner with more of them than are read back", async (t) => {
+  const breaks: [string, (host: Host, run: FakeAgent) => void][] = [
+    ["the read fails", (host) => (host.fail["agentTimeline.refetch"] = true)],
+    ["the history was built anew", (_, run) => (run.epoch = "e2")],
+  ];
+  for (const [what, broken] of breaks) {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    await ends(run);
+    run.backgroundWork = { count: 0 };
+    speaks(run, "t2", NEWS);
+    speaks(run, "t3", "silent");
+    let broke = false;
+    duringTimelineRead(host, 2, () => {
+      broken(host, run);
+      broke = true;
+    });
+    await ends(run, { turnId: "t3" });
+    assert.ok(broke, what);
+    untouched(host);
+    host.fail["agentTimeline.refetch"] = false;
+    await looks(1);
+    left(host);
+  }
+  for (const [turns, then] of [
+    [20, tidied],
+    [21, left],
+  ] as const) {
+    const { host, ends } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    await ends(run);
+    run.backgroundWork = { count: 0 };
+    for (let i = 0; i < turns; i++) speaks(run, `t${i + 2}`, "silent");
+    await ends(run, { turnId: `t${turns + 1}` });
+    then(host);
+  }
+});
+
+test("a silent own turn that ends within the first decision is decided on next only between the decision's timeline read and the run record: before and after, the run stays open", async (t) => {
+  const endsAt = async (at: number) => {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 0 } });
+    let later: Promise<void> | undefined;
+    const calls = await fireTurn(host, turnAfter(run), (_, index) => {
+      if (index !== at) return;
+      speaks(run, "t2", "silent");
+      later = ends(run, { turnId: "t2" });
+    });
+    await later;
+    await looks(3);
+    const { outcome } = runRecord(host) as { outcome: string };
+    return { ops: calls.map((c) => c.op), became: `${outcome}, ${archivedAgents(host).length ? "archived" : "open"}` };
+  };
+  const { ops } = await endsAt(-1);
+  const [read, record, archive] = ["agentTimeline.refetch", "agent.setMetadata", "agent.archive"].map((op) =>
+    ops.findIndex((o) => o === op),
+  ) as [number, number, number];
+  assert.ok(0 < read && read < record && record < archive, ops.join(", "));
+  for (let at = 0; at < archive; at++) {
+    const { became } = await endsAt(at);
+    const expected = at <= read ? "skipped, open" : at < record ? "archived, archived" : "archived, open";
+    assert.equal(became, expected, `call ${at}, ${ops[at]}`);
   }
 });
 
