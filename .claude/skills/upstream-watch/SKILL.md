@@ -738,9 +738,15 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
      `WARN: plugin <name> not read` is a "Check not possible" of `languages` too.
 
    Two more looks at the languages' plugins, by hand; an answer not read is a "Check not possible" here as well:
-   - With a line `PIN NEWEST lsp-enforcement-kit <version>`: `gh api -H 'Accept: application/vnd.github.raw+json'
-     'repos/nesaminua/claude-code-lsp-enforcement-kit/contents/hooks/lib/detect-lsp-provider.js?ref=v<version>'` still has
-     `process.env.LSP_KIT_MANAGED_DIR` and `/-lsp@claude-plugins-official$/`.
+   - With a line `PIN NEWEST lsp-enforcement-kit <version>`: the kit's file at that version still has
+     `process.env.LSP_KIT_MANAGED_DIR` and `/-lsp@claude-plugins-official$/`. Not with `gh`, which the proxy refuses for
+     this repository:
+
+     ```sh
+     curl -fsS --max-time 30 -H 'Accept: application/vnd.github.raw+json' \
+       'https://api.github.com/repos/nesaminua/claude-code-lsp-enforcement-kit/contents/hooks/lib/detect-lsp-provider.js?ref=v<version>'
+     ```
+
    - Each run: the section "In-place and copied plugins" of `https://code.claude.com/docs/en/plugins/loading.md` still says
      that a relative-path plugin of a marketplace added from a local path loads in place.
 
