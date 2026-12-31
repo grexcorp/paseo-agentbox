@@ -286,6 +286,12 @@ export class BoxImage {
     const result = await command.podman(podmanImageExistsArgv(), limits);
     if (!result.ok && result.kind === "unavailable") return null;
     const present = imageThere(result);
+    if (present === null && own) {
+      // Not told whether it is there, so neither what the own one lacks of the languages.
+      const choice = await this.listChoice();
+      const missing = choice.ok && choice.languages.length === 0 ? {} : { languagesMissing: null };
+      return { present, own, job: this.job(), ...missing };
+    }
     if (present !== true) return { present, own, job: this.job() };
     const target = await this.target(true);
     if (!target.ok) {
@@ -298,24 +304,24 @@ export class BoxImage {
     // Boxes start from the last layer: the line says whether that one is built.
     const last = await command.podman(podmanImageExistsArgv(target.image), limits);
     const there = imageThere(last);
-    const languagesMissing = there === true ? await this.languagesMissing(target) : [];
+    const languagesMissing = there === false ? [] : await this.languagesMissing(target, there);
     const missing = languagesMissing?.length === 0 ? {} : { languagesMissing };
     return { present: there, own, job: this.job(), ...missing };
   }
 
   /**
    * The chosen languages the finished image of `target` lacks, by its label: an own Containerfile whose last stage is
-   * built on another base than `BOX_IMAGE` leaves them all out. Null when Podman does not say, or while the plugin's own
+   * built on another base than `BOX_IMAGE` leaves them all out. Null when Podman does not say, also not whether that image
+   * is `there`, or while the plugin's own
    * work on its image holds it (B319). Never throws.
    */
-  private async languagesMissing({
-    image,
-    layers,
-    languages,
-  }: ImageTarget & { ok: true }): Promise<BoxLanguage[] | null> {
+  private async languagesMissing(
+    { image, layers, languages }: ImageTarget & { ok: true },
+    there: true | null,
+  ): Promise<BoxLanguage[] | null> {
     // The languages' own image has what its name says.
     if (languages.length === 0 || layers.at(-1)?.kind !== "own") return [];
-    if (this.holdsPodman()) return null;
+    if (there === null || this.holdsPodman()) return null;
     const left = this.options.command.deadline(IMAGE_CHECK_TIMEOUT_MS);
     try {
       const has = (await this.store.named(image, left))?.languages ?? null;

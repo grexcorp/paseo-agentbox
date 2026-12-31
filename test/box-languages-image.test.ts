@@ -790,7 +790,8 @@ test("B53: the image line names the chosen languages the finished image lacks, b
 });
 
 test("B53: an image without any label lacks every chosen language; a list that says nothing of labels, or gives none in time, is not read, and while the plugin works on its image nobody is asked", async () => {
-  const w = host(["go"], { containerfile: "ARG BOX_IMAGE\nFROM ${BOX_IMAGE}\nFROM scratch\n" });
+  const otherBase = "ARG BOX_IMAGE\nFROM ${BOX_IMAGE}\nFROM scratch\n";
+  const w = host(["go"], { containerfile: otherBase });
   await w.build();
   const missing = async () => (await w.boxes.image.read())!.languagesMissing;
   assert.deepEqual(await missing(), ["go"], "Podman writes null for no label");
@@ -823,9 +824,22 @@ test("B53: an image without any label lacks every chosen language; a list that s
   w.says("podman-images-list", "");
   w.h.choice = null;
   assert.equal(await missing(), null, "the choice itself is not read");
+  // Podman does not say whether the image is there, the plugin's or the own one: what that lacks isn't known.
+  w.h.choice = ["go"];
+  for (const asked of ["image", `image ${ownImageName(otherBase, named(["go"]))}`]) {
+    w.says("podman-fail", `${asked}\n`);
+    const line = await w.boxes.image.read();
+    assert.deepEqual([line?.present, line?.languagesMissing], [null, null], asked);
+  }
+  w.says("podman-fail", "image\n");
+  w.h.choice = [];
+  assert.equal("languagesMissing" in (await w.boxes.image.read())!, false, "none is chosen");
   // The languages' own image has them all, as its name says: nobody is asked.
   const plain = host(["go"]);
   await plain.build();
+  plain.says("podman-fail", "image\n");
+  assert.equal("languagesMissing" in (await plain.boxes.image.read())!, false);
+  plain.says("podman-fail", "");
   plain.says("podman-images-list", "hang");
   assert.equal("languagesMissing" in (await unasked(plain))!, false);
 });
