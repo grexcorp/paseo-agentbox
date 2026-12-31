@@ -16,6 +16,7 @@ import { describeConflict } from "../shared/hosts";
 import { messageOf } from "../shared/one-line";
 import type { ProjectStatus } from "../shared/rpc";
 import { DEFAULT_SETTINGS, UNTRUSTED_KEY, type Settings } from "../shared/settings";
+import { until } from "./harness";
 import {
   functionIn,
   holderOf,
@@ -407,11 +408,11 @@ test("the row Session in use renews the project's session: its line says so mean
   const one = sessionInUse();
   const { title, action } = one.row();
   assert.deepEqual([title, action!.label, action!.disabled], ["Session in use", "Renew Session", false]);
-  const said = async (settle: () => void) => {
+  const said = async (answer: () => void) => {
     one.row().action!.onPress();
     assert.deepEqual([quietly(one.row()), one.row().action!.disabled], ["Renewing…", true]);
-    settle();
-    await new Promise((resolve) => setImmediate(resolve));
+    answer();
+    await until(() => !one.row().action!.disabled, "the press has ended");
     assert.deepEqual([quietly(one.row()), one.row().action!.disabled], [quietly(sessionInUse().row()), false]);
     return one.row().notes!.map(({ tone, text }) => [tone, text]);
   };
@@ -445,7 +446,7 @@ test("N2: the project's sheet says that Renew Session failed in fixed words, nev
     const one = sessionInUse(words.text);
     one.row().action!.onPress();
     one.answers[0]!.reject(new Error(why));
-    await new Promise((resolve) => setImmediate(resolve));
+    await until(() => !one.row().action!.disabled, "the press has ended");
     assert.deepEqual(
       one.row().notes!.map(({ tone, text }) => [tone, text]),
       [["danger", words.text]],
