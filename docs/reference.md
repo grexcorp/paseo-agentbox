@@ -46,9 +46,11 @@
 - **A session the proxy refuses:** the plugin asks the proxy about a session before a start reuses it, and every 5 minutes
   about those in use. One that is refused, whoever ended it, is replaced. When the proxy refuses the next one too, the
   panel says to check in Infisical which Agent Vault project the proxy belongs to, and an hour later another is tried.
-- **New session on request:** *Renew Session* in the row *Session in use* reads the service list from Infisical anew and
+- <a id="new-session-on-request"></a>**New session on request:** *Renew Session* in the row *Session in use*, in the
+  panel and in [the project's sheet](#a-projects-sheet) under *Services*, reads the service list from Infisical anew and
   fetches a new session, and the agents change over to it once they rest. When either fails, nothing changes. The old
-  one stays valid until it expires, as terminals and commands may still use it. To end it at once, press *Revoke*.
+  one stays valid until it expires, as terminals and commands may still use it. To end it at once, press *Revoke* in the
+  panel.
 - <a id="sessions-in-the-log"></a>**Sessions in the log:** the plugin log names each session by its ID, never its token.
   `fetched session <id> of project <p> for its starts (… sessionKey <key> in the proxy's log)` when it is fetched, with
   the name the proxy's log has for it; `for one Git command` for the short ones of pull, push and fetch in [box
@@ -431,8 +433,9 @@ same part is saved, wherever it is made. *Keep Running* and *Stop When Idle* say
   the project's account comes over the gateway. Each project's box has a home, so a login, of its own.
 - **Claude account:** which account the project's new agents get and why, with its limits, the choice of another one, and
   *Set Own Order…*. Left out while no account is set up.
-- **Services:** how many of the host's services the project gets (*2 of 5 chosen*). Opened: a switch for each service, on
-  where the next session gets it. One that shares a host with a service that is on can't be switched on and says so, one a
+- **Services:** how many of the host's services the project gets (*2 of 5 chosen*). Opened: the row *Session in use* with
+  *Renew Session*, as in the workspace's panel ([New session on request](#new-session-on-request)), then a switch for each service, on where the
+  next session gets it. One that shares a host with a service that is on can't be switched on and says so, one a
   whole bundle leaves out has *Use Instead*, and one no longer granted can only be removed. Under them stand the whole bundles,
   and *Use the defaults for new projects*. Switching off a service of a whole bundle keeps the rest of it one by one.
 - **May message:** which projects its agents may message (the first three by name, the rest counted), and how many of

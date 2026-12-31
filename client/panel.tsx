@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc, useWorkspace, type PluginWorkspacePanelProps } from "@getpaseo/plugin/client";
 import { ScrollView } from "@getpaseo/plugin/client/ui";
 import { messageOf } from "../shared/one-line";
-import { catalogRpc, renewRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
+import { catalogRpc, restartRpc, revokeRpc, statusRpc, trustRpc, type ProjectStatus } from "../shared/rpc";
 import { connectionProblems, UNTRUSTED_KEY, type Settings } from "../shared/settings";
 import { panelRows, type PanelRow } from "./claude-view";
 import { useProjectWriting } from "./box-kept";
@@ -14,13 +14,14 @@ import { count } from "./count";
 import { CATALOG_KEY, statusKey } from "./keys";
 import type { Known } from "./known";
 import { listFor } from "./connection-state";
-import { List, ReadingSection, RowMore, Section, type ListRow, type RowNote } from "./list";
+import { List, ReadingSection, RowMore, Section, type ListRow } from "./list";
 import { ProjectServicesEditor } from "./project-services";
 import { readCatalogAnew } from "./read-again";
 import { known } from "./sb-route-reads";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { askAgainMs } from "./service-list";
 import { resetOffered } from "./settings-update";
+import { useRowPresses, useSessionInUse, type Said } from "./session-in-use";
 import { ROW_PADDING, SPACE } from "./shapes";
 import { Notice } from "./visuals";
 import { Words } from "./words";
@@ -104,9 +105,6 @@ function NoProject({ compact, theme }: { compact: boolean; theme: PluginTheme })
   );
 }
 
-/** What a press left to say; null where the rows show it by themselves. */
-type Said = Pick<RowNote, "tone" | "text"> | null;
-
 /** A workspace's project: what there is to do and its session, its services, and its sessions as a whole. */
 function ProjectPanel({
   hostId,
@@ -135,14 +133,11 @@ function ProjectPanel({
   const getStatus = useRpc(statusRpc);
   const revoke = useRpc(revokeRpc);
   const restart = useRpc(restartRpc);
-  const renew = useRpc(renewRpc);
   const trust = useRpc(trustRpc);
   /** A change of the services is being saved, which holds the other presses back. */
   const saving = useProjectWriting(hostId, "services", projectId);
-  /** The press under way: the row it was made in, and what that says meanwhile. */
-  const [work, setWork] = useState<{ key: string; word: string } | null>(null);
-  /** What became of the last press, until it is dismissed. */
-  const [said, setSaid] = useState<{ key: string; tone: RowNote["tone"]; text: string } | null>(null);
+  const presses = useRowPresses(projectId);
+  const off = saving || presses.busy;
 
   const catalog = useQuery({
     queryKey: CATALOG_KEY,
@@ -154,24 +149,12 @@ function ProjectPanel({
     queryFn: () => getStatus({ projectId, workspaceId }),
     refetchInterval: 15_000,
   });
+  const inUse = useSessionInUse({ projectId, status: status.data, disabled: off, press: presses.press });
 
   if (settings.status === "loading") return <PanelReading title={name} compact={compact} theme={theme} />;
   // One read with other settings than those saved counts as still being read.
   const listed = listFor(catalog.data, values);
 
-  const press = async (key: string, word: string, run: () => Promise<Said>) => {
-    setWork({ key, word });
-    setSaid(null);
-    try {
-      const outcome = await run();
-      setSaid(outcome && { key, ...outcome });
-    } catch (error) {
-      setSaid({ key, tone: "danger", text: messageOf(error) });
-    } finally {
-      setWork(null);
-      void queryClient.invalidateQueries({ queryKey: statusKey(projectId) });
-    }
-  };
   const allow = async (): Promise<Said> => {
     await trust({ workspaceId });
     return { tone: "success", text: "This workspace can get sessions again." };
@@ -180,14 +163,6 @@ function ProjectPanel({
     const { reloaded, failed } = await restart({ projectId, which });
     if (failed > 0) return { tone: "warning", text: `Reopened ${count(reloaded, "agent")}, ${failed} failed.` };
     return reloaded === 0 ? null : { tone: "success", text: `Reopened ${count(reloaded, "agent")}.` };
-  };
-  const newSession = async (): Promise<Said> => {
-    const { agents } = await renew({ projectId });
-    // The plugin read the service list anew for it.
-    void queryClient.invalidateQueries({ queryKey: CATALOG_KEY });
-    if (agents === 0) return { tone: "success", text: "Fetched a new session." };
-    const change = `${count(agents, "agent")} ${agents === 1 ? "changes" : "change"}`;
-    return { tone: "success", text: `Fetched a new session. ${change} over once idle.` };
   };
   const revokeAll = async (): Promise<Said> => {
     const { revoked, failed } = await revoke({ projectId });
@@ -199,9 +174,9 @@ function ProjectPanel({
     return failed === null ? null : { tone: "danger", text: messageOf(failed) };
   };
   const acts = {
-    trust: () => press("untrusted", "Allowing…", allow),
-    reopen: () => press("restart", "Reopening…", () => reopen("ended")),
-    update: () => press("behind", "Reopening…", () => reopen("behind")),
+    trust: () => presses.press("untrusted", "Allowing…", allow),
+    reopen: () => presses.press("restart", "Reopening…", () => reopen("ended")),
+    update: () => presses.press("behind", "Reopening…", () => reopen("behind")),
   };
 
   // An answer stays shown while it can't be read again; without one the row says why (L25).
@@ -211,19 +186,9 @@ function ProjectPanel({
   const blocked = untrusted || status.data?.untrusted === true;
   const listFails = catalog.isError || (listed?.error ?? null) !== null;
   const rows = panelRows(read, blocked, values === null ? [] : connectionProblems(values), listFails);
-  const off = saving || work !== null;
   const fetchedAt = listed?.fetchedAt ?? null;
   const sessions: ListRow[] = [
-    {
-      key: "renew",
-      title: "Session in use",
-      line: { text: "Renewing fetches one with the latest services; agents change over once idle" },
-      action: {
-        label: "Renew",
-        disabled: off || !status.data || status.data.assigned.length === 0,
-        onPress: () => void press("renew", "Renewing…", newSession),
-      },
-    },
+    inUse,
     {
       key: "revoke",
       title: "All sessions of this project",
@@ -231,23 +196,19 @@ function ProjectPanel({
       action: {
         label: "Revoke",
         disabled: off || !status.data || status.data.liveSessions === 0,
-        onPress: () => void press("revoke", "Revoking…", revokeAll),
+        onPress: () => void presses.press("revoke", "Revoking…", revokeAll),
       },
     },
     {
       key: "services",
       title: "Service list",
       line: fetchedAt === null ? null : { text: `Read ${yearClock(Date.parse(fetchedAt))}` },
-      action: { label: "Refresh", disabled: off, onPress: () => void press("services", "Reading…", refresh) },
+      action: { label: "Refresh", disabled: off, onPress: () => void presses.press("services", "Reading…", refresh) },
     },
   ];
   // A row that a press took away (the workspace is allowed now) leaves its note to the session's, which always stands.
-  const noteAt = [...rows, ...sessions].some(({ key }) => key === said?.key) ? said?.key : "session";
-  const drawn = (row: ListRow): ListRow => ({
-    ...row,
-    line: work?.key === row.key ? { state: { word: work.word, dot: "busy" } } : row.line,
-    notes: said !== null && noteAt === row.key ? [{ ...said, onDismiss: () => setSaid(null) }] : [],
-  });
+  const noteAt = [...rows, ...sessions].some(({ key }) => key === presses.saidAt) ? presses.saidAt : "session";
+  const drawn = (row: ListRow): ListRow => presses.drawn(row, noteAt);
   const rowOf = ({ key, title, line, pill, notice, button, opens }: PanelRow): ListRow => ({
     key,
     title,

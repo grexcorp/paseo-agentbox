@@ -27,7 +27,7 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { useCopy } from "./copy";
 import { statusKey } from "./keys";
 import { loaded } from "./known";
-import { List, RowMore, type ListRow, type RowAction, type RowLead } from "./list";
+import { List, MoreRows, RowMore, type ListRow, type RowAction, type RowLead } from "./list";
 import { OrderDialog } from "./order-dialog";
 import { ProjectAccount, ProjectOrder, useWayBack } from "./project-account";
 import { ProjectLeft, useProjectMessages, type MessagesDocuments } from "./project-messages";
@@ -44,6 +44,7 @@ import {
   type SheetPart,
 } from "./project-sheet-view";
 import { useServices } from "./services";
+import { useRowPresses, useSessionInUse } from "./session-in-use";
 import { useSettingsUpdater, useVaultSettings } from "./settings-store";
 import { useSignIn } from "./sign-in";
 import type { SignInCommand, SignInStep } from "./sign-in-view";
@@ -262,6 +263,10 @@ function Sheet({
   const row = work.view.projects.find(({ projectId }) => projectId === id)!;
   const { status, working } = useProjectStatus(id, row.line.state?.word ?? null);
   const savingAccount = useProjectWriting(hostId, "account", id);
+  const savingServices = useProjectWriting(hostId, "services", id);
+  const presses = useRowPresses(id);
+  const off = savingServices || presses.busy;
+  const session = useSessionInUse({ projectId: id, status, disabled: off, press: presses.press });
   const usage = useClaudeStatus().data ?? null;
   const wayBack = useWayBack();
   const now = usage?.now ?? Date.now();
@@ -411,16 +416,20 @@ function Sheet({
       vault === null || listed.state === "reading" ? (
         <RowMore notes={[vault === null ? unread : BOX_TEXTS.checking]} actions={[]} theme={theme} />
       ) : (
-        <ProjectServicesEditor
-          hostId={hostId}
-          projectId={id}
-          values={vault}
-          update={updateVault}
-          services={services}
-          catalogError={listed.state === "failed" ? LIST_UNREAD : null}
-          lines={null}
-          theme={theme}
-        />
+        <>
+          <MoreRows rows={[presses.drawn(session)]} theme={theme} />
+          <ProjectServicesEditor
+            hostId={hostId}
+            projectId={id}
+            values={vault}
+            update={updateVault}
+            services={services}
+            catalogError={listed.state === "failed" ? LIST_UNREAD : null}
+            disabled={presses.busy}
+            lines={null}
+            theme={theme}
+          />
+        </>
       ),
     ),
     part(

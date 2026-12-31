@@ -704,6 +704,8 @@ function drawnSheet(vault: object, listed: object): { row: ListRow; opened: Draw
     useProjectStatus: () => ({ status: undefined, working: null }),
     ...{ gatewaySet: none, boxListState: none, useSignIn: () => ({ step: null }) },
     useProjectWriting: () => false,
+    useRowPresses: () => ({ busy: false, press: none, drawn: (row: ListRow) => row }),
+    useSessionInUse: () => ({ key: "renew", title: "Session in use" }),
     useClaudeStatus: () => ({}),
     useWayBack: () => none,
     useServices: none,

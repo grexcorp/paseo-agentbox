@@ -518,6 +518,7 @@ const GROUPS: Readonly<Record<Group, readonly string[]>> = {
     "sb-threads-place.ts",
     "sb-threads-screen.tsx",
     "sb-threads-view.ts",
+    "session-in-use.ts",
     "search.ts",
     "settings-screen.tsx",
     "settings-tabs.tsx",
@@ -1650,6 +1651,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/sb-secret.tsx": ["SecretMaker"],
     "client/service-list.ts": ["askAgainMs", "useCatalog"],
     "client/services.ts": ["useServices"],
+    "client/session-in-use.ts": ["Said", "useRowPresses", "useSessionInUse"],
     "client/settings-store.ts": ["useDeviceSetting", "useSettingsUpdater", "useVaultSettings"],
     "client/settings-update.ts": [
       "ResetOffer",

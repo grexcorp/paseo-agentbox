@@ -411,8 +411,10 @@ test("B51: the number of agents at work holds for the box's state it was read in
   client.clear();
 });
 
-/** What the sheet's step *Sign in* needs, with nothing known of a login. */
+/** What the sheet's step *Sign in* and its row *Session in use* need, with nothing known of a login and nothing pressed. */
 const NO_SIGN_IN = {
+  useRowPresses: () => ({ busy: false, press: () => undefined, drawn: (row: ListRow) => row }),
+  useSessionInUse: () => ({ key: "renew", title: "Session in use" }),
   ...{ gatewaySet, boxListState: (list: unknown) => list ?? "none" },
   useSignIn: () => ({ step: null }),
 };
