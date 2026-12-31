@@ -21,6 +21,7 @@ import {
 import {
   BoxSnapshots,
   SNAPSHOTS_AGAIN_MS,
+  SNAPSHOTS_LIST_AGAIN_MS,
   SNAPSHOTS_LOOK_MS,
   SNAPSHOTS_READ_AGAIN_MS,
   type SnapshotSettings,
@@ -70,7 +71,9 @@ function snapshots() {
       string,
       SnapshotFolders | LogText
     >,
-    inUse: [] as string[],
+    /** The boxes at work, null while their list can't be read, and how often that was asked. */
+    inUse: [] as string[] | null,
+    asked: 0,
     /** The boxes with a container. */
     made: ["web", "shop"],
     list: null as RunResult | null,
@@ -104,7 +107,10 @@ function snapshots() {
   const all = new BoxSnapshots({
     command,
     folders: async (box) => now.folders[box] ?? null,
-    inUse: async () => now.inUse,
+    inUse: async () => {
+      now.asked += 1;
+      return now.inUse;
+    },
     settings: async () => now.settings,
     lifetime,
     log: (line) => logs.push(line),
@@ -460,6 +466,21 @@ test("B46: by itself one is taken only while that is turned on, of boxes at work
   // The app shows it, but it is no job the user asked for.
   const answer = await w.answer();
   assert.ok(answer.ok && answer.last === null && answer.shots?.[0]?.id === last[0]!.id);
+});
+
+test("B46 B319: a list of boxes that can't be read is not one without a box in use: a minute later it is asked for again, until it is there", async () => {
+  const w = snapshots();
+  w.container(() => says({ ok: true, shots: [], used: 0 }));
+  w.now.inUse = null;
+  await w.pass(SNAPSHOTS_LOOK_MS);
+  await w.pass(SNAPSHOTS_LIST_AGAIN_MS);
+  assert.deepEqual([w.did(), w.now.asked], [[], 2]);
+  w.now.inUse = ["web"];
+  await w.pass(SNAPSHOTS_LIST_AGAIN_MS);
+  assert.deepEqual([w.did(), w.now.asked], [["take"], 3]);
+  // Read again: from now on every ten minutes as before.
+  await w.pass(SNAPSHOTS_LIST_AGAIN_MS);
+  assert.equal(w.now.asked, 3);
 });
 
 test("B46: one by itself that finds nothing changed waits for the next look; one refused is said once and tried an hour later", async () => {

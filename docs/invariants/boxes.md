@@ -2199,7 +2199,7 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
   None is taken with less than `SNAPSHOT_FREE_MIN` free on the disk, or of more than `SNAPSHOT_ENTRIES_MAX` files and folders.
   One cut off is none, and leaves nothing behind.
 - **By themselves** they are taken only while the setting is on, in boxes that a session is in, one box after another, an hour after the newest at the earliest.
-  While the settings can't be read, none is taken.
+  While the settings can't be read, none is taken. A list of boxes that can't be read is not one without a box in use: it is asked for again after `SNAPSHOTS_LIST_AGAIN_MS`.
   One that was refused is tried again after `SNAPSHOTS_AGAIN_MS`, with one log line for each reason, and the screen says so until one is taken, also the one before *Restore…*.
   The app's own Git in a box asks for none.
 - **One job per box at a time.** What was asked for goes on without the app, which hears how it stands and how it ended with `agentbox.snapshots`.
@@ -2245,6 +2245,7 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
   - "B46: what kept a job from being done is said as what it is, and the snapshots known stay; the log has Podman's own words, never the program's"
   - "B46: a container of an earlier start of the daemon is removed when it does not run, and waited for when it does"
   - "B46: by itself one is taken only while that is turned on, of boxes at work, an hour after the newest, and one box after another"
+  - "B46 B319: a list of boxes that can't be read is not one without a box in use: a minute later it is asked for again, until it is there"
   - "B46: one by itself that finds nothing changed waits for the next look; one refused is said once and tried an hour later"
   - "B46: a box deleted with its data loses its snapshots once nothing is at them: one being taken is ended, one being brought back goes through; and none comes back"
   - "B46: snapshots that couldn't be read are read again when the app asks a little later, and what else failed stays said"

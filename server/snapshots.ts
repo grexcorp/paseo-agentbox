@@ -46,6 +46,8 @@ const GB = 1024 * 1024 * 1024;
 export const SNAPSHOTS_LOOK_MS = 10 * MINUTE;
 /** After an automatic one that was refused, none is tried for this long: each try may read all of the box's files. */
 export const SNAPSHOTS_AGAIN_MS = 60 * MINUTE;
+/** How long after a list of boxes that couldn't be read the next one is asked for: never as if no box were in use. */
+export const SNAPSHOTS_LIST_AGAIN_MS = MINUTE;
 /** How long the program may take until it changes something in the box, and Podman with it. */
 const PROGRAM_MS = 10 * MINUTE;
 const RUN_MS: Record<SnapshotJob, number> = {
@@ -75,8 +77,8 @@ export interface BoxSnapshotsOptions {
   command: BoxCommand;
   /** The folders of the box as they may be mounted now; null for no such box, a text for why they may not be. */
   folders: (box: string) => Promise<SnapshotFolders | LogText | null>;
-  /** The boxes that run and that a session holds now. Never throws. */
-  inUse: () => Promise<string[]>;
+  /** The boxes that run and that a session holds now; null while their list can't be read. Never throws. */
+  inUse: () => Promise<string[] | null>;
   /** Read anew each time; null while they can't be read. Never throws. */
   settings: () => Promise<SnapshotSettings | null>;
   lifetime: Registrar;
@@ -111,6 +113,8 @@ export class BoxSnapshots {
   /** The boxes that wait for a look whether an automatic one is due, and whether all that agents work in do. */
   private readonly waiting = new Set<string>();
   private allWait = false;
+  /** Whether the list of boxes is asked for again soon, as it couldn't be read. */
+  private listAgain = false;
   private looking: Promise<void> | null = null;
   /** The boxes being deleted with their snapshots. */
   private readonly dropping = new Set<string>();
@@ -255,7 +259,11 @@ export class BoxSnapshots {
     while (this.allWait || this.waiting.size > 0) {
       if (this.allWait) {
         this.allWait = false;
-        if (await this.turnedOn()) for (const box of await this.options.inUse()) this.waiting.add(box);
+        if (await this.turnedOn()) {
+          const inUse = await this.options.inUse();
+          if (inUse === null) this.listLater();
+          for (const box of inUse ?? []) this.waiting.add(box);
+        }
       }
       for (const box of this.waiting) {
         this.waiting.delete(box);
@@ -264,6 +272,16 @@ export class BoxSnapshots {
       }
       if (this.registration.begun) return;
     }
+  }
+
+  private listLater(): void {
+    if (this.listAgain) return;
+    this.listAgain = true;
+    this.registration.later(SNAPSHOTS_LIST_AGAIN_MS, () => {
+      this.listAgain = false;
+      this.allWait = true;
+      this.look();
+    });
   }
 
   private async turnedOn(): Promise<boolean> {

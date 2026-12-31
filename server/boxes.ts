@@ -513,9 +513,10 @@ export class Boxes {
     );
   }
 
-  /** The boxes that run and that a session holds now; none without a list. Never throws. */
-  private async inUse(): Promise<string[]> {
-    const { boxes } = await this.source.read();
+  /** The boxes that run and that a session holds now; null without a list, which is not none. Never throws. */
+  private async inUse(): Promise<string[] | null> {
+    const { available, boxes } = await this.source.read();
+    if (!available) return null;
     const running = boxes.filter((box) => box.state === "running").map((box) => box.name);
     const held = await Promise.all(running.map((name) => sessionHolds(boxStateFolder(this.options.data, name))));
     return running.filter((_, i) => held[i]?.kind === "inUse");
