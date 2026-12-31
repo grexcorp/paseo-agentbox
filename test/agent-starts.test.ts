@@ -311,6 +311,8 @@ test("S13: a start the plugin refuses, does not know or does not answer starts n
     return shop.failures.join("\n");
   };
   // Infisical gives no session, and the settings say to block then.
+  // At work, so the plugin leaves its process alone and the test ends it (at rest the plugin does, S11).
+  paseo.h.agent("a1").running = true;
   paseo.h.setSettings({ defaultServices: ["mail"], onFailure: "block" });
   await revoked();
   mock.failAll = 503;
