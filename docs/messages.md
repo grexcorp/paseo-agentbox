@@ -22,9 +22,9 @@ the marks of agent schedules, each described below.
 
 ## Where the job is
 
-The plugin does these jobs from the start. On the *Messages* tab, the last line of *Settings* (*Messages, scheduled
-runs and threads*) gives all three up with *Turn Off*, which keeps your settings; *Turn On* there, the switch
-*Messages between projects*, or *Turn On* of the form that stands in its place takes them again.
+The plugin does these jobs from the start. To turn all three off, press *Turn Off* in the last line of *Settings* on the
+*Messages* tab (*Messages, scheduled runs and threads*); your settings stay. *Turn On* there turns them on again, and so
+do the switch *Messages between projects* and *Turn On* of the form that stands in its place.
 [Limits](limits.md#messages-and-scheduled-runs) says when the job waits for the listen port.
 
 While the job is turned off, the *Scheduled runs* and *Messages* tabs, the threads screen, the Overview's row *Scheduled
@@ -120,12 +120,14 @@ Paseo lets a plugin set labels only on agents it creates, so runs get none. Each
 
 ### The path to the listener
 
-The listener speaks plain HTTP and has no TLS of its own. Every request carries the service token and the agent's
-badge, and whoever reads them can use them again: the token until you change it (a request still waiting then is
-refused too), the badge as long as that agent is open. The hop from Agent Vault's proxy to the listener must
-therefore stay
+The listener is the small web server with which the plugin takes the agents' requests. It speaks plain HTTP and has no
+TLS of its own. Every request carries the service token (the *Secret* of the form below) and the agent's badge, a secret
+each agent gets of its own when it opens, and whoever reads them can use them again: the token until you change it (a
+request still waiting then is refused too), the badge as long as that agent is open. The hop from Agent Vault's proxy to
+the listener must therefore stay
 
-- on the same host: the proxy runs on the daemon's host and the listen address is `127.0.0.1`; or
+- on the same host: the proxy runs on the daemon's host and the listen address is `127.0.0.1` (not with box mode, where
+  no box reaches a proxy on this host); or
 - inside an encrypted tunnel (for example WireGuard or Tailscale): the listen address is the host's address in that
   tunnel. The daemon may start before the tunnel: the plugin tries the address again every 2 seconds until the host has it.
 
@@ -185,11 +187,11 @@ A route lets agents of one project message another project. The *Connections* pa
 it does not work, why ([the states](reference.md#the-connections-page)); the *Messages* tab says how many of the same
 routes work.
 
-A new route starts the agent of the first provider Paseo offers with a model and a mode, with its default model (or
-its first) in plan mode (or its first mode). Under *May message* in the project's sheet, each route that
-is on opens the *Provider*, *Model* and *Mode* of the agent a message starts, and *Archive when done*. The last switch
-there, *Agents here may message each other*, allows messages within the project (off by default), for agents of one
-project that run in separate containers.
+On a new route a message starts an agent of the first provider Paseo offers with a model and a mode, with its default
+model (or its first) in plan mode (or its first mode). Under *May message* in the project's sheet, each route that is on
+opens the *Provider*, *Model* and *Mode* of the agent a message starts, and *Archive when done*. The last switch there,
+*Agents here may message each other*, allows messages within the project (off by default), for agents of one project
+that run in separate containers.
 
 ### What agents are told
 

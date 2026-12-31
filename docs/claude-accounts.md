@@ -169,11 +169,11 @@ one whose token ends within 7 days. The account you put first, for all or for a 
   next account instead; the other accounts it may get are checked first unless they were in the last nine
   minutes, also with its model, 5 seconds at most. The open decides
   its account within 12 seconds, its lookups included, with what is known by then; what answers later changes nothing.
-- **An agent that stops at the limit:** when a turn fails, the plugin checks the agent's account at once, and
-  with the agent's model. Only if that account is at its limit for that model does it move the agent, to an
-  account chosen the same way: the accounts it may move to are checked first in the same way (Paseo may
-  name the model only now), then it sets the new account, gives the agent a new process with it ([how](#what-it-does)) and sends it `Continue.`.
-  The conversation stays.
+- **An agent that stops at the limit:** when a turn fails, the plugin checks the agent's account at once, and with the
+  agent's model. It moves the agent only if that account is at its limit for that model. It chooses the new account in
+  the same way and checks the accounts the agent may get first (Paseo may name the model only now). Then it sets the new
+  account, gives the agent a new process with it ([how](#what-it-does)) and sends it `Continue.`. The conversation
+  stays.
 - **The project stays:** when an account is at its limit, the whole project moves with the agent that stopped, and its
   agents get the new account from the next start of their process on, also after a restart and also once the first account has room
   again. It moves on only when the new account is full too. Its row under *Projects* says where it is and since when, and
@@ -184,35 +184,34 @@ one whose token ends within 7 days. The account you put first, for all or for a 
   project once.
 - **Only a model at its limit:** when the account has room and only the agent's model is at its own limit there, that
   agent alone is moved, and keeps the new account until it is closed or that one is full too.
-- **Never in a circle:** an agent isn't moved back to an account it was moved off in the last 30 minutes, nor goes on
-  there after a wait, but it goes on to the next one at once. One that you opened there again and that stopped there goes
-  on there once the account has room. Opening it yourself gives it its project's account also
-  within that time, and so does a change you make that gives its project another first account or ends the move.
+- **Never in a circle:** for 30 minutes an agent isn't moved back to an account it was moved off, also not after a wait.
+  It can go on to another account at once. If you opened it on the old account yourself and it stopped there again, it
+  goes on there once that one has room. Opening it yourself gives it its project's account also within that time, and so
+  does a change you make that gives its project another first account or ends the move.
 - **All accounts full:** nothing moves. A notification says which account is free first, and how long until then. The
-  agent **waits**, also while an account that is not in its order has room: as soon as a check shows that the account it would get at its next open is below its limit (mostly
-  the check just after a reset; one older than nine minutes is made anew first, for an agent whose model has limits of
-  its own also with that model), the plugin gives it a new process and sends `Continue.`, and a
-  notification says so; if it has to move to another account for this, the notification names it.
-  When the agent cannot be opened again, a notification says to open it and send a message.
-  When the account it would get is refused, it does not wait for that one without end: the next account is chosen for it
-  as for an agent of the project that stops at that moment, in the same order and with the same 30 minutes, and the
-  account it stopped on counts too. As with an agent that stops, its project moves with it only where the project's
-  account is at its limit itself; where that one is refused, the agent goes on alone and keeps the account until it is
-  closed or that one is full too, also once the refused one works again. The notification and *Recent switches* say what
-  is wrong with the refused one, such as a token that no longer works. Refused means that Claude no longer accepts the
-  token, the Agent Vault session is no longer valid, the Claude service is missing or the gateway doesn't know the
-  account; a check that got no answer or another error says nothing, so the agent waits on. Waiting agents are kept in a
-  file, so a restart of the plugin or the daemon does not lose them; after a restart they go on once Paseo has called
-  the plugin for anything (an agent, a terminal, a command, the tab), or without that a minute after the start
-  ([Limits](limits.md), "After a start of the plugin"). Writing to
-  the agent (any new turn, also while the plugin still checks after the failed one, also right after a restart) or
-  archiving it ends the wait, also while the plugin was off: before an agent goes on, the plugin asks Paseo how it is, and
-  while Paseo does not say, it goes on waiting. A waiting agent leaves the list once it was told to go on, or once opening it again or the
-  message failed (the notification above); one whose message fails after a settings change or as the plugin stops keeps
-  waiting; when the plugin stops before Paseo answers that message, the next start finds it still waiting and may send
-  `Continue.` once more, unless Paseo shows by then that it arrived. The same holds when the file can't be written, as on a
-  full disk: the plugin tries again every few seconds, and until a try works, an end of the daemon leaves an agent in the
-  file that was told to go on already. The tab lists the waiting agents under *At the limit*.
+  agent **waits**, also while an account that is not in its order has room: as soon as a check shows that the account it
+  would get at its next open is below its limit (mostly the check just after a reset; one older than nine minutes is
+  made anew first, for an agent whose model has limits of its own also with that model), the plugin gives it a new
+  process and sends `Continue.`, and a notification says so; if it has to move to another account for this, the
+  notification names it. When the agent cannot be opened again, a notification says to open it and send a message. It
+  does not wait for a refused account: the next one is chosen, in the same order and with the same 30 minutes, and the
+  account it stopped on counts too. Its project moves with it only where the project's account is at its limit itself.
+  Where that one is refused, the agent goes on alone and keeps the new account until it is closed or that one is full
+  too, also once the refused one works again. The notification and *Recent switches* say what is wrong with the refused
+  one, such as a token that no longer works. Refused means that Claude no longer accepts the token, the Agent Vault
+  session is no longer valid, the Claude service is missing or the gateway doesn't know the account; a check that got no
+  answer or another error says nothing, so the agent waits on. Waiting agents are kept in a file, so a restart of the
+  plugin or the daemon does not lose them; after a restart they go on once Paseo has called the plugin for anything (an
+  agent, a terminal, a command, the tab), or without that a minute after the start ([Limits](limits.md), "After a start
+  of the plugin"). Writing to the agent (any new turn, also while the plugin still checks after the failed one, also
+  right after a restart) or archiving it ends the wait, also while the plugin was off: before an agent goes on, the
+  plugin asks Paseo how it is, and while Paseo does not say, it goes on waiting. A waiting agent leaves the list once it
+  was told to go on, or once opening it again or the message failed (the notification above); one whose message fails
+  after a settings change or as the plugin stops keeps waiting; when the plugin stops before Paseo answers that message,
+  the next start finds it still waiting and may send `Continue.` once more, unless Paseo shows by then that it arrived.
+  The same holds when the file can't be written, as on a full disk: the plugin tries again every few seconds, and until
+  a try works, an end of the daemon leaves an agent in the file that was told to go on already. The tab lists the
+  waiting agents under *At the limit*.
 - **Every switch is visible:** as a notification that opens the agent (when the agent couldn't be opened again or told to go on,
   it says so and what to do), and in *Recent switches* on the tab (the
   last five; 100 are kept): when, the agent's project (without one, the start of the agent's ID), from which account to

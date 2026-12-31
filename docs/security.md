@@ -12,8 +12,10 @@ mode](#box-mode-the-boundary-between-daemon-and-boxes) an agent can leave someth
 on the host as you, such as a filter in the repository's Git configuration, and so get past the boxes to everything you
 can reach ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). Box mode closes these ways. Files attached in Paseo
 are not kept apart by project either: a box can't list them, but opens any whose path it knows
-([Limits](limits.md#attachments)). When Podman disappears from the
-daemon's `PATH` while the plugin runs, every start of an agent, terminal or command is refused at once.
+([Limits](limits.md#attachments)).
+
+When Podman disappears from the daemon's `PATH` while the plugin runs, every start of an agent, terminal or command is
+refused at once.
 
 The plugin is no sandbox. Paseo runs plugins unsandboxed as the daemon user. Anyone who can manage the Paseo daemon
 (everyone with its password) can change the assignment. What you can do about it, from an own user for Paseo to the host
@@ -26,17 +28,16 @@ error's message) cannot add a line that looks like the plugin's.
 
 ## Client ID and secret
 
-*Connect* and *Store* send what is typed to the daemon in plugin calls of their own, never in the settings document, which
-every connected app can read. The first call only tests: it writes no file and no setting, and neither its answer nor the
-daemon log repeats a value typed. Only when every step works does the second one put both into files only the daemon user
-can read ([Files the plugin keeps](reference.md#files-the-plugin-keeps)); the plugin never sends them back ([Paseo's own
-file requests](#settings-that-name-an-address-or-a-file) can read them). Until then the
-app holds them in the fields and outside its own state, and empties both once the files hold them. In place of
-credential files you manage it empties them once the settings name the new ones; until then yours stay in use, and new
-ones the settings don't get to name are deleted again or shown as not in use. Where the plugin can't know whether they
-are in use, they stay and are not shown as unused ([Reference](reference.md#files-the-plugin-keeps)).
-Storing that is cut off in the middle can leave a client ID and the hash of the pair without the secret: they log in
-nowhere, so they stay until the next *Store*.
+*Connect* and *Store* send what is typed to the daemon in plugin calls of their own, never in the settings document,
+which every connected app can read. The first call only tests: it writes no file and no setting, and neither its answer
+nor the daemon log repeats a value typed. Only when every step works does the second one put both into files only the
+daemon user can read ([Files the plugin keeps](reference.md#files-the-plugin-keeps)); the plugin never sends them back
+([Paseo's own file requests](#settings-that-name-an-address-or-a-file) can read them). Until then the app holds them in
+the fields and outside its own state, and empties both once the files hold them. In place of credential files you manage
+it empties them once the settings name the new ones; until then yours stay in use, and new ones the settings don't get
+to name are deleted again or shown as not in use. Where the plugin can't know whether they are in use, they stay and are
+not shown as unused ([Reference](reference.md#files-the-plugin-keeps)). If storing is cut off in the middle, a client ID
+and the hash of the pair can be left without the secret. They log in nowhere, so they stay until the next *Store*.
 
 A test logs in at the Infisical URL typed beside the secret, or, for new credentials of a connected host, at the saved
 one, which the row names: check it before you press. Plain `http://` is refused there but for `localhost`.
@@ -45,9 +46,10 @@ Every [connected app](#who-may-call-the-plugin) can change the Infisical URL and
 settings. What it gets by that:
 
 - **The pair stored in the app: nothing.** It counts only for the Infisical it was entered for (scheme, host and port).
-  With another address set, no login and no test sends it; the app asks to enter both again. Changed back, it works again.
-  A pair stored by an earlier version is bound to the address set at the first start after the update; when the settings
-  can't be read at that start, don't use the pair, or name files on a mount that doesn't answer then, you enter it again.
+  With another address set, no login and no test sends it; the app asks to enter both again. Changed back, it works
+  again. A pair stored by an earlier version is bound to the address set at the first start after the update; if at that
+  start the settings can't be read, don't use the pair, or name files on a mount that doesn't answer, you enter it
+  again.
 - **Files you manage yourself: a client ID and secret in them.** The plugin sends a file's content only when it has the
   form of an Infisical client ID or client secret and at most 1 KiB, and never one from its own data folder or
   another Paseo home's. A backup of that folder somewhere else counts as a file of yours. It cannot
@@ -164,19 +166,21 @@ No Claude token goes into the box; what is kept out stands at invariant OS8.
 
 <a id="box-start"></a>
 
-The program behind the *Boxes* tab is `podman` (the [built-in boxes](setup.md#built-in-boxes)), found on the `PATH`
-it hands on and held to the check below, never named by a plugin setting: settings can be changed from every
-connected app, and a setting would let whoever changes them make the daemon run a program of their choice. Where a
-box needs a scope of its own, `systemd-run` from the same `PATH`, held to the same check, starts it (invariant OS9). It runs as
-the daemon user, without a shell, in the folder `/`, and gets only the few variables of the daemon's environment that
-[Setup](setup.md#boxes) lists, so no token, credential path or proxy variable reaches it. Its arguments are fixed, and the box name in them matches the box name pattern, so it is never an option
-(invariant B27); the names and data of the *Files* screen are no arguments ([Files of a box](#box-files)). The image build takes no input from the request: the Containerfile is part of the plugin, written
-into the plugin's data folder, and Podman's arguments are fixed, with the data folder as an absolute path (invariant
-B28). It downloads the base system and the tools from Docker Hub, Debian's package servers and npm at build time; the image
-is only as trustworthy as those sources. So the plugin builds only after the user agreed in a dialog that
-names them, on record in its data folder; an image that is there is no agreement (invariant B38). With *Update boxes automatically* on *Weekly* the plugin downloads and builds a new image from
-the same sources every week, without asking again, and sets the boxes up from it. It is off unless someone turns it on,
-in a dialog that says so; whoever has the daemon's password can (invariant B41).
+The program behind the *Boxes* tab is `podman` (the [built-in boxes](setup.md#built-in-boxes)), found on the daemon's
+`PATH` and held to the [check below](#box-check). No plugin setting names it: every connected app can change settings,
+and such a setting would let it make the daemon run a program of its choice. Where a box needs a scope of its own,
+`systemd-run` from the same `PATH`, held to the same check, starts it (invariant OS9). It runs as the daemon user,
+without a shell, in the folder `/`, and gets only the few variables of the daemon's environment that
+[Setup](setup.md#boxes) lists, so no token, credential path or proxy variable reaches it. Its arguments are fixed, and
+the box name in them matches the box name pattern, so it is never an option (invariant B27); the names and data of the
+*Files* screen are no arguments ([Files of a box](#box-files)). The image build takes no input from the request: the
+Containerfile is part of the plugin, written into the plugin's data folder, and Podman's arguments are fixed, with the
+data folder as an absolute path (invariant B28). It downloads the base system and the tools from Docker Hub, Debian's
+package servers and npm at build time; the image is only as trustworthy as those sources. So the plugin builds only
+after the user agreed in a dialog that names them, on record in its data folder; an image that is there is no agreement
+(invariant B38). With *Update boxes automatically* on *Weekly* the plugin downloads and builds a new image from the same
+sources every week, without asking again, and sets the boxes up from it. It is off unless someone turns it on, in a
+dialog that says so; whoever has the daemon's password can (invariant B41).
 
 Once the user agreed to the first build, the daemon itself also asks `registry.npmjs.org`, over HTTPS, for the newest version of
 `@anthropic-ai/claude-code` and `@openai/codex`: before each image build, and by itself at most once a day, so the tab can
@@ -206,29 +210,36 @@ never replaces (invariant B35).
 *Create Box* takes a Paseo project id with the box name; the id is only looked up in Paseo's own project list and never
 reaches a program. The box gets exactly that project's folder, reached without links, as its own mount point, and every
 other path and option is the plugin's, but for the two agent rules files, the rules per box and the own Containerfile,
-which the admin of the host names through the daemon's environment ([above](#own-files); invariant B29). A project
-folder that is the daemon user's home, Paseo's home or the plugin's data folder, or lies above one, inside Paseo's home
-or the data folder, or in a hidden folder directly in the home (`~/.ssh`, `~/.claude`, …), is refused, all with links
-resolved. So is one that is, holds or lies in a folder another box mounts writable (its project folder or Paseo's
-worktrees folder of it, from that box's record, links resolved), and a worktrees folder that meets another box's is not
-mounted, nor is one that lies in the box's own project folder, where the box could put a link in its place that Podman
-follows at the next start (a box made with one before 1.0.2 is not started again before *Set Up Again*), so a box made
-or set up again never writes into another box's project, whose `.git/config` and hooks that box
-and its Git run (invariants B29 and B30). Two boxes made nested before this check keep their mounts until one of them is
-deleted or set up again. The home and port a *Delete Box* without data keeps come back only to the project they were
+which the admin of the host names through the daemon's environment ([above](#own-files); invariant B29).
+
+**Which folders are refused.** A project folder that is the daemon user's home, Paseo's home or the plugin's data
+folder, or lies above one, inside Paseo's home or the data folder, or in a hidden folder directly in the home (`~/.ssh`,
+`~/.claude`, …), is refused, all with links resolved. So is one that is, holds or lies in a folder another box mounts
+writable (its project folder or Paseo's worktrees folder of it, from that box's record, links resolved), and a worktrees
+folder that meets another box's is not mounted, nor is one that lies in the box's own project folder, where the box
+could put a link in its place that Podman follows at the next start (a box made with one before 1.0.2 is not started
+again before *Set Up Again*), so a box made or set up again never writes into another box's project, whose `.git/config`
+and hooks that box and its Git run (invariants B29 and B30). Two boxes made nested before this check keep their mounts
+until one of them is deleted or set up again.
+
+**Kept homes and chats.** The home and port a *Delete Box* without data keeps come back only to the project they were
 made for (its folder from the kept record, links resolved; a kept home without a readable record goes to none, in box
 mode until the user says in *Create Box* that it is this project's): *Create Box* for another project whose folder ends
 in the same name fails and removes nothing, so no box's agents get another project's logins, chats or files (invariant
 B29). The start compares the same way. Nor do two boxes share one chat history: *Create Box* fails for a project folder
 Claude names as another box's project folder (`/code/a-b` and `/code/a/b`), so Paseo never reads or rewinds one box's
-chats as another's (invariant B29). *Set Up Again* fails for a box whose project folder is, holds or lies in a folder
-the other box's record names; a box whose worktrees folder alone lies in the other box's project folder is set up again
-without mounting it, and after that the other box can be set up again too. Owners change once, when the box is made and
-only once its image is there: the box's home and the project folder, each while it is still the daemon user's, go to the
-box's user, recursively but without following a link (`chown -R -P -h`). A hard link in the project folder is the same
-file as its other links, in another project or in pnpm's store, so before that every such file is replaced with a copy
-of its own; one that cannot be ends *Create Box* with no box made (invariant B37). In box mode no owner changes, but the
-box writes as the daemon's user, so the same is done there, in the worktrees folder too. Four limits stay:
+chats as another's (invariant B29).
+
+**Set Up Again.** *Set Up Again* fails for a box whose project folder is, holds or lies in a folder the other box's
+record names; a box whose worktrees folder alone lies in the other box's project folder is set up again without mounting
+it, and after that the other box can be set up again too.
+
+**Whose the files are.** Owners change once, when the box is made and only once its image is there: the box's home and
+the project folder, each while it is still the daemon user's, go to the box's user, recursively but without following a
+link (`chown -R -P -h`). A hard link in the project folder is the same file as its other links, in another project or in
+pnpm's store, so before that every such file is replaced with a copy of its own; one that cannot be ends *Create Box*
+with no box made (invariant B37). In box mode no owner changes, but the box writes as the daemon's user, so the same is
+done there, in the worktrees folder too. Four limits stay:
 
 - A program of yours that makes a hard link to a file of the project between that check and the box's start, as a
   `git clone` of the project into another folder does, shares that file with the box. So let nothing work on the project
@@ -265,11 +276,11 @@ taken, the [preview port](setup.md#built-in-boxes) of another box that has a con
 no right and no link; the Git identity it writes again goes in from inside the box, as two arguments to
 `git config --global`, so the plugin never writes from the host into a home the box's user has had (invariant B30).
 
-The history link is a boundary of Stage 1 without box mode, and closed in box mode
-(below, invariant BM19): the daemon user's `~/.claude/projects/<folder name>` (of the project folder, and of each
-worktree's working folder a start ran in) points into the box's home, which the
-box's user owns, so the box can put a link of its own there, and without box mode Paseo then reads (and on a rewind
-writes) where that link points, as the daemon user.
+The history link is an open way without box mode (*Stage 1* in the tab's setup: the computer isn't hardened), and closed
+in box mode (below, invariant BM19): the daemon user's `~/.claude/projects/<folder name>` (of the project folder, and of
+each worktree's working folder a start ran in) points into the box's home, which the box's user owns, so the box can put
+a link of its own there, and without box mode Paseo then reads (and on a rewind writes) where that link points, as the
+daemon user.
 
 In box mode ([Setup](setup.md#box-mode-built-in-boxes), invariants B29 and BM18) no box mounts anything in
 `PASEO_HOME`, so no box reaches the daemon's configuration or the plugin's data, and no box gets another box's home:
@@ -304,12 +315,13 @@ close the moment between the check and the start.
 
 <a id="box-arguments"></a>
 
-An action from the tab is exactly the action and the box name (`new`, `renew`, `stop`, `start`, `restart` or `rm`, then the name;
-*Create Box* also names a project id, which is only looked up, and for a box home already there one of two words, take
-it over or set it aside), or `rm` with the option to delete the box's data too, or `stop` or `restart` with the one to end what runs in the box. One function builds it; the request can
-bring nothing else: no path, no further argument, no setting. The name has to match the box name pattern; each option
-comes only with its actions. `rm none` is never run, with or without it. The Podman calls each action makes are fixed
-(invariants B27, B29, B30 and B47).
+An action from the tab is exactly the action and the box name (`new`, `renew`, `stop`, `start`, `restart`, `rm` or
+`takeBack`, then the name). *Create Box* also names a project id, which is only looked up, and for a box home already
+there one of two words, take it over or set it aside. *Take Project Back…* names a project id too, and so does `rm`
+where it takes the project back after it. `rm` may have the option to delete the box's data too, `stop` and `restart`
+the one to end what runs in the box. One function builds it; the request can bring nothing else: no path, no further
+argument, no setting. The name has to match the box name pattern; each option comes only with its actions. `rm none` is
+never run, with or without it. The Podman calls each action makes are fixed (invariants B27, B29, B30 and B47).
 
 <a id="box-delete"></a>
 
@@ -458,8 +470,8 @@ the profile does not hold. It stays as measured; CI checks it on x86_64.
 The plugin puts its own starter in front of every start of the three launch hooks (`server/launches.ts`, invariant LW3)
 and fails closed (invariant LW2); no setting names a program, a path or an argument, so a connected app cannot pick what
 every start runs behind. The own starter belongs to the daemon's user, as the plugin does, so whoever runs as that user
-(the daemon, this plugin, a program that broke out of a box onto the host) could swap it: the *Boxes* tab says this
-Stage 1 boundary (invariant LW4). The plugin cannot be the only guard: without it, or with it turned off, Paseo starts
+(the daemon, this plugin, a program that broke out of a box onto the host) could swap it: the setup in the *Boxes* tab
+says so (*Stage 1*, invariant LW4). The plugin cannot be the only guard: without it, or with it turned off, Paseo starts
 agents with its own provider command, so a hardened host has to make sure on its own that no agent starts outside a box.
 Paseo runs some programs with no hook at all ([Limits: Boxes: what Paseo runs on the
 host](limits.md#boxes-what-paseo-runs-on-the-host)); the wrap does not reach those.
@@ -483,15 +495,16 @@ reason: the data roots are mounted `noexec` in its view.
 
 <a id="paseo-cli-start"></a>
 
-Paseo gives plugins no API for its schedules, so the parts of the plugin that list, create and delete them call
-Paseo's CLI. One runner starts it (`server/paseo-cli.ts`), built like Podman's for the boxes: the program is `paseo` as
-the daemon's `PATH` finds it, never named by a setting, so whoever changes settings from a connected app cannot
-make the daemon run another program. It runs as the daemon user, without a shell, in the folder `/`, in a process
-group of its own, with only the few variables [Setup](setup.md#paseo-cli) lists: so the CLI never acts for an agent or in
-a workspace, never reaches another daemon, and gets no password and no token, proxy or credential variable of this
-plugin. It signs in with the daemon's local credential and can do what the daemon's owner can. While the job is
-turned off (the messages document says `activeIn: "not-here"`, invariant MT6), the Switchboard part runs only the
-schedule list, for the owner's schedules screen, never a create or a delete (invariant SC2).
+Paseo gives plugins no API for its schedules, so the parts of the plugin that list, create and delete them call Paseo's
+CLI. One runner starts it (`server/paseo-cli.ts`), built like Podman's for the boxes: the program is `paseo` as the
+daemon's `PATH` finds it, never named by a setting, so whoever changes settings from a connected app cannot make the
+daemon run another program. It runs as the daemon user, without a shell, in the folder `/`, in a process group of its
+own, with only the few variables [Setup](setup.md#paseo-cli) lists: so the CLI never acts for an agent or in a
+workspace, never reaches another daemon, and gets no password and no token, proxy or credential variable of this plugin.
+It signs in with the daemon's local credential and can do what the daemon's owner can. While the job is turned off (the
+messages document says `activeIn: "not-here"`, invariant MT6), the Switchboard part (the plugin's part for messages and
+scheduled runs) runs only the schedule list, for the owner's schedules screen, never a create or a delete (invariant
+SC2).
 
 <a id="paseo-cli-arguments"></a>
 
@@ -670,7 +683,6 @@ the job turned off; of their
 projects both use only the ID, the name and whether a root path is set, never the path. These are the plugin's own
 RPCs, which its server part already offers; the page adds no
 request to Paseo or Infisical of its own.
-
 
 ## Box mode: the login shell the setup check starts
 

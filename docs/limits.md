@@ -43,12 +43,12 @@
   environment names those of its process.
 - A plugin reload (also an update) or daemon restart ends all sessions. Paseo then reopens a chat before its next
   message with a new session; a running step is not interrupted. While something the chat started still runs in the
-  background, such as a server or a subagent, or while its provider says that the process may not end, as Claude's does with
-  a wakeup or a job planned, Paseo doesn't reopen it, as that would end it too: the chat goes on without access, and gets it
-  back with the first message after that has ended.
-  Within half a minute of its next message *Agentbox* in the workspace shows *Restart needed* for a chat with something in
-  its background. *Reopen Agents* there doesn't wait: Paseo then reloads the chat (above), which ends what runs in the
-  background. A chat Paseo keeps for anything else isn't shown there: reload it in Paseo.
+  background, such as a server or a subagent, or while its provider says that the process may not end, as Claude's does
+  with a wakeup or a job planned, Paseo doesn't reopen it, as that would end it too: the chat goes on without access,
+  and gets it back with the first message after that has ended. *Agentbox* in the workspace shows *Restart needed* for
+  such a chat within half a minute of its next message, where something runs in its background. *Reopen Agents* there
+  doesn't wait: Paseo then reloads the chat (above), which ends what runs in the background. A chat Paseo keeps for
+  anything else isn't shown there: reload it in Paseo.
 - The plugin sets `http.<address>.sslCAInfo` for Git, not `http.proxySSLCAInfo`. An `https://` proxy therefore
   needs a certificate the agent's system already trusts.
 - The host ID is the machine name plus a hash of the Paseo home's path. Two daemons on machines with the same
@@ -184,12 +184,15 @@ launch wrap. These run on the host as the daemon user, and no plugin hook reache
   with `GIT_DIR` set Git skips that check. In box mode the plugin's git wrapper runs that Git in a Landlock sandbox
   ([Security: Box mode: Paseo's own Git](security.md#box-mode-paseos-own-git)), which also ends installs and updates of
   [plugins from a Git source](setup.md#box-mode-plugins-from-a-git-source).
-- `paseo.json`. `worktree.servicePorts.portScript` runs as a program each time a service script starts, through `command.run.before` with purpose `port`, which also
-  reaches `worktree.setup` and `worktree.teardown`; scripts and worktree terminals go through `terminal.create.before`. A service starts from the app, the CLI, or an agent through Paseo's tool
-  `start_workspace_script`; creating a worktree or starting the daemon starts none. Box mode runs a Paseo patched so
-  that a `portScript`, a terminal and a `worktree.setup` or `worktree.teardown` command run only behind a plugin's
-  wrap and are refused without one, so the hooks are not their only cover: without the plugin (turned off, reloading,
-  crashed) they fail in box mode instead of running on the host; while Podman is missing, the plugin refuses every start, also outside box mode ([Security: Box mode: what a project names](security.md#box-mode-what-a-project-names)).
+- `paseo.json`. `worktree.servicePorts.portScript` runs as a program each time a service script starts. It goes through
+  the hook `command.run.before` with purpose `port`; `worktree.setup` and `worktree.teardown` go through the same hook,
+  scripts and worktree terminals through `terminal.create.before`. A service starts from the app, the CLI, or an agent
+  through Paseo's tool `start_workspace_script`; creating a worktree or starting the daemon starts none. Box mode runs a
+  Paseo patched so that a `portScript`, a terminal and a `worktree.setup` or `worktree.teardown` command run only behind
+  a plugin's wrap and are refused without one, so the hooks are not their only cover: without the plugin (turned off,
+  reloading, crashed) they fail in box mode instead of running on the host; while Podman is missing, the plugin refuses
+  every start, also outside box mode ([Security: Box mode: what a project
+  names](security.md#box-mode-what-a-project-names)).
 - Worktrees. The built-in plugin `worktree-include` copies the files listed in `.worktreeinclude` into each new
   trusted worktree and follows a link at the source, so a link to a host file puts that file's content into the
   worktree. It cannot be turned off. A new worktree also gets a copy of the source's `paseo.json`, following a link the
@@ -207,13 +210,16 @@ Paseo's agent tools (`list_agents`, `get_agent_activity`, `send_agent_prompt` an
 host, and Paseo 0.21.6 turns them off only per provider (`agents.providers.<id>.paseoTools.enabled`) or for the whole
 daemon (`daemon.tools.enabled`), not per agent (upstream getpaseo/paseo#10925): box mode turns them off for each
 provider behind the wrap, so no agent of those providers has them, also one outside a box. Outside box mode the plugin
-turns the global switch off when you press *Turn Off…* and confirm, and changes nothing else in Paseo's settings; a daemon
-started with an option for its tools takes that option again at its next start. In either mode, while a provider behind the wrap
-has them on, also when turned on while the daemon runs, the setup's check "Paseo's agent tools off" is red and every
-start is refused ([Recommended hardening](hardening.md#simple-agent-tools-off)). Only the running plugin checks this:
-while it is turned off, reloading or crashed, an agent opened with the tools on can have them, in box mode until the
-starter's next start refuses. The global switch counts for every provider: in Paseo 0.21.6 (`dist/server/server/` of
-`@getpaseo/server`) `bootstrap.js` sets `initialInject = mcpEnabled && initialTools.enabled` and hands it to
+turns the global switch off when you press *Turn Off…* and confirm, and changes nothing else in Paseo's settings; a
+daemon started with an option for its tools takes that option again at its next start.
+
+In either mode, while a provider behind the wrap has them on, also when turned on while the daemon runs, the setup's
+check "Paseo's agent tools off" is red and every start is refused ([Recommended
+hardening](hardening.md#simple-agent-tools-off)). Only the running plugin checks this: while it is turned off, reloading
+or crashed, an agent opened with the tools on can have them, in box mode until the starter's next start refuses.
+
+The global switch counts for every provider: in Paseo 0.21.6 (`dist/server/server/` of `@getpaseo/server`)
+`bootstrap.js` sets `initialInject = mcpEnabled && initialTools.enabled` and hands it to
 `agentManager.setPaseoToolsEnabled` and `setAgentProviderToolsEnabled` (the latter drops the tool catalog of plugin
 providers), and `syncAgentToolsState` does the same on a change at run time; `agent/agent-manager.js` then gives every
 session the policy `{ enabled: false }` in `prepareSessionConfig`, so `isGeneralPaseoToolsEnabled` is false and
@@ -317,6 +323,10 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
   with `setfacl`: Node can neither read nor write those. Without its access list, the file's group may do what the list allowed
   others at most. To keep them, give the file such a copy yourself before you press *Create Box*:
   `t=$(mktemp -- file.XXXXXX) && { cp --preserve=all -- file "$t" && mv -fT -- "$t" file || rm -f -- "$t"; }`.
+- **Several users with Paseo on one host:** the preview ports are the host's. While a box stands still, also after its idle
+  stop, a box of another user can take its port, and then it doesn't start any more: *Set Up Again…* names the port. A box
+  keeps the port it once ran with, so *Create Box* after *Delete Box* doesn't help either. Stop what uses the port, then
+  start the box. The same holds for any program that takes a port from 27500 to 27599.
 
 ## Files of a box
 
@@ -385,12 +395,12 @@ What the [snapshots](reference.md#the-snapshots-of-a-box) don't do:
 
 ## Box mode: what the network guard costs
 
-What the rule drops stands in [Setup](setup.md#box-mode-the-network-guard). It matches the host
-user's processes, not pasta alone: a match by cgroup would be resolved when the rule loads, and the cgroup of the host
-user's Podman service is made anew at each of its starts, so the rule would stop matching without anyone seeing it. So
-the host user's own programs reach the host only over loopback too: `ssh` or `curl` to the host's own LAN or tailnet
-address fails, `localhost` and `127.0.0.1` work. At Tailscale's service addresses they too reach only DNS: neither
-the web client nor Taildrive. The daemon runs as the boxes' user and is not matched; the host user's
+The network guard is a firewall rule on the host; what it drops stands in [Setup](setup.md#box-mode-the-network-guard).
+It matches the host user's processes, not pasta alone: a match by cgroup would be resolved when the rule loads, and the
+cgroup of the host user's Podman service is made anew at each of its starts, so the rule would stop matching without
+anyone seeing it. So the host user's own programs reach the host only over loopback too: `ssh` or `curl` to the host's
+own LAN or tailnet address fails, `localhost` and `127.0.0.1` work. At Tailscale's service addresses they too reach only
+DNS: neither the web client nor Taildrive. The daemon runs as the boxes' user and is not matched; the host user's
 `paseo` reaches it over loopback while the daemon listens there or on `0.0.0.0` (box mode's tests run under the rule in
 CI; a daemon on a tailnet address alone is out of its reach), and the relay goes to an address outside. Other machines
 reach the host as before: the rule matches only connections that start on the host. Boxes lose every service of this

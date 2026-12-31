@@ -14,10 +14,11 @@ Infisical updates.
 
 ## Client ID and secret
 
-A client ID is a UUID (`randomUUID()`), a client secret 32 random bytes in hex, so 64 digits; no caller chooses either.
-Read in Infisical's source on 2026-12-23 (`models/universal-auth.ts` and `models/client-secret.ts` of its machine
-identities) and the same in release v0.100.0 (`identity-ua-service.ts`). The login itself takes any string and trims it.
-The plugin refuses other content in credential files the user manages (`server/credentials.ts`).
+A client ID is a UUID (`randomUUID()`), a client secret 32 random bytes in hex, so 64 hex digits. Infisical makes both;
+no caller chooses either. Read in Infisical's source on 2026-12-23 (`models/universal-auth.ts` and
+`models/client-secret.ts` of its machine identities) and the same in release v0.100.0 (`identity-ua-service.ts`). The
+login itself takes any string and trims it. The plugin refuses other content in credential files the user manages
+(`server/credentials.ts`).
 
 ## Calls
 
@@ -27,7 +28,7 @@ The plugin refuses other content in credential files the user manages (`server/c
 | Catalog | `GET /api/v1/agent-vault/services?projectId&limit&offset` | `limit` 1 to 100 (default 20), `{services, totalCount}`; a service has `name`, `type` (`http`, `mcp`, `postgres`, `mysql`, `ssh`), `hostPattern`, `allowedMethods`, `allowedPathPrefixes`, `accessBundles[{id,name}]`; no secret values |
 | Session | `POST /api/v1/agent-vault/sessions` `{projectId, services, ttl, label, metadata}` | `{session:{id, token, expiresAt, createdAt, services[{name,…}]}}`; the token (`agv_…`) is returned only here. `ttl` like `24h`, at least 1 minute. `label` up to 128 characters. `metadata` up to 20 string pairs, keys without `=`. No proxy URL in the answer. |
 | Own sessions | `GET /api/v1/agent-vault/sessions?projectId&scope=mine&status=active&metadata=key=value` | `scope=mine` lists the calling identity's sessions; the answer is `{sessions, totalCount}` (live checked 2026-12-02). `metadata` repeats for more pairs, all must match. `scope=all` needs more than Member. |
-| Revoke | `POST /api/v1/agent-vault/sessions/{id}/revoke` | `{session:{id, status:"revoked", …}}` (live checked 2026-12-02). Idempotent; a member may revoke its own sessions. These are all calls on a session Infisical documents: none adds a service to one or takes one out |
+| Revoke | `POST /api/v1/agent-vault/sessions/{id}/revoke` | `{session:{id, status:"revoked", …}}` (live checked 2026-12-02). Idempotent; a member may revoke its own sessions. Infisical documents no other call on a session, so none adds a service to one or takes one out |
 
 ## Web app
 
@@ -65,9 +66,10 @@ The session request is all or nothing. Error bodies are `{reqId, statusCode, mes
   Infisical's CLI does. For that host a refused session gets `200` with `X-Agent-Vault-Decision: blocked` and
   `X-Agent-Vault-Error: session_invalid`, and no error header when it is accepted. So the header decides, not the status
   (read in the proxy's code).
-- SSH and database services are not reached as an HTTP proxy but through `infisical agent-vault connect`
-  ([since which CLI](setup.md#ssh-services)). It fetches the CA over plain HTTP, then speaks TLS with the proxy itself on the same port, checked against that
-  CA; asked any other way the proxy answers `403` with `X-Agent-Vault-Error: tls_required`. So it fails through TLS in
-  front of the proxy (tried on 2026-12-30 with CLI 0.46.4).
+- SSH and database services are not reached as an HTTP proxy but through `infisical agent-vault connect` ([since which
+  CLI](setup.md#ssh-services)). It fetches the CA over plain HTTP, then speaks TLS with the proxy itself on the same
+  port, checked against that CA; asked any other way the proxy answers `403` with `X-Agent-Vault-Error: tls_required`.
+  So it fails where something in front of the proxy ends TLS, such as a reverse proxy (tried on 2026-12-30 with CLI
+  0.46.4).
 - Its log names a session it refuses by `sessionKey`, the first 16 hex digits of the token's SHA-256, not by its ID. The
   plugin's log has both ([Sessions in the log](reference.md#sessions-in-the-log)).

@@ -15,6 +15,9 @@ instead of your token. Both are set per project, by clicking in Paseo's settings
   run with news sends you a push. With messages on, agents can set schedules for their own project, within your limits.
 - **Several Claude accounts.** See how much of each account's limits is used, choose an account per project, and let an
   agent move on when one is at its limit.
+- **A queue of tasks.** Each task you write down for a project gets a chat of its own as soon as there is room. It needs
+  box mode and a gateway for Claude accounts.
+
 
 The boxes work alone. Everything else is optional and can be added later.
 
@@ -22,8 +25,8 @@ The boxes work alone. Everything else is optional and can be added later.
 
 The boxes are containers of rootless [Podman](https://podman.io): neither Podman nor a box has root rights on your
 computer. While the plugin runs, it puts each start of an agent, terminal or setup command into the project's box, and
-refuses it when that is not possible. While it is turned off, Paseo starts agents on your computer as before, but for
-box mode.
+refuses it when that is not possible. While the plugin is turned off, Paseo starts agents on your computer as before. In
+box mode terminals, the setup commands of worktrees and port scripts are refused then.
 
 With Agent Vault connected, each start gets the proxy's address and a session for exactly the services of its project.
 Sessions are renewed while they are in use, and revoked when you take away a service they hold.
@@ -48,12 +51,15 @@ systems are untested. Without Podman no agent, terminal or command starts.
 4. Press *Create Box* next to a project, or start an agent there: the first start creates the box. Sign in to Claude
    Code or Codex once per box, in a terminal of the project.
 
-What the image build downloads: a Node base system from Docker Hub, Git and other packages from Debian's servers, and
-Claude Code and Codex from the npm registry. It takes a few GB and usually 1 to 20 minutes. Your confirmation is saved:
-from then on the plugin builds a missing image by itself, also a later version's, from the same sources. Without it the
-plugin builds nothing by itself, also when an image is there already. After the confirmation the plugin also asks the
-npm registry (`registry.npmjs.org`) at most once a day, and before each build, which version of Claude Code and Codex is
-the newest, so the tab can say *Update available*. It sends only the names of the two packages.
+The image build downloads a Node base system from Docker Hub, Git and other packages from Debian's servers, and Claude
+Code and Codex from the npm registry. It takes a few GB and usually 1 to 20 minutes.
+
+Your confirmation is saved: from then on the plugin builds a missing image by itself, also a later version's, from the
+same sources. Without it the plugin builds nothing by itself, also when an image is there already. After the
+confirmation the plugin also asks the npm registry (`registry.npmjs.org`) at most once a day, and before each build,
+which version of Claude Code and Codex is the newest, so the tab can say *Update available*. It sends only the names of
+the two packages.
+
 *Update boxes automatically* in the *Boxes* tab, off by default, downloads and builds a new image every week and updates
 your boxes from it.
 
@@ -65,8 +71,8 @@ of your own that holds their logins. Every step:
 
 Box mode runs only a patched Paseo. Its setup, which you start in the *Boxes* tab or in a terminal, edits six files of
 the installed `@getpaseo/server`, on your computer only: terminals, the setup and teardown commands of worktrees and
-port scripts then start only behind a plugin's wrapper, which puts them in a box, and are refused without one. Paseo's
-terminal worker then runs only from a copy the boxes can't change. Without box mode Paseo's files stay as they are.
+port scripts then start only when a plugin puts them into a box, and are refused otherwise. Paseo's terminal worker then
+runs only from a copy the boxes can't change. Without box mode Paseo's files stay as they are.
 
 - The patch ships with the plugin as readable code
   ([`apply-patch.mjs`](https://github.com/grexcorp/paseo-agentbox/blob/main/box-mode/apply-patch.mjs)). It writes
