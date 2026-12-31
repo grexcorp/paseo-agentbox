@@ -29,6 +29,7 @@ import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { APP_GIT, Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
 import { hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
+import { RAN_OUT_FILE } from "../server/box-ran-out";
 import { Lifetime } from "../server/lifetime";
 import { holderOf } from "../server/lock-reader.mjs";
 import { BUILT_IN_REFUSED, OwnStarter } from "../server/own-starter";
@@ -1190,6 +1191,10 @@ test("B45: through the plugin, what the host and the running boxes use comes fro
   writeFileSync(join(dir, "podman-cgroups"), `${web} ${cgroupOf(web)}\n`);
   putCgroup(join(dir, "cgroup"), web, { own: 3 * 1024 ** 3, limit: 6 * 1024 ** 3, ran: 4_200, ended: 1 });
   const { h, stop, logs } = startPlugin(env(dir));
+  // The plugin knew before that nothing had run out: without its note it couldn't say that this is news (B316).
+  const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+  mkdirSync(join(h.dir, "data"), { recursive: true });
+  writeFileSync(join(h.dir, "data", RAN_OUT_FILE), JSON.stringify({ boot, boxes: [] }));
   const read = resourcesRpc.output.parse(await h.rpc("agentbox.resources", {}));
   assert.deepEqual(read.boxes, [
     { name: "web", use: { uses: 3 * 1024 ** 3, limit: Math.min(6 * 1024 ** 3, totalmem()), ran: 4_200, ranOut: true } },

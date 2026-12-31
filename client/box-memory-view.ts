@@ -10,6 +10,7 @@ import {
 } from "../shared/box-memory";
 import type { BoxSettings } from "../shared/box-settings";
 import { BOX_TEXTS } from "./boxes-texts";
+import { dayClock } from "./clock";
 import { SAVE_TEXTS } from "./ui-texts";
 
 /*
@@ -56,7 +57,8 @@ export function memoryLine(settings: BoxSettings, { host, running }: BoxMemoryVi
  */
 export function ranOutLine({ running }: BoxMemoryView, name: string, offered = true): string | null {
   const ranOut = running.find((at) => at.name === name)?.ranOut ?? null;
-  return ranOut === null ? null : T.ended(ranOut.programs, offered);
+  if (ranOut === null) return null;
+  return T.ended(ranOut.programs, ranOut.at === null ? null : dayClock(Date.parse(ranOut.at)), offered);
 }
 
 /** Whether that is news, so the row itself says it. */

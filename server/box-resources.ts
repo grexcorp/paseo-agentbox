@@ -93,7 +93,7 @@ export class BoxResources {
     const read = await Promise.all(
       [...(podman.boxes ?? [])].map(async ([name, group]) => {
         const use = group === null ? null : await readBoxUse(group, cgroups);
-        const news = use !== null && ranOut.of(name, use)?.lately === true;
+        const news = use !== null && (await ranOut.of(name, use))?.lately === true;
         return { name, group, use: use === null ? null : { ...shown(use, now.memory.all), ranOut: news } };
       }),
     );

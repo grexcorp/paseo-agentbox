@@ -256,6 +256,8 @@ Paseo does not remove it when you uninstall the plugin.
   `registry.npmjs.org`, which gets only the names of the two packages ([Setup](setup.md#newer-tools)).
 - `box-updates.json` (mode 600): the boxes that wait for an update, how far the last *Update All* got and each box's
   failed update, so a restart goes on with them; also up to when the weekly update is done and how its last time ended.
+- `box-ran-out.json` (mode 600): the running boxes in which Linux ended programs as memory ran out: how many, with which limit
+  and when the plugin first saw it (invariant B44).
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`, `claude-places.json`, `claude-waiting.json`, `claude-model-checks.json` and `claude-gateway.json`: the usage checks of
   the Claude accounts and the address they were made at, the projects and agents moved, the agents waiting and the switch log, without any text of an agent and without a token
@@ -392,7 +394,7 @@ for a stopped box, *Preview ↗* for one that runs and has a preview address, *R
 
 A press on a project's row opens [its sheet](#a-projects-sheet); the row of a box without a project opens in place. Either
 has the rest, one fact per line: the project folder, the box name where it is not the
-project's, how to get the update, what it waits for, and when and why the last one failed, each preview address and, while the box runs, what listens at its port there (*Server*, looked at anew every 10 seconds while the row stands open), that the box has another number of addresses than set now, how much memory the box may use, how many programs Linux ended as memory ran out since the box started, when it is stopped as [idle](setup.md#idle-boxes) or was, the state
+project's, how to get the update, what it waits for, and when and why the last one failed, each preview address and, while the box runs, what listens at its port there (*Server*, looked at anew every 10 seconds while the row stands open), that the box has another number of addresses than set now, how much memory the box may use, how many programs Linux ended as memory ran out since the box started and when that was first seen, when it is stopped as [idle](setup.md#idle-boxes) or was, the state
 as Podman reported it where the row's word does not say it, and the last error. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Preview on Other Devices…* where the preview base is a name in your tailnet ([Setup](setup.md#built-in-boxes)), *Files* for a box that runs
 ([The files of a box](#the-files-of-a-box)), *Snapshots* ([The snapshots of a box](#the-snapshots-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the

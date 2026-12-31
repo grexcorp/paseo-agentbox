@@ -251,6 +251,7 @@ export class Boxes {
       command,
       source: this.source,
       choice,
+      data,
       podman: () => podmanOnPath(daemonEnv.PATH).catch(() => false),
       lifetime,
       log,

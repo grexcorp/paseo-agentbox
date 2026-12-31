@@ -690,8 +690,9 @@ test("B44: a box in which programs were ended as memory ran out says so in its r
     lately = false,
     patch: Partial<Box> = {},
     settings: BoxSettings | null = DEFAULT_BOX_SETTINGS,
+    at: string | null = null,
   ) => {
-    const ranOut = programs === null ? null : { programs, lately };
+    const ranOut = programs === null ? null : { programs, lately, at };
     const running: RunningMemory[] = [{ name: "web-shop", now: { has: 6 * GB, uses: GB }, refused: null, ranOut }];
     const list = answer([box("web-shop", patch)], { memory: { host: 32 * GB, running, moving: false } });
     const row = boxesView(PROJECTS, list, undefined, undefined, settings).projects[0]!;
@@ -709,6 +710,14 @@ test("B44: a box in which programs were ended as memory ran out says so in its r
     look: "Ran out of memory",
     line: ["Since the box started, Linux ended 1 program as memory ran out."],
   });
+  // Since when the plugin knows it, never a time it doesn't know (B316): the kernel names none.
+  const at = iso(CHECKED - 60_000);
+  assert.deepEqual(says(1, true, {}, null, at).line, [
+    `Since the box started, Linux ended 1 program as memory ran out, first seen ${dayClock(Date.parse(at))}.`,
+  ]);
+  assert.deepEqual(says(3, true, {}, null, at).line, [
+    `Since the box started, Linux ended 3 programs as memory ran out, the last one first seen ${dayClock(Date.parse(at))}.`,
+  ]);
 });
 
 test("B48: a box stopped as nothing ran in it says so while it stands still; an opened row says what is chosen for it, and its button changes that for this box alone", () => {
@@ -4599,7 +4608,7 @@ test("L27: a row of the Boxes tab is short: a title of its own has at most 40 ch
     }),
     ...states.flatMap((b) => {
       const running: RunningMemory[] = [
-        { name: b.name, now: null, refused: null, ranOut: { programs: 1, lately: true } },
+        { name: b.name, now: null, refused: null, ranOut: { programs: 1, lately: true, at: null } },
       ];
       const memory = { host: 32 * GB, running, moving: false };
       return [{}, updatesOf({ waiting: [{ name: b.name, for: "use" }] })].map((updates) =>

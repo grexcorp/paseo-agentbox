@@ -2014,7 +2014,11 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
 - **Ran out.** Where memory ran out, the box's own at its limit or the host's, the kernel ends programs and counts them per box since its start (`oom_kill` in `memory.events`).
   The opened row says how many.
   The row itself, also while the settings can't be read, and the box on the *Resources* screen (B45), say *Ran out of memory* for a day from when the plugin first saw the number, or until the box has another limit, also when it gets the old one back; only a higher number is news again.
-  For that the daemon keeps per box the highest number, since when and with which limit it saw it (`server/box-ran-out.ts`), in memory only: a restart of the plugin begins that day anew.
+  The opened row also says when the plugin first saw the last of them (*first seen*), as the kernel names no time.
+  For that the daemon keeps per box the highest number, since when and with which limit it saw it (`server/box-ran-out.ts`), in `box-ran-out.json`, so a restart of the plugin doesn't begin that day anew (B316).
+  The file names the start of the host it is of (the kernel's `boot_id`), as the numbers of the control groups begin anew with the next; what is noted of another one does not count.
+  Where the file is missing or can't be used, or the host's start can't be told, a box's first number in the first `UNKNOWN_FOR_MS` is one of before: it is said without a time and is no news. So is one whose time is still to come, as the host's clock was set back.
+  A file that can't be used, and one that can't be written, is one log line each; the plugin goes on with what it knows.
   A box started again has another control group and counts from nothing; of two windows' answers the one read first and done last changes nothing.
   Where the kernel does not say, nothing is said.
 
@@ -2048,7 +2052,11 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
   (`test/box-memory.test.ts`)
 - "B44: programs the kernel ended in a box as memory ran out are counted since its start, and news for a day; where the
   kernel does not say, neither does the answer", "B44: a box started again counts from nothing, also when as many programs
-  were ended in it since", "B44: of two windows' answers the one read first and done last changes nothing" (`test/box-memory.test.ts`)
+  were ended in it since", "B44: of two windows' answers the one read first and done last changes nothing",
+  "B316 B44: when memory ran out in a box outlives a restart of the plugin, so its day doesn't begin anew; a box started
+  again counts from nothing", "B316 B44: without the note of before, or with one that can't be used, what is found first
+  claims no time and is no news; what comes after it is", "B316 B44: a note that can't be written is one log line, and the
+  plugin goes on with what it knows" (`test/box-memory.test.ts`)
 - "B44: a box in which programs were ended as memory ran out says so in its row while it is news, before an update it waits
   for; opened it says how many and the way out" (`test/boxes.view.test.ts`)
 - "B246 with a real Podman, the host user's and its socket: a running box's memory is read and its limit changed up and

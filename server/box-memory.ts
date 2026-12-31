@@ -12,6 +12,7 @@ import { boxCgroups, readBoxUse } from "./box-cgroup";
 import type { BoxCommand, RunLimits } from "./box-command";
 import { RanOutBoxes } from "./box-ran-out";
 import type { BoxSource } from "./box-source";
+import type { DataFolder } from "./data-dir";
 import type { Registrar, Registration } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
 import { podmanMemoryArgv } from "./podman-boxes";
@@ -48,6 +49,8 @@ export interface BoxMemoryLimitsOptions {
   podman: () => Promise<boolean>;
   lifetime: Registrar;
   log: (line: LogText) => void;
+  /** Where the note of the boxes in which memory ran out is kept; without it that is known for this start alone. */
+  data?: DataFolder | undefined;
   /** The host's memory in bytes; read by default. */
   hostMemory?: (() => number) | undefined;
   /** Where the kernel shows the control groups; its own folder by default. */
@@ -87,7 +90,11 @@ export class BoxMemoryLimits {
   constructor(private readonly options: BoxMemoryLimitsOptions) {
     this.host = options.hostMemory ?? totalmem;
     this.registration = options.lifetime.own("begin", () => undefined);
-    this.ranOut = new RanOutBoxes(() => this.registration.time.now());
+    this.ranOut = new RanOutBoxes({
+      clock: this.registration.time,
+      ...(options.data && { kept: { data: options.data, log: options.log } }),
+    });
+    options.lifetime.own("write", () => this.ranOut.settled());
     this.soon();
   }
 
@@ -240,7 +247,7 @@ export class BoxMemoryLimits {
       // What is swapped out counts too: the programs hold it, and under a lower limit it has no room to come back.
       const { uses, swapped } = use;
       const now = { has: use.limit ?? this.host(), uses: uses + swapped, ...(swapped > 0 ? { swapped } : {}) };
-      found.set(name, { now, ranOut: this.ranOut.of(name, use) });
+      found.set(name, { now, ranOut: await this.ranOut.of(name, use) });
     }
     return found;
   }
