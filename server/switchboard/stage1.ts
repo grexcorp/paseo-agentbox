@@ -18,8 +18,8 @@ export interface Stage1Deps extends Omit<RunWriteDeps, "waited"> {
 }
 
 /**
- * A silent run that waits for its background work to end: the end of its latest turn, which the looks decide on, and what
- * held as the wait began. Kept in memory alone: a run that waited as the plugin ended stays open.
+ * A silent run that waits for its background work to end: the end of its latest turn (`ended`), which the looks decide on,
+ * and what held as the wait began. Kept in memory alone: a run that waited as the plugin ended stays open.
  */
 interface WaitingRun {
   event: TurnAfter;
@@ -35,17 +35,19 @@ export function createStage1(stage: Stage1Deps) {
   async function handle(deps: RunWriteDeps, event: TurnAfter, paseo: PaseoCalls): Promise<LogText | null> {
     const runId = event.agent.id;
     const { waited } = deps;
+    /** A turn that ended while the run was decided is its latest then. */
+    const wait = (now: Waited) => waiting.set(runId, { event: waiting.get(runId)?.event ?? event, paseo, waited: now });
     const marked = await markRun(deps, event, paseo);
     if (marked.kind === "waits") {
       const { lastUserMessageAt, rested } = marked;
       const since = waited ?? { turnId: event.turnId, lastUserMessageAt };
-      waiting.set(runId, { event, paseo, waited: { ...since, rested } });
+      wait({ ...since, rested });
       lookLater();
       return waited === null ? stage1Text.waits(runId, marked.scheduleId) : null;
     }
     // What can't be read now may be at the next look.
     if (marked.kind === "unread" && waited !== null) {
-      waiting.set(runId, { event, paseo, waited: { ...waited, rested: false } });
+      wait({ ...waited, rested: false });
       return null;
     }
     waiting.delete(runId);
@@ -71,6 +73,15 @@ export function createStage1(stage: Stage1Deps) {
   }
 
   /**
+   * Notes the end of a turn of a run that waits, before any read: one that fails or runs late then loses no end, and the
+   * looks decide on it. An own turn that did not complete stays the one decided on, whatever came after.
+   */
+  function ended(event: TurnAfter): void {
+    const run = waiting.get(event.agent.id);
+    if (run?.event.outcome.kind === "completed") run.event = event;
+  }
+
+  /**
    * The `agent.turn.after` handler. It never throws; one run is handled at a time. `reads` replaces the deps' reads
    * for this event: the turn handler's reads under its one time limit.
    */
@@ -78,9 +89,9 @@ export function createStage1(stage: Stage1Deps) {
     const runId = event.agent.id;
     return queue.run(runId, async () => {
       try {
-        const known = waiting.get(runId)?.waited;
-        const waited = known === undefined ? null : { ...known, rested: true };
-        const line = await handle({ ...stage, reads, waited }, event, paseo);
+        const run = waiting.get(runId);
+        const waited = run === undefined ? null : { ...run.waited, rested: true };
+        const line = await handle({ ...stage, reads, waited }, run?.event ?? event, paseo);
         if (line !== null) stage.log(line);
       } catch (error) {
         stage.log(stage1Text.unexpected(runId, error));
@@ -121,5 +132,5 @@ export function createStage1(stage: Stage1Deps) {
   }
 
   const queue = createSerialQueue();
-  return { turnAfter };
+  return { turnAfter, ended };
 }

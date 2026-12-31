@@ -262,6 +262,59 @@ test("a run that waits is left to its owner once somebody wrote to it, its own t
   }
 });
 
+test("a run that waits is left to its owner when its own turn failed or was canceled as the settings couldn't be read, also once a later one is silent", async (t) => {
+  for (const kind of ["failed", "canceled"]) {
+    for (const later of [false, true]) {
+      const { host, ends, looks } = await started(t);
+      const run = addRun(host, { backgroundWork: { count: 1 } });
+      await ends(run);
+      run.backgroundWork = { count: 0 };
+      (run.timeline as unknown[]).push(woken("t2"));
+      host.fail["settings.read"] = true;
+      const error = kind === "failed" ? { error: { message: "limit" } } : {};
+      await ends(run, { turnId: "t2", outcome: { kind, ...error } });
+      host.fail["settings.read"] = false;
+      if (later) {
+        (run.timeline as unknown[]).push(woken("t3"), answer("silent", "t3"));
+        await ends(run, { turnId: "t3" });
+      }
+      await looks(3);
+      left(host);
+    }
+  }
+});
+
+test("a run whose own turn completed as the settings couldn't be read is decided by that turn once they can be", async (t) => {
+  for (const says of ["silent", "The backup is done."]) {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    await ends(run);
+    run.backgroundWork = { count: 0 };
+    (run.timeline as unknown[]).push(woken("t2"), answer(says, "t2"));
+    host.fail["settings.read"] = true;
+    await ends(run, { turnId: "t2" });
+    untouched(host);
+    host.fail["settings.read"] = false;
+    await looks(2);
+    if (says === "silent") tidied(host);
+    else left(host);
+  }
+});
+
+test("a run that waits is never archived while a turn of it ended that the plugin did not hear of", async (t) => {
+  const { host, ends, looks } = await started(t);
+  const run = addRun(host, { backgroundWork: { count: 1 } });
+  await ends(run);
+  run.backgroundWork = { count: 0 };
+  // The look comes between the turn's end and the hook that tells of it.
+  (run.timeline as unknown[]).push(woken("t2"));
+  run.lastSettledTurnId = "t2";
+  await looks(3);
+  untouched(host);
+  await ends(run, { turnId: "t2", outcome: { kind: "canceled" } });
+  left(host);
+});
+
 test("a run that waits is left as it is, and no longer looked at, once its schedule or the job is off, or it is gone", async (t) => {
   const cases: [string, (host: Host, run: FakeAgent) => unknown][] = [
     ["the schedule is off", (host) => host.setSettings(active({ schedules: [] }))],

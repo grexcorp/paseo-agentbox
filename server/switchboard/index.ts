@@ -217,6 +217,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
   /** Stage 1 for a scheduled run and archive when done for a message agent, once the part does the job; never rejects. */
   async function turnAfter(event: TurnAfter, paseo: PaseoCalls, time: ReadTime): Promise<void> {
     try {
+      stage1.ended(event);
       const settings = await reads.on(paseo, time).settings();
       if (settings.state === "unread") {
         log(stage1Text.settingsUnread(String(event?.agent?.id), settings.error));

@@ -254,7 +254,10 @@ anything else it says leaves the run to its owner, without a push.
 The turn Claude begins as a subagent or a workflow ended has no notice, and nothing sure tells it from one that another
 agent's message began: it counts as such a turn, so the run is left to its owner, also when it is silent again.
 A run somebody wrote to since the wait began (`lastUserMessageAt`, or a turn that begins with anything else) is left to its
-owner, and so is one whose own turn failed or that asks something.
+owner, and so is one whose own turn failed or was canceled, whatever a later one says, or that asks something.
+No run is archived on the end of a turn that is not its last: the end of a turn is noted before anything is read
+(`ended` in `stage1.ts`), and while the snapshot names another turn as ended last (`lastSettledTurnId`, Paseo 0.23.2,
+premise `settled-turn-in-snapshot`) the run waits, for good when that end is never told.
 Without the job or the schedule the wait ends and the run stays open; what cannot be read keeps it waiting, with one log
 line at its beginning.
 A run whose work begins again between its run record and its archive stays open (`background-work`).
@@ -272,7 +275,10 @@ A report waits for nothing: it is told at once and never archived.
   silent", "a turn a run began by itself, as its background work ended, decides by its answer: silent is
   archived, anything else is left open without a push", "a run whose own turn starts more in its background waits on, and
   one that never answers the end of its work goes by the answer before", "a run that waits is left to its owner once
-  somebody wrote to it, its own turn failed, or it asks something", "a run that waits is left as it is, and no longer
+  somebody wrote to it, its own turn failed, or it asks something", "a run that waits is left to its owner when its own turn failed or was
+  canceled as the settings couldn't be read, also once a later one is silent", "a run whose own turn completed as the
+  settings couldn't be read is decided by that turn once they can be", "a run that waits is never archived while a turn of
+  it ended that the plugin did not hear of", "a run that waits is left as it is, and no longer
   looked at, once its schedule or the job is off, or it is gone", "a report is told at once, whatever still runs in its
   background, and stays open", "once the plugin's stop has begun a run that waits is no longer looked at" and "over random
   work, turns and looks a run is never archived while something of it runs, and always once two looks found it at rest" in

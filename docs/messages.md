@@ -81,7 +81,8 @@ has ended: the plugin looks every minute, and archives it at the second look in 
 it stays open, and a run that leaves a server running stays open until you end that or archive the run.
 
 Claude may answer the end of such work with a turn of its own. Then the answer of that turn decides: `silent` again, and
-the run is archived; anything else stays open for you, without a push. After a subagent or a workflow the run stays open
+the run is archived; anything else stays open for you, without a push, and so does a run whose own turn failed or was
+canceled. After a subagent or a workflow the run stays open
 in any case once Claude began such a turn: nothing sure tells it from one that another agent's message began. Paseo tells
 of subagents and workflows only by the state of the run's workspace, so a run also waits while another chat there works,
 asks something or shows an error you have not seen yet. What Paseo itself does for a run (its heartbeats, a

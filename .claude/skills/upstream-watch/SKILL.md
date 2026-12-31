@@ -492,7 +492,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/src/server/workspace-directory.ts`,
   `packages/server/src/server/agent/providers/claude/background-work.ts`,
   `packages/server/src/server/agent/providers/claude/runtime-safety.ts`, as of 0.23.2; invariant SR12): a state that no
-  longer holds them lets a run be archived under a subagent.
+  longer holds them lets a run be archived under a subagent. The snapshot's `lastSettledTurnId` is the ID of the turn that
+  ended last, however it ended, set before `agent.turn.after` tells of it with the same `turnId` (premise
+  `settled-turn-in-snapshot`: `packages/server/src/server/agent/agent-manager.ts`, as of 0.23.2; invariant SR12): another
+  ID keeps silent runs that waited open for good.
 - **Paseo, the Scheduled runs tab** (`client/sb-runs-screen.tsx`, `client/nav.tsx`): `client.onNotificationOpen`
   gets a tapped push's `data` as the server sent it (`{ kind: "agent-schedule" }` for a schedule an agent set up,
   `SCHEDULE_PUSH_KIND`) and may call `openSettings(<id>)`; a handler that throws lets Paseo fall back to the push's

@@ -303,6 +303,8 @@ function decideOn(
   // Rows 5 and 6.
   if (isSilent(turn.answer)) {
     if (typeof stage === "string") {
+      // Another turn ended since the one decided on: how, only the hook tells, which may still be on its way.
+      if (waited !== null && snapshot.lastSettledTurnId !== event.turnId) return wait(false);
       const work = backgroundWork(snapshot, slow);
       if (work === "runs") return wait(false);
       if (work !== "none") return work;
