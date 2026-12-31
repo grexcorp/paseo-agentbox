@@ -174,7 +174,7 @@ agent gets a badge; the plugin reads them again every 10 seconds until it can.
 | `INFISICAL_AGENT_VAULT_URL` | The same, under the name Infisical's own agent skill expects |
 | `AGENT_VAULT_CA_FILE` | The proxy CA: the path set under *Proxy CA*, else the file fetched from the proxy |
 | `INFISICAL_AGENT_VAULT_SESSION_TOKEN`, `INFISICAL_AGENT_VAULT_PROXY_ADDRESS`, `INFISICAL_AGENT_VAULT_CA_FILE`, `INFISICAL_DOMAIN` | Only when the session holds an SSH service: what `infisical agent-vault connect` reads (the session token, the proxy's address for SSH, its CA, the Infisical URL) |
-| `AGENTBOX_SERVICES` | The names of the session's services, separated by commas |
+| `AGENTBOX_SERVICES` | The names of the session's services, separated by commas, SSH servers marked `(SSH)` |
 | `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` | Per Git address whose host a service in the session covers: `http.<address>.proxy`, `http.<address>.sslCAInfo` and `http.<address>.proxyAuthMethod=basic`. Numbering continues after an existing `GIT_CONFIG_COUNT`, so entries set by others stay intact. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy`, `http_proxy`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `GIT_SSL_CAINFO` | Only with *Also set as general proxy* |
 | `NO_PROXY`, `no_proxy` | Only with *Also set as general proxy*, in a built-in box: always `127.0.0.1,localhost,::1`, the box's own servers |

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PluginHookPayload, PluginHookResult, PluginLaunchWrap } from "@getpaseo/plugin/server";
 import { connectAddress, proxyUrlProblem, type Settings } from "../shared/settings";
-import { agentInstructions, instructionFacts, servicesValue } from "./agent-instructions";
+import { AGENT_INSTRUCTIONS, servicesValue } from "./agent-instructions";
 import type { AgentProcess, AgentStarts } from "./agent-starts";
 import { APP_GIT, type Boxes, type ProjectFolder } from "./boxes";
 import { ACCOUNT_ENV, type ClaudeAccounts, type OpenAccount } from "./claude-accounts";
@@ -313,7 +313,7 @@ export class Launches {
       inBox ? {} : this.options.daemonEnv,
       inBox,
     );
-    return { ...built, env: { ...built.env, [SERVICES_ENV]: servicesValue(session.services) } };
+    return { ...built, env: { ...built.env, [SERVICES_ENV]: servicesValue(session.services, session.ssh) } };
   }
 
   private async openAgent(
@@ -405,21 +405,11 @@ export class Launches {
     withOpens = lifetime.time.now() + WITH_OPEN_MS;
     if (opening.status === "rejected") throw opening.reason;
     const { start, granted, env } = opening.value;
-    // The agent gets the instructions for its box, when its provider applies appended texts.
+    // The agent gets the instructions, the same at every open, when its provider applies appended texts.
     const instructions =
       request.capabilities?.appendSystemPrompt === true
         ? {
-            appendSystemPrompt: [
-              ...(request.appendSystemPrompt ?? []),
-              agentInstructions(
-                instructionFacts(
-                  granted?.env ?? null,
-                  granted?.session.services ?? [],
-                  { port: null },
-                  granted?.session.ssh ?? [],
-                ),
-              ),
-            ],
+            appendSystemPrompt: [...(request.appendSystemPrompt ?? []), AGENT_INSTRUCTIONS],
           }
         : {};
     try {

@@ -541,7 +541,7 @@ ticket would have Paseo reload every chat, also without services, and refuse for
 process has ended: such a chat Paseo never reloads by itself.
 Refused, or without an answer, the process does not start, and the chat shows why. A start whose process is gone before its
 answer changes nothing and says nothing, but for the line of a slow one below.
-The agent's instructions stay those of the open, so `AGENTBOX_SERVICES` names the services the process has.
+The agent's instructions are the same at every open (AI2), so `AGENTBOX_SERVICES` names the services the process has.
 An agent's start ends within `AGENT_START_MS` (100 s) of its begin with a sentence that says why: Paseo gives up on the
 message after two minutes, with an error that names no reason, while the start would go on. That holds up to the plugin's
 answer: for the wait for a *Set Up Again* or *Restart* (OS2), which ends 20 s sooner so the box can still be started, for
@@ -623,7 +623,7 @@ Into a built-in box goes no variable of these names but the plugin's; elsewhere 
   "S16: without an SSH service, an address or a CA none of connect's variables is set, nor left from an earlier start",
   "S16: the address for connect is the proxy's own when nothing stands before it, else the one set for SSH"
   (`test/units.test.ts`)
-- "S16: a start gets connect's variables and its instructions only when its session holds an SSH service"
+- "S16: a start gets connect's variables only when its session holds an SSH service"
   (`test/plugin.test.ts`)
 - "S16: a built-in box gets no variable of connect's that is not the plugin's" (`test/launch-wrap.test.ts`)
 - "S12: a start without a session gets nothing of an earlier one's, neither from its request nor from the daemon"

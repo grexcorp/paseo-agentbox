@@ -1187,7 +1187,7 @@ test("review: Git goes through the proxy only for hosts in the session", async (
   await stop();
 });
 
-test("S16: a start gets connect's variables and its instructions only when its session holds an SSH service", async () => {
+test("S16: a start gets connect's variables only when its session holds an SSH service", async () => {
   mock.services.push({ name: "shell", type: "ssh", hostPattern: "" });
   const { h, stop } = start({
     proxyUrl: "https://vault.example.com:17324",
@@ -1198,6 +1198,7 @@ test("S16: a start gets connect's variables and its instructions only when its s
   await until(async () => (await h.rpc("agentbox.catalog", {})).fetchedAt !== null, "the services are read");
   const a = await h.runHook("agent.open.before", { request: openIn() });
   assert.deepEqual(nth(mock.sessions, 0).services, ["shell"]);
+  assert.equal(a.env.AGENTBOX_SERVICES, "shell (SSH)");
   assert.equal(a.env.INFISICAL_AGENT_VAULT_PROXY_ADDRESS, "192.0.2.10:17323");
   assert.equal(a.env.INFISICAL_AGENT_VAULT_CA_FILE, "/etc/box/ca.pem");
   assert.equal(a.env.INFISICAL_DOMAIN, mock.url);
