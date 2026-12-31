@@ -303,6 +303,10 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
 - `unshare` in every form fails with "Operation not permitted", and a `clone` with a namespace flag fails too.
 - Sandboxes that need namespaces do not start: Claude Code's own sandbox (`bwrap`) and Bubblewrap in general, and
   Podman or Buildah inside the box. Switch Claude Code's sandbox off in a box; the box is the sandbox.
+- After a hard end of Paseo's daemon (a crash, `kill -9`, memory that ran out) an agent's process in the box goes on by
+  itself for a while, at least until the answer it waits for is there. Paseo shows the chat as closed meanwhile, and
+  *Set Up Again…* says that the box is in use. Wait a few minutes before you go on with that chat. A normal restart of
+  Paseo ends it at once.
 - Chromium's sandbox is unchecked (Chromium is not in the box image); it most likely runs only with `--no-sandbox`.
 - Codex's own sandbox on Linux is unchecked in a box.
 - Processes, threads (Python, Node workers) and `npm` run as before (measured, and checked by invariant B31's test).
