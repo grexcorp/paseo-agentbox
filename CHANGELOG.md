@@ -1,5 +1,58 @@
 # Changelog
 
+## 1.1.0-rc.3
+
+What has changed since 1.1.0-rc.2 (below, with what else comes with 1.1.0). It needs **Paseo 0.23.0 or later** too.
+
+**Boxes stop by themselves now:** a box in which nothing has run for 24 hours is stopped, and the next agent or terminal
+starts it again. Its files, chats and preview addresses stay. *Stop idle boxes* at the end of the *Boxes* tab sets other
+hours or *Off*, *Keep Running* leaves one box out. Where the settings of the boxes were saved before, what they say holds.
+
+### New
+
+- **Box mode is set up from the app.** *Box mode* at the end of the *Boxes* tab leads through it in five steps, shows what
+  each one found on your computer, copies the commands with your folders in them, and leads back the same way
+  ([Setup](docs/setup.md#box-mode-set-up-from-the-app)).
+- **A setup that says what to do next.** What keeps agents from starting comes first, and a refused start names that step.
+  *Turn Off…* turns off Paseo's agent tools, *Enter Name…* takes the name for commits, the command that installs Podman can
+  be copied, *Messages* offers a port and makes its secret, and the form for Agent Vault says where Infisical has each
+  value. An address of Infisical, pasted, fills in the URL and the project ID. *Not Needed* puts Agent Vault away.
+- **Sign in and take back.** A new box shows how to sign in to Claude Code and Codex. *Create Box…* says that the project's
+  files will belong to the box, and *Take Project Back…* makes them yours again
+  ([Setup](docs/setup.md#take-a-project-back)).
+- **An agent gets another Claude account without a reload of its chat.** *Reopen Now*, or a switch at a limit, takes about
+  2 seconds, and the chat stays open. Behind a gateway a conversation now stays cached for an hour, as with a login of your
+  own, so going on after a pause uses up far less of the limits. The gateway has to pass on the header `anthropic-beta`
+  ([Claude accounts](docs/claude-accounts.md#built-in-boxes)).
+- **At a glance.** The *Overview* begins with the *Connections* page and with what this computer and its boxes use, live.
+- **An upload goes on after the connection was lost,** at the same part, for about an hour. The page has to stay open
+  ([Limits](docs/limits.md#files-of-a-box)).
+
+### Better
+
+- **A proxy or gateway at `localhost` is refused,** as no box reaches it: the form says so at the field. **If yours stands
+  there, services stop working until you enter an address the boxes reach**
+  ([Setup](docs/setup.md#in-infisical-and-paseo)). A start then goes on without services, or is refused if you chose
+  *Refuse the start*.
+- **With several hosts,** each is one row at first and opens with a press. Paseo's search finds every tab.
+- **A Claude account is checked as soon as you list it,** not up to 10 minutes later.
+- **The docs were read through** for what was missing, wrong or hard to follow.
+
+### Fixed
+
+- **An agent that started without services gets them** once its project has some, and the panel says so while it can't.
+  After *Revoke* it stays without.
+- **A box made before Agent Vault was connected** reached no service, and nothing said so. The *Boxes* tab and the
+  *Overview* now name such boxes; *Set Up Again…* gives them the proxy's certificate.
+- **Agents no longer wait in vain for the answer to a message.** It comes by itself, and their instructions say so now.
+- **The documented command for files with hard links** wrote to a name an agent could have left a link at. Use the new one
+  ([Setup](docs/setup.md#box-mode-hand-over-the-folders)).
+
+Install it with `paseo plugin update agentbox --version 1.1.0-rc.3`; in box mode run
+`~/.local/lib/paseo-box/box-mode/setup.sh update --version 1.1.0-rc.3` instead
+([what it does](docs/setup.md#box-mode-update)). Your boxes then show *Update available* and go on as they are until you
+update them.
+
 ## 1.1.0-rc.2
 
 What has changed since 1.1.0-rc.1 (below, with what else comes with 1.1.0). It needs **Paseo 0.23.0 or later** too.
