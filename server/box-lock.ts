@@ -58,7 +58,8 @@ export const CREATE_PORT_TAKEN = /^missing: preview port (\d{1,5}) taken$/;
 /**
  * The note of a creation's own `podman run` in a box's state folder: that run's id (`RUN_LABEL`, server/podman-boxes.ts),
  * written before it, gone after the box's creation mark. A creation cut off in between, by the plugin's stop, the daemon's
- * end or the job's limit, leaves it with the container Podman may have made: the next one removes that one first.
+ * end or the job's limit, leaves it with the container Podman may have made: the next one removes that one first. It also
+ * names the preview port people know of the box, as the record names the one of that run, which may be another (B314).
  */
 export const RUN_FILE = "run";
 /** The marks of a box that is missing, each with its own sentence of the own starter. */

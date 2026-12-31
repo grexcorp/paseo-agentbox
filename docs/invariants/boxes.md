@@ -509,7 +509,10 @@ record), only after `PORT_TRIES` ports (B231, B314): each refused try's containe
 port no box has is tried. With the first port the further ones change too, as they follow from it (`previewPorts`), so a box never
 has ports of two slots; a box of the older range gets a place in the new one. A refused try whose container could not be removed is
 the last one. A box that ran once and got another port has both in its job (`moved`), and the tab says the new address; where no
-place is free its record keeps the old port, and the job names what is taken there. An update (B40), *Start*, *Restart* and a start in a missing box never change the port of a box that ran, as nobody pressed for another address: they end `failed` with that reason and the port, also when Podman's `start` says so, and the
+place is free its record gets the old port back, and the job names what is taken there. A run at another port that ends in no known way
+(the job's limit, the plugin's stop, the daemon's end) leaves the record at that port, as the box may have come up there; the old port
+stands in the note of the swap (B30) or of the run (B33), and until what ends the cut removes the note no other box gets either of the two.
+A cut the daemon's end made has no job to say the new address: the box's row shows it. An update (B40), *Start*, *Restart* and a start in a missing box never change the port of a box that ran, as nobody pressed for another address: they end `failed` with that reason and the port, also when Podman's `start` says so, and the
 tab points to *Set Up Again…*, or *Create Box*. After any other refusal than the taken name the
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID and removed by its id, so no container
 of another creation ever goes (B168). The UUID is one creation's own; only the tries after one that was cut off go on
@@ -537,8 +540,16 @@ without a log line and an action fails as *could not start*.
   say the new address and keep home and chats; a free port stays", "B314: a box of the older range moves whole to the new
   one, and never to a place another box has or had before its swap", "B314: an update, a Start and a start that makes a
   missing box leave a box that ran its preview port, name the taken one and leave the box as it was", "B314 B30: a Set Up
-  Again that finds no free place, or is cut off on its way to one, leaves the box its old port"
-  (`test/built-in-boxes.test.ts`)
+  Again that finds no free place, or is cut off on its way to one, leaves the box its old port", "B314 B30: a Set Up
+  Again cut off in its run at the new port keeps the box that runs, with its port in the record, and says the new address;
+  else the old box is back at its own", "B314 B30: a swap whose new container Podman made only after the old port was back in
+  the record ends with the port of the container that is there, also with a note that can't be read", "B314 B33: a Create Box
+  cut off in its run at the new port keeps both ports for the box; the next one goes back to the port people know or says the
+  new address, a start's to that port alone" (`test/built-in-boxes.test.ts`)
+- "B314 B30 B33 box mode: Set Up Again of a box that is stopped whose preview port is taken, cut off after any of its steps,
+  leaves the record at the port the box has, and the next press says every new address" (also outside box mode, and the same
+  for *Create Box* of a box deleted without its data and of one that takes over the home from outside box mode): each cut with
+  that port still taken and free again, and with Podman ending its call without the plugin (`test/box-cut-off.test.ts`)
 - "B314: a start and an update that find the preview port taken name it and point to Set Up Again, and Create Box to
   another press", "B314: a box that got another preview port says its new address and the old port until closed, also when
   a later step failed" (`test/boxes.view.test.ts`)
@@ -1105,7 +1116,7 @@ for the next job or start of the plugin. A box without a container (deleted with
 `stop`, `rename` or `rm`.
 
 A swap that fails, whatever the step, ends the job with that step's reason after this, within a limit of its own (60 s):
-where the new container runs all the same it stays, which the note says before the old one is removed; else it is removed, the record's port and `worktrees` and the home are as
+where the new container runs all the same it stays, with the port it was made with (its label, B27) in the record, which the note says before the old one is removed; else it is removed, the record's port and `worktrees` and the home are as
 before the swap, the old container gets its name back and is started when it ran before; last the copy of the home goes,
 only the very folder the note names by its inode (the old home was never touched). One that does not start then is a stopped box, with a log line. Where no old container is there, or
 Podman does not give it its name back, the box is marked missing, its home and project folder as they are; in the second
@@ -1305,9 +1316,9 @@ In built-in mode a creation (*Create Box*, or a start's, `BoxActions.ensure`) fi
 creation under way only while that process runs, read as B32 reads it; any other mark (`missing`, a pid alone, one
 whose process is gone or whose pid another process has now) counts as `missing`, never as a box made. A creation cut off
 in its `podman run` or right after it (the plugin's stop, the daemon's end, the job's limit) may have left a container all
-the same. So the id of that run (its label, B27) is noted in `<data folder>/boxes/<box>/run` before it, and the note goes
-after the mark. The next creation first removes the container of that run, in which no session ever was, as the mark kept
-every start out; when it can't be removed, the creation ends so and the note stays. Its own `run` goes on with that id: a
+the same. So the id of that run (its label, B27) is noted in `<data folder>/boxes/<box>/run` before it, with the preview port of a
+box that ran before, and the note goes after the mark. The next creation first removes the container of that run, in which no session ever was, as the mark kept
+every start out, and gives the record that port back (B314); when it can't be removed, the creation ends so and the note stays. Its own `run` goes on with that id: a
 container Podman makes only after that look fails this creation, and the one after it finds it. No other container of the
 box's name is touched. *Set Up Again* writes the same mark while it swaps the container; one it left is ended
 by its note before anything is made (B30). Once the box is made the mark goes, a creation that ends

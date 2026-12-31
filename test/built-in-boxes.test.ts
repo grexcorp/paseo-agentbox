@@ -2154,6 +2154,125 @@ test("B314 B30: a Set Up Again that finds no free place, or is cut off on its wa
   assert.deepEqual((await create()).moved, { from: 27500, to: 27501 });
 });
 
+/** The box's containers, each with its first preview port. */
+const portsOf = (w: ReturnType<typeof world>): [string, string][] =>
+  notes<{ name: string; ports: string[] }>(join(w.run, "podman-containers")).map(({ name, ports }) => [
+    name,
+    ports[0]!,
+  ]);
+
+/** Cuts off the run at `port`, whose container Podman makes when it `comes` up; once `stopped` the plugin gets no answer any more. */
+function cutRunAt(
+  w: ReturnType<typeof world>,
+  time: ReturnType<typeof manualClock>,
+  port: number,
+  { how, comes }: { how: "timeout" | "stopped"; comes: boolean },
+): () => void {
+  const podman = w.command.podman.bind(w.command);
+  let cut = false;
+  w.command.podman = async (argv, limits) => {
+    if (cut && how === "stopped") return { ok: false, kind: how, reason: logLine`planted` };
+    if (argv[0] !== "run" || !argv.includes(`--publish=127.0.0.1:${port}:${port}`)) return podman(argv, limits);
+    if (comes) await podman(argv, limits);
+    cut = true;
+    if (how === "timeout") time.advance(BUILT_IN_RENEW_TIMEOUT_MS);
+    return { ok: false, kind: how, reason: logLine`planted` };
+  };
+  return () => (w.command.podman = podman);
+}
+
+test("B314 B30: a Set Up Again cut off in its run at the new port keeps the box that runs, with its port in the record, and says the new address; else the old box is back at its own", async () => {
+  for (const how of ["timeout", "stopped"] as const)
+    for (const comes of [true, false]) {
+      const why = `${how}, ${comes}`;
+      const time = manualClock();
+      const w = world(undefined, undefined, false, { clock: time.clock });
+      w.project("web");
+      await w.act({ action: "new", name: "web", project: "prj_web" });
+      await w.act({ action: "stop", name: "web" });
+      writeFileSync(join(w.run, "podman-taken-ports"), "27500\n");
+      const podmanBack = cutRunAt(w, time, 27501, { how, comes });
+      const job = await w.act({ action: "renew", name: "web" });
+      assert.equal(job.state, "failed", why);
+      podmanBack();
+      const v = how === "timeout" ? w : world(undefined, undefined, false, { root: w.root });
+      // The plugin's next start ends what its stop left; the row shows the address then.
+      await v.builtIn.settleSwaps();
+      const port = comes ? 27501 : 27500;
+      assert.deepEqual(job.moved, comes && how === "timeout" ? { from: 27500, to: 27501 } : undefined, why);
+      assertOneBox(v, "web", "exited", why);
+      assert.deepEqual([portsOf(v), portOf(v, "web")], [[[containerName("web"), String(port)]], port], why);
+      // The next box gets another one, and an update leaves the address as it is.
+      for (const name of ["web", "api"]) if (v !== w || name !== "web") v.project(name);
+      writeFileSync(join(w.run, "podman-taken-ports"), "");
+      await v.act({ action: "new", name: "api", project: "prj_api" });
+      assert.equal(portOf(v, "api"), comes ? 27500 : 27501, why);
+      assert.equal((await v.builtIn.renew("web", 60_000, "there", false)).kind, "done", v.logs.join("\n"));
+      assert.equal(portOf(v, "web"), port, why);
+    }
+});
+
+test("B314 B30: a swap whose new container Podman made only after the old port was back in the record ends with the port of the container that is there, also with a note that can't be read", async () => {
+  for (const runs of [true, false])
+    for (const readable of runs ? [true] : [true, false]) {
+      const w = world();
+      w.project("web");
+      await w.act({ action: "new", name: "web", project: "prj_web" });
+      const [old] = notes<Record<string, unknown>>(join(w.run, "podman-containers"));
+      const fresh = { ...old, id: "b".repeat(64), ports: ["27501"], state: runs ? "running" : "created" };
+      const both = [{ ...old, name: asideName("web"), state: "exited" }, fresh];
+      writeFileSync(join(w.run, "podman-containers"), both.map((one) => `${JSON.stringify(one)}\n`).join(""));
+      const { worktrees } = JSON.parse(readFileSync(w.record("web"), "utf8")) as { worktrees: string | null };
+      const note = { there: true, running: true, port: 27500, worktrees, home: null, done: false, deletes: false };
+      writeFileSync(join(w.dataDir, "boxes", "web", SWAP_FILE), readable ? JSON.stringify(note) : "{");
+      // Where the new one runs the record has the old port again, else still the new one.
+      if (!runs) writeFileSync(w.record("web"), readFileSync(w.record("web"), "utf8").replace("27500", "27501"));
+      await w.builtIn.settleSwaps();
+      const port = runs ? 27501 : 27500;
+      const why = `${runs}, ${readable}`;
+      assert.deepEqual([portsOf(w), portOf(w, "web")], [[[containerName("web"), String(port)]], port], why);
+    }
+});
+
+test("B314 B33: a Create Box cut off in its run at the new port keeps both ports for the box; the next one goes back to the port people know or says the new address, a start's to that port alone", async () => {
+  for (const how of ["timeout", "stopped"] as const)
+    for (const comes of [true, false])
+      for (const next of ["free", "taken", "start"] as const) {
+        const why = `${how}, ${comes}, ${next}`;
+        const time = manualClock();
+        const w = world(undefined, undefined, false, { clock: time.clock });
+        const held = join(w.run, "podman-taken-ports");
+        for (const name of ["web", "api"]) w.project(name);
+        await w.act({ action: "new", name: "web", project: "prj_web" });
+        await w.act({ action: "rm", name: "web" });
+        writeFileSync(held, "27500\n");
+        const podmanBack = cutRunAt(w, time, 27501, { how, comes });
+        const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+        assert.deepEqual([job.state, job.moved], ["failed", undefined], why);
+        podmanBack();
+        if (comes) assert.deepEqual(portsOf(w), [[containerName("web"), String(portOf(w, "web"))]], why);
+        writeFileSync(held, "");
+        await w.act({ action: "new", name: "api", project: "prj_api" });
+        assert.equal(portOf(w, "api"), 27502, why);
+        if (next !== "free") writeFileSync(held, "27500\n");
+        if (next === "start") {
+          const start = await ensured(w, "web");
+          assert.deepEqual([start.reason, start.port, start.moved], [PREVIEW_PORT_TAKEN, 27500, undefined], why);
+          assert.equal(portOf(w, "web"), 27500, why);
+          continue;
+        }
+        const again = await w.act({ action: "new", name: "web", project: "prj_web" });
+        const port = next === "free" ? 27500 : 27501;
+        assert.deepEqual(
+          [again.state, again.moved],
+          ["done", next === "free" ? undefined : { from: 27500, to: 27501 }],
+          why,
+        );
+        assert.deepEqual(portsOf(w).at(-1), [containerName("web"), String(port)], why);
+        assert.equal(portOf(w, "web"), port, why);
+      }
+});
+
 test("B231 B27: a refused try whose container can't be removed is the last one, and the job names the port", async () => {
   const w = world();
   w.project("web");

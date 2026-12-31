@@ -31,6 +31,8 @@ import { tempDir } from "./temp-dir";
 const BOX = "web";
 const OWN = "prj_own";
 const OTHER = "prj_other";
+/** A project of another name, for a box beside this one. */
+const API = "prj_api";
 /** What a lock file holds whose daemon is gone: no process has this pid. */
 const GONE = "4194305 1";
 /** What the stand-ins note of their starts: no part of the host. */
@@ -208,6 +210,7 @@ interface Container {
   name: string;
   state: string;
   mounts: { Source: string; Destination: string }[];
+  ports: string[];
 }
 
 /** A host with two projects whose folders are both named `web`, and what the plugin and the user do on it. */
@@ -220,9 +223,18 @@ function world() {
   const projects: ProjectFolder[] = [
     { id: OWN, rootPath: join(root, "code", "own", BOX) },
     { id: OTHER, rootPath: join(root, "code", "other", BOX) },
+    { id: API, rootPath: join(root, "code", "api") },
   ];
   const folder = (id: string) => projects.find((project) => project.id === id)!.rootPath;
-  for (const dir of [run, homes, join(root, "home"), join(paseoHome, "uploads"), folder(OWN), folder(OTHER)])
+  for (const dir of [
+    run,
+    homes,
+    join(root, "home"),
+    join(paseoHome, "uploads"),
+    folder(OWN),
+    folder(OTHER),
+    folder(API),
+  ])
     fs.mkdirSync(dir, { recursive: true });
   for (const project of projects) fs.writeFileSync(join(project.rootPath, "README.md"), project.id);
   fs.copyFileSync(join(import.meta.dirname, "fixtures/ca-a.pem"), join(root, "ca.pem"));
@@ -365,6 +377,9 @@ function chat(home: string): void {
 const DAEMON_IDENTITY = '[user]\n\tname = "Ada Example"\n\temail = "ada@example.com"\n';
 const OWN_IDENTITY = '[user]\n\tname = "Grace Example"\n';
 
+/** The preview port in the box's record. */
+const portIn = (w: World) => (JSON.parse(fs.readFileSync(join(w.state, "box.json"), "utf8")) as { port: number }).port;
+
 /** What the box of the project `id` is once it is usable: one container, `state`; the home it mounts. */
 function theBox(w: World, state: string, id = OWN): string {
   const containers = w.containers();
@@ -376,6 +391,7 @@ function theBox(w: World, state: string, id = OWN): string {
   assert.equal(mounts.get(w.folder(id)), w.folder(id), "the project folder");
   const record = JSON.parse(fs.readFileSync(join(w.state, "box.json"), "utf8")) as { project: string };
   assert.equal(record.project, w.folder(id), "the box's record");
+  assert.deepEqual([String(portIn(w))], containers[0]!.ports, "its preview port in the record");
   return mounts.get(BOX_HOME)!;
 }
 
@@ -793,6 +809,68 @@ for (const s of SCENARIOS.filter(({ state, creates }) => state !== null && creat
       }
     assert.deepEqual(failures, [], `${seen.size} second cuts`);
     assert.deepEqual([...reached].sort(), Object.keys(ENDS).sort(), "what was cut a second time");
+  });
+
+/** The scenarios in which another program holds the box's preview port by now; the stopped box is the one that ran at it. */
+const AT_A_TAKEN_PORT = SCENARIOS.filter(
+  ({ state, chats, creates, name }) =>
+    chats === "stay" && (state === "exited" || creates === true) && !name.includes("without a record"),
+);
+for (const s of AT_A_TAKEN_PORT)
+  test(`B314 B30 B33${s.boxMode ? " box mode" : ""}: ${s.name} whose preview port is taken, cut off after any of its steps, leaves the record at the port the box has, and the next press says every new address`, async () => {
+    const w = world();
+    const taken = join(w.run, "podman-taken-ports");
+    const cuts = await cutsOf(w, {
+      ...s,
+      before: async () => {
+        await s.before?.(w);
+        fs.writeFileSync(taken, "27500\n");
+      },
+    });
+    const failures: string[] = [];
+    let moves = 0;
+    for (const cut of cuts)
+      for (const goesOn of cut.under === undefined ? [false] : [false, true])
+        for (const free of [false, true]) {
+          if (cut.beside) continue;
+          putBack(w.root, cut.host);
+          if (free) fs.rmSync(taken);
+          const p = w.start(s.boxMode);
+          try {
+            if (goesOn) p.podman(cut.under!);
+            await p.begin();
+            await p.quiet();
+            const shown = (await p.boxes.answer()).boxes[0]?.preview ?? null;
+            // Another box gets none of the ports this one has or may get back.
+            const mine = w.containers().flatMap(({ ports }) => ports);
+            assert.equal((await p.act({ action: "new", name: "api", project: API })).state, "done", "the other box");
+            const others = w.containers().find(({ name }) => name === containerName("api"))!.ports;
+            assert.ok(![...mine, String(portIn(w))].includes(others[0]!), `the other box gets ${others[0]}`);
+            assert.equal((await p.act({ action: "rm", name: "api", data: true })).state, "done");
+            const listed = (await p.boxes.answer()).boxes[0];
+            const there = w.containers().find(({ name }) => name === containerName(BOX));
+            if (listed !== undefined && !fs.existsSync(join(w.state, "creating"))) theBox(w, there!.state);
+            const job = await (listed === undefined ? createAgain(s, p) : p.act({ action: "renew" }));
+            assert.equal(job.state, "done", `ended ${job.reason}`);
+            homeAfter(s, theBox(w, (listed?.state ?? "running") === "running" ? "running" : "exited"));
+            const at = Number(w.containers()[0]!.ports[0]);
+            if (!free) assert.notEqual(at, 27500);
+            const row = /:(\d+)\/$/.exec(shown ?? "")?.[1];
+            if (free) assert.equal(at, Number(row ?? 27500), "its free port");
+            // Told by the job, but where the box's row showed it before.
+            if (job.moved !== undefined) assert.deepEqual(job.moved, { from: 27500, to: at });
+            else assert.ok([27500, Number(row)].includes(at), `${at}, shown ${shown}, and nobody is told`);
+            if (job.moved !== undefined) moves++;
+          } catch (error) {
+            failures.push(
+              `cut after ${cut.after}${goesOn ? ", which Podman ends" : ""}, the port ${free ? "free" : "taken"}: ${(error as Error).message}\n${p.logs.join("\n")}`,
+            );
+          }
+          p.end();
+          await p.boxes.settled();
+        }
+    assert.deepEqual(failures, [], `${cuts.length} cuts`);
+    assert.ok(moves > 0);
   });
 
 for (const s of TAKES_OVER)

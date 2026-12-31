@@ -85,7 +85,6 @@ import { join } from "node:path";
 const args = process.argv.slice(2);
 const dir = process.env.XDG_RUNTIME_DIR;
 const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
-const PORT_LABEL = "paseo-agentbox.preview-port";
 const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 process.on("exit", (code) => {
@@ -222,6 +221,11 @@ const topOf = (columns) => {
     .map((row) => `${columns.map((c, i) => (i < columns.length - 1 ? row[c].padEnd(width(c)) : row[c])).join("")}\n`)
     .join("");
 };
+/** The labels of the container `c` of the box `box` that say whose it is and its first preview port. */
+const labelsOf = (box, c) => ({
+  "paseo-agentbox.box": box,
+  ...(c.ports?.length > 0 && { "paseo-agentbox.preview-port": c.ports[0] }),
+});
 const runLabel = args.find((a) => a.startsWith("--label=paseo-agentbox.run="))?.split("=")[2];
 // Each `--volume=SOURCE:DESTINATION:options` of a `run`, as `container inspect` names it.
 const mounts = () =>
@@ -327,7 +331,7 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
       JSON.stringify(
         listed.map((c) => ({
           Names: [c.name],
-          Labels: { "paseo-agentbox.box": box, ...(c.ports?.length > 0 && { [PORT_LABEL]: c.ports[0] }) },
+          Labels: labelsOf(box, c),
           State: c.state ?? "running",
           ImageID: c.image,
         })),
@@ -403,7 +407,7 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
     const box = (name) => /^paseo-agentbox-(.*?)(\.old)?$/.exec(name)?.[1];
     const list = containers().map((c) => ({
       Names: [c.name],
-      Labels: { "paseo-agentbox.box": box(c.name) },
+      Labels: labelsOf(box(c.name), c),
       State: c.state,
       ImageID: c.image,
     }));

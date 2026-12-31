@@ -387,6 +387,18 @@ export function boxContainers(stdout: string, name: string): BoxContainers | nul
 }
 
 /**
+ * The first preview port each of those two containers was made with, in the same output, by its label; null where none is, or
+ * it has none. Pure.
+ */
+export function boxPorts(stdout: string, name: string): Record<keyof BoxContainers, number | null> {
+  const port = (called: string) => {
+    const found = jsonArray(stdout)?.find((container) => namedOnly(container, called));
+    return firstPort((found as { Labels?: Record<string, unknown> | null } | undefined)?.Labels?.[PREVIEW_PORT_LABEL]);
+  };
+  return { box: port(containerName(name)), aside: port(asideName(name)) };
+}
+
+/**
  * The id of the image the box `name`'s own container runs from, in the output of `podmanBoxContainersArgv`; null when the
  * box has no container, undefined when it is no such list. Pure.
  */
@@ -1304,10 +1316,21 @@ export function podmanRmArgv(name: string, which: "box" | "aside" | "both"): Pod
 const RUN_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const CONTAINER_ID = /^[0-9a-f]{64}$/;
 
-/** The run's id in the text of its note, or null when it is none. Pure. */
-export function runIdOf(text: string): string | null {
-  const run = text.trim();
-  return RUN_ID.test(run) ? run : null;
+/** The note of a creation's run (`RUN_FILE`): its id, and the first preview port people know of the box, null before one ran. */
+export interface RunNote {
+  run: string;
+  port: number | null;
+}
+
+/** `note` as its file holds it. Pure. */
+export function runNoteText({ run, port }: RunNote): string {
+  return port === null ? run : `${run} ${port}`;
+}
+
+/** The note in the text of its file, null when it is none; one of an earlier version names no port. Pure. */
+export function parseRunNote(text: string): RunNote | null {
+  const [run = "", port] = text.trim().split(" ");
+  return RUN_ID.test(run) ? { run, port: firstPort(port) } : null;
 }
 
 /** Podman's argv that prints the full id of the container the run `run` made, also a stopped one. Pure. */
@@ -1410,11 +1433,16 @@ function boxFromContainer(container: unknown, base: PreviewBase, image: string |
  * `more` the further ones that follow from it, else only the first.
  */
 function previewsOfLabels(port: unknown, more: unknown, base: PreviewBase): string[] {
-  if (typeof port !== "string" || !/^[1-9][0-9]{0,4}$/.test(port)) return [];
-  const first = Number(port);
-  if (!isFirstPreviewPort(first)) return [];
+  const first = firstPort(port);
+  if (first === null) return [];
   const all = previewPorts(first, PREVIEWS_MAX);
   const count = typeof more === "string" ? more.split(",").length + 1 : 1;
   const ports = more === all.slice(1, count).join(",") ? all.slice(0, count) : [first];
   return ports.map((p) => previewAddress(base, p)!);
+}
+
+/** A box's first preview port in plain decimal, as a label or a note has it; null for anything else. */
+function firstPort(text: unknown): number | null {
+  if (typeof text !== "string" || !/^[1-9][0-9]{0,4}$/.test(text)) return null;
+  return isFirstPreviewPort(Number(text)) ? Number(text) : null;
 }
