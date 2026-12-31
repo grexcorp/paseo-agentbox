@@ -49,8 +49,8 @@
   panel says to check in Infisical which Agent Vault project the proxy belongs to, and an hour later another is tried.
 - <a id="new-session-on-request"></a>**New session on request:** *Renew Session* in the row *Session in use*, in the
   panel and in [the project's sheet](#a-projects-sheet) under *Services*, reads the service list from Infisical anew and
-  fetches a new session, and the agents change over to it once they rest. When either fails, nothing changes. The old
-  one stays valid until it expires, as terminals and commands may still use it. To end it at once, press *Revoke* in the
+  fetches a new session, and the agents change over to it once they rest. When either fails, nothing changes, and the
+  panel says why; the sheet, which names no address, only that it failed. The old one stays valid until it expires, as terminals and commands may still use it. To end it at once, press *Revoke* in the
   panel.
 - <a id="sessions-in-the-log"></a>**Sessions in the log:** the plugin log names each session by its ID, never its token.
   `fetched session <id> of project <p> for its starts (… sessionKey <key> in the proxy's log)` when it is fetched, with

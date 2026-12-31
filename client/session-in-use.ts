@@ -27,7 +27,8 @@ export interface RowPresses {
   drawn(row: ListRow, noteAt?: string | null): ListRow;
 }
 
-export function useRowPresses(projectId: string): RowPresses {
+/** `failed`: what a press that failed says in place of why, where the reason may not stand: it can name an address. */
+export function useRowPresses(projectId: string, failed?: string): RowPresses {
   const queryClient = useQueryClient();
   /** The press under way: the row it was made in, and what that says meanwhile. */
   const [work, setWork] = useState<{ key: string; word: string } | null>(null);
@@ -44,7 +45,7 @@ export function useRowPresses(projectId: string): RowPresses {
         const outcome = await run();
         setSaid(outcome && { key, ...outcome });
       } catch (error) {
-        setSaid({ key, tone: "danger", text: messageOf(error) });
+        setSaid({ key, tone: "danger", text: failed ?? messageOf(error) });
       } finally {
         setWork(null);
         void queryClient.invalidateQueries({ queryKey: statusKey(projectId) });

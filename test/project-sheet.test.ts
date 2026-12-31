@@ -416,6 +416,7 @@ test("B51: the number of agents at work holds for the box's state it was read in
 
 /** What the sheet's step *Sign in* and its row *Session in use* need, with nothing known of a login and nothing pressed. */
 const NO_SIGN_IN = {
+  RENEW_FAILED: "",
   useRowPresses: () => ({ busy: false, press: () => undefined, drawn: (row: ListRow) => row }),
   useSessionInUse: () => ({ key: "renew", title: "Session in use" }),
   ...{ gatewaySet, boxListState: (list: unknown) => list ?? "none" },

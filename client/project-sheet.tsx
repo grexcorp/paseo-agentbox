@@ -264,7 +264,7 @@ function Sheet({
   const { status, working } = useProjectStatus(id, row.line.state?.word ?? null);
   const savingAccount = useProjectWriting(hostId, "account", id);
   const savingServices = useProjectWriting(hostId, "services", id);
-  const presses = useRowPresses(id);
+  const presses = useRowPresses(id, RENEW_FAILED);
   const off = savingServices || presses.busy;
   const session = useSessionInUse({ projectId: id, status, disabled: off, press: presses.press });
   const usage = useClaudeStatus().data ?? null;
@@ -539,6 +539,9 @@ const ACCOUNT_NOTE = "Running agents keep their account until they start again";
 
 /** No list of services was ever read: the Agent Vault tab's status says why. */
 const LIST_UNREAD = "Infisical gave no list yet; the Agent Vault tab says why";
+
+/** *Renew Session* failed, whatever the reason: the sheet names no address, which the reason may hold. */
+const RENEW_FAILED = "Couldn't fetch a new session. Press Renew Session in a workspace's Agent Vault panel to see why.";
 
 const SETTINGS_UNREAD = "The settings can't be read";
 

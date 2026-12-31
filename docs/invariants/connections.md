@@ -85,6 +85,8 @@ Names only: no string of the model, or of the page with any thing in the middle,
 search, holds an address (Infisical, proxy, gateway, Git, preview, the listener's address and port, the address for
 agents), a token-like value, a project folder or a credential file path; of the listener's answer only its state is
 used, and a route's note is the fixed text the server sends.
+The project's sheet, which the page opens, says a failed *Renew Session* in fixed words (`RENEW_FAILED` in
+`client/project-sheet.tsx`); why it failed, which may name Infisical's address, stands only in the workspace's panel.
 
 **Test:**
 
@@ -92,6 +94,8 @@ used, and a route's note is the fixed text the server sends.
   list"
 - in `test/connections-focus.test.ts`: "N2 for the page: no address, token-like value or path of the settings or the box
   list reaches it, whatever is in the middle"
+- in `test/panel.test.ts`: "N2: the project's sheet says that Renew Session failed in fixed words, never why: no
+  address, port or text of a failed read"
 
 ### N3
 

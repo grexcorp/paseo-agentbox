@@ -19,6 +19,7 @@ import { DEFAULT_SETTINGS, UNTRUSTED_KEY, type Settings } from "../shared/settin
 import {
   functionIn,
   holderOf,
+  initializers,
   jsxIn,
   mounted,
   nodesIn,
@@ -374,14 +375,14 @@ test("the panel of a workspace without a project says so and offers nothing: no 
 const IN_USE = "client/session-in-use.ts";
 const quietly = (row: ListRow) => [row.line?.look, row.line?.state?.word, row.line?.text].filter(Boolean).join(" · ");
 
-/** The row *Session in use* as a screen draws it, with a plugin whose answer the test gives. */
-function sessionInUse() {
+/** The row *Session in use* as a screen draws it, with a plugin whose answer the test gives; `failed` as in `useRowPresses`. */
+function sessionInUse(...failed: string[]) {
   const asked: object[] = [];
   const readAnew: unknown[] = [];
   const answers: Array<{ resolve(said: { agents: number }): void; reject(error: Error): void }> = [];
   const queryClient = { invalidateQueries: ({ queryKey }: { queryKey: unknown }) => void readAnew.push(queryKey) };
   const around = { useQueryClient: () => queryClient, statusKey, messageOf, CATALOG_KEY, count, renewRpc: {} };
-  const presses = mounted<[string], RowPresses>(IN_USE, "useRowPresses", around);
+  const presses = mounted<[string, ...string[]], RowPresses>(IN_USE, "useRowPresses", around);
   const rowOf = mounted<[object], ListRow>(IN_USE, "useSessionInUse", {
     ...around,
     useRpc: () => (given: object) => {
@@ -396,7 +397,7 @@ function sessionInUse() {
     answers,
     props,
     row: () => {
-      const { busy, press, drawn } = presses("p-shop");
+      const { busy, press, drawn } = presses("p-shop", ...failed);
       return drawn(rowOf({ projectId: "p-shop", ...props, disabled: props.disabled || busy, press }));
     },
   };
@@ -426,6 +427,30 @@ test("the row Session in use renews the project's session: its line says so mean
     ["danger", "Infisical answers 403"],
   ]);
   assert.deepEqual(one.asked, Array(3).fill({ projectId: "p-shop" }));
+});
+
+test("N2: the project's sheet says that Renew Session failed in fixed words, never why: no address, port or text of a failed read", async () => {
+  const sheet = functionIn("client/project-sheet.tsx", "Sheet");
+  const calls = nodesIn(sheet).flatMap((n) =>
+    ts.isCallExpression(n) && printed(n.expression) === "useRowPresses" ? [n.arguments.map(printed)] : [],
+  );
+  assert.deepEqual(calls, [["id", "RENEW_FAILED"]]);
+  const [words] = initializers(code("client/project-sheet.tsx"), "RENEW_FAILED");
+  assert.ok(words !== undefined && ts.isStringLiteral(words), "fixed words");
+  for (const why of [
+    "Cannot read the service catalog: Infisical is not reachable at http://192.0.2.10:8080 (UND_ERR_SOCKET)",
+    "Agent Vault did not answer within 10 s",
+    "This project has no services assigned",
+  ]) {
+    const one = sessionInUse(words.text);
+    one.row().action!.onPress();
+    one.answers[0]!.reject(new Error(why));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(
+      one.row().notes!.map(({ tone, text }) => [tone, text]),
+      [["danger", words.text]],
+    );
+  }
 });
 
 test("L25: Renew Session can't be pressed where it could only fail: no services assigned, the status not read, or something else under way", () => {

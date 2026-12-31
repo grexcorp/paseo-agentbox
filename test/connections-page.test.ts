@@ -697,7 +697,14 @@ const SHOP = { id: "p-shop", title: "web-shop" };
 /** The project's sheet of web-shop as the page draws it (`Sheet`), with its row's services open. */
 function drawnSheet(vault: object, listed: object): { row: ListRow; opened: Drawn } {
   const none = () => null;
-  const texts = { BOX_TEXTS, CONNECTION_TEXTS, SETTINGS_UNREAD: "unread", ACCOUNT_NOTE: "", LIST_UNREAD: "no list" };
+  const texts = {
+    BOX_TEXTS,
+    CONNECTION_TEXTS,
+    SETTINGS_UNREAD: "unread",
+    ACCOUNT_NOTE: "",
+    LIST_UNREAD: "no list",
+    RENEW_FAILED: "",
+  };
   const draw = mounted<[object], Drawn>(SHEET, "Sheet", {
     ...{ ...texts, boxShares, boxNote, boxSays, moreSays, servicesSay, noticesOf: () => [], asWritten: String },
     ...{ accountSays: none, claudeProjectView: none, projectRows: none, assignedServices: () => [] },
