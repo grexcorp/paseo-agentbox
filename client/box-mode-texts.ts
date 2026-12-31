@@ -18,6 +18,9 @@ export const BOX_MODE_TEXTS = {
     begun: (done: number, all: number) => `Setup begun, ${done} of ${all} steps done`,
     settingUp: "Setting up…",
     on: "Paseo runs in it",
+    old: "Paseo runs in it, but its files here are older than the plugin",
+    stuck: "Its setup stopped halfway",
+    outside: "Set up, but Paseo runs without it",
     broken: "Paseo runs in it, but something is missing",
     cannot: "This computer can't run it",
     notHere: "It can't be set up from here",
@@ -48,14 +51,14 @@ export const BOX_MODE_TEXTS = {
         value: "A terminal here as the user Paseo runs as, the nftables package (nft), and sudo for one command",
       },
       { label: "Restarts", value: "Paseo restarts twice, and agents and terminals end each time" },
-      { label: "Way back", value: "At the end of this page; chats made in box mode don't come back with you" },
+      { label: "Way back", value: "Go back, below the steps; chats made in box mode don't come back with you" },
     ],
   },
   /** The head over the steps. */
   section: { left: (count: number) => `Set up · ${count} ${count === 1 ? "step" : "steps"} left`, on: "Status" },
   /** The line of a step that waits for the one before it, and of one just copied. */
   later: "After the step above",
-  copied: "Copied: run it on this computer, then check again",
+  copied: "Copied: run it on this computer, then press Check Again",
   unread: { title: "Read box mode's state again", line: "It couldn't be read" },
   cannot: { title: "This computer can't run box mode", line: "The kernel or a tool lacks something" },
   notHere: { title: "Box mode can't be set up from here", line: "Something in how Paseo runs here is in the way" },
@@ -79,6 +82,12 @@ export const BOX_MODE_TEXTS = {
         more: (path: string) =>
           `${path} holds your own files or Paseo's, so the boxes' user never gets it. Choose the folders anew without it.`,
       },
+      others: {
+        line: "One of them can't be given to the boxes",
+        more: (path: string) =>
+          `${path} belongs to another user, or a link leads to it. Choose a folder of your own, by the path without the link.`,
+      },
+      unknown: "Whose they are couldn't be read",
     },
     ready: { title: "Get this computer ready", done: "Terminals run box mode's paseo" },
     setUp: {
@@ -90,7 +99,7 @@ export const BOX_MODE_TEXTS = {
     guard: {
       title: "Turn on the network guard",
       line: "Nothing starts until then; it needs sudo once",
-      more: "Run the command as the user Paseo ran as before box mode. As another user, write that user's name after --user. It needs the nftables package.",
+      more: "Run the command as the user Paseo ran as before box mode. As another user, write that user's name after --user and ~name for ~, as in sudo ~name/.local/…",
     },
   },
   /** *Choose Folders…*: the command that names the folders. */
@@ -109,6 +118,9 @@ export const BOX_MODE_TEXTS = {
       hidden: "Choose a folder that isn't hidden; those hold your keys and programs.",
       paseo: "Choose a folder outside Paseo's own.",
       nested: "Choose a folder beside the others.",
+      project: "This is a project itself. Choose the folder that holds it, or move it into one first.",
+      /** Folders the boxes have already, which the new ones leave out. */
+      given: (names: string) => `The boxes have ${names} already. Keep it here, or take it back first under Go back.`,
     },
     ends: { label: "Running now", value: "Agents and terminals end when Paseo restarts" },
     files: { label: "Files", value: "Nothing is given away yet" },
@@ -130,7 +142,7 @@ export const BOX_MODE_TEXTS = {
       { label: "For you", value: "You read only what everyone may read, and write nothing there" },
       { label: "Linked files", value: "Each gets a copy of its own, which takes disk space" },
       { label: "If it is cut off", value: "Run it again; it goes on" },
-      { label: "Way back", value: "At the end of this page" },
+      { label: "Way back", value: "Go back, below the steps" },
     ],
     confirm: "Copy Command",
   },
@@ -162,7 +174,7 @@ export const BOX_MODE_TEXTS = {
       label: "If it fails",
       value: "A failed check changes nothing; after a failed step everything is put back and Paseo runs as before",
     },
-    back: { label: "Way back", value: "At the end of this page; it brings Paseo back as it was" },
+    back: { label: "Way back", value: "Go back, below the steps; it brings Paseo back as it was" },
     confirm: "Set Up Box Mode",
     /** Why the request did not start the setup, by its fixed reason. */
     refusals: {
@@ -181,7 +193,7 @@ export const BOX_MODE_TEXTS = {
       line: "The boxes can't write in them any more",
       button: "Take Back…",
     },
-    service: { title: "Take the folders out of the service", line: "Paseo restarts once more" },
+    service: { title: "Take the folders out of the service", line: "Paseo restarts once more; run it outside Paseo" },
   },
   turnOff: {
     title: "Turn Off Box Mode",

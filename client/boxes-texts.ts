@@ -757,7 +757,6 @@ export const BOX_TEXTS = {
     copy: "Copy Command",
     commandCopied: "Command copied. Run it in a terminal on this computer.",
     commandNotCopied: "The command couldn't be copied.",
-    /** In box mode, in the opened last row: the docs on the way back, also linked in box mode's dialog. */
     copyReport: "Copy Report",
     copied: "Report copied. It holds no keys, paths or host names.",
     notCopied: "The report couldn't be copied.",

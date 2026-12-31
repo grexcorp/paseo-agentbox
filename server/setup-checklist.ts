@@ -90,9 +90,6 @@ export interface PodmanInfo {
 /** Paseo's agent tools as its settings have them: the global switch off, and the providers with their own off. */
 export type { AgentToolsConfig };
 
-/** Whose a folder is: the daemon's user, whom `setup.sh` refuses it from, or another's; or it is not there. */
-export type FolderOwner = "yours" | "others" | "missing";
-
 /** The kernel and util-linux as box mode needs them (box-mode/checks.sh, `kernel_ready`). */
 export interface KernelFacts {
   /** `setpriv`'s util-linux version, null when it gave none, `refused` when the program check refused it. */
@@ -116,6 +113,7 @@ export type BoxModeMissing =
   | "runtimeDir"
   | "systemdRun"
   | "paseo"
+  | "nft"
   | "roots"
   | "boxHomes"
   | "worktreesRoot"
@@ -172,10 +170,11 @@ export type BoxModeFacts =
        */
       setUp: "done" | "halfway" | null;
       /**
-       * With nothing missing: a folder the setup would take is not there or still the host user's own (`yours`), which
-       * `setup.sh` refuses; null for all else, also one that can't be read: that `setup.sh` names itself.
+       * With nothing missing, why the setup's folders are not the boxes' user's yet, as `setup.sh` wants them: one that
+       * can't be given (`others`: another user's, or a link leads to it), one not there or still the host user's
+       * (`yours`), or one that can't be told (`unknown`); null once all are.
        */
-      folders: "yours" | null;
+      folders: "others" | "yours" | "unknown" | null;
       /** Read only when nothing else keeps the setup from being offered; null otherwise. */
       cliPath: CliPathFact | null;
       /** The daemon's systemd user unit the setup would stop and turn off (`--old-unit`), null without a plan. */
@@ -331,12 +330,19 @@ const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.fr
   runtimeDir: "boxModeNoRuntimeDir",
   systemdRun: "boxModeNoSystemdRun",
   paseo: "boxModeNoPaseo",
+  nft: "boxModeNoNft",
   roots: "boxModeNoRoots",
   boxHomes: "boxModeNoBoxHomes",
   worktreesRoot: "boxModeNoWorktreesRoot",
   ownFile: "boxModeOwnFileRefused",
   previewBase: "boxModePreviewBaseRefused",
 });
+
+const FOLDER_REASONS = Object.freeze({
+  others: "boxModeFoldersOthers",
+  yours: "boxModeFoldersYours",
+  unknown: "boxModeFoldersUnknown",
+} as const satisfies Record<string, SetupReason>);
 
 /** The reasons whose line names the daemon variable box mode does not take. */
 const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.ownFile, MISSING_REASONS.previewBase]);
@@ -346,7 +352,7 @@ const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.
  * guard, or when its state could not be read; a setup under way yellow; one that stopped halfway red, and one that is
  * there without this daemon in box mode yellow, as neither can be set up again; a program the program check refused
  * red, before anything missing, as what it would tell is not known; a kernel feature missing red, naming it; else
- * yellow, naming the first value the setup lacks, then folders that are still the host user's, then a PATH without the CLI wrapper's folder first, then how the last
+ * yellow, naming the first value the setup lacks, then folders that are not the boxes' user's yet, then a PATH without the CLI wrapper's folder first, then how the last
  * setup ended, or that it can be set up here. Its red closes every start only for the network guard (`startLines`).
  */
 function judgeBoxMode(boxMode: BoxModeFacts): Judged {
@@ -380,7 +386,7 @@ function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (!versionAtLeast(kernel.release, LEAST_NOSYMFOLLOW)) return red("boxModeNosymfollow");
   if (kernel.seccomp === false) return red("boxModeSeccomp");
   if (missing !== null) return yellow(MISSING_REASONS[missing]);
-  if (boxMode.folders === "yours") return yellow("boxModeFoldersYours");
+  if (boxMode.folders !== null) return yellow(FOLDER_REASONS[boxMode.folders]);
   if (cliPath?.ok === false) return yellow(cliPath.profile === null ? "boxModeNoCliPathUnit" : "boxModeNoCliPath");
   if (!failed || end?.kind === "left") return yellow("boxModeOff");
   if (end === null) return yellow("boxModeFailed");

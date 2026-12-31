@@ -1096,11 +1096,17 @@ computer, not in one of Paseo's, as that ends when Paseo restarts. After each on
 
 1. **Name the folders:** *Choose Folders…* asks for the folders that hold your projects, one for new worktrees and one for
    the boxes' homes, filled in from what Paseo knows. The command it copies makes them, sets the worktrees folder in
-   Paseo's config, writes them into Paseo's service (`agentbox-box-mode.conf` beside its unit) and restarts Paseo. What
+   Paseo's config, writes them into Paseo's service (`zz-agentbox-box-mode.conf` beside its unit, read after your own `override.conf`) and restarts Paseo. What
    you type is not sent and not saved. Your home folder itself, a hidden folder in it and Paseo's own are refused, as
-   whatever is named goes to the boxes' user in the next step.
+   whatever is named goes to the boxes' user in the next step; so is a project itself, as its box needs a folder above it,
+   and a choice that leaves out a folder the boxes have already.
 2. **Give the folders to the boxes:** *Give Folders…* copies the command that hands them over
-   ([what it does](#box-mode-hand-over-the-folders)). Stop what runs in them first.
+   ([what it does](#box-mode-hand-over-the-folders)). Stop what runs in them first. A folder of another user, or one a link
+   leads to, can't be given: the step names it and asks for another. While it can't be read whose they are, the step says so
+   and nothing else is offered.
+
+   Both commands look at the folders themselves before they do anything: one that is your home, Paseo's or a hidden one by
+   whatever path, that a link leads to, or that is another user's, ends them with a sentence.
 3. **Get this computer ready:** only where your login shell's `PATH` lacks box mode's `paseo`: [the CLI wrapper's
    folder](#in-your-terminal-in-box-mode) has to come before every other `paseo`. *Copy Command* copies the command that adds
    the line to your shell's profile ([which `PATH` counts](#box-mode-which-path-counts)).
@@ -1109,9 +1115,9 @@ computer, not in one of Paseo's, as that ends when Paseo restarts. After each on
    `--old-unit`, what the [box image](#image-build-allowed) downloads, how to go back), then starts `box-mode/setup.sh on`.
    A request that did not start it says so under its row. When it doesn't finish, the step says how it ended, opened also
    with the setup's own words, which the copied report leaves out:
-   - *refused*: a check failed and nothing was changed; the button stays.
+   - *refused*: a check failed and nothing was changed; the button stays, and *Choose Folders…* is there too.
    - *put back*: a step failed, and Paseo runs as before; the button stays.
-   - *stopped halfway*: a step failed and could not be put back, or the setup was killed. Red, and *Copy Command* copies
+   - *stopped halfway*: a step failed and could not be put back, or the setup was killed. Red, and *Turn Off…* copies
      `~/.local/lib/paseo-box/box-mode/setup.sh off`. It stays so over a restart, and `on` refuses until then. A setup
      killed before it had changed anything but its own notes is no such case: the next one begins anew.
    - no reason to read: the step names the journal (see below) and claims nothing else; the button stays.
@@ -1124,15 +1130,19 @@ In place of the steps stands what is in the way:
 
 - **This host can't run it** while the kernel lacks [a feature box mode
   needs](limits.md#box-mode-what-the-kernel-must-offer). The sentence names the first one missing.
-- **It can't be set up from here:** the daemon runs in no systemd user service of its own, or a value in it can't be used:
-  one of the own files' variables or `AGENTBOX_BOX_PROJECT_RULES` names something that is not an absolute path a box can
+- **It can't be set up from here:** something in how Paseo runs here is in the way, and the sentence names it: the daemon
+  runs in no systemd user service of its own; `XDG_RUNTIME_DIR` isn't set for it; `systemd-run` or `paseo` isn't on its
+  `PATH`; `nft` (the package nftables) isn't on this computer; Paseo's config names no folder of this plugin with its setup;
+  a program it needs isn't safe to start ([program check](hardening.md#standard-program-check)); or a value in the service
+  can't be used: one of the own files' variables or `AGENTBOX_BOX_PROJECT_RULES` names something that is not an absolute path a box can
   mount (the check the plugin makes of them outside box mode), or `AGENTBOX_PREVIEW_BASE` a base the plugin does not take.
-  The sentence names it. The setup never leaves such a value out, or box mode would run without it and nothing would say so.
+  The setup never leaves such a value out, or box mode would run without it and nothing would say so.
 
 **Go back**, folded away at the end of the screen, leads the other way: *Turn Off…* copies `setup.sh off`
 ([what it keeps](#box-mode-set-up-and-back)). Once that has ended, the network guard, the folders and their lines in the
-service follow there, each while it is still there. Turning the guard off removes box mode's last files, `off` among them,
-so it is offered only then.
+service follow there: the guard while its files are there, the folders while one is the boxes' user's, and the service's
+lines once none is any more, as they name the folders to take back. Turning the guard off removes box mode's last files,
+`off` among them, so it is offered only then.
 
 The check *Box mode* of the setup says the same in one sentence; what asks for something, such as a setup that stopped
 halfway or files older than the plugin, is a step of the setup too, which opens this screen.
@@ -1198,11 +1208,12 @@ a box, you then no longer write there, and read only what everyone may read. Sto
 
    ```bash
    find ~/projects -type f -links +1 \
-     -exec sh -c 'for f; do t=$(mktemp -- "$f.XXXXXX") && { cp --preserve=all -- "$f" "$t" && mv -fT -- "$t" "$f" || rm -f -- "$t"; }; done' sh {} +
+     -execdir sh -c 'for f; do t=$(mktemp -- "$f.XXXXXX") && { cp -P --preserve=all --remove-destination -- "$f" "$t" && mv -fT -- "$t" "$f" || rm -f -- "$t"; }; done' sh {} +
    ```
 
    Afterwards `find ~/projects -type f -links +1` must print nothing. `mktemp` gives each copy a new name: under a fixed one
-   an agent could have left a link that leads the copy into another file of yours.
+   an agent could have left a link that leads the copy into another file of yours. `-execdir` and `cp -P` follow none put
+   there meanwhile.
 
 3. Hand both over:
 
@@ -1211,7 +1222,7 @@ a box, you then no longer write there, and read only what everyone may read. Sto
    ```
 
 To take them back, go back with [`off`](#box-mode-set-up-and-back), delete the boxes that are left on the *Boxes* tab, then
-run `podman unshare chown -R -P -h 0:0 ~/projects ~/box-homes`, or choose *Take Project Back…* project by project. `off` itself gives back only `PASEO_HOME`.
+run `podman unshare chown -R -P -h 0:0 ~/projects ~/box-homes` (the screen's *Go back* copies it), or choose *Take Project Back…* project by project. `off` itself gives back only `PASEO_HOME`.
 
 ## Box mode: set up and back
 

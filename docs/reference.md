@@ -357,7 +357,8 @@ logged or shown, and the panel shows only "valid until". The connection test's s
 
 The tab shows two things, each a card with a row per thing: the projects with their boxes, and the
 [setup](setup.md#setup-checklist), which stands above them only while something in it does not work. Below them a row
-leads to the [Resources screen](#the-resources-screen), and the settings of the boxes stand at the end. In
+leads to the [Resources screen](#the-resources-screen), one to the [*Box mode*
+screen](setup.md#box-mode-set-up-from-the-app), and the settings of the boxes stand at the end. In
 box mode its check *Box mode* is yellow while the host's files are older than the plugin or their version isn't known
 (`BOX_MODE_FILES_VERSION`, set by box mode's starter from `~/.local/lib/paseo-box/state/version`); it closes no start. Without
 [own groups](#own-groups) the boxes have two sections: *Projects*, every project of the host, and *Other boxes*, the

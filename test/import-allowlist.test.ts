@@ -1087,6 +1087,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "unitOf",
     ],
     "shared/box-mode-commands.ts": [
+      "BoxModeFolders",
       "BoxModePlace",
       "FolderProblem",
       "GUARD_OFF_COMMAND",
@@ -1099,6 +1100,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "handOverCommand",
       "readFolders",
       "takeBackCommand",
+      "unlinked",
       "within",
     ],
     "client/box-work.tsx": ["BoxWork", "useBoxWork"],

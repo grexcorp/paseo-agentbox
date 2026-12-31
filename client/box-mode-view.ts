@@ -7,7 +7,9 @@ import {
   handOverCommand,
   readFolders,
   takeBackCommand,
+  unlinked,
   within,
+  type BoxModeFolders,
   type BoxModePlace,
   type FolderProblem,
   type OwnFolders,
@@ -60,12 +62,15 @@ export const GUIDE_PLACES: Readonly<Record<BoxModeReason, GuidePlace>> = Object.
   boxModeNoRuntimeDir: "notHere",
   boxModeNoSystemdRun: "notHere",
   boxModeNoPaseo: "notHere",
+  boxModeNoNft: "notHere",
   boxModeOwnFileRefused: "notHere",
   boxModePreviewBaseRefused: "notHere",
   boxModeNoRoots: "folders",
   boxModeNoBoxHomes: "folders",
   boxModeNoWorktreesRoot: "folders",
   boxModeFoldersYours: "give",
+  boxModeFoldersOthers: "give",
+  boxModeFoldersUnknown: "give",
   boxModeNoCliPath: "ready",
   boxModeNoCliPathUnit: "ready",
   boxModeOff: "setUp",
@@ -118,14 +123,14 @@ export interface BoxModeGuide {
   back: GuideRow[];
   /** Whether nothing of the setup is done yet: what box mode brings and costs is open then. */
   fresh: boolean;
-  /** Why it stands there, for `GuideState.copiedAt`; null while that isn't known. */
-  reason: SetupReason | null;
+  /** The state it stands for, for `GuideState.copiedAt`; null while that isn't known. */
+  at: string | null;
 }
 
-/** What the screen itself knows: that the setup was sent, and at which reason a command was copied last. */
+/** What the screen itself knows: that the setup was sent, and in which state (`BoxModeGuide.at`) its step's command was copied. */
 export interface GuideState {
   sent: boolean;
-  copiedAt: SetupReason | null;
+  copiedAt: string | null;
 }
 
 const copyButton = (text: string): GuideButton => ({ label: BOX_TEXTS.setup.copy, does: { kind: "copy", text } });
@@ -147,16 +152,34 @@ export const namedFolders = ({ roots, boxHomes }: BoxModePlace): string[] => [
 ];
 
 /** The user's own folders, or null where one of them can't stand in a command. */
-const ownFolders = ({ home, paseoHome }: BoxModePlace): OwnFolders | null =>
-  home === null || paseoHome === null ? null : { home, paseoHome };
+const ownFolders = ({ home, paseoHome, linkedHome }: BoxModePlace): OwnFolders | null =>
+  home === null || paseoHome === null ? null : { home, paseoHome, linkedHome };
 
-/** The folders a command hands over or takes back: those named, and none that is never a box's; null when there is none. */
-export function folderSets(place: BoxModePlace): { given: string[]; never: string[] } | null {
+/** The folders Paseo's service names, by what a command may do with them; null where the user's own can't be told apart. */
+export interface FolderSets {
+  /** To hand over or to take back. */
+  given: string[];
+  /** Never a box's: the home, Paseo's own or a hidden one. */
+  never: string[];
+  /** Another user's, or behind a link. */
+  others: string[];
+  /** The boxes' user's now. */
+  boxes: string[];
+}
+export function folderSets(place: BoxModePlace): FolderSets | null {
   const own = ownFolders(place);
   if (own === null) return null;
   const all = namedFolders(place);
+  const stateOf = (path: string) => place.states.find((one) => one.path === path)?.state ?? null;
   const never = all.filter((path) => folderProblem(path, own) !== null);
-  return { given: all.filter((path) => !never.includes(path)), never };
+  const rest = all.filter((path) => !never.includes(path));
+  const others = rest.filter((path) => ["others", "link"].includes(stateOf(path) ?? ""));
+  return {
+    given: rest.filter((path) => !others.includes(path)),
+    never,
+    others,
+    boxes: rest.filter((path) => stateOf(path) === "boxes"),
+  };
 }
 
 /** The guide by the setup's checks and what the daemon named; null while one of them was never read. */
@@ -177,19 +200,19 @@ export function boxModeGuide(
       button: againButton(),
       more: null,
     };
-    return { title: T.section.on, rows: [row], next: null, back: [], fresh: false, reason: null };
+    return { title: T.section.on, rows: [row], next: null, back: [], fresh: false, at: null };
   }
   const { line, place: at } = found;
   const values = place.value;
   const back = backRows(line.reason, at, values);
-  const { reason } = line;
+  const state = JSON.stringify([line.reason, values]);
   if (!isStep(at)) {
     const rows = [stateRow(line, at, setupLink(line))];
-    return { title: T.section.on, rows, next: null, back, fresh: false, reason };
+    return { title: T.section.on, rows, next: null, back, fresh: false, at: state };
   }
   const now = STEPS.indexOf(at);
   const rows = STEPS.map((step, index): GuideRow => {
-    if (index === now) return openStep(step, line, values, sent, copiedAt === line.reason);
+    if (index === now) return openStep(step, line, values, sent, copiedAt === state);
     const done = index < now && "done" in T.steps[step];
     return {
       key: step,
@@ -207,7 +230,7 @@ export function boxModeGuide(
     next: open.button !== null && !open.button.disabled ? open.key : null,
     back,
     fresh: now === 0,
-    reason,
+    at: state,
   };
 }
 
@@ -270,12 +293,15 @@ function openStep(
       : row(text, choose);
   }
   if (step === "give") {
-    const { line: text, button, never } = T.steps.give;
+    const { line: text, button, never, others } = T.steps.give;
     const sets = place === null ? null : folderSets(place);
-    if (sets === null || sets.given.length + sets.never.length === 0)
+    if (sets === null || sets.given.length + sets.never.length + sets.others.length === 0)
       return row(T.steps.folders.byHand, docsButton(link));
     if (sets.never.length > 0)
       return row(never.line, choose, { notes: [never.more(sets.never.join(", "))], link, buttons: [] });
+    if (sets.others.length > 0)
+      return row(others.line, choose, { notes: [others.more(sets.others.join(", "))], link, buttons: [] });
+    if (line.reason === "boxModeFoldersUnknown") return row(T.steps.give.unknown, againButton());
     return row(text, { label: button, does: { kind: "give" } }, { notes: [], link, buttons: [choose] });
   }
   if (step === "guard") {
@@ -297,7 +323,7 @@ function openStep(
   const said = line.said === undefined || asked?.saidBy === undefined ? [] : [asked.saidBy, line.said];
   const press: GuideButton =
     line.reason === "boxModeSetupStuck"
-      ? copyButton(BOX_MODE_OFF_COMMAND)
+      ? { label: T.back.off.button, does: { kind: "turnOff" } }
       : line.reason === "boxModeNoCliPath" && line.profile !== undefined
         ? copyButton(cliPathCommand(line.profile))
         : line.reason === "boxModeNoCliPath" ||
@@ -309,7 +335,11 @@ function openStep(
     ...row(asked?.why ?? "", press, {
       notes: [asked?.more ?? SETUP_SENTENCES[line.reason], ...said],
       link,
-      buttons: [],
+      // What setup.sh refused may be the folders themselves.
+      buttons:
+        line.reason === "boxModeSetupRefused" && place !== null && place.unit !== null && ownFolders(place) !== null
+          ? [choose]
+          : [],
     }),
     ...(step === "setUp" ? { title: asked?.title ?? title } : {}),
   };
@@ -317,8 +347,8 @@ function openStep(
 
 /**
  * The way back. In box mode, and where it is set up while Paseo runs outside it, only `setup.sh off`, whose files the
- * guard's end would remove; after it what it leaves, each while it is there. A setup that stopped halfway has `off` as its
- * step.
+ * guard's end would remove; after it what it leaves, each while it is there, and the service's lines last, as they name the
+ * folders to take back. A setup that stopped halfway has `off` as its step.
  */
 function backRows(reason: SetupReason, at: GuidePlace, place: BoxModePlace | null): GuideRow[] {
   const words = T.back;
@@ -332,15 +362,18 @@ function backRows(reason: SetupReason, at: GuidePlace, place: BoxModePlace | nul
   });
   if (at === "on" || at === "broken" || at === "guard" || reason === "boxModeSetUpAlready")
     return [row("off", words.off, { label: words.off.button, does: { kind: "turnOff" } })];
-  if (place === null || reason === "boxModeSettingUp") return [];
-  const { left, unit } = place;
-  const given = folderSets(place)?.given ?? [];
+  if (place === null || reason === "boxModeSettingUp" || reason === "boxModeSetupStuck") return [];
+  const { left, unit, states } = place;
+  const boxes = folderSets(place)?.boxes ?? [];
+  const known = states.every(({ state }) => state !== null);
   return [
     ...(left.guard ? [row("guard", words.guard, copyButton(GUARD_OFF_COMMAND))] : []),
-    ...(left.folders && given.length > 0
+    ...(boxes.length > 0
       ? [row("folders", words.folders, { label: words.folders.button, does: { kind: "takeBack" } })]
       : []),
-    ...(left.service && unit !== null ? [row("service", words.service, copyButton(forgetFoldersCommand(unit)))] : []),
+    ...(left.service && unit !== null && known && boxes.length === 0
+      ? [row("service", words.service, copyButton(forgetFoldersCommand(unit)))]
+      : []),
   ];
 }
 
@@ -352,6 +385,9 @@ export function boxModeRow(checks: Known<SetupResult>): RowLine {
   if (found === null) return { text: row.failed };
   const { line, place } = found;
   if (line.reason === "boxModeSettingUp") return { state: { word: row.settingUp, dot: "busy" } };
+  if (line.reason === "boxModeHostFilesOld") return { text: row.old };
+  if (line.reason === "boxModeSetupStuck") return { text: row.stuck };
+  if (line.reason === "boxModeSetUpAlready") return { text: row.outside };
   if (!isStep(place)) return { text: row[place] };
   const done = STEPS.indexOf(place);
   return { text: done === 0 ? row.off : row.begun(done, STEPS.length) };
@@ -360,11 +396,17 @@ export function boxModeRow(checks: Known<SetupResult>): RowLine {
 /** The folder that holds `path`. */
 const above = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
+/** The app's projects with their folders as box mode reaches them, those that have one. */
+const projectFolders = (projects: readonly TabProject[], own: OwnFolders | null) =>
+  projects.flatMap(({ title, rootPath }) =>
+    rootPath === "" ? [] : [{ title, folder: own === null ? rootPath : unlinked(rootPath, own) }],
+  );
+
 /** What the form starts with: the folders the service names, else those the app's projects lie in, and two in the home. */
 export function foldersFilled(place: BoxModePlace, projects: readonly TabProject[]): TypedFolders {
   const own = ownFolders(place);
   const { roots, boxHomes, worktrees, home } = place;
-  const holds = projects.flatMap(({ rootPath }) => (rootPath === "" ? [] : [above(rootPath)]));
+  const holds = projectFolders(projects, own).map(({ folder }) => above(folder));
   const named = roots.filter((path) => path !== boxHomes && path !== worktrees);
   const found = (named.length > 0 ? named : [...new Set(holds)]).filter(
     (path) => own !== null && folderProblem(path, own) === null,
@@ -386,20 +428,37 @@ export interface ChooseView {
   command: string | null;
 }
 
+/** The folders that are the boxes' user's already and lie in none of `folders`: named no more, nothing would say so. */
+function lostFolders(place: BoxModePlace, { projects, worktrees, boxHomes }: BoxModeFolders): string[] {
+  const named = [...projects, worktrees, boxHomes];
+  return (folderSets(place)?.boxes ?? []).filter((path) => !named.some((folder) => within(path, folder)));
+}
+
 /** The *Choose Folders* dialog for what is `typed`. */
 export function chooseView(typed: TypedFolders, place: BoxModePlace, projects: readonly TabProject[]): ChooseView {
   const words = T.choose;
   const own = ownFolders(place);
   const read = own === null ? { problems: {} } : readFolders(typed, own);
   const problems: Partial<Record<keyof TypedFolders, FolderProblem>> = "problems" in read ? read.problems : {};
-  const wrong = (key: keyof TypedFolders) => (problems[key] === undefined ? null : words.problems[problems[key]]);
+  const inApp = projectFolders(projects, own);
   const folders = "folders" in read ? read.folders : null;
+  const lost = folders === null ? [] : lostFolders(place, folders);
+  const wrong = (key: keyof TypedFolders): string | null => {
+    const problem = problems[key];
+    if (problem !== undefined) return words.problems[problem];
+    if (folders === null) return null;
+    // A box works in a project below its data root, never in one that is the root.
+    if (key === "projects" && inApp.some(({ folder }) => folders.projects.some((path) => within(path, folder))))
+      return words.problems.project;
+    const field = lost.some((path) => path === place.boxHomes) ? "boxHomes" : "projects";
+    return lost.length > 0 && key === field ? words.problems.given(lost.join(", ")) : null;
+  };
+  const said = { projects: wrong("projects"), worktrees: wrong("worktrees"), boxHomes: wrong("boxHomes") };
   const outside =
-    folders === null
-      ? []
-      : projects.filter(({ rootPath }) => rootPath !== "" && !folders.projects.some((path) => within(rootPath, path)));
+    folders === null ? [] : inApp.filter(({ folder }) => !folders.projects.some((path) => within(folder, path)));
+  const ready = Object.values(said).every((problem) => problem === null);
   return {
-    wrong: { projects: wrong("projects"), worktrees: wrong("worktrees"), boxHomes: wrong("boxHomes") },
+    wrong: said,
     facts: [
       words.ends,
       words.files,
@@ -407,7 +466,7 @@ export function chooseView(typed: TypedFolders, place: BoxModePlace, projects: r
       ...(outside.length === 0 ? [] : [words.outside(outside.map(({ title }) => title).join(", "))]),
     ],
     command:
-      folders === null || own === null || place.unit === null
+      folders === null || !ready || own === null || place.unit === null
         ? null
         : foldersCommand(folders, { unit: place.unit, paseoHome: own.paseoHome }),
   };
@@ -424,15 +483,16 @@ export interface CommandDialog {
 
 /** *Give Folders…* or *Take Back…* for the folders the service names; null when there is none to name. */
 export function foldersDialog(kind: "give" | "takeBack", place: BoxModePlace): CommandDialog | null {
+  const own = ownFolders(place);
   const given = folderSets(place)?.given ?? [];
-  if (given.length === 0) return null;
+  if (own === null || given.length === 0) return null;
   const { title, what, folders, facts, confirm } = T[kind];
   return {
     title,
     text: what,
     facts: [{ label: folders, value: given.join(", ") }, ...facts],
     confirm,
-    command: kind === "give" ? handOverCommand(given) : takeBackCommand(given),
+    command: kind === "give" ? handOverCommand(given, own.paseoHome) : takeBackCommand(given),
   };
 }
 

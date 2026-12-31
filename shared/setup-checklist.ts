@@ -238,12 +238,16 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeNoRuntimeDir: "XDG_RUNTIME_DIR isn't set for the daemon, so box mode setup can't start here.",
   boxModeNoSystemdRun: "systemd-run isn't on the daemon's PATH, so box mode setup can't start here.",
   boxModeNoPaseo: "paseo isn't on the daemon's PATH, so box mode setup can't start here.",
+  boxModeNoNft: "nft isn't on this computer, which box mode's network guard needs: install the nftables package.",
   boxModeNoRoots: `Set ${BOX_MODE_ROOTS_VAR} (the data roots) in the daemon's unit to set up box mode here.`,
   boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
   boxModeNoWorktreesRoot:
     "Paseo's config names no folder for worktrees outside Paseo's own, so box mode setup can't start here.",
   boxModeFoldersYours:
     "The folders for box mode aren't there or aren't the boxes' user's yet, so box mode setup can't start here.",
+  boxModeFoldersOthers:
+    "A folder for box mode belongs to another user, or a link leads to it, so box mode setup can't start here.",
+  boxModeFoldersUnknown: "Whose the folders for box mode are couldn't be read, so box mode setup can't start here.",
   boxModeOwnFileRefused:
     "The daemon's unit names an own file or a rules folder for the boxes that isn't an absolute path a box can mount: fix it or remove it there to set up box mode here.",
   boxModePreviewBaseRefused:
@@ -522,10 +526,13 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   boxModeNoRuntimeDir: NO_STEP,
   boxModeNoSystemdRun: NO_STEP,
   boxModeNoPaseo: NO_STEP,
+  boxModeNoNft: NO_STEP,
   boxModeNoRoots: NO_STEP,
   boxModeNoBoxHomes: NO_STEP,
   boxModeNoWorktreesRoot: NO_STEP,
   boxModeFoldersYours: NO_STEP,
+  boxModeFoldersOthers: NO_STEP,
+  boxModeFoldersUnknown: NO_STEP,
   boxModeOwnFileRefused: NO_STEP,
   boxModePreviewBaseRefused: NO_STEP,
 } satisfies Record<SetupReason, SetupStep | null>);

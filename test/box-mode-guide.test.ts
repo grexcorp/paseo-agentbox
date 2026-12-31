@@ -17,7 +17,7 @@ import {
 import { BOX_MODE_TEXTS } from "../client/box-mode-texts";
 import { BOX_TEXTS } from "../client/boxes-texts";
 import type { Known } from "../client/known";
-import { GUARD_OFF_COMMAND, GUARD_ON_COMMAND, type BoxModePlace } from "../shared/box-mode-commands";
+import { GUARD_OFF_COMMAND, GUARD_ON_COMMAND, type BoxModePlace, type FolderState } from "../shared/box-mode-commands";
 import type { SetupResult } from "../shared/rpc";
 import {
   BOX_MODE_OFFERED,
@@ -33,12 +33,19 @@ const STEPS = ["folders", "give", "ready", "setUp", "guard"];
 const PLACE: BoxModePlace = {
   unit: "paseo.service",
   home: "/home/u",
+  linkedHome: null,
   paseoHome: "/home/u/.paseo",
   roots: ["/home/u/projects", "/home/u/worktrees"],
   boxHomes: "/home/u/box-homes",
   worktrees: "/home/u/worktrees",
-  left: { guard: false, folders: false, service: false },
+  states: [],
+  left: { guard: false, service: false },
 };
+/** `place` with each named folder in `state`, but those in `other`. */
+const inState = (place: BoxModePlace, state: FolderState | null, other: Record<string, FolderState | null> = {}) => ({
+  ...place,
+  states: [...place.roots, place.boxHomes!].map((path) => ({ path, state: path in other ? other[path]! : state })),
+});
 const read = <T>(value: T): Known<T> => ({ state: "read", value });
 const IDLE: GuideState = { sent: false, copiedAt: null };
 const checksOf = (reason: BoxModeReason, more: Partial<SetupLine> = {}): Known<SetupResult> =>
@@ -102,14 +109,22 @@ test("BM44: each step has its command, and without what the daemon must name the
       text: `(umask go-w; { echo; echo 'export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"'; } >> ~/${profile})`,
     });
   assert.deepEqual(does(guideOf("boxModeSetupStuck", { line: { light: "red" } })), {
-    kind: "copy",
-    text: "~/.local/lib/paseo-box/box-mode/setup.sh off",
+    kind: "turnOff",
   });
+  assert.equal(does(guideOf("boxModeFoldersUnknown"))?.kind, "again");
+  // What setup.sh refused may be the folders: they can be chosen anew from there.
+  const refused = (place: BoxModePlace | null) =>
+    now(guideOf("boxModeSetupRefused", { place })).more?.buttons.map((button) => button.does.kind);
+  assert.deepEqual([refused(PLACE), refused({ ...PLACE, unit: null }), refused(null)], [["choose"], [], []]);
   // In box mode the daemon names nothing (`place` null), and the guard's command needs nothing.
   assert.deepEqual(does(guideOf("boxModeNoNetGuard", { place: null })), { kind: "copy", text: GUARD_ON_COMMAND });
   assert.equal(does(guideOf("boxModeNetGuardUnknown", { place: null }))?.kind, "again");
   for (const reason of ["boxModeSetUpAlready", "boxModeNoCliPathUnit"] as const)
     assert.equal(does(guideOf(reason))?.kind, "docs", reason);
+  assert.match(now(guideOf("boxModeNoCliPathUnit")).more?.notes[0] ?? "", /Put %h\/\.local\/lib\/paseo-box\/cli first/);
+  assert.deepEqual(now(guideOf("boxModeFailed")).more?.notes, [
+    "On this computer, journalctl --user -u agentbox-box-mode-setup.service says why.",
+  ]);
   for (const place of [null, { ...PLACE, home: null }, { ...PLACE, paseoHome: null }])
     for (const reason of ["boxModeNoRoots", "boxModeFoldersYours"] as const)
       assert.equal(does(guideOf(reason, { place }))?.kind, "docs", reason);
@@ -123,6 +138,16 @@ test("BM44: folders in the service that are never a box's get no command, and th
   assert.match(row.more?.notes[0] ?? "", /^\/home\/u\/\.config, \/home\/u holds /);
   for (const kind of ["give", "takeBack"] as const)
     assert.doesNotMatch(foldersDialog(kind, place)!.command, /\.config|\/home\/u( |$)/);
+});
+
+test("BM44: a folder of another user or behind a link gets no command, and the step says which", () => {
+  for (const state of ["others", "link"] as const) {
+    const place = inState(PLACE, "yours", { "/home/u/projects": state });
+    const row = now(guideOf("boxModeFoldersOthers", { place }));
+    assert.equal(row.button?.does.kind, "choose");
+    assert.match(row.more?.notes[0] ?? "", /^\/home\/u\/projects belongs /);
+    assert.doesNotMatch(foldersDialog("give", place)!.command, /\/home\/u\/projects/);
+  }
 });
 
 test("BM44: what the setup itself said stands in its opened step alone", () => {
@@ -156,28 +181,39 @@ test("BM44: a computer that can't run box mode, or a Paseo it can't be set up fo
 });
 
 test("BM44: the way back offers only setup.sh off while box mode's setup is there, and after it what it left", () => {
-  const all = { ...PLACE, left: { guard: true, folders: true, service: true } };
+  const all = { ...PLACE, left: { guard: true, service: true } };
+  const given = inState(all, "yours", { "/home/u/projects": "boxes" });
   const back = (reason: BoxModeReason, place: BoxModePlace | null) =>
     guideOf(reason, { place }).back.map((row) => [row.key, row.button?.does.kind]);
   for (const reason of ["boxModeOn", "boxModeHostFilesOld", "boxModeNoNetGuard", "boxModeRefusedNoBoxHomes"] as const)
     assert.deepEqual(back(reason, null), [["off", "turnOff"]], reason);
   assert.deepEqual(back("boxModeSetUpAlready", all), [["off", "turnOff"]]);
-  assert.deepEqual(back("boxModeOff", all), [
+  // The service names the folders to take back, so its lines go only once none is the boxes' any more.
+  assert.deepEqual(back("boxModeOff", given), [
     ["guard", "copy"],
     ["folders", "takeBack"],
+  ]);
+  const taken = inState(all, "yours");
+  assert.deepEqual(back("boxModeFoldersYours", taken), [
+    ["guard", "copy"],
     ["service", "copy"],
   ]);
+  assert.deepEqual(back("boxModeFoldersUnknown", inState(all, null)), [["guard", "copy"]]);
+  assert.deepEqual(back("boxModeSetupStuck", given), [], "its step is the way back");
   assert.deepEqual(back("boxModeNoRoots", PLACE), []);
   assert.deepEqual(back("boxModeSettingUp", all), []);
-  const [guard, , service] = guideOf("boxModeOff", { place: all }).back;
+  const [guard, service] = guideOf("boxModeFoldersYours", { place: taken }).back;
   assert.deepEqual(guard?.button?.does, { kind: "copy", text: GUARD_OFF_COMMAND });
   assert.match(JSON.stringify(service?.button?.does), /paseo\.service/);
   assert.equal(turnOffDialog().command, "~/.local/lib/paseo-box/box-mode/setup.sh off");
 });
 
 test("BM44: once a command was copied its step says so until the state changes", () => {
-  const state: GuideState = { ...IDLE, copiedAt: "boxModeFoldersYours" };
+  const state: GuideState = { ...IDLE, copiedAt: guideOf("boxModeFoldersYours").at };
   assert.equal(now(guideOf("boxModeFoldersYours", { state })).line.text, BOX_MODE_TEXTS.copied);
+  // Other folders are another state, though the step is the same.
+  const place = { ...PLACE, roots: ["/srv/other"] };
+  assert.notEqual(now(guideOf("boxModeFoldersYours", { place, state })).line.text, BOX_MODE_TEXTS.copied);
   assert.notEqual(now(guideOf("boxModeOff", { state })).line.text, BOX_MODE_TEXTS.copied);
 });
 
@@ -222,6 +258,31 @@ test("BM44: the form starts with the folders the service names, else those the a
   const { problems } = BOX_MODE_TEXTS.choose;
   assert.deepEqual(wrong.wrong, { projects: problems.home, worktrees: problems.missing, boxHomes: problems.path });
   assert.equal(wrong.command, null);
+  // The home behind a link: the app's projects by the path box mode reaches them.
+  const behind = { ...none, home: "/var/home/u", linkedHome: "/home/u", paseoHome: "/var/home/u/.paseo" };
+  assert.equal(foldersFilled(behind, projects).projects, "/var/home/u/code, /data/web");
+  assert.equal(
+    chooseView(foldersFilled(behind, projects), behind, projects).facts.at(-1)?.value,
+    "Projects outside these folders: Notes",
+  );
+});
+
+test("BM44: a project itself, or folders that leave out one the boxes have, get no command", () => {
+  const { problems } = BOX_MODE_TEXTS.choose;
+  const projects = [{ id: "a", title: "Shop", rootPath: "/home/u/code/shop" }];
+  const typed = { projects: "/home/u/code", worktrees: "/home/u/worktrees", boxHomes: "/home/u/box-homes" };
+  for (const path of ["/home/u/code/shop", "/home/u/code/shop/src"]) {
+    const view = chooseView({ ...typed, projects: path }, PLACE, projects);
+    assert.deepEqual([view.wrong.projects, view.command], [problems.project, null], path);
+  }
+  const given = inState(PLACE, "yours", { "/home/u/projects": "boxes" });
+  const left = chooseView(typed, given, projects);
+  assert.deepEqual([left.wrong.projects, left.command], [problems.given("/home/u/projects"), null]);
+  for (const kept of ["/home/u/code, /home/u/projects", "/home/u/projects"])
+    assert.notEqual(chooseView({ ...typed, projects: kept }, given, projects).command, null, kept);
+  const homes = inState(PLACE, "yours", { "/home/u/box-homes": "boxes" });
+  const moved = chooseView({ ...typed, boxHomes: "/srv/box-homes" }, homes, projects);
+  assert.deepEqual([moved.wrong.boxHomes, moved.wrong.projects], [problems.given("/home/u/box-homes"), null]);
 });
 
 test("BM44: the row in the Boxes tab says how far the setup is", () => {
@@ -231,8 +292,13 @@ test("BM44: the row in the Boxes tab says how far the setup is", () => {
   assert.deepEqual(said("boxModeOff"), { text: "Setup begun, 3 of 5 steps done" });
   assert.deepEqual(said("boxModeNoNetGuard"), { text: "Setup begun, 4 of 5 steps done" });
   assert.deepEqual(said("boxModeSettingUp").state?.word, "Setting up…");
-  assert.deepEqual([said("boxModeOn"), said("boxModeHostFilesOld")], [{ text: row.on }, { text: row.on }]);
+  assert.deepEqual([said("boxModeOn"), said("boxModeHostFilesOld")], [{ text: row.on }, { text: row.old }]);
   assert.deepEqual([said("boxModeSeccomp"), said("boxModeNoUnit")], [{ text: row.cannot }, { text: row.notHere }]);
+  assert.deepEqual(
+    [said("boxModeSetupStuck"), said("boxModeSetUpAlready")],
+    [{ text: row.stuck }, { text: row.outside }],
+  );
+  for (const text of Object.values(row)) if (typeof text === "string") assert.ok(text.length <= 80, text);
   assert.deepEqual(boxModeRow({ state: "failed" }), { text: row.failed });
 });
 
@@ -263,10 +329,10 @@ test("the dialog of box mode's setup says what box mode is, that it runs only Cl
 });
 
 test("BM44: a row's title has at most 40 characters and its quiet line at most 80, and each dialog says what happens in at most two sentences", () => {
-  const all = { ...PLACE, left: { guard: true, folders: true, service: true } };
+  const all = { ...PLACE, left: { guard: true, service: true } };
   const guides = REASONS.flatMap((reason) => [
     guideOf(reason, { place: all }),
-    guideOf(reason, { place: null, state: { sent: false, copiedAt: reason as SetupReason } }),
+    guideOf(reason, { place: null, state: { sent: false, copiedAt: guideOf(reason, { place: null }).at } }),
   ]);
   for (const { title, line } of guides.flatMap(({ rows, back }) => [...rows, ...back])) {
     assert.ok(title.length <= 40, title);

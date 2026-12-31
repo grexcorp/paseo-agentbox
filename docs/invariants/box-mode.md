@@ -1400,18 +1400,26 @@ Outside it a command holds folders and the service's name only as `box-mode/setu
 quotes, no `.` or `..` (`plainFolder`, `SERVICE_NAME`); its maker throws for any other.
 What is typed is neither sent nor saved: the folders come from the environment of Paseo's service alone, as before.
 The home folder, one above it, a hidden folder in it and Paseo's own never get a command that gives them away, also when
-the service names them.
+the service names them, nor does a folder of another user or behind a link. The two commands that name or give folders look
+again on the computer itself before they do anything (`CHECK`), as only there a second path to the home shows (a link, a
+bind mount).
+A folder counts as given only when `box-mode/setup.sh` would take it: by its owner in the user's namespace
+(`folderInNamespace`), not by another uid alone. One that can't be told is said, and no setup is offered.
 The command that hands over gives each file with another hard link a copy of its own first, under a name nobody could have
-known (`mktemp`), so no link an agent left leads the copy into another file; cut off, it goes on when it is run again.
+known (`mktemp`), from the file's own folder and following no link, so none an agent left or puts there meanwhile leads the
+copy into another file; cut off, it goes on when it is run again.
 The way back offers only `setup.sh off` while box mode's setup is there: the guard's end removes the files `off` needs. What
-is left after it follows, each while it is there.
+is left after it follows, each while it is there, and the service's lines only once no folder they name is the boxes' any
+more; new folders that leave out a given one get no command.
 
 **Test:**
 
 - "BM44: every reason of the box mode line has one place in the guide, with those before it done and those after it
   waiting", "BM44: the setup itself is offered exactly while the daemon offers it, and not while it runs", "BM44: each
   step has its command, and without what the daemon must name there is none", "BM44: folders in the service that are
-  never a box's get no command, and the step says which", "BM44: what the setup itself said stands in its opened step
+  never a box's get no command, and the step says which", "BM44: a folder of another user or behind a link gets no
+  command, and the step says which", "BM44: a project itself, or folders that leave out one the boxes have, get no
+  command", "BM44: what the setup itself said stands in its opened step
   alone", "BM44: a computer that can't run box mode, or a Paseo it can't be set up for, gets no step but the reason,
   with the variable it is about", "BM44: the way back offers only setup.sh off while box mode's setup is there, and
   after it what it left", "BM44: once a command was copied its step says so until the state changes", "BM44: checks or
@@ -1423,18 +1431,22 @@ is left after it follows, each while it is there.
 - "BM44: the command that names the folders makes them, tells Paseo's config and service, and starts Paseo anew; run
   again it writes the same", "BM44: a folder that can't be made, or a config Paseo doesn't take, ends the command
   before anything is named", "BM44: handing over gives a linked file a copy of its own first, and no link left there
-  leads the copy into another file", "BM44: no text gets into a command but a plain path and a service's name, as
+  leads the copy into another file", "BM44: neither command names or gives away the home, Paseo's own, a hidden folder or
+  a link, whatever path leads to it", "BM44: a file an agent swaps for a link while it gets its copy leads the copy
+  nowhere", "BM44: no text gets into a command but a plain path and a service's name, as
   setup.sh takes them", "BM44: the commands shown while Paseo runs in box mode are fixed words", "BM44: the home
   folder, one above it, a hidden one in it and Paseo's own are never given to the boxes", "BM44: several project
   folders stay, a slash at the end is dropped, and a folder in another is no root of its own"
   in `test/box-mode-commands.test.ts`
 - "BM44: the command gives the folders to the boxes' user and the other gives them back, each file with a copy of its
   own where it had another link, and nothing outside changes" in `test/box-mode/hand-over.test.ts`
-- "BM44: folders that are not there or still the user's start no setup, one that can't be told does, and a config
-  without a worktrees folder is said", "BM44: the guide's folders and service come from the daemon's environment,
+- "BM44: folders that are not the boxes' user's start no setup, nor one that can't be told, and a config without a
+  worktrees folder is said", "BM44: what a folder is comes from the computer and the user's namespace, by the rule
+  setup.sh takes a data root by", "BM44: the guide's folders and service come from the daemon's environment,
   Paseo's config and the daemon's unit, only as a command can name them, and nothing in box mode"
   in `test/box-mode-from-app.test.ts`
-- "BM44: box mode's folders that are not there or still the user's own are said before the PATH and offer no button"
+- "BM44: box mode's folders that are not the boxes' user's yet, or can't be told, are said before the PATH and offer no
+  button"
   in `test/setup-checklist.test.ts`
 - "BM44: a step of box mode's setup in the Boxes tab leads to its guide as a whole row, with no button and nothing the
   setup said; one that can't be set up here asks for nothing"

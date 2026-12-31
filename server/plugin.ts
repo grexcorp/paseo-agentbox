@@ -58,6 +58,7 @@ import {
   fileWriteRpc,
 } from "../shared/box-files";
 import { boxGroupsDefinition } from "../shared/box-groups";
+import type { FolderState } from "../shared/box-mode-commands";
 import type { ChosenGit } from "../shared/git-identity";
 import { boxSettingsDefinition, DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
 import { snapshotsDoRpc, snapshotsRpc } from "../shared/box-snapshots";
@@ -84,7 +85,7 @@ import { UntrustedStore } from "./untrusted-store";
 import { createClaudeAccounts, OPEN_ACCOUNT_MS } from "./claude-accounts";
 import { Boxes, type ProjectFolder, type SnapshotSettings, type WrappedRunner } from "./boxes";
 import { Launches } from "./launches";
-import { SetupChecklist, type FolderOwner, type KernelFacts, type SetupFacts } from "./setup-checklist";
+import { SetupChecklist, type KernelFacts, type SetupFacts } from "./setup-checklist";
 import { PaseoCli } from "./paseo-cli";
 import { PluginStoppedError, RpcError, type PaseoCalls, errorText } from "./stop";
 import { workingAgents } from "./working-agents";
@@ -186,7 +187,7 @@ export interface PluginDeps {
   /** Replaces the box mode line's read of the kernel, for tests. */
   boxModeKernel?: () => Promise<KernelFacts>;
   /** Replaces the look at whose a folder for box mode is, for tests. */
-  boxModeFolder?: (path: string) => Promise<FolderOwner | null>;
+  boxModeFolder?: (path: string) => Promise<FolderState | null>;
   /** Replaces the read of `/proc/self/cgroup` (the daemon's unit for box mode's setup), for tests. */
   daemonCgroup?: () => Promise<string>;
   /** Where the kernel shows the boxes' control groups (`server/box-cgroup.ts`), for tests. */

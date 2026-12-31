@@ -524,6 +524,7 @@ const factsArb = fc.record<SetupFacts>({
         "runtimeDir",
         "systemdRun",
         "paseo",
+        "nft",
         "roots",
         "boxHomes",
         "worktreesRoot",
@@ -537,7 +538,7 @@ const factsArb = fc.record<SetupFacts>({
         { nil: null },
       ),
       setUp: fc.constantFrom("done", "halfway", null),
-      folders: fc.option(fc.constant("yours" as const), { nil: null }),
+      folders: fc.constantFrom("others", "yours", "unknown", null),
       cliPath: fc.constantFrom<CliPathFact | null>(
         null,
         { ok: true },
@@ -963,7 +964,14 @@ test("box mode: a kernel feature missing is red, names it, and offers no button"
   assert.equal((await boxModeLine(off({ kernel: { ...KERNEL_READY, seccomp: null } }))).reason, "boxModeOff");
 });
 
-test("BM44: box mode's folders that are not there or still the user's own are said before the PATH and offer no button", async () => {
+test("BM44: box mode's folders that are not the boxes' user's yet, or can't be told, are said before the PATH and offer no button", async () => {
+  for (const [folders, reason] of [
+    ["others", "boxModeFoldersOthers"],
+    ["unknown", "boxModeFoldersUnknown"],
+  ] as const) {
+    assert.deepEqual(await boxModeLine(off({ folders })), { light: "yellow", reason });
+    assert.ok(!(await boxModeOffered(off({ folders }))));
+  }
   const facts = off({ folders: "yours" });
   assert.deepEqual(await boxModeLine(facts), { light: "yellow", reason: "boxModeFoldersYours" });
   assert.ok(!(await boxModeOffered(facts)));
@@ -982,6 +990,7 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     runtimeDir: /XDG_RUNTIME_DIR/,
     systemdRun: /systemd-run/,
     paseo: /paseo isn't on the daemon's PATH/,
+    nft: /nftables/,
     roots: new RegExp(BOX_MODE_ROOTS_VAR),
     boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
     worktreesRoot: /names no folder for worktrees/,
@@ -1000,7 +1009,7 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
         Object.keys(vars).map(async (m) => (await boxModeLine(off({ missing: m as BoxModeMissing }))).reason),
       ),
     ).size,
-    10,
+    11,
   );
 });
 
@@ -1519,6 +1528,7 @@ test("B153: whichever of box mode's runs the program check refuses, the line say
       consent: { give: async () => undefined },
       cgroup: async () => "0::/user.slice/user-1000.slice/user@1000.service/app.slice/paseo.service\n",
       command: {
+        folderOwners: async () => assert.fail("no folder is named"),
         runHost: async (name, argv) => {
           const run = BOX_MODE_RUNS.find(([, arg]) => argv.includes(arg));
           assert.ok(run && run[0] === name, `${name} ${argv.join(" ")} is among the runs`);

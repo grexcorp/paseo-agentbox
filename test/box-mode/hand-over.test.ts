@@ -4,7 +4,16 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { handOverCommand, takeBackCommand } from "../../shared/box-mode-commands";
 import { tempDir } from "../temp-dir";
@@ -18,7 +27,9 @@ after(() => {
 const MINE = process.getuid!();
 
 test("BM44: the command gives the folders to the boxes' user and the other gives them back, each file with a copy of its own where it had another link, and nothing outside changes", () => {
-  const root = tempDir("bm44-hand-over-");
+  const root = realpathSync(tempDir("bm44-hand-over-"));
+  const paseoHome = join(root, ".paseo");
+  mkdirSync(paseoHome);
   folders.push(root);
   const projects = join(root, "projects");
   const homes = join(root, "box-homes");
@@ -34,7 +45,7 @@ test("BM44: the command gives the folders to the boxes' user and the other gives
   const way = join(projects, "a", "way-out");
   symlinkSync(outside, way);
 
-  sh("sh", ["-c", handOverCommand([projects, homes])]);
+  sh("sh", ["-c", handOverCommand([projects, homes], paseoHome)]);
   const box = lstatSync(projects).uid;
   assert.notEqual(box, MINE, "the folders are the boxes' user's");
   for (const path of [homes, join(projects, "a"), plain, linked, way]) assert.equal(lstatSync(path).uid, box, path);
@@ -43,7 +54,7 @@ test("BM44: the command gives the folders to the boxes' user and the other gives
   assert.equal(lstatSync(secret).nlink, 1);
 
   // Cut off, or run twice: it goes on over what is the boxes' user's already.
-  sh("sh", ["-c", handOverCommand([projects, homes])]);
+  sh("sh", ["-c", handOverCommand([projects, homes], paseoHome)]);
   assert.equal(lstatSync(plain).uid, box);
 
   sh("sh", ["-c", takeBackCommand([projects, homes])]);

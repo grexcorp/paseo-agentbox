@@ -4,7 +4,7 @@ import { boxActionAnswerSchema, boxActionInputSchema, boxJobSchema } from "./box
 import { boxImageSchema } from "./box-image";
 import { idleStoppedSchema } from "./box-idle";
 import { boxMemoryViewSchema } from "./box-memory";
-import { MAX_PLACE_ROOTS, plainFolder, type BoxModePlace } from "./box-mode-commands";
+import { FOLDER_STATES, MAX_PLACE_ROOTS, plainFolder, type BoxModePlace } from "./box-mode-commands";
 import { boxPortsSchema } from "./box-ports";
 import { boxUpdateAnswerSchema, boxUpdateInputSchema, boxUpdatesSchema, boxWeeklySchema } from "./box-updates";
 import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
@@ -476,11 +476,13 @@ const placeFolder = z.string().max(4096).refine(plainFolder);
 const boxModePlaceSchema: z.ZodType<BoxModePlace> = z.object({
   unit: z.string().max(256).regex(SERVICE_NAME).nullable(),
   home: placeFolder.nullable(),
+  linkedHome: placeFolder.nullable(),
   paseoHome: placeFolder.nullable(),
   roots: cappedArray(placeFolder, MAX_PLACE_ROOTS),
   boxHomes: placeFolder.nullable(),
   worktrees: placeFolder.nullable(),
-  left: z.object({ guard: z.boolean(), folders: z.boolean(), service: z.boolean() }),
+  states: cappedArray(z.object({ path: placeFolder, state: z.enum(FOLDER_STATES).nullable() }), MAX_PLACE_ROOTS + 1),
+  left: z.object({ guard: z.boolean(), service: z.boolean() }),
 });
 
 /**

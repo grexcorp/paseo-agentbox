@@ -231,7 +231,7 @@ following a link a box put there, and no Git config or port script a box wrote r
 needs](limits.md#box-mode-what-the-kernel-must-offer). *Box mode*, a row at the end of the *Boxes* tab, opens a screen that
 leads through it: it names your projects' folder and one for the boxes' homes in Paseo's service, gives them to the boxes'
 user, starts the setup and turns on the network guard ([Box mode: set up from the
-app](setup.md#box-mode-set-up-from-the-app)). The way back stands at the end of the same screen ([Box mode: set up and
+app](setup.md#box-mode-set-up-from-the-app)). The way back stands on the same screen, under *Go back* ([Box mode: set up and
 back](setup.md#box-mode-set-up-and-back), `off`). One step needs root once: box mode's network guard, which keeps every
 box from the host's addresses ([Box mode: the network guard](setup.md#box-mode-the-network-guard)); nothing starts until
 it runs.

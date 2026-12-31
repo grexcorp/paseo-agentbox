@@ -720,7 +720,7 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
 one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
 for its button of its own. Boxes and its setup, Queue, the Claude accounts tab, the workspace panel, Agent Vault, Messages,
-Scheduled runs, the threads screen, the Files screen, the Snapshots screen and Resources are drawn by it; a tab's rows drawn before it are moved to it when the tab is. One
+Scheduled runs, the threads screen, the Files screen, the Snapshots screen, the Box mode screen and Resources are drawn by it; a tab's rows drawn before it are moved to it when the tab is. One
 list is none of these: what the Connections page chooses from (`client/connections-picks.tsx`), lines without a card,
 each a mark and a name with its signs, pressed as a whole (L13).
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
@@ -831,6 +831,8 @@ the Resources screen and for what the Messages tab says under its switch; a tab 
 - In `test/sb-messages-view.test.ts`: "every row under the switch is short enough to read at a glance: a title of at
   most 40 characters, a line of at most 80 with a full stop only between two sentences, and no text speaks of Advanced
   or of a place on the page"
+- In `test/box-mode-guide.test.ts`: "BM44: a row's title has at most 40 characters and its quiet line at most 80, and each
+  dialog says what happens in at most two sentences"
 - In `test/resources.view.test.ts`: "L27: what the Resources screen says in a row is short: a title of at most 40
   characters, a quiet line of at most 80 without a full stop"
 - In `test/overview.view.test.ts`: "L27: the overview's own texts are short: a quiet line of at most 80 characters, a next
