@@ -54,7 +54,7 @@
 // (125 when there is none of the old name, or one of the new). `ps` with a filter on one box's label lists that box's
 // containers, by their names (125 when `ps` is a line of podman-fail). `container inspect` with the format
 // `{{json .Mounts}}` prints the volumes its `run` named, and with `{{json .Config.WorkingDir}}` its `--workdir=` (125 for no such container). `top` lists a running container's processes: those
-// a box runs by itself, then the text of $XDG_RUNTIME_DIR/podman-top, and that of podman-top-once at the first look only; 125 for one that does not run. A `stop` that ends 0 writes the
+// a box runs by itself, then the text of $XDG_RUNTIME_DIR/podman-top, and that of podman-top-once at the first look only, or for the list with the programs' names that of podman-top-names; 125 for one that does not run. A `stop` that ends 0 writes the
 // file $XDG_RUNTIME_DIR/podman-stop-writes names, as a box's last write, 200 ms after it began.
 // With $XDG_RUNTIME_DIR/podman-strict, a `start`, `stop`, `pause`, `unpause` or `exec` also ends as Podman ends it for a
 // container that is not there or not in the state it needs, and a `run` or `start` for a mount whose source is gone, a
@@ -304,6 +304,10 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
 } else if (args[0] === "top") {
   if (failing("top") || !containers().some((c) => c.name === args[1] && (c.state ?? "running") === "running"))
     process.exitCode = 125;
+  else if (args.includes("comm"))
+    process.stdout.write(
+      `PID         ELAPSED     COMMAND\n1           1h0m0.5s    podman-init\n2           1h0m0.4s    sleep\n${read("podman-top-names") ?? ""}`,
+    );
   else
     process.stdout.write(
       `PID         COMMAND\n1           /run/podman-init -- sleep infinity\n2           sleep infinity\n${read("podman-top") ?? ""}${read("podman-top-once") ?? ""}`,

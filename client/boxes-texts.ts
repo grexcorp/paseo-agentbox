@@ -439,6 +439,13 @@ export const BOX_TEXTS = {
     ca: "Waits for the proxy's CA, so the box doesn't lose it: check the proxy and its CA file in the Agent Vault tab",
     settings: "Waits until the plugin's settings can be read: if it goes on waiting, check them in the Agent Vault tab",
   },
+  /** What an opened row says of `updateWaitsFor.use` once that is read (B316): what runs in the box, or what else holds it. */
+  holds: {
+    programs: (programs: string) => `Waits until nothing runs in the box. Still running: ${programs}`,
+    program: (name: string, time: string | null) => (time === null ? name : `${name} (since ${time})`),
+    /** No program runs, but a session is still written down. */
+    session: "Waits until nothing runs in the box: a session of an agent or a terminal still holds it",
+  },
   /** In a box's line, and in that of Update All, once the end of the waiting was asked for. */
   endingWait: "Ending the wait…",
   /** While the plugin can't read which boxes wait. */

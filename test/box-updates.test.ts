@@ -943,6 +943,35 @@ test("B40: with Podman's stand-in, a box in use is updated once its session ende
   assert.equal(builds.length, 1);
 });
 
+test("B316 B40: with Podman's stand-in, what runs in a box is told only while its update waits for that, each program by its name and start, and its arguments reach neither an answer nor the log", async () => {
+  const SECRET = "SECRET-MARKER-51c0";
+  const logs: string[] = [];
+  const { p, run } = await podmanHost(undefined, logs);
+  const looks = () =>
+    readFileSync(join(run, "podman-runs"), "utf8")
+      .split("\n")
+      .filter((line) => line.includes('"argv":["top"')).length;
+  writeFileSync(join(run, "podman-top"), `57          claude --api-key ${SECRET}\n`);
+  writeFileSync(join(run, "podman-top-names"), "57          2h0m0s      claude\n");
+  assert.deepEqual(await p.boxes.programsOf("web"), { holds: null });
+  assert.equal(looks(), 0, "a box that waits for nothing is not looked into");
+  const sessions = join(boxStateFolder(p.data, "web"), SESSIONS_FOLDER);
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(join(sessions, String(process.pid)), holderOf(process.pid)!);
+  assert.deepEqual(await p.boxes.update(all), { ok: true });
+  await p.boxes.settled();
+  const answer = await p.boxes.answer();
+  assert.deepEqual(answer.updates?.waiting, [{ name: "web", for: "use" }]);
+  const { holds } = await p.boxes.programsOf("web");
+  assert.deepEqual([holds?.programs.map(({ name }) => name), holds?.more, holds?.session], [["claude"], 0, true]);
+  const since = Date.parse(holds!.programs[0]!.since!);
+  assert.ok(Math.abs(Date.now() - since - 2 * 60 * 60_000) < 60_000, String(since));
+  assert.ok(!`${JSON.stringify([answer, holds])}${logs.join("\n")}`.includes(SECRET));
+  assert.deepEqual(await p.boxes.update({ ask: "stopWaitingAll" }), { ok: true });
+  assert.deepEqual(await p.boxes.programsOf("web"), { holds: null });
+  p.lifetime.begin();
+});
+
 test("B40: with Podman's stand-in, a deleted box that still stands in the queue's file is not made again", async () => {
   for (const data of [false, true]) {
     const { p: before, start, file, web, run } = await podmanHost();

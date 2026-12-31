@@ -48,6 +48,7 @@ import {
   writeGroups,
 } from "../client/box-groups-dialogs";
 import { asksPorts, otherDevicesDialog, withServers } from "../client/box-ports-view";
+import { asksHolds, withHolds } from "../client/box-programs-view";
 import { boxCounts } from "../client/box-state";
 import {
   boxGroupsSchema,
@@ -101,6 +102,7 @@ import {
 import { boxNameOf, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
 import type { BoxPort } from "../shared/box-ports";
+import type { BoxHolds } from "../shared/box-programs";
 import { BOX_MEMORY, GB, type BoxMemory, type RunningMemory } from "../shared/box-memory";
 import { IDLE_HOURS, type IdleHours } from "../shared/box-idle";
 import { IDLE_OPTIONS, idleHoursIn, withKeepRunning } from "../client/box-idle-view";
@@ -2060,6 +2062,46 @@ test("B40: a box's failed update stays in its row's line, says why under it unti
   assert.deepEqual([again.line.look, again.line.text, again.notices], [null, "Waiting to update", []]);
   assert.deepEqual(fact(again, "Update"), [BOX_TEXTS.updateWaitsFor.use]);
   assert.deepEqual(fact(again, "Last update"), fact(r, "Update"));
+});
+
+test("B316 B40: the opened row of a box that waits until nothing runs in it names what still does, with since when, or says that only a session holds it; unread, its general sentence stands", () => {
+  const now = Date.parse("2026-01-08T12:00:00.000Z");
+  const [today, days, weeks] = [HOUR, 3 * 24 * HOUR, 20 * 24 * HOUR].map((ms) => now - ms) as [number, number, number];
+  const waitsFor = (what: "use" | "turn" | "build" | "ca" | "settings") => {
+    const waiting = [{ name: "web-shop", for: what }];
+    return row(boxesView(PROJECTS, answer([box("web-shop")], updatesOf({ waiting }))), "Web shop").facts;
+  };
+  for (const what of ["turn", "build", "ca", "settings"] as const) assert.equal(asksHolds(waitsFor(what)), false, what);
+  const facts = waitsFor("use");
+  assert.ok(asksHolds(facts));
+  const says = (known: Known<BoxHolds | null>) =>
+    withHolds(facts, known, now).flatMap(({ label, value }) => (label === "Update" ? [value] : []));
+  const holds = (programs: [string, number | null][], more = 0, session = false) =>
+    says({
+      state: "read",
+      value: { programs: programs.map(([name, at]) => ({ name, since: at === null ? null : iso(at) })), more, session },
+    });
+  const still = "Waits until nothing runs in the box. Still running: ";
+  assert.deepEqual(holds([["claude", today]], 0, true), [`${still}claude (since ${clock(today, now)})`]);
+  assert.notEqual(clock(days, now), clock(days, days), "with its weekday");
+  assert.deepEqual(
+    holds(
+      [
+        ["bash", weeks],
+        ["node", days],
+        ["vim", null],
+      ],
+      2,
+    ),
+    [`${still}bash (since ${dayClock(weeks)}), node (since ${clock(days, now)}), vim and 2 more`],
+  );
+  // It ended before its name was read, or Podman didn't say it.
+  assert.deepEqual(holds([], 1), [`${still}1 program`]);
+  assert.deepEqual(holds([], 0, true), [
+    "Waits until nothing runs in the box: a session of an agent or a terminal still holds it",
+  ]);
+  for (const known of [{ state: "reading" }, { state: "failed" }, { state: "read", value: null }] as const)
+    assert.deepEqual(says(known), [BOX_TEXTS.updateWaitsFor.use], known.state);
 });
 
 test("B40: Update All stands at the list's head while it can start something: with a box it can update, what waits known and no run that moves", () => {

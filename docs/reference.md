@@ -394,7 +394,7 @@ for a stopped box, *Preview ↗* for one that runs and has a preview address, *R
 
 A press on a project's row opens [its sheet](#a-projects-sheet); the row of a box without a project opens in place. Either
 has the rest, one fact per line: the project folder, the box name where it is not the
-project's, how to get the update, what it waits for, and when and why the last one failed, each preview address and, while the box runs, what listens at its port there (*Server*, looked at anew every 10 seconds while the row stands open), that the box has another number of addresses than set now, how much memory the box may use, how many programs Linux ended as memory ran out since the box started and when that was first seen, when it is stopped as [idle](setup.md#idle-boxes) or was, the state
+project's, how to get the update, what it waits for (with the programs that still run in the box, looked at anew every 10 seconds), and when and why the last one failed, each preview address and, while the box runs, what listens at its port there (*Server*, looked at anew every 10 seconds while the row stands open), that the box has another number of addresses than set now, how much memory the box may use, how many programs Linux ended as memory ran out since the box started and when that was first seen, when it is stopped as [idle](setup.md#idle-boxes) or was, the state
 as Podman reported it where the row's word does not say it, and the last error. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Preview on Other Devices…* where the preview base is a name in your tailnet ([Setup](setup.md#built-in-boxes)), *Files* for a box that runs
 ([The files of a box](#the-files-of-a-box)), *Snapshots* ([The snapshots of a box](#the-snapshots-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
@@ -558,6 +558,9 @@ instead, never a clear.
 - `agentbox.boxes.ports`, input `{ name }` and no other key: the ports something listens on in this running box, each with
   whether only the box itself reaches it (`inside`), read anew for each call; null when the box can't be asked (invariant
   B49).
+- `agentbox.boxes.programs`, input `{ name }` and no other key: what keeps this box from its update, read anew for each call: the
+  oldest three programs with name and start, how many more, and whether a session holds it; null for a box that doesn't wait for
+  that, or can't be asked (invariant B40).
 - `agentbox.resources`, no input: what the host and each running box use now, in numbers that only mean something
   beside those of another answer where they count up (every field: `shared/resources.ts`).
 

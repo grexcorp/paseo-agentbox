@@ -655,8 +655,10 @@ function updateFacts(update: BoxUpdate, known: boolean, shared: boolean): BoxRow
       return last;
     case "failed":
       return last.map(({ value }) => ({ label, value }));
-    case "waiting":
-      return [{ label, value: BOX_TEXTS.updateWaitsFor[update.for ?? "turn"] }, ...last];
+    case "waiting": {
+      const value = BOX_TEXTS.updateWaitsFor[update.for ?? "turn"];
+      return [{ label, value, ...(update.for === "use" ? { waits: true as const } : {}) }, ...last];
+    }
     case "available":
       return [{ label, value: known ? BOX_TEXTS.updateHow : BOX_TEXTS.updateUnknown }, ...last];
   }

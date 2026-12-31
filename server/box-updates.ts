@@ -563,6 +563,12 @@ export class BoxUpdates {
     return this.checking;
   }
 
+  /** Whether the box `name` waits until nothing runs in it, as the answer says it; false while what waits can't be read. */
+  async waitsForUse(name: string): Promise<boolean> {
+    if (!(await this.load()) || this.active.has(name)) return false;
+    return this.due().includes(name) && this.waitsFor(name) === "use";
+  }
+
   /** What the box `name` waits for, once there is an image for it. */
   private waitsFor(name: string): Exclude<BoxUpdatesView["waiting"][number]["for"], "build"> {
     if (!this.open) return "settings";

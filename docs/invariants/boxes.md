@@ -3,6 +3,7 @@
 Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`,
 `server/box-memory.ts`, `server/box-cgroup.ts`, `shared/box-memory.ts`, `server/box-idle.ts`, `shared/box-idle.ts`, `server/program-check.ts`,
 `server/box-ports.ts`, `shared/box-ports.ts`, `client/box-ports-view.ts`, `client/box-ports-read.ts`,
+`server/box-programs.ts`, `shared/box-programs.ts`, `client/box-programs-view.ts`, `client/box-programs-read.ts`,
 `server/box-resources.ts`, `shared/resources.ts`, `client/resources-view.ts`, `client/resources-read.ts`, `client/resources-picture.tsx`, `client/resources-screen.tsx`, `client/resources-texts.ts`, `client/use-figure.tsx`, `client/hosts.ts`, `client/host-projects.ts`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
@@ -1614,6 +1615,15 @@ takes the image that is there, also one that waits for days. The queue starts ea
 - **Waiting.** While a box waits, every `UPDATE_LOOK_MS` the queue reads the session files of the boxes that wait, without a call of
   Podman, and starts those no session holds. One in which something runs without a session is tried again at the next look,
   then every `UPDATE_TRY_AGAIN_MS`, as only Podman can tell that.
+- **What it waits for.** The opened row of a box that waits until nothing runs in it (`use`) names what still does (B316), read when an
+  app asks (`agentbox.boxes.programs`, with the box's name alone): when such a row is opened and then every 10 seconds, only while it
+  stands open and its window is not in the background. A box that waits for nothing, or for anything else, is not looked into.
+  Named is exactly what the lock's look finds (`processesBesides`, by which `onlyIdles` judges, B32): the oldest three
+  (`PROGRAMS_NAMED`), each with its name and since when, and how many more. Where no program runs but a session's file holds the box, the row says that.
+  Podman gives two lists: one with each program's words, by which it is judged, and one with pid, `etime` and `comm`, from which the
+  name and the start come. The words may hold secrets: they stay in `server/box-programs.ts`, and neither an answer nor a log line holds
+  them. The name is the box's own word: plain characters alone, `PROGRAM_NAME_MAX` at most, and in no log line. A program's chat is not named: a session's file holds no more than a pid.
+  What can't be read leaves the row's general sentence, never that nothing runs, with one log line until that box can be read again.
 - **At once.** At most `RUN_UPDATES_AT_ONCE` boxes of the run, `UPDATES_AT_ONCE` with those of clicks, so of the
   `BOX_JOB_LIMIT` jobs one stays free for the user's other actions. *Update All* while one builds or swaps, or waits for
   the settings, starts nothing, and is refused (`underWay`) unless that one still builds. While the last one only waits until its boxes are free or for the proxy's CA, a new one
@@ -1667,7 +1677,8 @@ takes the image that is there, also one that waits for days. The queue starts ea
 **Test:**
 
 - "B40: Update All builds once and updates every box nothing runs in, two at once; those in use wait and follow without
-  another build", "B40: Update takes one box, also one that is in use waits, and a click on one that waits changes
+  another build", "B316 B40: with Podman's stand-in, what runs in a box is told only while its update waits for that, each
+  program by its name and start, and its arguments reach neither an answer nor the log", "B40: Update takes one box, also one that is in use waits, and a click on one that waits changes
   nothing", "B40: Update All names the boxes it can't update, and starts nothing when there is none it can", "B40: the
   answer names the boxes that can't be updated as they are now; a project folder that doesn't answer holds neither an answer
   nor more than one look", "B40: an update that ends, failed or not, after the box list was read is under way in that answer,
@@ -1723,6 +1734,14 @@ takes the image that is there, also one that waits for days. The queue starts ea
   "B229 B40: a run a restart cut off in its build waits for the settings too, and builds anew once they are read" (`test/box-updates.test.ts`)
 - "B229 B40: while the plugin's settings can't be read Update All's row says that it waits for them and, opened, where to look; nothing spins"
   (`test/boxes.view.test.ts`)
+- "B316: what holds a box is named by each program's name and start alone, the oldest first, and the rest as a number;
+  never an argument", "B316: what a program calls itself in the box is cut and holds no character that isn't plain; a
+  start that can't be read is none", "B316: whatever Podman prints, a box is held as `onlyIdles` judges it and by nothing
+  else, and the answer keeps its form", "B316: a box is asked with fixed words but for its name, all windows share one
+  look, and what only a session holds is said so", "B316: a list that can't be read says nothing of the box, never that
+  nothing runs, and the log says why once, without what Podman printed" (`test/box-programs.test.ts`)
+- "B316 B40: the opened row of a box that waits until nothing runs in it names what still does, with since when, or says
+  that only a session holds it; unread, its general sentence stands" (`test/boxes.view.test.ts`)
 
 ### B41
 

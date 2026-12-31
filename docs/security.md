@@ -367,13 +367,17 @@ it does for that host's tabs, and the plugin gives no host another's numbers. Wh
 another one, that one carries these numbers like everything else the app reads there. Within the app the
 plugin of one host reads what that of another answers; Paseo runs all plugins there as one trusted program, so this is no
 new way for anything. Of a box in which Linux ended programs as memory ran out, connected apps also learn that and how many
-there were, not which; for that the daemon keeps their number, when it first saw it and the box's limit then, in memory
-only (invariant B44).
+there were, not which; for that the daemon keeps their number, when it first saw it and the box's limit then in a file of its
+data folder (invariant B44).
 
 The row *Box* of a project's sheet, or the opened row of a box without a project, says what listens at the box's preview ports. Every connected app can ask for that: it
 gets the port numbers something listens on in the box, and whether the box alone reaches them, never which program it is.
 The daemon looks with one `podman exec` as the box's user, whose words are fixed but for the box's name, and takes only
 what has the form of the kernel's list (invariant B49).
+
+Of a box whose update waits until nothing runs in it, every connected app can also ask which programs still run: it gets the
+names of the oldest three, when they began and how many more there are. A program's arguments, in which a secret may stand, never
+leave the daemon's memory, neither to an app nor into the log (invariant B40).
 
 <a id="box-files"></a>
 

@@ -204,6 +204,14 @@ export function podmanProcessesArgv(name: string): PodmanArgv {
 }
 
 /**
+ * Lists them too, each with its pid there, how long it runs and the name the kernel has of it, but without its words, which
+ * may hold secrets (`holdsFrom` in `server/box-programs.ts`). Pure.
+ */
+export function podmanProgramsArgv(name: string): PodmanArgv {
+  return podman(["top", containerName(name), "pid", "etime", "comm"]);
+}
+
+/**
  * The program that reads what listens in a box, with its words. None holds a space: Podman's list of a box's programs
  * joins the words with spaces, in box mode with one where there were several (`onlyIdles`).
  */
@@ -228,13 +236,14 @@ export function podmanPortsArgv(name: string): PodmanArgv {
 }
 
 /**
- * Whether the output of `podmanProcessesArgv` names nothing but what a box runs by itself: its first process, the
+ * The pids in the output of `podmanProcessesArgv` of all but what a box runs by itself: its first process, the
  * command that one names as given to it (`--init`: `<init> -- <entrypoint> <command>`, of which the node image's
  * entrypoint becomes the command; an own Containerfile may set another), and `sleep infinity`, the image's
  * (`BOX_CONTAINERFILE`). The plugin's own look at what listens there (`podmanPortsArgv`) is nothing either: it ends at
- * once, and an open row in the app starts one every few seconds. False for anything else, also a list that is none. Pure.
+ * once, and an open row in the app starts one every few seconds. Null stands for a line that names none; null alone for a
+ * list that is none. Pure.
  */
-export function onlyIdles(stdout: string): boolean {
+export function processesBesides(stdout: string): (string | null)[] | null {
   const [, ...lines] = stdout.trimEnd().split("\n");
   const entries = lines.map((line) => /^([0-9]+)\s+(.*)$/.exec(line.trim()));
   const first = entries.find((entry) => entry?.[1] === "1")?.[2] ?? "";
@@ -244,8 +253,14 @@ export function onlyIdles(stdout: string): boolean {
     words === "sleep infinity" ||
     words === PORTS_LOOK.join(" ") ||
     (first.includes(" -- ") && given.endsWith(` ${words}`));
-  return entries.length > 0 && entries.every((entry) => entry !== null && (entry[1] === "1" || idle(entry[2] ?? "")));
+  if (entries.length === 0) return null;
+  return entries.flatMap((entry) =>
+    entry !== null && (entry[1] === "1" || idle(entry[2] ?? "")) ? [] : [entry?.[1] ?? null],
+  );
 }
+
+/** Whether nothing runs in a box but what it runs by itself (`processesBesides`); false for a list that is none. Pure. */
+export const onlyIdles = (stdout: string): boolean => processesBesides(stdout)?.length === 0;
 
 /** Whether Podman has a container of the box `name`, or one put aside, also a stopped one: exit 0 yes, 1 no. Pure. */
 export function podmanContainerExistsArgv(name: string, which: "box" | "aside" | "snapshots" = "box"): PodmanArgv {
