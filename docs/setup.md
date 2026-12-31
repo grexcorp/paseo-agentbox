@@ -320,7 +320,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   keeps the box as it is: *Set Up Again* answers that it is still in use, with the image built (invariant B32).
 - **Force Stop** and **Force Restart** end what runs in the box, also an agent in the middle of its work. The row offers
   them after *Stop* or *Restart* found the box in use, and a dialog asks first. The programs are asked to end and get five
-  seconds for it, then the box stops. Files, chats and the preview addresses stay (invariant B47).
+  seconds for it, then the box stops. Files, chats and the preview addresses stay (invariant B47). *Force Update* does the same
+  for a box whose [update](#update-boxes) waits.
 - <a id="idle-boxes"></a>**Stopped when idle:** a box is stopped once no agent, terminal, service of `paseo.json` or command of
   Paseo's was in it for 24 hours. *Stop idle boxes* at the end of the tab sets another number of hours, or *Off*. The next agent or
   terminal starts it again, which takes a moment. The fetch Paseo runs by itself does not count. Files, chats and the
@@ -488,9 +489,12 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   updated by itself once nothing runs in it. *Update All…* at the head of the list builds one new image, then updates
   every box the same way, two at a time, the shared box and boxes without a project too. While it goes on, a row above
   the list says how far it is, and the tab's other buttons work as always. That row also ends the waiting of several
-  boxes you updated one by one. Nothing that runs is ever ended for an update: a box waits as long as an agent, a
-  terminal, a service or another program runs in it, also over a restart of Paseo. An open terminal holds it until you
-  close it. *Stop Waiting* ends the waiting of one box, or in the row above the list that of all; those boxes stay as
+  boxes you updated one by one. No update ends by itself what runs: a box waits as long as an agent, a
+  terminal, a service or another program runs in it, also over a restart of Paseo. The opened row names the programs that
+  hold it and since when they run, so a forgotten one shows. An open terminal holds it until you
+  close it. *Force Update…* there updates the box all the same: a dialog names what ends, also an agent in the middle of
+  its work, and nothing ends before the new image is ready. If Paseo or the plugin restarts before that, the force is gone and
+  the box waits again. *Stop Waiting* ends the waiting of one box, or in the row above the list that of all; those boxes stay as
   they are. An update never takes the proxy's CA from a box: while the plugin has none to give, a box that has it stays
   as it is and waits, and the row *Box* of the project's sheet says so. *Set Up Again* goes on without it. A box whose
   update failed goes on with its old container and isn't tried again by itself. It says *Update failed* until an update

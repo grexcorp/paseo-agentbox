@@ -52,6 +52,8 @@ function host(names: readonly string[]) {
     swaps: [] as string[],
     /** The boxes swapped while in use: never any. */
     broken: [] as string[],
+    /** The boxes in which a forced update ended what ran, each time it did (B316). */
+    ended: [] as string[],
     /** Boxes in which a program without a session runs. */
     byHand: new Set<string>(),
     noFolder: new Set<string>(),
@@ -116,8 +118,14 @@ async function plugin(h: Host, { wall, hold = false }: { wall?: number; hold?: b
     })().finally(() => (building = null)));
   };
   let swapping = 0;
-  const renew = async (name: string, _ms: number, from: string): Promise<BoxOutcome> => {
-    const held = await sessionHolds(h.state(name));
+  const renew = async (
+    name: string,
+    _ms: number,
+    from: string,
+    _makes: boolean,
+    force = false,
+  ): Promise<BoxOutcome> => {
+    const held = force ? null : await sessionHolds(h.state(name));
     if (held !== null) return held;
     if (!h.boxes.has(name)) return { kind: "failed", failure: "noContainer", reason: outside("no container") };
     if (!h.ca && h.withCa.has(name)) {
@@ -132,6 +140,11 @@ async function plugin(h: Host, { wall, hold = false }: { wall?: number; hold?: b
     return aloneOnBox(
       h.state(name),
       async () => {
+        if (force && (existsSync(h.session(name)) || h.byHand.has(name))) {
+          h.ended.push(name);
+          h.leave(name);
+          h.byHand.delete(name);
+        }
         if (h.byHand.has(name)) return { kind: "inUse" };
         h.mostAtOnce = Math.max(h.mostAtOnce, ++swapping);
         const inUse = () => {
@@ -148,7 +161,7 @@ async function plugin(h: Host, { wall, hold = false }: { wall?: number; hold?: b
         h.boxes.set(name, h.image);
         return { kind: "done" };
       },
-      { starts: "wait" },
+      { starts: "wait", sessions: force ? "end" : "keep" },
     );
   };
   const builtIn = {
@@ -328,6 +341,138 @@ test("B40: Update takes one box, also one that is in use waits, and a click on o
   h.noFolder.add("b");
   assert.deepEqual(await p.ask(one("c")), { ok: false, reason: "noRecord" });
   assert.deepEqual(await p.ask(one("b")), { ok: false, reason: "noProjectFolder" });
+});
+
+const forceOne = (name: string) => ({ ask: "force", name }) as const;
+const notInUse = { ok: false, reason: "notInUse" };
+
+test("B316 B40: Force Update ends what runs in the one box that waits for that, a session or a program without one; a box that waits for nothing or for anything else is refused and nothing in it ends", async () => {
+  const h = host(["a", "b", "c", "d"]);
+  h.image = 1;
+  h.withCa.add("d");
+  h.ca = false;
+  h.use("a");
+  h.byHand.add("b");
+  h.use("c");
+  const p = await plugin(h);
+  for (const name of ["a", "b", "d"]) assert.deepEqual(await p.ask(one(name)), { ok: true });
+  await p.quiet();
+  assert.deepEqual((await p.view()).waiting, [
+    { name: "a", for: "use" },
+    { name: "b", for: "use" },
+    { name: "d", for: "ca" },
+  ]);
+  // Nobody asked for an update of `c`, and `d` waits for the proxy's CA.
+  h.use("d");
+  for (const name of ["c", "d", "gone"]) assert.deepEqual(await p.ask(forceOne(name)), notInUse, name);
+  await p.quiet();
+  assert.deepEqual([h.swaps, h.ended], [[], []]);
+  assert.deepEqual(await p.ask(forceOne("a")), { ok: true });
+  await p.quiet();
+  assert.deepEqual([h.swaps, h.ended], [["a"], ["a"]]);
+  assert.deepEqual(await p.ask(forceOne("b")), { ok: true });
+  await p.quiet();
+  assert.deepEqual(
+    [h.swaps, h.ended],
+    [
+      ["a", "b"],
+      ["a", "b"],
+    ],
+  );
+  assert.deepEqual(await p.ask(forceOne("a")), notInUse, "it waits no more");
+  assert.deepEqual((await p.view()).waiting, [{ name: "d", for: "ca" }]);
+  p.end();
+
+  // Neither while the queue is on hold, nor while the run's image is built.
+  const h2 = host(["a"]);
+  h2.use("a");
+  const held = await plugin(h2, { hold: true });
+  assert.deepEqual(await held.ask(one("a")), { ok: true });
+  assert.deepEqual(await held.ask(forceOne("a")), notInUse);
+  assert.deepEqual(await held.ask({ ask: "stopWaiting", name: "a" }), { ok: true });
+  await held.updates.begin();
+  const building = gate();
+  h2.buildGate = building.shut;
+  assert.deepEqual(await held.ask(all), { ok: true });
+  assert.deepEqual((await held.view()).waiting, [{ name: "a", for: "build" }]);
+  assert.deepEqual(await held.ask(forceOne("a")), notInUse);
+  building.open();
+  await held.quiet();
+  assert.deepEqual((await held.view()).waiting, [{ name: "a", for: "use" }]);
+  assert.deepEqual([h2.swaps, h2.ended], [[], []], "Update All forces nothing");
+  // A box of the run is forced as one a click asked for.
+  assert.deepEqual(await held.ask(forceOne("a")), { ok: true });
+  await held.quiet();
+  assert.deepEqual([h2.swaps, h2.ended, (await held.view()).run?.phase], [["a"], ["a"], "done"]);
+});
+
+test("B316 B40: Force Update ends nothing before the new image is there, and nothing at all when its build fails", async () => {
+  const h = host(["a"]);
+  h.use("a");
+  const p = await plugin(h);
+  assert.deepEqual(await p.ask(one("a")), { ok: true });
+  await p.quiet();
+  const building = gate();
+  h.buildGate = building.shut;
+  h.buildFails = true;
+  assert.deepEqual(await p.ask(forceOne("a")), { ok: true });
+  await until(() => h.builds === 1, "the image is being built");
+  assert.ok(existsSync(h.session("a")), "the session goes on meanwhile");
+  building.open();
+  await p.quiet();
+  const { waiting, failures } = await p.view();
+  assert.deepEqual([h.ended, h.swaps, waiting], [[], [], []]);
+  assert.deepEqual([failures[0]?.name, failures[0]?.reason], ["a", BUILD_FAILED]);
+  assert.ok(existsSync(h.session("a")));
+  // The next update of it is none that forces.
+  h.buildFails = false;
+  assert.deepEqual(await p.ask(one("a")), { ok: true });
+  await p.quiet();
+  assert.deepEqual([h.ended, (await p.view()).waiting], [[], [{ name: "a", for: "use" }]]);
+});
+
+test("B316 B40: a Force Update that still waits for its turn goes with a restart, with Stop Waiting and with a new Update All; the box then waits for what runs in it as before", async () => {
+  for (const by of ["restart", "restart while it builds", "Stop Waiting", "Update All", "its failed build"] as const) {
+    const h = host(["a", "b", "c", "d"]);
+    if (by !== "restart while it builds") h.image = 1;
+    h.use("d");
+    let p = await plugin(h);
+    assert.deepEqual(await p.ask(one("d")), { ok: true });
+    await p.quiet();
+    const swapping = gate();
+    const building = gate();
+    if (by === "restart while it builds") {
+      h.buildGate = building.shut;
+      assert.deepEqual(await p.ask(forceOne("d")), { ok: true });
+      await until(() => h.builds === 1, "the image is being built");
+    } else {
+      // Three swaps hold all the places there are.
+      h.swapGate = swapping.shut;
+      for (const name of ["a", "b", "c"]) assert.deepEqual(await p.ask(one(name)), { ok: true });
+      await until(() => h.mostAtOnce === 3, "three boxes are being swapped");
+      assert.deepEqual(await p.ask(forceOne("d")), { ok: true });
+      assert.deepEqual((await p.view()).waiting, [{ name: "d", for: "turn" }], by);
+    }
+    if (by === "restart" || by === "restart while it builds") {
+      p.end();
+      swapping.open();
+      building.open();
+      await p.quiet();
+      p = await plugin(h);
+    } else if (by === "Stop Waiting") {
+      assert.deepEqual(await p.ask({ ask: "stopWaiting", name: "d" }), { ok: true });
+      assert.deepEqual(await p.ask(one("d")), { ok: true });
+    } else {
+      h.buildFails = by === "its failed build";
+      assert.deepEqual(await p.ask(all), { ok: true });
+    }
+    swapping.open();
+    await p.quiet();
+    await p.pass();
+    assert.deepEqual([h.ended, h.swaps.includes("d")], [[], false], by);
+    assert.deepEqual((await p.view()).waiting, [{ name: "d", for: "use" }], by);
+    p.end();
+  }
 });
 
 test("B40: Update All names the boxes it can't update, and starts nothing when there is none it can", async () => {
@@ -788,11 +933,12 @@ const step = fc.oneof(
   { weight: 2, arbitrary: fc.record({ do: fc.constant("update" as const), box }) },
   { weight: 2, arbitrary: fc.record({ do: fc.constant("look" as const) }) },
   { weight: 2, arbitrary: fc.record({ do: fc.constant("turns" as const), n: fc.nat(6) }) },
+  { weight: 1, arbitrary: fc.record({ do: fc.constant("force" as const), box }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("updateAll" as const) }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant("restart" as const) }) },
 );
 
-test("B40: starts, ends, clicks and restarts in any order: no box is swapped while in use, and each that waits has its turn", async () => {
+test("B40: starts, ends, clicks and restarts in any order: no box is swapped while in use but by a Force Update of its own, and each that waits has its turn", async () => {
   await fc.assert(
     fc.asyncProperty(fc.array(step, { maxLength: 40 }), async (steps) => {
       const h = host(names);
@@ -800,7 +946,9 @@ test("B40: starts, ends, clicks and restarts in any order: no box is swapped whi
       let p = await plugin(h);
       /** The swaps each box had when it was last asked for: it gets one more. */
       const asked = new Map<string, number>();
-      const swapsOf = (name: string) => h.swaps.filter((swapped) => swapped === name).length;
+      const times = (all: string[], name: string) => all.filter((one) => one === name).length;
+      const swapsOf = (name: string) => times(h.swaps, name);
+      const forced: string[] = [];
       for (const s of steps) {
         if (s.do === "use") h.use(s.box);
         else if (s.do === "leave") h.leave(s.box);
@@ -809,6 +957,10 @@ test("B40: starts, ends, clicks and restarts in any order: no box is swapped whi
           const before = swapsOf(s.box);
           assert.deepEqual(await p.ask(one(s.box)), { ok: true });
           if (!busy) asked.set(s.box, before);
+        } else if (s.do === "force") {
+          const answer = await p.ask(forceOne(s.box));
+          if (answer.ok) forced.push(s.box);
+          else assert.deepEqual(answer, notInUse);
         } else if (s.do === "updateAll") {
           const idle = !["build", "swap"].includes((await p.view()).run?.phase ?? "");
           const before = names.map((name) => [name, swapsOf(name)] as const);
@@ -829,6 +981,7 @@ test("B40: starts, ends, clicks and restarts in any order: no box is swapped whi
       await p.pass();
       const { run, waiting, failures } = await p.view();
       assert.deepEqual([h.broken, waiting, failures], [[], [], []]);
+      for (const name of names) assert.ok(times(h.ended, name) <= times(forced, name), `${name}: ended only as asked`);
       assert.ok(run === null || run.phase === "done", run?.phase);
       for (const [name, before] of asked) assert.ok(swapsOf(name) > before, `${name} had its turn`);
       p.end();

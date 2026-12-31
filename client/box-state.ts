@@ -142,9 +142,12 @@ export function signsOf(
   const { run, waiting, failures } = list.updates;
   const waits = (name: string) => waiting.some((box) => box.name === name);
   switch (asked.ask) {
-    case "update": {
+    case "update":
+    case "force": {
       const failed = failures.flatMap(({ name, at }) => (name === asked.name ? [`failed ${at}`] : []));
-      return [...(waits(asked.name) ? ["waits"] : []), ...jobOf(asked.name), ...failed];
+      // A box to force waits already; once that is taken it waits for its turn at most.
+      const isUse = asked.ask === "force" && waiting.some((box) => box.name === asked.name && box.for === "use");
+      return [...(waits(asked.name) && !isUse ? ["waits"] : []), ...jobOf(asked.name), ...failed];
     }
     case "updateAll":
       return run === null ? [] : [`run ${run.startedAt}`];

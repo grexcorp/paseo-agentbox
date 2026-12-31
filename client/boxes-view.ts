@@ -28,6 +28,7 @@ import { boxKey, groupsOf, OTHER_SECTION, projectKey, type BoxGroups } from "../
 import type { IdleStopped } from "../shared/box-idle";
 import type { BoxMemoryView } from "../shared/box-memory";
 import { MORE_PREVIEW_PORTS } from "../shared/box-record";
+import type { BoxHolds } from "../shared/box-programs";
 import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateFailure, BoxUpdateInput, BoxUpdatesView } from "../shared/box-updates";
 import { BOX_NAME_PATTERN, boxNameOf, previewAddress, previewsOf, safePreview, type Box } from "../shared/boxes";
@@ -40,6 +41,7 @@ import type { ResetOffer } from "./settings-update";
 import { BOX_TEXTS, type CallRefusalReason, type UpdateRefusalReason } from "./boxes-texts";
 import { projectHomes } from "./order-view";
 import { previewFacts, tailnetPorts, type RowFact } from "./box-ports-view";
+import { programsLine } from "./box-programs-view";
 import { idleLine, idleStoppedText } from "./box-idle-view";
 import { memoryLine, ranOutLately, ranOutLine } from "./box-memory-view";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
@@ -209,6 +211,8 @@ export type RowAct =
   | { kind: "give" | "takeBack"; name: string; project: string }
   /** Stop or restart a box in which something runs (B47). */
   | { kind: "force"; action: Forceable; name: string }
+  /** Update a box that waits until nothing runs in it all the same, which ends what does (B316). */
+  | { kind: "forceUpdate"; name: string }
   /** The Files screen of the box (client/box-files-screen.tsx). */
   | { kind: "files"; name: string }
   /** The Snapshots screen of the box (client/snapshots-screen.tsx). */
@@ -664,15 +668,21 @@ function updateFacts(update: BoxUpdate, known: boolean, shared: boolean): BoxRow
   }
 }
 
-/** A box's updates for its row: how it is with them, and whether this tab just asked to end its waiting. */
+/** A box's updates for its row: how it is with them, and whether this tab just asked to end its waiting, or to force it. */
 interface RowUpdate {
   update: BoxUpdate;
   /** Whether the plugin can read what waits; while it can't, no update is offered, as it could only fail. */
   known: boolean;
   ending: boolean;
+  forcing: boolean;
 }
 
-const UP_TO_DATE: RowUpdate = { update: { kind: "current", failure: null, cannot: null }, known: false, ending: false };
+const UP_TO_DATE: RowUpdate = {
+  update: { kind: "current", failure: null, cannot: null },
+  known: false,
+  ending: false,
+  forcing: false,
+};
 
 /** What asks for the user's agreement to the image build first (B38): any `build`, and the `make`ing of a box. */
 interface Asks {
@@ -711,7 +721,7 @@ function boxRow(
   asked = false,
   { build: askBuild, make: askMake }: Asks = NO_ASKS,
   { saved, memory: held, idle }: ForAll = NOTHING,
-  { update, known, ending }: RowUpdate = UP_TO_DATE,
+  { update, known, ending, forcing }: RowUpdate = UP_TO_DATE,
   owned: RowFiles = null,
 ): BoxRow {
   const acts = BOX_NAME_PATTERN.test(name);
@@ -739,12 +749,19 @@ function boxRow(
   const notYours = owned === "yours" || owned === "unknown" || busy !== null ? null : owned;
   const filesSay = notYours === null ? null : box === null ? BOX_TEXTS.filesLine[notYours] : BOX_TEXTS.filesOfBox;
   const plain = plainRow(base, {
-    state: waits && ending ? { word: BOX_TEXTS.endingWait, dot: "busy" } : boxLine(box, busy),
+    state:
+      waits && ending
+        ? { word: BOX_TEXTS.endingWait, dot: "busy" }
+        : waits && forcing
+          ? { word: BOX_TEXTS.underWay.update, dot: "busy" }
+          : boxLine(box, busy),
     look: looks.filter((look) => look !== null).join(" · ") || null,
     text:
       box === null && filesSay !== null
         ? filesSay
-        : [waits && !ending ? BOX_TEXTS.updateWaits : null, says].filter((part) => part !== null).join(" · ") || null,
+        : [waits && !ending && !forcing ? BOX_TEXTS.updateWaits : null, says]
+            .filter((part) => part !== null)
+            .join(" · ") || null,
   });
   /** What a button that opens a dialog does: its box busy, it only says its word. */
   const free = (act: RowAct) => (busy === null ? act : null);
@@ -764,10 +781,15 @@ function boxRow(
   const stopWaiting: RowButton = {
     label: BOX_TEXTS.stopWaiting,
     act:
-      ending || update.kind !== "waiting" || update.for === null
+      ending || forcing || update.kind !== "waiting" || update.for === null
         ? null
         : { kind: "ask", input: { ask: "stopWaiting", name } },
   };
+  // Only of a box that waits for that: nothing else that holds up an update goes with what runs in the box (B316).
+  const forceUpdate: RowButton[] =
+    update.kind === "waiting" && update.for === "use"
+      ? [{ label: BOX_TEXTS.forceUpdate, act: ending || forcing ? null : { kind: "forceUpdate", name } }]
+      : [];
   const setUp: RowButton = {
     label: BOX_TEXTS.setUp,
     act: free(askBuild ? { kind: "image" } : { kind: "setUp", name }),
@@ -848,7 +870,11 @@ function boxRow(
       // The shared box has no project folder to take one of.
       ...(box !== null && acts && name !== NO_BOX ? [snapshots] : []),
       ...states,
-      ...(waits && acts ? [stopWaiting] : canUpdate && button?.label !== updates.label ? [updates] : []),
+      ...(waits && acts
+        ? [stopWaiting, ...forceUpdate]
+        : canUpdate && button?.label !== updates.label
+          ? [updates]
+          : []),
       ...(box !== null && acts ? [setUp] : []),
       // Only settings: a box that is busy can have them chosen too.
       ...(saved !== null && box !== null && acts ? [memory, ...(saved.idleHours === 0 ? [] : [keepRunning])] : []),
@@ -1184,6 +1210,7 @@ export function boxesView(
           update: read.update(box),
           known: list.updates !== null,
           ending: tab.asked.get(box.name) === "stopWaiting" || tab.asked.get(ALL_BOXES) === "stopWaitingAll",
+          forcing: tab.asked.get(box.name) === "force",
         };
   const homes = new Map(list.homesWithoutRecord.map((home) => [home.name, home]));
   const rows = read.projects.map(({ name, box, hint }, index): BoxRow => {
@@ -1271,6 +1298,25 @@ export function updateDialog(name: string | null): TellingDialog & { input: BoxU
     facts: BOX_TEXTS.updateFacts,
     confirm: BOX_TEXTS.updateConfirm,
     input: { ask: "update", name },
+  };
+}
+
+/**
+ * The dialog of *Force Update* for the box `name`, which waits until nothing runs in it (B316): what ends, named as far as
+ * `known` says what holds the box, and what its verb asks for.
+ */
+export function forceUpdateDialog(
+  name: string,
+  known: Known<BoxHolds | null>,
+  now: number,
+): TellingDialog & { input: BoxUpdateInput } {
+  const holds = known.state === "read" ? known.value : null;
+  return {
+    title: BOX_TEXTS.forceUpdateTitle(called(name)),
+    text: BOX_TEXTS.forceUpdateWhat,
+    facts: BOX_TEXTS.forceUpdateFacts(holds === null ? null : programsLine(holds, now)),
+    confirm: BOX_TEXTS.forceUpdateConfirm,
+    input: { ask: "force", name },
   };
 }
 

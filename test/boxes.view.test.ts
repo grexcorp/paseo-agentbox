@@ -16,6 +16,7 @@ import {
   createDialog,
   deleteDialog,
   forceDialog,
+  forceUpdateDialog,
   giveDialog,
   NO_GROUPS_STATE,
   NO_TAB_STATE,
@@ -1621,7 +1622,10 @@ const anyTab = fc.record({
   asked: fc
     .array(
       fc.oneof(
-        fc.tuple(fc.constantFrom(...NAMES), fc.constantFrom("update" as const, "stopWaiting" as const)),
+        fc.tuple(
+          fc.constantFrom(...NAMES),
+          fc.constantFrom("update" as const, "force" as const, "stopWaiting" as const),
+        ),
         fc.tuple(fc.constant(ALL_BOXES), fc.constantFrom("updateAll" as const, "stopWaitingAll" as const)),
       ),
       { maxLength: 2 },
@@ -1872,7 +1876,7 @@ test("a change of a project that was not saved says so at its row in Boxes, what
   assert.equal(row(again, shop!.title).notices.length, 1);
 });
 
-test("B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update and Update All ask first", () => {
+test("B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update, Force Update and Update All ask first", () => {
   fc.assert(
     fc.property(
       anyProjects,
@@ -1888,6 +1892,14 @@ test("B40: every call of the updates the tab can send is one the daemon takes, f
           if (act?.kind === "ask") {
             assert.ok(boxUpdateInputSchema.safeParse(act.input).success, JSON.stringify(act.input));
             assert.ok(["stopWaiting", "stopWaitingAll"].includes(act.input.ask), act.input.ask);
+          }
+          if (act?.kind === "forceUpdate") {
+            const { input } = forceUpdateDialog(act.name, { state: "reading" }, CHECKED);
+            assert.ok(boxUpdateInputSchema.safeParse(input).success, JSON.stringify(input));
+            assert.ok(
+              updates?.waiting.some((w) => w.name === act.name && w.for === "use"),
+              "only of a box in use",
+            );
           }
           if (act?.kind === "update" || act?.kind === "updateAll") {
             const { input } = updateDialog(act.kind === "update" ? act.name : null);
@@ -2102,6 +2114,80 @@ test("B316 B40: the opened row of a box that waits until nothing runs in it name
   ]);
   for (const known of [{ state: "reading" }, { state: "failed" }, { state: "read", value: null }] as const)
     assert.deepEqual(says(known), [BOX_TEXTS.updateWaitsFor.use], known.state);
+});
+
+test("B316 B40: a box that waits until nothing runs in it can be forced, and no other; the press shows at once and can't be made twice", () => {
+  const of = (what: "use" | "turn" | "build" | "ca" | "settings", state = NO_TAB_STATE) => {
+    const waiting = [{ name: "web-shop", for: what }];
+    return row(boxesView(PROJECTS, answer([box("web-shop")], updatesOf({ waiting })), state), "Web shop");
+  };
+  const offer = (r: BoxRow) => r.buttons.find(({ label }) => label === "Force Update…");
+  for (const what of ["turn", "build", "ca", "settings"] as const) assert.equal(offer(of(what)), undefined, what);
+  const waits = of("use");
+  assert.deepEqual(offer(waits)?.act, { kind: "forceUpdate", name: "web-shop" });
+  assert.equal(waits.button?.label, undefined, "it is no button of the closed row");
+  // Beside the other way out of the wait.
+  const labels = waits.buttons.map(({ label }) => label);
+  assert.equal(labels.indexOf("Force Update…"), labels.indexOf("Stop Waiting") + 1);
+  const asked = (ask: "force" | "stopWaiting") =>
+    of("use", tab({ asked: new Map<string, typeof ask>([["web-shop", ask]]) }));
+  for (const ask of ["force", "stopWaiting"] as const)
+    for (const label of ["Force Update…", "Stop Waiting"])
+      assert.equal(asked(ask).buttons.find((b) => b.label === label)?.act, null, `${ask}: ${label}`);
+  assert.deepEqual(asked("force").line, { state: { word: "Updating…", dot: "busy" }, look: null, text: null });
+  // Nor does a box that isn't in the queue offer it.
+  assert.equal(offer(row(boxesView(PROJECTS, answer([box("web-shop")], updatesOf({}))), "Web shop")), undefined);
+});
+
+test("B316 B40: the dialog of Force Update names what ends, that an agent is cut off, that the image comes first and what stays; a force is taken once the box moves", () => {
+  const now = Date.parse("2026-01-08T12:00:00.000Z");
+  const at = now - HOUR;
+  const holds = (value: BoxHolds | null) => forceUpdateDialog("web-shop", { state: "read", value }, now);
+  const programs = [{ name: "claude", since: iso(at) }];
+  const d = holds({ programs, more: 2, session: true });
+  assert.deepEqual(
+    [d.title, d.confirm, d.input],
+    ["Force Update “web-shop”", "Force Update", { ask: "force", name: "web-shop" }],
+  );
+  assert.match(d.text, /^Everything that runs in the box ends, also an agent in the middle of its work\. /);
+  const value = (of: typeof d, label: string) => of.facts.find((f) => f.label === label)?.value;
+  assert.deepEqual(
+    d.facts.map((f) => f.label),
+    ["Ends", "Takes", "Stays", "Goes"],
+  );
+  assert.equal(value(d, "Ends"), `claude (since ${clock(at, now)}) and 2 more`);
+  assert.match(value(d, "Takes")!, /nothing ends before it's ready$/);
+  assert.equal(value(d, "Stays"), "Your files, your chats and the preview address");
+  // Not read, or held by a session alone: everything there may be.
+  for (const other of [
+    holds(null),
+    holds({ programs: [], more: 0, session: true }),
+    forceUpdateDialog("web-shop", { state: "reading" }, now),
+    forceUpdateDialog("web-shop", { state: "failed" }, now),
+  ])
+    assert.equal(value(other, "Ends"), "Agents at work, terminals, services and every other program in the box");
+  assert.equal(forceUpdateDialog(NO_BOX, { state: "failed" }, now).title, "Force Update “Shared box”");
+
+  // Whether an unanswered call was taken after all: not by a box that waits as it did.
+  const input = { ask: "force", name: "web-shop" } as const;
+  const list = (patch: Partial<BoxUpdatesView>, more: Partial<BoxesResult> = {}) =>
+    answer([box("web-shop")], { ...updatesOf(patch), ...more });
+  const before = list({ waiting: [{ name: "web-shop", for: "use" }] });
+  const refusal = refusalOf(new Error("cut"), 1, sentNow(input, before))!;
+  const left = (last: Known<BoxesResult>) => withoutTaken(new Map([["web-shop", refusal]]), last).size;
+  assert.equal(left(before), 1);
+  assert.equal(left(list({ waiting: [{ name: "web-shop", for: "turn" }] })), 0);
+  assert.equal(left(list({}, { jobs: [job("web-shop", { action: "update", state: "running", endedAt: null })] })), 0);
+  assert.equal(left(list({ failures: [{ name: "web-shop", reason: "build failed", at: ENDED }] })), 0);
+  const said = row(
+    boxesView(
+      PROJECTS,
+      before,
+      tab({ refusals: new Map([["web-shop", refusalOf({ ok: false, reason: "notInUse" }, 2)!]]) }),
+    ),
+    "Web shop",
+  ).notices.map(({ text }) => text);
+  assert.deepEqual(said, ["“web-shop” no longer waits for what runs in it, so nothing was ended."]);
 });
 
 test("B40: Update All stands at the list's head while it can start something: with a box it can update, what waits known and no run that moves", () => {

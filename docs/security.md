@@ -330,7 +330,7 @@ create, rebuild, stop and delete boxes, and with *Also delete the box's chats an
 history link and snapshots for good (the project folder stays). They can also read, replace and delete the files of a running box
 ([below](#box-files)). *Set Up Again*, *Stop*, *Restart* and *Delete Box* are refused while a chat or
 terminal runs in the box, *Set Up Again* also while any other program does (invariant B32). *Stop* and *Restart* can be
-forced, in a dialog that says that work under way is cut off (invariant B47). With that option on, the app unlocks *Delete Box and Chats* only once the box
+forced, and so can an update that waits, in a dialog that says that work under way is cut off (invariant B47). With that option on, the app unlocks *Delete Box and Chats* only once the box
 name is typed exactly (invariant B25). This guards against a slip in the wrong row, not against anyone: whoever has the
 daemon's password can send `rm` with `data: true` to the action RPC directly, and the server asks for no name.
 

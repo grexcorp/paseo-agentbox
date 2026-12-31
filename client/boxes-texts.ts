@@ -71,6 +71,11 @@ const LOADS = {
     "By Podman from the internet: a Node base system from Docker Hub, Git and small tools from Debian, Claude Code and Codex from npm",
 };
 
+/** What a force ends, where the programs themselves aren't known: the dialogs of Force Stop, Restart and Update say it alike. */
+const ENDS = "Agents at work, terminals, services and every other program in the box";
+/** What an update of one box, and a force, leave as it is. */
+const STAYS = { label: "Stays", value: "Your files, your chats and the preview address" };
+
 /** The boxes of an *Update All*, by how far they are. */
 type UpdateCount = "updated" | "total" | "waiting" | "failed" | "left";
 
@@ -109,6 +114,7 @@ const UPDATE_REFUSALS: Record<UpdateRefusalReason, (name: string, shared?: boole
   underWay: () => "Boxes are being updated already, so nothing new was started. Try again once they're done.",
   notSaved: () => "The update couldn't be saved, so nothing changed. Check the disk space, then try again.",
   stopping: () => TRY_AGAIN,
+  notInUse: (name) => `${quoted(name)} no longer waits for what runs in it, so nothing was ended.`,
   // As with an action: the opened row has the reason.
   error: () => `That didn't work. ${TRY_OR_LOOK}`,
 };
@@ -460,10 +466,25 @@ export const BOX_TEXTS = {
     "The box is set up fresh from a box image with current tools. If something runs in it, the update waits until it's free.",
   updateFacts: [
     { label: "Takes", value: `Seconds, or ${IMAGE_BUILD_USUALLY} where a new image is built first` },
-    { label: "Stays", value: "Your files, your chats and the preview address" },
+    STAYS,
     GOES,
   ],
   updateConfirm: "Update",
+  /** An update that ends what it would else wait for (B316); its dialog names the programs where they are known. */
+  forceUpdate: "Force Update…",
+  forceUpdateTitle: (name: string) => `Force Update ${quoted(name)}`,
+  forceUpdateWhat:
+    "Everything that runs in the box ends, also an agent in the middle of its work. Then the box is set up fresh from a box image with current tools.",
+  forceUpdateFacts: (programs: string | null) => [
+    { label: "Ends", value: programs ?? ENDS },
+    {
+      label: "Takes",
+      value: `Seconds, or ${IMAGE_BUILD_USUALLY} where a new image is built first; nothing ends before it's ready`,
+    },
+    STAYS,
+    GOES,
+  ],
+  forceUpdateConfirm: "Force Update",
   /** *Update All*: its dialog, and its row while it is under way and after it (B40). */
   updateAll: {
     section: "Updates",
@@ -617,10 +638,7 @@ export const BOX_TEXTS = {
     restart: "Everything that runs in the box ends, also in the middle of its work. Then the box starts again.",
   } satisfies Record<Forceable, string>,
   /** What else it means, one line each under `forceWhat`. */
-  forceFacts: [
-    { label: "Ends", value: "Agents at work, terminals, services and every other program in the box" },
-    { label: "Stays", value: "Your files, your chats and the preview address" },
-  ],
+  forceFacts: [{ label: "Ends", value: ENDS }, STAYS],
   forceConfirm: { stop: "Force Stop", restart: "Force Restart" } satisfies Record<Forceable, string>,
 
   setUpTitle: (name: string) => `Set Up ${quoted(name)} Again`,

@@ -1252,7 +1252,7 @@ Invariant BM28 holds only with it: without a user namespace of its own, a box th
 In built-in mode, *Set Up Again*, *Stop*, *Restart* and *Delete* take the box alone (`server/box-lock.ts`): the job writes
 `<data folder>/boxes/<box>/job` with the daemon's pid and start time (`/proc/<pid>/stat`, field 22), then reads
 `sessions/`; while a session file names a live process the job runs no Podman step on the box and ends `inUse` (a typed
-outcome, never a word in its output), and the job file goes. Only a forced *Stop* or *Restart* does not ask the sessions (B47).
+outcome, never a word in its output), and the job file goes. Only a forced *Stop*, *Restart* or update does not ask the sessions (B47).
 *Stop*, *Restart* and *Delete* hold the box from their begin to their end. *Set Up Again* looks at `sessions/` first and runs
 nothing while one holds the box, then builds the image with the box free, and holds the box only from the built image
 on: a session that came in meanwhile ends the job `inUse`, with the image built and the box as it was. Its job file says
@@ -1264,7 +1264,7 @@ Containerfile's), `sleep infinity` and the plugin's own look at what listens the
 session (OS4), ends the job `inUse` too, and any exit of `top` but 0 ends it `refused`, the box as it was both times. A
 paused box goes on for that look and is paused again when the job ends before its `stop`. What it finds it looks for
 again for 10 seconds, as an ended session (the background fetch, whose starter is killed) is ended in the box a moment
-later. *Stop*, *Restart* and *Delete* do not ask that. Known limit: what
+later. *Stop*, *Restart*, *Delete* and a forced update do not ask that. Known limit: what
 is started by hand between that look and the `stop` ends with the old container.
 A file names a live process only while a process with its pid and its start time runs (`holds` of
 `server/lock-reader.mjs`, whose text the own starter holds as it is, invariant OS2). A session file of a process that
@@ -1610,7 +1610,7 @@ is not busy (B9). An opened row says when the box has another number than is set
 while it is younger than `RECENT_IMAGE_MS` and npm has no newer tools (B42), else a new build; *Update All* builds exactly once, then each of its boxes
 takes the image that is there, also one that waits for days. The queue starts each update as a job of its box
 (`BoxActions.update`), so one job at a time works on a box, and only that job's lock decides whether the box is free
-(B32): no button and no file updates a box something runs in.
+(B32): no button and no file updates a box something runs in, but *Force Update* the one box it is pressed for (B47).
 
 - **Waiting.** While a box waits, every `UPDATE_LOOK_MS` the queue reads the session files of the boxes that wait, without a call of
   Podman, and starts those no session holds. One in which something runs without a session is tried again at the next look,
@@ -1665,7 +1665,7 @@ takes the image that is there, also one that waits for days. The queue starts ea
 - **In the app** a box has one press for it, *Update…*, without tools or versions: in its row while there is an update
   or the last one failed (but for a box without a network, which is restarted first), else in the opened row. How a box
   is with its updates is decided once (`BoxUpdate` in `client/box-state.ts`): a box that waits says for what and can
-  only stop waiting, and a failure is shown until an update succeeds, while the box waits again only in its opened
+  stop waiting or, where something runs in it, be forced (B47), and a failure is shown until an update succeeds, while the box waits again only in its opened
   row. *Update* and *Update All* ask in a dialog first, as programs installed in a box go; before the first agreed
   build (B38) they open the build dialog instead. While the plugin can't read what waits (`updates` null) no update is
   offered, and the tab says that it isn't known. *Update All* is offered only while it can start something (`runHoldsUp`); its row
@@ -1701,13 +1701,13 @@ takes the image that is there, also one that waits for days. The queue starts ea
   a program without a session is asked for seldom, not at every look, and the box follows once it ended", "B40: a click
   that can't be written is refused and changes nothing; what happened to a box is written once that works again", "B40: a
   file that is no queue is none, with a log line; one that can't be read is not written over", "B40: an update is no action
-  a request can name", "B40: starts, ends, clicks and restarts in any order: no box is swapped while in use, and each that
-  waits has its turn", "B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from
+  a request can name", "B40: starts, ends, clicks and restarts in any order: no box is swapped while in use but by
+  a Force Update of its own, and each that waits has its turn", "B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from
   the one new image", "B40: with Podman's stand-in, a deleted box that still stands in the queue's file is not made
   again", "B40: a box an update would take the proxy's CA from waits for it, is not tried at each look, and follows once it is there, also over a restart; the others go on",
   "B40: with Podman's stand-in, an update never takes the proxy's CA from a box: it stays as it is until there is one, also when that goes during the build; a box without one is updated, Set Up Again goes on",
   "B40: with Podman's stand-in, a box with the proxy's CA is updated without it once the settings name neither a proxy nor a CA" (`test/box-updates.test.ts`)
-- "B40: the update RPC takes only its four requests, and the plugin's start goes on with a box that waited", "B40: while the
+- "B40: the update RPC takes only its five requests, and the plugin's start goes on with a box that waited", "B40: while the
   settings can't be read a box that waits is not updated, as it would lose the proxy's CA",
   "B40: while the proxy can't be reached and its CA was never fetched, a box that has a CA waits for one and is updated once there is one"
   (`test/boxes-interface.test.ts`)
@@ -1727,8 +1727,8 @@ takes the image that is there, also one that waits for days. The queue starts ea
   for, until closed: at its box, or in a row of Update All's own", "B40: the list is read fast while an update moves by
   itself, else at its usual pace, also while a box in use waits", "B40: the dialogs of Update and Update All say how long
   it takes, what stays and goes, and that work is never cut off; Update All's also what is downloaded and the disk
-  space", "B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update and Update
-  All ask first" (`test/boxes.view.test.ts`)
+  space", "B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update, Force
+  Update and Update All ask first" (`test/boxes.view.test.ts`)
 - "B229 B40: Update All builds nothing before the settings were read, says so, and goes on by itself once they are",
   "B229 B40: a click on Update All while the settings are just read builds once",
   "B229 B40: a run a restart cut off in its build waits for the settings too, and builds anew once they are read" (`test/box-updates.test.ts`)
@@ -2244,15 +2244,15 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
 ### B47
 
 *Restart* stops the box and starts it again as one job on the same container; a *Stop* or *Restart* that found the box in
-use can be repeated with a force, which ends what runs in it. Nothing of the box goes: files, chats and preview ports
-stay, as with every *Stop*.
+use can be repeated with a force, and so can an update that waits until nothing runs in the box. A force ends what runs in
+it. Files, chats and preview ports stay, as with every *Stop*.
 
 - **Restart** runs exactly `stop` and then `start` (B27), from its begin to its end with the box alone (B32); a `stop`
   Podman refused starts nothing. Its job file says ` swap`, so a start meanwhile waits for it (OS2). Where the start could not get
   the scope its network needs (OS9), the job ends with that reason before the `stop`, and the box runs on.
 - **Force** (`force: true`, only with `stop` and `restart`, B11) is asked for only in a dialog that says what ends and
   what stays. The tab offers it as the row's button after that box's *Stop* or *Restart* ended `inUse`, while that notice
-  stands and the box runs. *Set Up Again* and *Delete* have none, and neither do the updates.
+  stands and the box runs. *Set Up Again* and *Delete* have none, and *Update All* and the weekly update never force.
 - **What it does.** The job does not ask the sessions, but holds the box as without it: a start that comes meanwhile is
   refused or waits. Before the `stop` it runs one script in the box as its user (`END_PROGRAMS_SCRIPT`): SIGTERM for every
   process but the container's first and the command that one was given, with all that command started, then a wait until
@@ -2263,6 +2263,16 @@ stay, as with every *Stop*.
 - **A start already past the lock** as a forced *Stop* begins can start the box once more (`podman start`, OS1). So the
   job looks at the box after its `stop` until no session is left, `SESSIONS_GONE_MS` at most, and stops it again when it
   runs. A forced *Restart* ends with the box running anyway: such a start runs in it.
+- **Force Update** (B316; `ask: "force"` of `agentbox.boxes.update`, with one box's name) is offered in the opened row of a box
+  that waits until nothing runs in it (`use`, B40), without anything having failed before; asked for a box that waits for anything
+  else or for nothing, it answers `notInUse` and nothing ends. Its dialog names what ends, as the row does (B40).
+  The queue starts the box's update without a look at its sessions, and that job (`BuiltInBoxes.renew` with `force`) takes every step
+  of an update up to the box's `stop` first: the image, built where there is no new one, and all it checks. So a build
+  that fails ends nothing and is the box's failed update. Then the programs are asked to end with the same script, the box is
+  stopped, and stopped again as after a forced *Stop*, and swapped (B30). A paused box goes on first.
+- **A force is no part of the queue's file.** It lies in memory (`forced`) until its job begins, which is at once unless the box
+  has another job or none is free, and counts only for the wait it was asked for: *Stop Waiting*, a new run that takes
+  the box over and a restart of the plugin, also one during the build, end it. The box then waits as any other, so nothing ends in it that nobody just asked for.
 
 **Test:**
 
@@ -2274,11 +2284,26 @@ stay, as with every *Stop*.
   the box is restarted waits and then runs in it, one while it is stopped is refused, with and without a force", "B47: a
   force asks every program of the box but its first process and the command that one runs, with all that belongs to it, to
   end, and waits for them, five seconds at most" (`test/built-in-boxes.test.ts`)
+- "B316 B47: a forced update asks what runs in the box to end only once the image is there, then stops and swaps it, also
+  while a session holds it; a box that is paused goes on first, in one that is stopped nothing is asked", "B316 B47: a
+  forced update whose image build fails, or any step before the box is stopped, ends nothing in it", "B316 B47: a start
+  that was past the lock as a forced update stopped the box starts it again: it is stopped again before the swap, until
+  no session is left" (`test/built-in-boxes.test.ts`)
+- "B316 B40: Force Update ends what runs in the one box that waits for that, a session or a program without one; a box that
+  waits for nothing or for anything else is refused and nothing in it ends", "B316 B40: Force Update ends nothing before
+  the new image is there, and nothing at all when its build fails", "B316 B40: a Force Update that still waits for its turn
+  goes with a restart, with Stop Waiting and with a new Update All; the box then waits for what runs in it as before"
+  (`test/box-updates.test.ts`)
+- "B316 B40: a box that waits until nothing runs in it can be forced, and no other; the press shows at once and can't be
+  made twice", "B316 B40: the dialog of Force Update names what ends, that an agent is cut off, that the image comes first
+  and what stays; a force is taken once the box moves" (`test/boxes.view.test.ts`)
 - "B47: a Stop or Restart that found the box in use offers to force it, as the row's button and in the notice, until the
   notice is closed", "B47: the dialogs of Force Stop and Force Restart say what ends and what stays, and send that one
   box's forced step" (`test/boxes.view.test.ts`)
 - "B47 with a real Podman: a forced Restart lets a program in the box write its last before it ends, one that ignores that
-  ends with the box, and the box runs again with nothing else in it" (`test/box-mode/set-up-again.test.ts`)
+  ends with the box, and the box runs again with nothing else in it", "B316 with a real Podman: the programs that keep a
+  box from its update are named with their start, and a forced update lets them write their last before the box is
+  swapped" (`test/box-mode/set-up-again.test.ts`)
 
 ### B48
 

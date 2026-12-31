@@ -1220,6 +1220,101 @@ test("B47: a start that was past the lock as a forced Stop began starts the box 
   assertOneBox(w, "web", "exited", "the box stays stopped");
 });
 
+test("B316 B47: a forced update asks what runs in the box to end only once the image is there, then stops and swaps it, also while a session holds it; a box that is paused goes on first, in one that is stopped nothing is asked", async () => {
+  for (const state of ["running", "paused", "exited"]) {
+    const w = world();
+    w.project("web");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    const file = join(w.run, "podman-containers");
+    writeFileSync(file, readFileSync(file, "utf8").replace('"running"', `"${state}"`));
+    const ends = sessionIn(w, "web");
+    writeFileSync(join(w.run, "podman-top"), "57          node server.js\n");
+    w.podmanRuns();
+    assert.equal((await w.builtIn.renew("web", 60_000, "build", false)).kind, "inUse", "an update forces nothing");
+    assert.deepEqual(w.podmanRuns(), [], state);
+    assert.equal((await w.builtIn.renew("web", 60_000, "build", false, true)).kind, "done", state);
+    const ran = w.podmanRuns();
+    const words = ran.map(([word]) => word);
+    // The look for the box itself comes before the build.
+    const build = words.indexOf("build");
+    assert.deepEqual(words.slice(0, build), ["ps"], state);
+    const stop = words.indexOf("stop");
+    assert.deepEqual(
+      words.slice(build + 1, stop),
+      { running: ["ps", "exec"], paused: ["ps", "unpause", "exec"], exited: ["ps"] }[state],
+      state,
+    );
+    if (state !== "exited") assert.deepEqual(ran[stop - 1], [...podmanEndProgramsArgv("web")], state);
+    // Looked at once more, as a start that was past the lock may have started it again; then the swap as ever.
+    assert.deepEqual(words.slice(stop, stop + 4), ["stop", "ps", "rename", "run"], state);
+    ends();
+    assertOneBox(w, "web", state === "exited" ? "exited" : "running", state);
+  }
+  // As the queue starts it, with its line in the log.
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const ends = sessionIn(w, "web");
+  for (const [force, line] of [
+    [false, "update web: in use"],
+    [true, "update web --force: done"],
+  ] as const) {
+    assert.deepEqual(w.actions.update("web", "there", force), { ok: true });
+    await w.actions.settled();
+    assert.ok(w.logs.includes(`box action: ${line}`), w.logs.join(" | "));
+  }
+  ends();
+});
+
+test("B316 B47: a forced update whose image build fails, or any step before the box is stopped, ends nothing in it", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const ends = sessionIn(w, "web");
+  const file = join(w.run, "podman-containers");
+  writeFileSync(join(w.run, "podman-build"), "fail\n");
+  w.podmanRuns();
+  const failed = await w.builtIn.renew("web", 60_000, "build", false, true);
+  assert.equal(failed.kind === "failed" && failed.failure, "imageBuildFailed");
+  assert.deepEqual(steps(w), ["ps", "build"]);
+  assertOneBox(w, "web", "running", "as it was");
+  rmSync(join(w.run, "podman-build"));
+
+  // An old container beside the box that can't be removed.
+  for (const state of ["running", "paused"]) {
+    const now = readFileSync(file, "utf8").split("\n")[0]!.replace('"running"', `"${state}"`);
+    writeFileSync(
+      file,
+      `${now}\n${now.replace(containerName("web"), asideName("web")).replace(/"id":"a/, '"id":"b')}\n`,
+    );
+    writeFileSync(join(w.run, "podman-fail"), "rm\n");
+    w.podmanRuns();
+    assert.equal((await w.builtIn.renew("web", 60_000, "build", false, true)).kind, "refused");
+    assert.ok(!steps(w).some((word) => word === "exec" || word === "stop"), state);
+    assert.deepEqual(containersOf(w)[0], [containerName("web"), state]);
+  }
+  ends();
+});
+
+test("B316 B47: a start that was past the lock as a forced update stopped the box starts it again: it is stopped again before the swap, until no session is left", async () => {
+  const w = world(undefined, undefined, false, { sessionsGoneMs: 60_000 });
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const ends = sessionIn(w, "web");
+  const file = join(w.run, "podman-containers");
+  const state = () => containersOf(w)[0]?.[1];
+  const job = w.builtIn.renew("web", 60_000, "there", false, true);
+  for (let round = 0; round < 2; round++) {
+    await until(() => state() === "exited", "the box is stopped");
+    writeFileSync(file, readFileSync(file, "utf8").replace('"exited"', '"running"'));
+  }
+  await until(() => state() === "exited", "and stopped again");
+  assert.ok(!steps(w).includes("rename"), "nothing is swapped while a session is left");
+  ends();
+  assert.equal((await job).kind, "done");
+  assertOneBox(w, "web", "running", "updated");
+});
+
 test("B47: a start while the box is restarted waits and then runs in it, one while it is stopped is refused, with and without a force", async (t) => {
   for (const force of [false, true])
     for (const action of ["restart", "stop"] as const) {

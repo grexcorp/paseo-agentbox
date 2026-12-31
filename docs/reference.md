@@ -398,7 +398,7 @@ project's, how to get the update, what it waits for (with the programs that stil
 as Podman reported it where the row's word does not say it, and the last error. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Preview on Other Devices…* where the preview base is a name in your tailnet ([Setup](setup.md#built-in-boxes)), *Files* for a box that runs
 ([The files of a box](#the-files-of-a-box)), *Snapshots* ([The snapshots of a box](#the-snapshots-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
-row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…*, *Take Project Back…*
+row doesn't have it, or *Stop Waiting* while the box waits, with *Force Update…* while it waits until nothing runs in it, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…*, *Take Project Back…*
 for a project without a box whose files are not yours ([Setup](setup.md#take-a-project-back)) and *Delete Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete the box's chats and settings* is the only way the tab deletes them, and the box's snapshots with them; with it on, *Delete Box and Chats*
 stays disabled until the box name is typed exactly (case counts, no spaces trimmed). Outside box mode, while the project's files are the box's, a second option,
@@ -542,10 +542,10 @@ instead, never a clear.
   `stopping` is a defensive answer the call does not give in practice: once the plugin's stop has begun, the plugin
   rejects every call with the error "The plugin stopped" before its handler runs.
 
-- `agentbox.boxes.update`, input `{ ask, name? }` and no other key: `ask` is `update` or `stopWaiting`, each with a box
-  name, `updateAll` or `stopWaitingAll`. It answers without waiting for a build or a box: `{ ok: true }`, also when the
+- `agentbox.boxes.update`, input `{ ask, name? }` and no other key: `ask` is `update`, `force` (a box that waits until nothing runs in it is updated all the same, which ends what does) or
+  `stopWaiting`, each with a box name, `updateAll` or `stopWaitingAll`. It answers without waiting for a build or a box: `{ ok: true }`, also when the
   box waits already or an *Update All* builds or updates boxes, or `{ ok: false, reason }` with `noRecord` or `noProjectFolder` (the
-  box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notSaved` (the plugin
+  box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notInUse` (a `force` of a box that doesn't wait for what runs in it), `notSaved` (the plugin
   could not keep the request) or `stopping`.
 - `agentbox.boxes.image.build`, no input: starts the build of the box image and answers like an action.
 - `agentbox.setup`, no input: the lines of the [setup checklist](setup.md#setup-checklist) as the daemon judges them now;

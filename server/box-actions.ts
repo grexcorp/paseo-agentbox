@@ -182,18 +182,20 @@ export class BoxActions {
 
   /**
    * Updates the box `name` for the queue of updates (`server/box-updates.ts`): *Set Up Again*'s steps with the image
-   * `from` says, as a job of the box like any other. Answers at once; `ended` says how it went. Never throws.
+   * `from` says, as a job of the box like any other; with `force` it ends what runs in the box. Answers at once; `ended`
+   * says how it went. Never throws.
    */
-  update(name: string, from: RenewImage): BoxActionAnswer {
+  update(name: string, from: RenewImage, force: boolean = false): BoxActionAnswer {
     if (this.options.command.stopping) return { ok: false, reason: "stopping" };
     const refusal = this.noJob(name);
     if (refusal !== null) return refusal;
     const job = this.newJob("update", name);
     this.enter(
       job,
-      this.options.builtIn.renew(name, BUILT_IN_RENEW_TIMEOUT_MS, from, false),
+      this.options.builtIn.renew(name, BUILT_IN_RENEW_TIMEOUT_MS, from, false, force),
       Promise.resolve(null),
       null,
+      force ? "force" : null,
     );
     return { ok: true };
   }

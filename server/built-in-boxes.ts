@@ -1658,15 +1658,23 @@ export class BuiltInBoxes {
    * session at the begin or then, or for a program without one. With `makes` false (an update, B40) a box without a
    * container gets none: `noContainer`, looked for first and decided with the box held alone, so a deleted box never comes back.
    * Nor does an update take the proxy's CA from a box: while there is to be one and none can be had, a box that has it
-   * stays as it is (`noCa`), looked for and decided in the same two places. Never throws.
+   * stays as it is (`noCa`), looked for and decided in the same two places. With `force` (B316) what runs in the box, and
+   * its sessions, don't end the job but are ended with the container, as a forced *Stop* does it (B47): only once the image is
+   * there and every check has passed. Never throws.
    */
-  async renew(name: string, timeoutMs: number, from: RenewImage = "build", makes: boolean = true): Promise<BoxOutcome> {
-    const held = await sessionHolds(boxStateFolder(this.options.data, name));
+  async renew(
+    name: string,
+    timeoutMs: number,
+    from: RenewImage = "build",
+    makes: boolean = true,
+    force: boolean = false,
+  ): Promise<BoxOutcome> {
+    const held = force ? null : await sessionHolds(boxStateFolder(this.options.data, name));
     if (held !== null) return held;
     const lease = await this.options.image.work.begin();
     const deadline = this.options.command.deadline(timeoutMs);
     try {
-      return await this.remake(name, from, makes, deadline, lease);
+      return await this.remake(name, from, makes, force, deadline, lease);
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`box renew: ${outside(errorCode(error))}` };
     } finally {
@@ -1681,6 +1689,7 @@ export class BuiltInBoxes {
     name: string,
     from: RenewImage,
     makes: boolean,
+    force: boolean,
     left: Deadline,
     lease: BoxLease,
   ): Promise<BoxOutcome> {
@@ -1745,12 +1754,15 @@ export class BuiltInBoxes {
     const thaw: Thaw = { goesOn: false };
     const swap = async () => {
       try {
-        return await this.swapContainer(name, { record, own, home, old, seccomp, image, makes }, thaw, left);
+        return await this.swapContainer(name, { record, own, home, old, seccomp, image, makes, force }, thaw, left);
       } finally {
         if (thaw.goesOn) await this.pauseAgain(name);
       }
     };
-    return aloneOnBox(boxStateFolder(this.options.data, name), swap, { starts: "wait" });
+    return aloneOnBox(boxStateFolder(this.options.data, name), swap, {
+      starts: "wait",
+      sessions: force ? "end" : "keep",
+    });
   }
 
   /**
@@ -1767,6 +1779,7 @@ export class BuiltInBoxes {
       seccomp: SeccompProfilePath;
       image: string;
       makes: boolean;
+      force: boolean;
     },
     thaw: Thaw,
     left: Deadline,
@@ -1797,7 +1810,9 @@ export class BuiltInBoxes {
       if (kept !== null) return kept;
     }
     this.saidNoCa(caSource);
-    const used = await this.usedWithoutSession(name, now.box, thaw, left);
+    const used = from.force
+      ? await this.thawed(name, now.box, thaw, left)
+      : await this.usedWithoutSession(name, now.box, thaw, left);
     if (used !== null) return used;
     if (now.box !== null && now.aside !== null) {
       // A leftover beside the box: it has the name the old container needs now. Another project's stays, and so the box.
@@ -1821,7 +1836,7 @@ export class BuiltInBoxes {
     await this.writeSwap(name, swap);
     let paseo: Awaited<ReturnType<BuiltInBoxes["paseoMounts"]>> | null = null;
     let moved: { moved?: PortMove } = {};
-    const failed = await this.swapIn(name, record, swap, thaw, found, old, left, async (worktrees) => {
+    const failed = await this.swapIn(name, record, swap, from.force, thaw, found, old, left, async (worktrees) => {
       paseo = await this.paseoMounts();
       const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
       const run = (at: BoxPlace) =>
@@ -1902,8 +1917,7 @@ export class BuiltInBoxes {
   /**
    * How the job ends when the box `name`, whose container is `state`, runs more than its own idle processes: a program
    * started by hand or one that left its session (OS4) has no session file, and the swap would end it. Null when
-   * nothing else runs, looked for `LOOK_AGAIN_MS` long. Podman lists no processes of a paused container and stops none,
-   * so that one goes on first (`thaw`).
+   * nothing else runs, looked for `LOOK_AGAIN_MS` long.
    */
   private async usedWithoutSession(
     name: string,
@@ -1912,11 +1926,8 @@ export class BuiltInBoxes {
     left: Deadline,
   ): Promise<BoxOutcome | null> {
     if (state !== "running" && state !== "paused") return null;
-    if (state === "paused") {
-      const goesOn = await this.step("stop", podmanUnpauseArgv(name), left);
-      if (goesOn !== null) return goesOn;
-      thaw.goesOn = true;
-    }
+    const goesOn = await this.thawed(name, state, thaw, left);
+    if (goesOn !== null) return goesOn;
     const again = this.options.command.deadline(this.options.lookAgainMs ?? LOOK_AGAIN_MS);
     try {
       for (;;) {
@@ -1927,6 +1938,17 @@ export class BuiltInBoxes {
     } finally {
       again.release();
     }
+  }
+
+  /**
+   * Lets the box `name` go on when its container, whose state is `state`, is paused (`thaw`): Podman lists no processes
+   * of such a one, runs nothing in it and stops none. Null once it goes on, or when it was not paused.
+   */
+  private async thawed(name: string, state: string | null, thaw: Thaw, left: Deadline): Promise<BoxOutcome | null> {
+    if (state !== "paused") return null;
+    const goesOn = await this.step("stop", podmanUnpauseArgv(name), left);
+    if (goesOn === null) thaw.goesOn = true;
+    return goesOn;
   }
 
   /** Pauses the box `name` again, which only went on for a swap that did not get to its `stop`. */
@@ -1952,7 +1974,7 @@ export class BuiltInBoxes {
 
   /**
    * The swap of the box `name`'s container, from the note `swap` on: the new worktrees folder `found` claimed in the
-   * record, the old container stopped, the copy of the old home `old` made (B166), the old container put aside, the
+   * record, the old container stopped (with `force` its programs asked to end first, B47), the copy of the old home `old` made (B166), the old container put aside, the
    * copy put in its place, then `run`. Both containers have the same ports and home, so they never run at once. The
    * box is marked as being created meanwhile: a daemon that ends here leaves it as missing for its starters, so none
    * comes in before the swap has ended (`settle`). Null when `run` ended so, else how the job ends.
@@ -1961,6 +1983,7 @@ export class BuiltInBoxes {
     name: string,
     record: BoxRecord,
     swap: BoxSwap,
+    force: boolean,
     thaw: Thaw,
     found: string | null,
     old: string | null,
@@ -1978,9 +2001,12 @@ export class BuiltInBoxes {
     });
     if ("kind" in claimed) return claimed;
     if (swap.there) {
+      if (force && swap.running) await this.askToEnd(name, left);
       const stopped = await this.step("stop", podmanStateArgv("stop", name), left);
       if (stopped !== null) return stopped;
       thaw.goesOn = false;
+      const again = force ? await this.staysStopped(name, left) : null;
+      if (again !== null) return again;
       networkRenewed(state);
     }
     const copy = old === null ? null : this.homeCopyPath(name);
@@ -2844,11 +2870,7 @@ export class BuiltInBoxes {
       const refusal = action === "restart" ? await this.options.command.networkRefusal() : null;
       if (refusal !== null) return failedRun(refusal);
       if (action === "restart" && worktreesInProject(await this.record(name))) return oldWorktrees;
-      // How this ends says nothing, also when the box does not answer: what does not end by itself ends with the box.
-      if (ask !== null && !left.passed) {
-        const limits = { ...STEP_LIMITS, timeoutMs: left.limit(PROGRAMS_END_MS + ASK_SPARE_MS) };
-        await this.options.command.podman(podmanEndProgramsArgv(name), limits);
-      }
+      if (ask !== null) await this.askToEnd(name, left);
       if (action === "restart") {
         const stopped = await this.step("stop", podmanStateArgv("stop", name), left);
         if (stopped !== null) return stopped;
@@ -2886,7 +2908,17 @@ export class BuiltInBoxes {
   }
 
   /**
-   * After a forced *Stop*: a start that was past the lock as the job began (server/box-lock.ts) starts the box again. So
+   * Asks what runs in the box `name` to end before it is stopped (B47). How that ends says nothing, also when the box does
+   * not answer: what does not end by itself ends with the box.
+   */
+  private async askToEnd(name: string, left: Deadline): Promise<void> {
+    if (left.passed) return;
+    const limits = { ...STEP_LIMITS, timeoutMs: left.limit(PROGRAMS_END_MS + ASK_SPARE_MS) };
+    await this.options.command.podman(podmanEndProgramsArgv(name), limits);
+  }
+
+  /**
+   * After a forced *Stop*, or the stop of a forced update: a start that was past the lock as the job began (server/box-lock.ts) starts the box again. So
    * a box that runs is stopped again until no session is left, `SESSIONS_GONE_MS` at most, and no start comes meanwhile.
    * Null once it stays stopped, else why it could not be stopped again. A look that fails says nothing: it is stopped.
    */

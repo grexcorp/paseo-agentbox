@@ -1907,7 +1907,7 @@ test("B8: a read after a stop starts no program", async () => {
   assert.deepEqual(logs, ["box list: stopped with the plugin"]);
 });
 
-test("B40: the update RPC takes only its four requests, and the plugin's start goes on with a box that waited", async () => {
+test("B40: the update RPC takes only its five requests, and the plugin's start goes on with a box that waited", async () => {
   const dir = runDir();
   const { h, stop, logs } = startPlugin(fullEnv(dir));
   // As an earlier plugin left it: a box that waits, whose project folder is gone meanwhile.
@@ -1935,12 +1935,16 @@ test("B40: the update RPC takes only its four requests, and the plugin's start g
   assert.deepEqual(await ask({ ask: "updateAll" }), { ok: false, reason: "noBoxes" });
   assert.deepEqual(await ask({ ask: "stopWaiting", name: "web" }), { ok: true });
   assert.deepEqual(await ask({ ask: "stopWaitingAll" }), { ok: true });
+  assert.deepEqual(await ask({ ask: "force", name: "web" }), { ok: false, reason: "notInUse" });
   for (const bad of [
     {},
     { ask: "renew" },
     { ask: "update" },
     { ask: "update", name: "../x" },
     { ask: "updateAll", name: "web" },
+    { ask: "updateAll", force: true },
+    { ask: "update", name: "web", force: true },
+    { ask: "force" },
   ])
     assert.equal(boxUpdateRpc.input.safeParse(bad).success, false, JSON.stringify(bad));
   assert.ok(logs.includes("box action: update web: failed (the project folder is not there)"), logs.join("\n"));
