@@ -551,8 +551,11 @@ export class BuiltInBoxes {
    * again at once, take folders one inside the other.
    */
   private records: Promise<unknown> = Promise.resolve();
-  /** Which preview port the last job of each box found taken, and at which place of the box's (`onFreePort`), for `sayingMove`. */
-  private readonly takenAt = new Map<string, { place: number; port: number }>();
+  /**
+   * The preview port people knew of each box before its last job changed anything (`knowPort`), and which port that job found
+   * taken there (`onFreePort`), for `sayingMove`.
+   */
+  private readonly movesFrom = new Map<string, { from: number; taken: number | null }>();
   /** The boxes whose container a *Set Up Again* of this plugin swaps now: `settle` leaves their note to it. */
   private readonly swapping = new Set<string>();
   /** The `settle` under way of each box, joined by whoever comes next. */
@@ -1084,14 +1087,9 @@ export class BuiltInBoxes {
       if ("kind" in checked) return checked;
       ownedByDaemon = checked.ownedByDaemon;
     }
-    // A home and record a deleted box kept come back only to their own project folder (B29): never to another's, and
-    // a kept home without a record that names this folder to none, unless the user said here what becomes of it.
-    const own = await this.ofProject(name, project, choice);
-    if ("notThis" in own) {
-      // In box mode a home without a record is most likely the project's own, from before box mode was off and on.
-      if (own.notThis === "keptWithoutRecord" && this.boxMode) return this.unasked(name);
-      return { kind: "failed", failure: "otherProjectData", reason: outside(own.why) };
-    }
+    const own = await this.keptFor(name, project, choice);
+    if ("kind" in own) return own;
+    await this.knowPort(name);
     // A *Set Up Again* cut off comes to its end first: no new box while the old one can come back (B30).
     const settled = own.record === null ? null : await this.settle(name, left);
     // What vouches for the box, its note, goes last: a creation cut off here leaves a box to start, or the note.
@@ -1349,6 +1347,23 @@ export class BuiltInBoxes {
     return { aside };
   }
 
+  /**
+   * What the box `name` kept, for a creation for `project`, or how that ends. A home and record a deleted box kept come back
+   * only to their own project folder (B29): never to another's, and a kept home without a record that names this folder to
+   * none, unless the user said what becomes of it (`choice`).
+   */
+  private async keptFor(
+    name: string,
+    project: string | null,
+    choice: HomeChoice | null,
+  ): Promise<ProjectBox | BoxOutcome> {
+    const own = await this.ofProject(name, project, choice);
+    if (!("notThis" in own)) return own;
+    // In box mode a home without a record is most likely the project's own, from before box mode was off and on.
+    if (own.notThis === "keptWithoutRecord" && this.boxMode) return this.unasked(name);
+    return { kind: "failed", failure: "otherProjectData", reason: outside(own.why) };
+  }
+
   /** How *Create Box* ends at a home no record gives to a project, without a choice: asked about when it is a folder. */
   private async unasked(name: string): Promise<Failed> {
     const st = await lstat(this.homePath(name)).catch(() => null);
@@ -1457,8 +1472,8 @@ export class BuiltInBoxes {
     const cutOff = await this.dropCutOff(name, left);
     if (cutOff !== null) return cutOff;
     // Read again: what ended an earlier cut may have put the box's port back in its record.
-    const own = await this.ofProject(name, project, choice);
-    if ("notThis" in own) return { kind: "failed", failure: "otherProjectData", reason: outside(own.why) };
+    const own = await this.keptFor(name, project, choice);
+    if ("kind" in own) return own;
     const found = project === null ? null : await this.worktreesFolder(name, project);
     // Whose the files are stands in no owner of the folder alone while a change of it was cut off: all comes back first,
     // then goes to the box as from the daemon user (B52).
@@ -1595,7 +1610,8 @@ export class BuiltInBoxes {
     let at = place;
     const first = await run(at);
     let ran = first;
-    if (portIsTaken(ran)) this.takenAt.set(own.name, { place: place.port, port: ran.port ?? place.port });
+    const known = this.movesFrom.get(own.name);
+    if (portIsTaken(ran) && known?.from === place.port) known.taken = ran.port ?? place.port;
     const taken: number[] = [];
     while (moves && portIsTaken(ran) && !ran.stays && taken.length < PORT_TRIES - 1) {
       taken.push(at.port);
@@ -1624,26 +1640,27 @@ export class BuiltInBoxes {
    * which container it keeps.
    */
   private async sayingMove(name: string, work: () => Promise<BoxOutcome>): Promise<BoxOutcome> {
-    const from = await this.knownPort(name);
-    this.takenAt.delete(name);
+    this.movesFrom.delete(name);
     const ended = await work();
-    if (from === null || (await this.swap(name))?.done === false || (await this.runNote(name)) !== null) return ended;
+    const known = this.movesFrom.get(name);
+    if (known === undefined || (await this.swap(name))?.done === false || (await this.runNote(name)) !== null)
+      return ended;
+    const { from, taken } = known;
     const to = (await this.record(name))?.port ?? from;
     if (to === from) return ended;
-    const at = this.takenAt.get(name);
-    const taken = at?.place === from ? at.port : null;
     return { ...ended, moved: { from, to }, ...(taken === from ? {} : { taken }) };
   }
 
   /**
-   * The first preview port people know of the box `name`: its record's, or where a run at another one was cut off the one
-   * its note names. Null before a container of it ran.
+   * Notes the first preview port people know of the box `name`, before a job ends what an earlier one left: its record's, or
+   * where a run at another one was cut off the one its note names. None before a container of it ran.
    */
-  private async knownPort(name: string): Promise<number | null> {
+  private async knowPort(name: string): Promise<void> {
     const record = await this.record(name);
-    if (record === null || neverMade(record)) return null;
+    if (record === null || neverMade(record)) return;
     const swap = await this.swap(name);
-    return (await this.runNote(name))?.port ?? (swap?.done === false ? swap.port : undefined) ?? record.port;
+    const from = (await this.runNote(name))?.port ?? (swap?.done === false ? swap.port : undefined) ?? record.port;
+    this.movesFrom.set(name, { from, taken: null });
   }
 
   /**
@@ -1739,6 +1756,7 @@ export class BuiltInBoxes {
     left: Deadline,
     lease: BoxLease,
   ): Promise<BoxOutcome> {
+    await this.knowPort(name);
     if (!makes) {
       // First of all, so a deleted box is told from one whose record, folder or image fails; the lock's look decides.
       const ended = await this.settle(name, left);
