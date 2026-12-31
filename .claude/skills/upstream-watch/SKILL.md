@@ -477,7 +477,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `refresh()`'s snapshot with its `pendingPermissions`, `archivedAt` and `workspaceId`; a timeline page
   from the tail with its `assistant_message` items, which holds the whole turn but never more than 200 rows or 512 KiB
   (`packages/server/src/server/agent/timeline/internal`, since 0.23.0), so a page with `hasOlder` says nothing of the
-  number of turns, and the run's first entry is asked for too (`firstTurn` in `reads.ts`); the run record in the agent's metadata
+  number of turns, and the run's first entry is asked for too (`firstTurn` in `reads.ts`); a row without a turn ID
+  joins the turns around it to one page (`continuesTimelineTurn` in `packages/protocol/src/timeline-turn.ts`), so
+  `turnsSince` tells them apart by ID; the run record in the agent's metadata
   (`switchboard/handled`, the key of Switchboard's record, so a run it marked stays handled); an agent and a
   workspace archive that leave the files on disk; and `notifications.send`'s answers (`sent`, `deduplicated`,
   `rate_limited`, `suppressed`; any other is logged as a status the plugin does not know), none of which is

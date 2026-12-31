@@ -255,6 +255,9 @@ Such a turn begins with Paseo's notice of the ended work (`Reads.turnsSince`; Pa
 anything else one of them says leaves the run to its owner, without a push, whatever the later ones say and in whatever
 order their ends are told. For that all of them are read back: while one can't be read the run waits, and a run with more
 than `WOKEN_TURNS` (`server/switchboard/reads.ts`) is left to its owner.
+A row without a turn ID, such as one another plugin adds, joins the turns around it to one page of Paseo's: they are told
+apart by their IDs, each with its own last message. A message without a turn ID, as in a history Paseo built anew, may
+have ended a turn: unless it is silent, the run is left to its owner.
 The turn Claude begins as a subagent or a workflow ended has no notice, and nothing sure tells it from one that another
 agent's message began: it counts as such a turn, so the run is left to its owner, also when it is silent again.
 A turn of its own that says nothing, whatever tools it used, changes nothing.
@@ -293,8 +296,11 @@ A report waits for nothing: it is told at once and never archived.
   or was canceled as the settings couldn't be read, also once a later one is silent", "an own turn that ends while the
   run's first decision is made decides, one that failed also over a later one", "a run stays open once any of its own
   turns said something else than silent, also when none was decided before the last one ended", "a run stays open once any
-  of its own turns said something else than silent, also when they all ended within its first decision", "a run waits
-  while the turns before a silent one of its own can't be read, and is left to its owner with more of them than are read
+  of its own turns said something else than silent, also when they all ended within its first decision", "a run stays open
+  once any of its own turns said something else than silent, also with a row without a turn ID between them, and is
+  archived when none did", "what a run that waits said is read turn by turn, and a page whose turns can't be told apart
+  leaves it to its owner", "a run whose first turn's end came without a turn ID is read back to its chat's start", "a run
+  waits while the turns before a silent one of its own can't be read, and is left to its owner with more of them than are read
   back", "a silent own turn that ends within the first decision is decided on next only between the decision's timeline
   read and the run record: before and after, the run stays open", "a run is never archived on the end of a
   turn once a later one was told, whichever read that comes at", "a run whose own turn completed

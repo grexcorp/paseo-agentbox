@@ -119,8 +119,8 @@ export interface Reads {
    * As `firstTurn`, for a run that waited for its background work to end after the turn `turnId`: the turns it began by
    * itself since, each on the notice that some of that work has ended, belong to it. The answer is silent only when every
    * one of them and the turn `turnId` was silent or said nothing; else it is the last that is not. Any other turn after
-   * `turnId`, one of its own that another agent wrote into, or more of its own than `WOKEN_TURNS`, counts as more than
-   * one turn. Never rejects.
+   * `turnId`, one of its own that another agent wrote into, more of its own than `WOKEN_TURNS`, or a message without a
+   * turn ID that is not silent (nobody can tell whether it ended a turn) counts as more than one turn. Never rejects.
    */
   turnsSince(agentId: string, turnId: string | null): Promise<FirstTurn>;
   /**
@@ -172,18 +172,43 @@ async function read<T>(work: () => Promise<T>): Promise<Read<T>> {
 /** The most turns a run began by itself that are read back (`Reads.turnsSince`). */
 const WOKEN_TURNS = 20;
 
+/** Rows of a timeline page. */
+type Rows = Pick<TimelinePage, "entries">;
+
 /**
- * Whether `page`, a whole turn, is one Claude began by itself as something in its background ended: Paseo begins such a
- * turn with the notice of it (0.23.0, `agent/providers/claude/task-notification-tool-call.js`). A page cut within its
- * turn shows no beginning, so it is none; nor is one another agent wrote into, which `lastUserMessageAt` does not tell.
+ * The turns `page` holds, by ID, and its rows of no turn. Paseo pages by turn, but a row without a turn ID, such as one
+ * another plugin adds or a history built anew, joins the turns around it to one page (0.23.0, `continuesTimelineTurn`).
+ * Such rows before the first with an ID belong to its turn: a prompt begins one. Without any ID the page is one turn.
  */
-const wokenTurn = ({ entries }: TimelinePage): boolean => {
+function turnsIn({ entries }: TimelinePage): { turns: Map<string | undefined, TimelinePage["entries"]>; loose: Rows } {
+  const turns = new Map<string | undefined, TimelinePage["entries"]>();
+  const first = entries.findIndex((entry) => entry.turnId !== undefined);
+  const id = entries[first]?.turnId;
+  turns.set(id, first === -1 ? entries : entries.slice(0, first));
+  for (const entry of entries) {
+    if (entry.turnId === undefined) continue;
+    const rows = turns.get(entry.turnId);
+    if (rows) rows.push(entry);
+    else turns.set(entry.turnId, [entry]);
+  }
+  return { turns, loose: { entries: entries.filter((entry) => entry.turnId === undefined) } };
+}
+
+/** Whether `answer` is something a run's owner is to read (`isSilent`). */
+const isNews = (answer: string | null): answer is string => answer !== null && !isSilent(answer);
+
+/**
+ * Whether `rows`, a whole turn, are one Claude began by itself as something in its background ended: Paseo begins such a
+ * turn with the notice of it (0.23.0, `agent/providers/claude/task-notification-tool-call.js`). A turn cut by its page
+ * shows no beginning, so it is none; nor is one another agent wrote into, which `lastUserMessageAt` does not tell.
+ */
+const wokenTurn = ({ entries }: Rows): boolean => {
   const calls = entries.map(({ item }) => (item.type === "tool_call" ? item.name : null));
   return calls[0] === "task_notification" && !calls.includes("agent_message");
 };
 
 /** The text of a turn's last assistant message (`FirstTurn`). */
-function answerIn({ entries }: TimelinePage): string | null {
+function answerIn({ entries }: Rows): string | null {
   let answer: string | null = null;
   for (const entry of entries) {
     // Bounded before anything reads it: an agent writes it, and nothing else bounds it.
@@ -329,6 +354,8 @@ export function createReads(deps: ReadsDeps): ReadsModule {
         const { timeline } = paseo.agents.ref(agentId);
         let cursor: TimelinePage["startCursor"] = null;
         let silent: string | null = null;
+        let own = 0;
+        let readBack = false;
         for (let read = 0; read <= WOKEN_TURNS; read++) {
           let page: TimelinePage;
           const from = cursor === null ? { direction: "tail" as const } : { direction: "before" as const, cursor };
@@ -341,15 +368,24 @@ export function createReads(deps: ReadsDeps): ReadsModule {
           }
           // Not the page before the last one: the history changed since.
           if (page.error || (cursor !== null && (page.reset || page.staleCursor))) return { kind: "unreadable" };
-          if (!wokenTurn(page)) {
-            if (ofAnotherTurn(page, turnId)) return { kind: "more-than-one-turn" };
-            return { kind: "one-turn", answer: answerIn(page) ?? silent };
+          const { turns, loose } = turnsIn(page);
+          // Nobody can tell whether a message without a turn ID was the last of its turn.
+          if (loose.entries.some((entry) => isNews(answerIn({ entries: [entry] }))))
+            return { kind: "more-than-one-turn" };
+          const atStart = !page.hasOlder;
+          for (const [index, [id, entries]] of [...turns].entries()) {
+            // Without an ID to go by, the turn waited after is the chat's first.
+            const after = turnId !== null && id !== undefined ? id === turnId : atStart && index === 0;
+            if (!after && (!wokenTurn({ entries }) || ++own > WOKEN_TURNS)) return { kind: "more-than-one-turn" };
+            // Silent, or nothing said, whatever else Claude did: another turn may still have said something else.
+            const answer = answerIn({ entries });
+            if (isNews(answer)) return { kind: "one-turn", answer };
+            silent ??= answer;
+            // A late row of that turn may stand after own ones: it is read back to its answer.
+            if (after && (answer !== null || atStart)) readBack = true;
           }
-          // Silent, or nothing said, whatever else Claude did: a turn before it may still have said something else.
-          const answer = answerIn(page);
-          if (answer !== null && !isSilent(answer)) return { kind: "one-turn", answer };
-          silent ??= answer;
-          if (!page.hasOlder || page.startCursor === null) break;
+          if (readBack) return { kind: "one-turn", answer: silent };
+          if (atStart || page.startCursor === null) break;
           cursor = page.startCursor;
         }
         return { kind: "more-than-one-turn" };

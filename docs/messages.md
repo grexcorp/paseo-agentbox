@@ -84,14 +84,14 @@ archive the run.
 Claude may answer the end of such work with a turn of its own, also several times. Then the run is archived only if it
 said `silent` again, or nothing at all, in every one of them; once it says anything else the run stays open for you,
 without a push, whatever it says later. So does a run whose own turn failed or was canceled, one with very many such
-turns, and now and then one whose own turn ends just as the plugin decides on the run. After a subagent or a workflow
-the run stays open in any case once Claude began such a turn: nothing sure tells it from one that another agent's
-message began. Paseo tells of subagents and workflows only by the state of the run's workspace, so a run also waits
-while another chat there works, asks something or shows an error you have not seen yet. That state is also all the
-plugin goes by where Paseo has no word of what runs in the background, as for some other providers and an older Claude
-Code. What Paseo itself does for a run (its heartbeats, a watch on a pull request) holds nothing back; what can't be
-read does, until it can be. A restart of the daemon or the plugin forgets that a run waits: it stays open, and you
-archive it yourself. A report gets its push at once, whatever still runs.
+turns, one whose turns Paseo's history doesn't tell apart, and now and then one whose own turn ends just as the plugin
+decides on the run. After a subagent or a workflow the run stays open in any case once Claude began such a turn: nothing
+sure tells it from one that another agent's message began. Paseo tells of subagents and workflows only by the state of
+the run's workspace, so a run also waits while another chat there works, asks something or shows an error you have not
+seen yet. That state is also all the plugin goes by where Paseo has no word of what runs in the background, as for some
+other providers and an older Claude Code. What Paseo itself does for a run (its heartbeats, a watch on a pull request)
+holds nothing back; what can't be read does, until it can be. A restart of the daemon or the plugin forgets that a run
+waits: it stays open, and you archive it yourself. A report gets its push at once, whatever still runs.
 
 ### The push
 
