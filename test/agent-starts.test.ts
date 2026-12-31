@@ -133,6 +133,8 @@ test("S13: the process Paseo starts again after its end gets the project's sessi
   const shop = await chat(paseo);
   await shop.say("hello");
   assert.equal(shop.sessionOf(0)?.revokedAt, null);
+  // At work, so the plugin leaves its process alone and the test ends it (at rest the plugin does, S11).
+  paseo.h.agent("a1").running = true;
   // The assignment changes while the chat is open; its session is revoked.
   paseo.h.setSettings({ defaultServices: ["mail"] });
   await revoked();
@@ -192,6 +194,8 @@ test("S13: a later start has exactly today's variables: more services, or none a
   await shop.say("hello");
   const names = (i: number) =>
     Object.keys(nth(shop.starts(), i).env).filter((name) => /^(AGENT_VAULT|INFISICAL|GIT_|AGENTBOX_START)/.test(name));
+  // At work, so the plugin leaves its process alone and the test ends it (at rest the plugin does, S11).
+  paseo.h.agent("a1").running = true;
   paseo.h.setSettings({ defaultServices: ["git", "mail"], gitUrls: ["https://git.example.com/"] });
   await endProcess(shop);
   await shop.say("again");
