@@ -328,6 +328,39 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
   with `setfacl`: Node can neither read nor write those. Without its access list, the file's group may do what the list allowed
   others at most. To keep them, give the file such a copy yourself before you press *Create Box*:
   `t=$(mktemp -- file.XXXXXX) && { cp --preserve=all -- file "$t" && mv -fT -- "$t" file || rm -f -- "$t"; }`.
+
+<a id="box-languages"></a>
+
+With [languages](setup.md#box-languages) in the boxes:
+
+- **Memory.** Each chat of Claude Code runs language servers of its own. In large projects one took up to 1.5 GB for
+  TypeScript and 1.9 GB for Go; the box's memory limit holds for all of them together.
+- **Each new image loads them again**, as a build takes nothing from the one before, and one language that fails to load or
+  build fails the whole build: the boxes then stay as they are.
+- **The first start of a new box waits for Claude's plugins**, usually a second or two and at most 10 seconds, and so does
+  each later one until they are there. While `github.com` can't be reached, Claude Code starts without the language servers;
+  such a chat gets them with `/reload-plugins`, a new one by itself. Meanwhile the LSP Enforcement Kit refuses the first two
+  `grep` for a symbol in the shell of each session, then lets them through.
+- **The kit also refuses** the first read of a large file as a whole; the same call goes through the second time.
+- **An admin's `strictKnownMarketplaces`** has to allow the GitHub repository `anthropics/claude-plugins-official` and the
+  folder `/usr/local/share/paseo-agentbox/marketplace`. What it doesn't allow is missing in the boxes, and nothing else
+  changes. `allowManagedHooksOnly` turns neither the plugins nor the kit off.
+- **The official plugins aren't fixed to a version:** Claude Code may renew them in the background. The kit, the tools and the
+  language servers change only with the image.
+- **The kit of your own beside ours.** A key for it in `managed-settings.json` keeps the plugin's out. One in the file of a
+  [single box](setup.md#built-in-boxes-rules-per-box) alone comes on top of it, so that box has both.
+- **Python:** the server finds a project's packages only with its `.venv/bin` in the `PATH`.
+- **Rust** comes without `rustup`: a `rust-toolchain.toml` changes nothing.
+- **C#** has one .NET SDK, version 11. A program made for an older .NET starts on it (`DOTNET_ROLL_FORWARD=Major`). It needs
+  an x86-64-v2 processor, which some virtual machines don't show: the build then fails at the languages, and the daemon log
+  says so. Turn that language off, or give the machine a newer processor model.
+- **TypeScript:** the server runs on TypeScript 6, also in a project with version 7, which lacks the program it needs.
+- **An own Containerfile whose last stage starts elsewhere** and copies everything from `BOX_IMAGE` has the tools, but not the
+  image's label: the app says that the languages are missing.
+- **An app still open with version 1.1.0** doesn't know the setting: when it saves another of the boxes' settings, no language
+  is chosen any more.
+- Tried on x86-64 with Podman 5.4 and Claude Code 2.1.358. On ARM, with Podman 4.2 and on another Debian than the image's
+  now nobody has run it: there only the files, their checksums and the instructions were checked.
 - **Several users with Paseo on one host:** the preview ports are the host's. While a box stands still, also after its
   idle stop, a box of another user can take its port, and then it doesn't start any more: the start names the port.
   Stop what uses it, then start the box; or choose *Set Up Again…* (*Create Box* where the box is deleted), which gives

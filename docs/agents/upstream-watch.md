@@ -6,8 +6,9 @@ no longer exists; this text is now the only copy.
 **Purpose.** The watch says reliably when a new upstream release (Paseo, and for Agent Vault also Infisical)
 breaks the plugin, changes something the plugin uses, or changes a security premise, and when upstream brings
 something with which own code (a patch, a wrapper, a guard) could go. It also says when a tool the boxes' languages pin
-has a newer version. The watch stays in this repository and checks only this plugin's surface. It does not try to cover every edge case, and it spends few tokens: scripts fetch, build and filter; the model reads only
-what they print and the hunks around their hits.
+has a newer version. The watch stays in this repository and checks only this plugin's surface. It does not try to cover
+every edge case, and it spends few tokens: scripts fetch, build and filter; the model reads only what they print and the
+hunks around their hits.
 
 ## The skill
 

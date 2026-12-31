@@ -105,7 +105,8 @@ Then:
    time.
 3. **Build the box image:** press *Build Image…* once, or set up box mode there. The build downloads a Node base system
    from Docker Hub, Git and other packages from Debian, and Claude Code and Codex from npm; it takes a few GB and some
-   minutes. Nothing is downloaded before you confirm; later versions of the plugin build their image without asking
+   minutes. If you like, tick languages there: the boxes then also get the tools and language servers for TypeScript,
+   Python, Go, Rust or C#, from the servers the dialog names. Nothing is downloaded before you confirm; later versions of the plugin build their image without asking
    again.
 4. **Turn off Paseo's agent tools:** press *Turn Off…* in that *Setup*. They use one token for all agents
    and know no project boundary, so nothing starts while they are on.

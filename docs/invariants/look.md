@@ -827,6 +827,8 @@ the Resources screen and for what the Messages tab says under its switch; a tab 
   "L27: the overview's row for the Claude accounts is short: a quiet line of at most 80 characters; one sentence stands
   without its full stop, two each with it", "L27: a dialog of the Claude accounts tab says what happens in at most two
   sentences; what stays stands under them"
+- In `test/box-languages.view.test.ts`: "L27: the row of the languages is short, whatever is chosen, missing or not read: at
+  most 80 characters, one thought without its full stop, two each with it"
 - In `test/boxes.view.test.ts`: "L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the
   quiet line at most 80; one sentence stands without its full stop, two each with it", "L27: a dialog of the Boxes tab
   says what happens in at most two sentences, and its title asks only before something is deleted", "a step of the setup

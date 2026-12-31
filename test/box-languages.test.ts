@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import fc from "fast-check";
 import { adminNames, languagesContainerfile, PINS } from "../server/box-languages";
 import { BOX_LANGUAGES, inOrder, KIT_HOST, LANGUAGES, type BoxLanguage } from "../shared/box-languages";
 import { boxSettingsSchema, DEFAULT_BOX_SETTINGS } from "../shared/box-settings";
 import { propertyOptions } from "./property";
+import { ROOT } from "./sources";
 
 /*
  * The languages in the boxes (B53): the Containerfile of the image's layer with them, read as text. That it
@@ -99,6 +102,20 @@ test("B53: the hosts the app names for each language are those its build downloa
     const told = [...LANGUAGES[language].hosts, KIT_HOST];
     assert.deepEqual([...new Set([...hosts, ...(further[language] ?? [])])].sort(), told.sort(), language);
   }
+});
+
+test("B53: docs/security.md names the hosts each language's build downloads from, and no other", () => {
+  const page = readFileSync(join(ROOT, "docs/security.md"), "utf8");
+  const section = page.split('<a id="box-languages"></a>')[1]?.split("<a id=")[0] ?? "";
+  const told = section
+    .split("\n")
+    .map((line) => line.split("|").map((cell) => cell.trim()))
+    .filter(([, , hosts = ""]) => hosts.startsWith("`"))
+    .map(([, what, hosts = ""]) => [what, [...hosts.matchAll(/`([^`]+)`/g)].map(([, host]) => host!).sort()]);
+  assert.deepEqual(told, [
+    ...BOX_LANGUAGES.map((language) => [LANGUAGES[language].label, [...LANGUAGES[language].hosts].sort()]),
+    ["Any of them", [KIT_HOST]],
+  ]);
 });
 
 test("B53: the languages' Containerfile has only ARG, FROM, USER, ENV, RUN and LABEL and no heredoc, which Podman 4.2 does not know, and ends as the box user", () => {

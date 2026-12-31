@@ -55,6 +55,14 @@ systems are untested. Without Podman no agent, terminal or command starts.
 The image build downloads a Node base system from Docker Hub, Git and other packages from Debian's servers, and Claude
 Code and Codex from the npm registry. It takes a few GB and usually 1 to 20 minutes.
 
+*Languages* (none unless you tick one, in the same dialog or later in the *Boxes* tab) give the boxes the tools and
+language servers for TypeScript and JavaScript, Python, Go, Rust or C#. For those you tick, each image build also downloads
+from Debian, npm, Google's Go servers, `static.rust-lang.org`, Microsoft's .NET server and `nuget.org`, and from GitHub the
+[LSP Enforcement Kit](https://github.com/nesaminua/claude-code-lsp-enforcement-kit), whose hooks have Claude Code ask the
+language server before it searches the text. In a box, Claude Code then loads its language plugins from GitHub. The dialog
+names the servers of each choice; they are listed in
+[Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#box-languages) too.
+
 Your confirmation is saved: from then on the plugin builds a missing image by itself, also a later version's, from the
 same sources. Without it the plugin builds nothing by itself, also when an image is there already. After the
 confirmation the plugin also asks the npm registry (`registry.npmjs.org`) at most once a day, and before each build,

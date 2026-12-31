@@ -287,10 +287,33 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   a first, throwaway container of the new image: Podman then rewrites the owners of the image's files once, which takes some
   minutes and as much disk space again, and answers nothing else meanwhile, so an action on a box waits, and an agent, terminal or command
   started then may take that long or fail; those that run already go on.
+- <a id="box-languages"></a>**Languages.** The image itself has Node, but no compiler and no language server. *Languages* in the
+  tab's settings adds them for TypeScript and JavaScript, Python, Go, Rust and C#, as you tick them; none is ticked at first.
+  The dialog that builds the image first offers the same choice, *Set Up Box Mode…* too, so one build does.
+  - **What a box gets.** The language's tools and its language server: Debian's `python3` with `venv`, Go, Rust with Cargo,
+    Clippy, rustfmt and Debian's `gcc`, or the .NET SDK. Claude Code in the box gets its official plugin for each language and
+    the [LSP Enforcement Kit](https://github.com/nesaminua/claude-code-lsp-enforcement-kit), which has it ask the server
+    before it searches the text. Codex gets the tools, not the language servers. The versions are the plugin's and change
+    with a new version of it.
+  - **When.** The choice is one for all boxes. Saving it builds nothing: every box shows *Update available*, and the next build
+    makes an image of its own with them, `localhost/paseo-agentbox-box-languages:<plugin version>-<first 12 characters of its
+    Containerfile's sha256>`, on the plugin's, within the same 30 minutes. A new box, or the first start of a project
+    without one, builds it first when it is not there yet.
+  - **What it takes.** Podman loads them with every new image, from the servers the dialog names ([which
+    ones](security.md#box-languages)). All five add about 2 GB to the image and take about twice that on the disk, once for
+    all boxes; the dialog says it for each. A language server also needs memory for each chat ([Limits](limits.md#box-languages)).
+  - **When the build fails at them**, the setup says so, the boxes stay as they are, and the daemon log names the step and
+    why.
+  - **While the boxes' settings can't be read**, nothing is built, no box shows *Update available* and no old image goes. A
+    new box and *Set Up Again* then take the image of the last finished build; where there is none, they fail with *chosen
+    languages not read*. *Build Image…* builds again once you reload or reset the settings at the end of the tab.
+  - With an own Containerfile, or Claude's settings of the host's admin: [below](#built-in-boxes-own-containerfile-and-agent-rules).
 - **Old box images go by themselves** after a build, a *Set Up Again* and a *Delete*, also those of earlier plugin versions,
   once no container uses them. The present one stays, and so does every image that is not the plugin's or that you gave a name of your
   own. Images an earlier plugin version left behind without a name are not recognized: `podman image prune` removes
-  them once. The exact calls: invariant B28.
+  them once. After a step back to version 1.1.0, which knows no [languages](#box-languages), the images with them stay: once
+  every box was updated there, `podman rmi $(podman images --quiet localhost/paseo-agentbox-box-languages)` removes them, and the
+  first change of a boxes' setting there forgets the choice. The exact calls: invariant B28.
 - <a id="image-build-allowed"></a>**The first build on a host waits for you,** as it downloads software: until you agree
   once, nothing is built. While the image is missing, no agent, terminal or command starts then, and *Create Box…* opens the
   build dialog; so do *Update…*, *Update All…* and *Set Up Again…*, also while an image is there. You agree by
@@ -301,8 +324,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   delete it to be asked again (invariant B38).
 - **A box is up to date** when it runs the present image of this plugin version,
   `localhost/paseo-agentbox-box:<plugin version>`: after an update of the plugin and after each new build every other box
-  shows *Update available* until it is [updated](#update-boxes). With an own Containerfile (below) it is the own image of
-  its text now.
+  shows *Update available* until it is [updated](#update-boxes). With [languages](#box-languages) it is the image with those
+  chosen now, and with an own Containerfile (below) the own image of its text now.
 - <a id="newer-tools"></a>**Newer tools:** every box also shows *Update available* once npm has a newer Claude Code or
   Codex than when the image was built, and *Update* then builds a new image, however young the present one is. For this the daemon
   asks `registry.npmjs.org` before each build and at most once a day, only after you agreed to the image build
@@ -340,9 +363,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   (invariant B29). A project folder Claude names like another box's project folder (`/code/a-b` and `/code/a/b`: Claude
   keeps both folders' chats under `-code-a-b`) fails too, and its row says that each would see the other's chats; rename
   one of the folders. What it sets up, once:
-  - **Folders.** When the box image is not built yet (with an own Containerfile, the own image of its text now),
-    once you agreed to builds *Create Box* builds it first, as *Set Up Again* does (a build under way is joined; with an own Containerfile both
-    images, also when only the own one is missing); a build that fails ends the job with its reason, and nothing of the box is made. The
+  - **Folders.** When the box image is not built yet (with languages the one with them, with an own Containerfile the own
+    image of its text now), once you agreed to builds *Create Box* builds it first, as *Set Up Again* does (a build under
+    way is joined; each image from the plugin's on, also when only the last one is missing); a build that fails ends the job with its reason, and nothing of the box is made. The
     project folder may not be, hold or lie in a folder that is not for a box, such as your home itself or `~/.config`
     ([which ones](security.md#built-in-create)); `~/code/shop` is fine. The box's
     home is `boxes/<name>/home` in the plugin's [data folder](reference.md#files-the-plugin-keeps). The home and the
@@ -466,7 +489,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   also removes its [snapshots](#snapshots) (`podman volume rm`), its home (`podman unshare rm -rf`), every history link into that home (the project folder's and the
   worktrees') and its record, which frees the preview ports. The project folder and its files always stay, and stay the
   box's unless you switch on *Also take the project back* ([Take a project back](#take-a-project-back)).
-- **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined),
+- **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined; none
+  [while the boxes' settings can't be read](#box-languages)),
   then replaces the box's container with one from the new image: the same project folder, home and preview port (the next free one while another program holds it),
   and Paseo's `uploads` folder, the CA file and Paseo's worktrees folder of the project as they are now. It reads
   the Git name and e-mail chosen in the plugin, or else your Git `user.name` and `user.email`,
@@ -484,8 +508,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   set up's 15. Programs installed by hand inside the box are gone afterwards; the files in the home stay. The exact
   calls: invariant B30.
 
-- <a id="update-boxes"></a>**Update** renews everything in a box at once: base system, Git, Claude Code, Codex and your
-  own Containerfile. It does what *Set Up Again* does, with two differences. It builds a new image only when the one
+- <a id="update-boxes"></a>**Update** renews everything in a box at once: base system, Git, Claude Code, Codex, the chosen
+  [languages](#box-languages) and your own Containerfile. It does what *Set Up Again* does, with two differences. It builds a new image only when the one
   that is there is a day old or npm has [newer tools](#newer-tools). And a box in use isn't refused: it waits, and is
   updated by itself once nothing runs in it. *Update All…* at the head of the list builds one new image, then updates
   every box the same way, two at a time, the shared box and boxes without a project too. While it goes on, a row above
@@ -608,7 +632,7 @@ connected app may change, see [Security](security.md#own-files)). Each is option
 
 | Variable | What it names | In the box |
 | --- | --- | --- |
-| `AGENTBOX_BOX_CONTAINERFILE` | a Containerfile built on the plugin's image | the image every box starts from |
+| `AGENTBOX_BOX_CONTAINERFILE` | a Containerfile built on the plugin's image, with the chosen languages | the image every box starts from |
 | `AGENTBOX_BOX_CLAUDE_SETTINGS` | Claude Code's managed settings, a JSON object | `/etc/claude-code/managed-settings.json`, read-only |
 | `AGENTBOX_BOX_CODEX_REQUIREMENTS` | Codex's `requirements.toml` (rules users can't override) | `/etc/codex/requirements.toml`, read-only |
 
@@ -620,7 +644,7 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   variable, the path and why, never the file's text. Claude Code's file must be a JSON object: Claude Code does not
   start with one it cannot read. Codex's file is not checked. Codex's `/etc/codex/managed_config.toml` is not offered: a
   user can change those defaults during a run.
-- **When a build fails**, the daemon log names the step (its number and instruction, not its text) and the exit code,
+- **When its build fails**, the daemon log names the step (its number and instruction, not its text) and the exit code,
   but not the reason, as Podman's output cannot be told apart for sure from what your commands print, which may hold a
   secret. To see it, run the build by hand; a common reason is a full disk.
 - **The Containerfile** must begin with the first two lines of this example (blank lines and comments before them are
@@ -634,19 +658,37 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   USER 1000:1000
   ```
 
-  Each image build, whatever starts it, builds the plugin's image first, then this one on it with
-  `--build-arg=BOX_IMAGE=<the plugin's image>` and `--pull=missing` (the plugin's image is only on this computer), both
-  within the build's 30 minutes. The plugin copies only the text to `box-image/own/` in its data folder and builds
+  Each image build, whatever starts it, builds the plugin's image first, then with [languages](#box-languages) the one with
+  them, then this one on the last with `--build-arg=BOX_IMAGE=<that image>` and `--pull=missing` (it is only on this
+  computer), all within the build's 30 minutes. The plugin copies only the text to `box-image/own/` in its data folder and builds
   there, so `COPY` and `ADD` reach no file of yours. The image is `localhost/paseo-agentbox-box-own:<plugin
-  version>-<first 12 characters of the text's sha256>`; boxes start from it and are up to date only on it, so a changed
+  version>-<first 12 characters of the text's sha256>` (with languages the sha256 is over the name of the image with them
+  too); boxes start from it and are up to date only on it, so a changed
   Containerfile shows every box as *Update available*. A failed own build shows *own build failed*; the daemon log says why. The
   *Box image* line says that this computer's additions are built in; the build dialog says it too.
+- **Your Containerfile and the languages.** They are in `BOX_IMAGE`. When the last stage of yours is built on another base,
+  the boxes lack them: *Languages* and its dialog then say *Not in the box image* and which, by the label
+  `paseo-agentbox.languages` of the finished image. End with `FROM ${BOX_IMAGE}` and copy from the other stages what you
+  need. A Go or Rust you install yourself stays beside the chosen one, which lies in `/opt/go` or `/opt/rust` with links in
+  `/usr/local/bin`: a plain `ln -s` onto such a name, `go` or `cargo` for example, fails your build, so use `ln -sf`, or
+  don't tick that language.
+- **Claude Code's settings and the languages.** The image with languages has settings for Claude Code of its own,
+  `/etc/claude-code/managed-settings.d/10-agentbox-languages.json`, which Claude Code reads after your
+  `managed-settings.json`. Yours still win, as the build leaves out what they name: a plugin in `enabledPlugins`, on or off;
+  the kit with its marketplace at any key that begins with `lsp-enforcement-kit@`; and the variables
+  `CLAUDE_CODE_SYNC_PLUGIN_INSTALL` and `CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS` in `env`, with which the first chat of a
+  new box waits at most 10 s for the plugins (naming the first alone leaves out both). The build reads the file
+  `AGENTBOX_BOX_CLAUDE_SETTINGS` names, not one your Containerfile writes into the image. So `"lsp-enforcement-kit@paseo-agentbox":
+  false` there keeps the kit out of every box.
 - **Changes** reach a box with *Set Up Again*: the Containerfile through the new image; a rules file outside box mode
   at once when written in place (the box mounts the file itself; an editor that saves through a new file needs *Set
-  Up Again* too), in box mode with the next copy (*Create Box*, *Set Up Again*).
+  Up Again* too), in box mode with the next copy (*Create Box*, *Set Up Again*). What your Claude settings name of the
+  chosen languages' plugins and of those two variables counts from the next image build on, as the image's own file is read
+  after yours: a key you add or take away there shows every box as *Update available*. Without a build, the box's [own
+  file](#built-in-boxes-rules-per-box) decides, which Claude Code reads after the image's.
 - **Leave `CMD` as it is.** One that starts further programs keeps the box *in use* for *Set Up Again* all the time; then
   use *Delete Box*, which keeps the files and chats, and *Create Box*.
-- The exact calls and rules: invariants B28 and B29.
+- The exact calls and rules: invariants B28, B29 and B53.
 
 ### Built-in boxes: rules per box
 
@@ -1130,7 +1172,8 @@ computer, not in one of Paseo's, as that ends when Paseo restarts. After each on
    the line to your shell's profile ([which `PATH` counts](#box-mode-which-path-counts)).
 4. **Set up box mode:** *Set Up Box Mode…* asks first (that it runs only Claude and Codex and turns every other provider
    off in Paseo's config, that Paseo restarts, the systemd user service the setup stops and turns off, the one it passes as
-   `--old-unit`, what the [box image](#image-build-allowed) downloads, how to go back), then starts `box-mode/setup.sh on`.
+   `--old-unit`, what the [box image](#image-build-allowed) downloads, how to go back) and offers the boxes'
+   [languages](#box-languages) until you agreed to image builds once, then starts `box-mode/setup.sh on`.
    A request that did not start it says so under its row. When it doesn't finish, the step says how it ended, opened also
    with the setup's own words, which the copied report leaves out:
    - *refused*: a check failed and nothing was changed; the button stays, and *Choose Folders…* is there too.

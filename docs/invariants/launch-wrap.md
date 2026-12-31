@@ -31,7 +31,8 @@ closes, or `the setup check` when it failed), and no
 session is made; so too when the lines cannot be read within the hook's bound. Such a line is red while an enabled
 provider of Paseo cannot take a launch wrap, while a provider behind a wrap gets Paseo's agent tools, and while Podman
 is missing, not rootless or older than 4.2.0, or the image is missing and the user never agreed to its build (B38) or it cannot be built
-(an own Containerfile that cannot be used; in box mode, where the plugin's image reads it, not before that is built, B150).
+(an own Containerfile that cannot be used; in box mode, where the plugin's image reads it, not before that is built, B150;
+trouble with the chosen languages closes none, B53).
 While no provider of Paseo is on (each turned off or its program not found), the line "Paseo can wrap" is red too
 (`wrapNoProvider`) but closes nothing: no agent starts then, and terminals and commands still start behind the wrap
 (B151).
@@ -131,7 +132,8 @@ the own starter waits for the job (invariant OS7), and logs `<hook>: the box <bo
 it`. A creation under way is joined: two first starts make one job. A creation that failed is tried again at the next
 start.
 Before the user agreed to the image build no box gets a creation job for an image that is missing (invariant B38).
-After that only the neutral box is held back (B150): while the last image build failed and the image is not there, no start without
+After that only the neutral box is held back (B150): while the last image build failed and the image is not there (one that
+ended as the chosen languages could not be read counts as none, B53), no start without
 a project and no upkeep tick creates `none`, so none of them builds again. Such a start throws the sentence that says the
 build failed and where to build the image (`BUILT_IN_REFUSED.imageFailed`), and the box's creation mark says it for the
 starters of the neutral start file (OS7). The image line's button, a project's box or a new start of the plugin builds

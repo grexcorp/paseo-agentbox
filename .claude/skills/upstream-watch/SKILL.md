@@ -652,7 +652,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   and `pyright` at `registry.npmjs.org`, `go` at `go.dev`, `gopls` at `proxy.golang.org`, `rust` at
   `static.rust-lang.org`, `dotnet-sdk` at `builds.dotnet.microsoft.com`, `csharp-ls` at `api.nuget.org`, and the LSP
   Enforcement Kit's tags at `api.github.com`. Not watched: Claude Code's official language plugins, which come without a
-  version (docs/security.md, "Box overview and actions").
+  version (docs/security.md, "Languages in the boxes").
 - **Infisical:** every call, field, limit and error code in `docs/infisical-api.md`; the universal-auth login and
   its rate limits; the variables a launch gets (`server/env.ts`).
 - **Infisical, the form of a client ID and secret** (`server/credentials.ts`, docs/infisical-api.md "Client ID and

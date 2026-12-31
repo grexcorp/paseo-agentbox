@@ -19,7 +19,8 @@ Connections page writes N7 lists) stands at its invariant; docs/limits.md, docs/
 there.
 The versions, addresses and checksums of the languages in the boxes have one home, `server/box-languages.ts`, which
 writes them into the Containerfile and names the versions for the monthly look (`PINS`). The app may not import it, so
-the hosts it names stand in `shared/box-languages.ts`, and a test compares them with the addresses, both ways (B53).
+the hosts it names stand in `shared/box-languages.ts`, and a test compares them with the addresses, both ways (B53);
+another holds the table in docs/security.md to them.
 The seed list is one sentence (docs/invariants.md, "Other seeds and replaying a failure").
 Which tests CI runs with a new seed and repeats is not listed by hand: its stress job runs the whole suite, with a
 seed from the range `propertyOptions` takes.
@@ -43,7 +44,8 @@ defaults and fails the test on a value out of range; the lint rule `invariant/se
   name's refusal comes from its constant, the one the settings check with" (`test/caps.test.ts`), "the tab says how
   often an agent is moved at most by the pause the move decision keeps" (`test/claude.view.test.ts`)
 - invariants SL1, SX7 and N7
-- B53: "B53: the hosts the app names for each language are those its build downloads from" and "B53: every file a build of
+- B53: "B53: the hosts the app names for each language are those its build downloads from", "B53: docs/security.md names the hosts each language's build downloads from, and no
+  other" and "B53: every file a build of
   the languages downloads comes over https from an address with its pinned version, and the next line checks its
   checksum, for each processor" (`test/box-languages.test.ts`)
 - "FC_SEED is taken at each end of the seed range and refused one past it" and "the seed CI draws lies in the range
