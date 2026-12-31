@@ -1,5 +1,99 @@
 # Changelog
 
+## 1.1.0
+
+It needs **Paseo 0.23.0 or later**: update Paseo first, then the plugin. Don't go back to an earlier Paseo afterwards, as
+0.23.0 moves your workspaces and chats into a file older ones don't read ([Limits](docs/limits.md)).
+
+### Before you update
+
+- **Boxes stop by themselves now:** a box without an agent, a terminal or a service for 24 hours is stopped, with
+  whatever still runs in it, such as a server left in the background, and the next agent or terminal starts it again. Its
+  files, chats and preview addresses stay. *Stop idle boxes* at the end of the *Boxes* tab sets other hours or *Off*,
+  *Keep Running* leaves one box out. If you changed any setting of the boxes since 1.0.2, *Stop idle boxes* stays as it
+  was: *Off*, unless you chose hours.
+- **A proxy or gateway at `localhost` is refused,** as no box reaches it: the form says so at the field. **If your proxy
+  stands there, services stop working, and if your gateway does, the Claude accounts, until you enter an address the
+  boxes reach** ([Setup](docs/setup.md#in-infisical-and-paseo)). Without the proxy a start goes on without services, or
+  is refused if you chose *Refuse the start*.
+- **A project with a whole bundle gets the SSH servers in it too,** which were left out until now. If it shouldn't, switch
+  them off in the project's sheet.
+
+### New
+
+- **Box mode is set up from the app.** *Box mode* at the end of the *Boxes* tab leads through it in five steps, shows what
+  each one found on your computer, copies the commands with your folders in them, and leads back the same way
+  ([Setup](docs/setup.md#box-mode-set-up-from-the-app)).
+- **A setup that says what to do next.** What keeps agents from starting comes first, and a refused start names that step
+  where only one is left. *Turn Off…* turns off Paseo's agent tools, *Enter Name…* takes the name for commits, the command
+  that installs Podman can be copied, *Messages* offers a port and makes its secret, and the form for Agent Vault says
+  where Infisical has each value. An address of Infisical, pasted, fills in the URL and the project ID. *Not Needed* puts
+  Agent Vault away.
+- **Sign in and take back.** A new box shows how to sign in to Claude Code and Codex. *Create Box…* says that the project's
+  files will belong to the box, and *Take Project Back…* makes them yours again
+  ([Setup](docs/setup.md#take-a-project-back)).
+- **The *Queue* tab** starts one chat after another in a project, as soon as the computer has the memory and the Claude
+  account has room. A new entry waits for the one above it until you press *Merged* or *Done* there, or doesn't wait if
+  you say so. It needs box mode and Claude accounts with a gateway, only you can fill it, and it is off until you turn it
+  on ([Reference](docs/reference.md#the-queue-tab)).
+- **An agent gets another Claude account without a reload of its chat.** *Reopen Now*, or a switch at a limit, takes about
+  2 seconds, and the chat stays open. Behind a gateway a conversation now stays cached for an hour, as with a login of your
+  own, so going on after a pause uses up far less of the limits. The gateway has to pass on the header `anthropic-beta`
+  ([Claude accounts](docs/claude-accounts.md#built-in-boxes)).
+- **SSH services of Agent Vault** can be assigned to a project like any other service. An agent runs commands on the server
+  with `infisical agent-vault connect <name>` and never sees the password or key. The box needs Infisical's CLI and
+  `ssh`, which the plugin's image doesn't have, and an `https://` proxy an address of its own for it
+  ([Setup](docs/setup.md#ssh-services)).
+- **One sheet per project.** A press on a project in *Boxes*, *Agent Vault* or *Claude accounts*, or *Change…* on the
+  *Connections* page, opens the same sheet: its box, its Claude account, its services, whom it may message and the
+  schedules its agents may set up.
+- **Connections can be changed on their own page.** A cross or a switch takes or gives one connection, and *Undo* takes
+  the last change back.
+- **Files of a box:** upload whole folders, several at once, and download several files together. An upload goes on after
+  the connection was lost, at the same part, for about an hour; the page has to stay open. The *Box files* tab shows the
+  files in a workspace, beside Paseo's own *Files* and *Changes* ([Reference](docs/reference.md#the-files-of-a-box)).
+- **At a glance.** The *Overview* begins with the *Connections* page and with what this computer and its boxes use, live.
+
+### Better
+
+- **The settings page fits Paseo 0.23.0.** With several hosts connected the rows had no space at their sides and the
+  last tabs were cut off. Every tab is in sight at any width now, each host is one row at first and opens with a press,
+  and Paseo's search finds every tab.
+- **Resources says *Not connected*** for a host that is off, instead of *Connecting…* without end.
+- **Agents that wait for a Claude account** go on at once when you change what they wait for, and take the next account
+  when the one they wait for is refused. Every switch of an account is listed, and an account is checked as soon as you
+  list it.
+- **Preview on Other Devices…** says what its command does, who can then open the preview and how to end it.
+- **A compressed archive says what it leaves out,** such as sockets.
+- **Box mode is ready for Paseo's next release,** which keeps compiled code in a folder the boxes' user can write: neither
+  the daemon nor `paseo` runs any from there ([Security](docs/security.md#box-mode-the-daemons-module-search)).
+- **The docs were read through** for what was missing, wrong or hard to follow.
+
+### Fixed
+
+- **With Paseo 0.23.0 messages between agents and the schedules they set up work again,** and in box mode so do *Push*,
+  *Fetch*, *Sync*, *Pull* with rebase and the removal of a worktree with a submodule.
+- **An agent that started without services gets them** once its project has some, and the panel says so while it can't.
+  After *Revoke* it stays without.
+- **A box made before Agent Vault was connected** reached no service, and nothing said so. The *Boxes* tab and the
+  *Overview* now name such boxes; *Set Up Again…* gives them the proxy's certificate.
+- **Agents no longer wait in vain for the answer to a message.** It comes by itself, and their instructions say so now.
+- **Creating, setting up again, updating or deleting a box** that is cut off at any step no longer leaves it stuck.
+- **Stored credentials:** what a cut-off *Store* leaves is deleted, and replacing a pair your settings name through a link
+  ends the sessions of the old one. Credential files on a network drive that doesn't answer no longer hold up everything
+  else.
+- **Update All** goes on with the boxes that are left when Paseo restarted in the middle and an agent started first.
+- **Box mode: Fetch and Push** work with every remote name Git allows, such as `me@fork`.
+- **The documented command for files with hard links** wrote to a name an agent could have left a link at. Use the new one
+  ([Setup](docs/setup.md#box-mode-hand-over-the-folders)).
+
+A message to a huge old chat may still show *No response to send_agent_message_request after 150000ms*. It arrives all the
+same, so don't send it again ([why](docs/limits.md#huge-old-chats)).
+
+Update with `paseo plugin update agentbox`; in box mode run
+`~/.local/lib/paseo-box/box-mode/setup.sh update` instead ([what it does](docs/setup.md#box-mode-update)). Your boxes then
+show *Update available*, as each version has its own box image, and go on as they are until you update them.
+
 ## 1.1.0-rc.3
 
 What has changed since 1.1.0-rc.2 (below, with what else comes with 1.1.0). It needs **Paseo 0.23.0 or later** too.
