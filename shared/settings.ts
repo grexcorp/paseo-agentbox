@@ -16,6 +16,9 @@ export const assignmentEntrySchema = z
 /** Most entries one assignment list may hold. */
 export const MAX_ENTRIES = 50;
 
+/** Most Git addresses the settings hold. */
+export const MAX_GIT_URLS = 50;
+
 /** Most projects a settings document keeps something of their own for: services, a Claude account. */
 export const MAX_PROJECTS = 1000;
 
@@ -70,7 +73,7 @@ export const settingsSchema = z.object({
   sshProxy: trimmed.max(512).default(""),
   caFile: trimmed.max(1024).default(""),
   sessionTtlHours: z.number().int().min(1).max(SESSION_TTL_MAX_HOURS).default(24),
-  gitUrls: cappedArray(trimmed.max(512), 50).default([]),
+  gitUrls: cappedArray(trimmed.max(512), MAX_GIT_URLS).default([]),
   generalProxy: z.boolean().default(false),
   includeProjectName: z.boolean().default(true),
   onFailure: z.enum(["start-without", "block"]).default("start-without"),
