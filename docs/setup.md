@@ -291,10 +291,11 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   tab's settings adds them for TypeScript and JavaScript, Python, Go, Rust and C#, as you tick them; none is ticked at first.
   The dialog that builds the image first offers the same choice, *Set Up Box Mode…* too, so one build does.
   - **What a box gets.** The language's tools and its language server: Debian's `python3` with `venv`, Go, Rust with Cargo,
-    Clippy, rustfmt and Debian's `gcc`, or the .NET SDK. Claude Code in the box gets its official plugin for each language and
-    the [LSP Enforcement Kit](https://github.com/nesaminua/claude-code-lsp-enforcement-kit), which has it ask the server
-    before it searches the text. Codex gets the tools, not the language servers. The versions are the plugin's and change
-    with a new version of it.
+    Clippy, rustfmt and Debian's `gcc`, or the .NET SDK. Claude Code in the box gets a plugin for each language, which comes
+    with the image and starts its server, from the first chat on and without the internet, and the
+    [LSP Enforcement Kit](https://github.com/nesaminua/claude-code-lsp-enforcement-kit), which has it ask the server before
+    it searches the text. Codex gets the tools, not the language servers. The versions are Agentbox's and change with a
+    new version of it.
   - **When.** The choice is one for all boxes. Saving it builds nothing: every box shows *Update available*, and the next build
     makes an image of its own with them, `localhost/paseo-agentbox-box-languages:<plugin version>-<first 12 characters of its
     Containerfile's sha256>`, on the plugin's, within the same 30 minutes. A new box, or the first start of a project
@@ -675,17 +676,23 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   don't tick that language.
 - **Claude Code's settings and the languages.** The image with languages has settings for Claude Code of its own,
   `/etc/claude-code/managed-settings.d/10-agentbox-languages.json`, which Claude Code reads after your
-  `managed-settings.json`. Yours still win, as the build leaves out what they name: a plugin in `enabledPlugins`, on or off;
-  the kit with its marketplace at any key that begins with `lsp-enforcement-kit@`; and the variables
-  `CLAUDE_CODE_SYNC_PLUGIN_INSTALL` and `CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS` in `env`, with which the first chat of a
-  new box waits at most 10 s for the plugins (naming the first alone leaves out both). The build reads the file
-  `AGENTBOX_BOX_CLAUDE_SETTINGS` names, not one your Containerfile writes into the image. So `"lsp-enforcement-kit@paseo-agentbox":
-  false` there keeps the kit out of every box.
+  `managed-settings.json`. Yours still win, as the build leaves out what these keys of theirs decide:
+
+  | In your `managed-settings.json` | Left out of the image |
+  | --- | --- |
+  | `enabledPlugins`: `typescript-lsp@paseo-agentbox`, `pyright-lsp@…`, `gopls-lsp@…`, `rust-analyzer-lsp@…` or `csharp-lsp@…`, on or off | the plugin of that language; its tools stay |
+  | `enabledPlugins`: Claude Code's official one, such as `gopls-lsp@claude-plugins-official`, set to `false` | the same; set to `true` it changes nothing |
+  | `enabledPlugins`: any key that begins with `lsp-enforcement-kit@`, on or off | the LSP Enforcement Kit |
+  | `env`: `LSP_KIT_MANAGED_DIR` | that variable, which tells the kit, or one of your own, of the languages' plugins |
+
+  The build reads the file `AGENTBOX_BOX_CLAUDE_SETTINGS` names, not one your Containerfile writes into the image. So
+  `"lsp-enforcement-kit@paseo-agentbox": false` there keeps the kit out of every box. With `strictKnownMarketplaces` in
+  yours, allow the image's folder too ([Limits](limits.md#box-languages)).
 - **Changes** reach a box with *Set Up Again*: the Containerfile through the new image; a rules file outside box mode
   at once when written in place (the box mounts the file itself; an editor that saves through a new file needs *Set
-  Up Again* too), in box mode with the next copy (*Create Box*, *Set Up Again*). What your Claude settings name of the
-  chosen languages' plugins and of those two variables counts from the next image build on, as the image's own file is read
-  after yours: a key you add or take away there shows every box as *Update available*. Without a build, the box's [own
+  Up Again* too), in box mode with the next copy (*Create Box*, *Set Up Again*). What your Claude settings say of the
+  languages' plugins, the kit and its variable counts from the next image build on, as the image's own file is read
+  after yours: a change of it there shows every box as *Update available*. Without a build, the box's [own
   file](#built-in-boxes-rules-per-box) decides, which Claude Code reads after the image's.
 - **Leave `CMD` as it is.** One that starts further programs keeps the box *in use* for *Set Up Again* all the time; then
   use *Delete Box*, which keeps the files and chats, and *Create Box*.
@@ -714,25 +721,11 @@ Each part of a box's subfolder is optional, and the box gets it read-only:
   (`enabledPlugins`), allow only Claude's own hooks and permission rules (`allowManagedHooksOnly`,
   `allowManagedPermissionRulesOnly`), so hooks and `Bash(*)` allowances in the box's home and project do not work,
   and name a hook from `/etc/claude-code/hooks`.
-- **Only Claude's own hooks, with [languages](#box-languages).** `allowManagedHooksOnly` alone is then not enough: a hook
-  written into the official language plugins' copy in the box's home runs all the same ([why](security.md#box-languages)).
-  Turn the plugin of each chosen language off in the same file, which leaves the tools and takes Claude's language
-  servers away, and the kit too, which would refuse searches without them:
-
-  ```json
-  {
-    "allowManagedHooksOnly": true,
-    "enabledPlugins": {
-      "typescript-lsp@claude-plugins-official": false,
-      "pyright-lsp@claude-plugins-official": false,
-      "gopls-lsp@claude-plugins-official": false,
-      "rust-analyzer-lsp@claude-plugins-official": false,
-      "csharp-lsp@claude-plugins-official": false,
-      "lsp-enforcement-kit@paseo-agentbox": false
-    }
-  }
-  ```
-
+- **With [languages](#box-languages)**, `"gopls-lsp@paseo-agentbox": false` in `enabledPlugins` takes Go's language server
+  away from Claude in that box and leaves the tools; the other languages' names stand
+  [above](#built-in-boxes-own-containerfile-and-agent-rules). Then turn the kit off too, `"lsp-enforcement-kit@paseo-agentbox":
+  false`, as it would refuse searches for want of that server ([Limits](limits.md#box-languages)). `allowManagedHooksOnly`
+  leaves the image's plugins and kit on ([Security](security.md#box-languages)).
 - **Codex.** Codex reads one `requirements.toml` and no drop-in folder for it, so a box gets Codex's skills only; its
   requirements stay those for every box.
 - **The folder** has to be one no box can change: an absolute path reached without links, root's or yours alone to

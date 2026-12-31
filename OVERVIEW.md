@@ -59,8 +59,7 @@ Code and Codex from the npm registry. It takes a few GB and usually 1 to 20 minu
 language servers for TypeScript and JavaScript, Python, Go, Rust or C#. For those you tick, each image build also downloads
 from Debian, npm, Google's Go servers, `static.rust-lang.org`, Microsoft's .NET server and `nuget.org`, and from GitHub the
 [LSP Enforcement Kit](https://github.com/nesaminua/claude-code-lsp-enforcement-kit), whose hooks have Claude Code ask the
-language server before it searches the text. In a box, Claude Code then loads its language plugins from GitHub. The dialog
-names the servers of each choice; they are listed in
+language server before it searches the text. The dialog names the servers of each choice; they are listed in
 [Security](https://github.com/grexcorp/paseo-agentbox/blob/main/docs/security.md#box-languages) too.
 
 Your confirmation is saved: from then on the plugin builds a missing image by itself, also a later version's, from the

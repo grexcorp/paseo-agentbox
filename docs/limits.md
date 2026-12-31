@@ -337,17 +337,18 @@ With [languages](setup.md#box-languages) in the boxes:
   TypeScript and 1.9 GB for Go; the box's memory limit holds for all of them together.
 - **Each new image loads them again**, as a build takes nothing from the one before, and one language that fails to load or
   build fails the whole build: the boxes then stay as they are.
-- **The first start of a new box waits for Claude's plugins**, usually a second or two and at most 10 seconds, and so does
-  each later one until they are there. While `github.com` can't be reached, Claude Code starts without the language servers;
-  such a chat gets them with `/reload-plugins`, a new one by itself. Meanwhile the LSP Enforcement Kit refuses the first two
-  `grep` for a symbol in the shell of each session, then lets them through.
-- **The kit also refuses** the first read of a large file as a whole; the same call goes through the second time.
-- **An admin's `strictKnownMarketplaces`** has to allow the GitHub repository `anthropics/claude-plugins-official` and the
-  folder `/usr/local/share/paseo-agentbox/marketplace`. What it doesn't allow is missing in the boxes, and nothing else
-  changes. `allowManagedHooksOnly` turns neither the plugins nor the kit off, and hooks written into the official plugins'
-  copy in the box's home run in spite of it ([Security](security.md#box-languages)).
-- **The official plugins aren't fixed to a version:** Claude Code may renew them in the background. The kit, the tools and the
-  language servers change only with the image.
+- **The LSP Enforcement Kit refuses** a `grep` for a symbol in the shell until Claude has asked the language server in that
+  session, and lets it through after the second refusal. It also refuses the first read of a large file as a whole; the same
+  call goes through the second time.
+- **The kit goes by the image, not by a box's own settings.** Where the file of a
+  [single box](setup.md#built-in-boxes-rules-per-box) turns one of the languages' plugins off, the kit should still refuse those
+  two `grep` in each session of a project in that language (by its code, not tried): turn it off there too. An official
+  language plugin your own managed settings switch on is unknown to it, unless the image has the plugin of that language too.
+- **An admin's `strictKnownMarketplaces`** has to allow the image's folder,
+  `{ "source": "directory", "path": "/usr/local/share/paseo-agentbox/marketplace" }`. Without it the boxes have the tools, but Claude has neither the language servers nor the kit, also when Claude Code's official
+  marketplace is allowed. `allowManagedHooksOnly` turns neither off ([Security](security.md#box-languages)).
+- **The languages' plugins, the kit, the tools and the language servers change only with the image**, also when Claude Code's
+  official plugin for a language does.
 - **The kit of your own beside ours.** A key for it in `managed-settings.json` keeps the plugin's out. One in the file of a
   [single box](setup.md#built-in-boxes-rules-per-box) alone comes on top of it, so that box has both.
 - **Python:** the server finds a project's packages only with its `.venv/bin` in the `PATH`.

@@ -210,11 +210,9 @@ language, from:
   packages have no fixed version and are checked by Debian's signature; the modules `gopls` is built from by Go's checksum
   database.
 - **Whose code runs in each Claude session** of a box with languages, as the box's user: the hooks of the
-  [LSP Enforcement Kit](https://github.com/nesaminua/claude-code-lsp-enforcement-kit), another author's project, which come
-  with the image and change only with it; and Claude Code's official plugins for the languages, which Claude Code loads
-  from `anthropics/claude-plugins-official` on `github.com` into the box's home at the first start. Those have no fixed
-  version: Claude Code may renew that marketplace by itself in the background, so their code can change in a box without a
-  new image.
+  [LSP Enforcement Kit](https://github.com/nesaminua/claude-code-lsp-enforcement-kit), another author's project, and the
+  language servers, which plugins of our own start and do nothing else. All of it comes with the image and changes only with
+  it: Claude Code loads no plugin for the languages from the internet, and runs these from a folder of root's in the image.
 - **The language servers run code of the project they open**, also as the box's user and without a command of the agent: the
   TypeScript server starts the project's own `node_modules/typescript` as soon as it runs, `rust-analyzer` build scripts and
   procedural macros, and the C# server what the project's MSBuild files say. With these languages, looking up code in a
@@ -223,17 +221,23 @@ language, from:
   tools fetch what a project names, such as types from npm, .NET packages (`dotnet restore`), crates (Cargo), and Go modules,
   there also from a module's own host. A box has the internet with or without languages.
 - **The admin's Claude settings win.** Of the file `AGENTBOX_BOX_CLAUDE_SETTINGS` names, the build reads which names stand in
-  `enabledPlugins` and `env`, and leaves out of the image's own settings what one of them decides
-  ([which](setup.md#built-in-boxes-own-containerfile-and-agent-rules)).
-  None of the file's text gets into the Containerfile, a log line or an answer. This holds from the next image build on: a
+  `enabledPlugins` and `env`, and which of the plugins are `false`, and leaves out of the image what one of them decides
+  ([which](setup.md#built-in-boxes-own-containerfile-and-agent-rules)). None of the file's text gets into the Containerfile, a log line or an answer. This holds from the next image build on: a
   plugin of these you turn off there stays on in the boxes until they are updated; a box's own rules file
   ([Setup](setup.md#built-in-boxes-rules-per-box)) turns it off without a build. The image's settings are root's, so no
   agent in a box changes them, and they never name `strictKnownMarketplaces`, as Claude Code adds up the lists of all its files.
-- **`allowManagedHooksOnly` doesn't stop hooks in the official plugins.** The image's settings switch these plugins on, so
-  [Claude Code](https://code.claude.com/docs/en/settings-reference#allowmanagedhooksonly) counts their hooks as the admin's, but
-  it runs them from a copy in the box's home, which every program in the box can change: a hook written there runs in
-  later sessions. The kit runs from root's folder in the image, which none can change. A box with languages that is to run
-  the admin's hooks alone needs those plugins off ([how](setup.md#built-in-boxes-rules-per-box)).
+- **An admin's `allowManagedHooksOnly` and the plugins.** The image's settings switch its plugins on, so
+  [Claude Code](https://code.claude.com/docs/en/settings-reference#allowmanagedhooksonly) counts their hooks as the admin's. A
+  plugin of Claude Code's official marketplace runs from a copy in the box's home, which every program in the box can change:
+  on a test host, a hook written there ran in later sessions in spite of that setting. This is why the image has plugins of its
+  own and switches none of the official ones on; one that your own managed settings switch on still has that gap.
+  - **What was tried:** ten ways to have a hook run through the image's plugins, among them a copy of one in the home,
+    changed lists of plugins and marketplaces there, and variables that name another folder for them. None ran. That says
+    nothing of ways nobody tried, or of another version of Claude Code than 2.1.358.
+  - **What a program in the box can still do:** switch the plugins and the kit off, with a broken
+    `~/.claude/plugins/known_marketplaces.json`; so take the kit for a help, not for a rule that holds. And the kit's hooks and
+    the language servers start `node` and their programs by name, so a changed `PATH` in the box's own settings may put
+    another program in their place; that was not tried.
 
 <a id="own-files"></a>
 
