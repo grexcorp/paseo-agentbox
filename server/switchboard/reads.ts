@@ -118,7 +118,7 @@ export interface Reads {
   /**
    * As `firstTurn`, for a run that waited for its background work to end after the turn `turnId`: the turns it began by
    * itself since, each on the notice that some of that work has ended, belong to it, and the last of them that says
-   * anything has the answer. Any other turn after `turnId`, or more of its own than `WOKEN_TURNS`, counts as more than
+   * anything has the answer. Any other turn after `turnId`, one of its own that another agent wrote into, or more of its own than `WOKEN_TURNS`, counts as more than
    * one turn. Never rejects.
    */
   turnsSince(agentId: string, turnId: string | null): Promise<FirstTurn>;
@@ -174,10 +174,12 @@ const WOKEN_TURNS = 20;
 /**
  * Whether `page`, a whole turn, is one Claude began by itself as something in its background ended: Paseo begins such a
  * turn with the notice of it (0.23.0, `agent/providers/claude/task-notification-tool-call.js`). A page cut within its
- * turn shows no beginning, so it is none.
+ * turn shows no beginning, so it is none; nor is one another agent wrote into, which `lastUserMessageAt` does not tell.
  */
-const wokenTurn = ({ entries: [first] }: TimelinePage): boolean =>
-  first?.item.type === "tool_call" && first.item.name === "task_notification";
+const wokenTurn = ({ entries }: TimelinePage): boolean => {
+  const calls = entries.map(({ item }) => (item.type === "tool_call" ? item.name : null));
+  return calls[0] === "task_notification" && !calls.includes("agent_message");
+};
 
 /** The text of a turn's last assistant message (`FirstTurn`). */
 function answerIn({ entries }: TimelinePage): string | null {
@@ -341,8 +343,9 @@ export function createReads(deps: ReadsDeps): ReadsModule {
             if (ofAnotherTurn(page, turnId)) return { kind: "more-than-one-turn" };
             return { kind: "one-turn", answer: answerIn(page) };
           }
-          // Only the notice, to which Claude said nothing: the turn before it still has the answer.
-          if (page.entries.length > 1) return { kind: "one-turn", answer: answerIn(page) };
+          // To which Claude said nothing, whatever else it did: the turn before it still has the answer.
+          const answer = answerIn(page);
+          if (answer !== null) return { kind: "one-turn", answer };
           if (!page.hasOlder || page.startCursor === null) break;
           cursor = page.startCursor;
         }

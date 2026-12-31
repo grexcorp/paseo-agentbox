@@ -253,8 +253,10 @@ Such a turn begins with Paseo's notice of the ended work (`Reads.turnsSince`; Pa
 anything else it says leaves the run to its owner, without a push.
 The turn Claude begins as a subagent or a workflow ended has no notice, and nothing sure tells it from one that another
 agent's message began: it counts as such a turn, so the run is left to its owner, also when it is silent again.
-A run somebody wrote to since the wait began (`lastUserMessageAt`, or a turn that begins with anything else) is left to its
-owner, and so is one whose own turn failed or was canceled, whatever a later one says, or that asks something.
+A turn of its own that says nothing, whatever tools it used, leaves the answer before it.
+A run somebody wrote to since the wait began (`lastUserMessageAt`, a turn that begins with anything else, or another
+agent's message within one) is left to its owner, and so is one whose own turn failed or was canceled, whatever a later
+one says, or that asks something.
 No run is archived on the end of a turn that is not its last: the end of a turn is noted before anything is read
 (`ended` in `stage1.ts`), and while the snapshot names another turn as ended last (`lastSettledTurnId`, Paseo 0.23.2,
 premise `settled-turn-in-snapshot`) the run waits, for good when that end is never told.
@@ -268,21 +270,23 @@ A report waits for nothing: it is told at once and never archived.
 
 - "a silent run stays open while something runs in its background, and is archived with its workspace once that has
   ended", "what Paseo itself does for a run holds nothing back: heartbeats and watches on a pull request", "background
-  work that can't be read counts as running, until it can be read", "a run that waits is kept waiting while Paseo or the
-  settings can't be read", "a silent run waits while a subagent or a workflow may run on, which Paseo tells by its
-  workspace alone, and is archived once that is over", "a run whose workspace can't be read waits, until it can be", "a
-  run of a schedule an agent set waits on while Paseo's schedule list can't be read", "a
-  turn Claude begins as a subagent of the run ended has no notice, so the run is left to its owner, also when it is
-  silent", "a turn a run began by itself, as its background work ended, decides by its answer: silent is
-  archived, anything else is left open without a push", "a run whose own turn starts more in its background waits on, and
-  one that never answers the end of its work goes by the answer before", "a run that waits is left to its owner once
-  somebody wrote to it, its own turn failed, or it asks something", "a run that waits is left to its owner when its own turn failed or was
-  canceled as the settings couldn't be read, also once a later one is silent", "a run whose own turn completed as the
-  settings couldn't be read is decided by that turn once they can be", "a run that waits is never archived while a turn of
-  it ended that the plugin did not hear of", "a run that waits is left as it is, and no longer
-  looked at, once its schedule or the job is off, or it is gone", "a report is told at once, whatever still runs in its
-  background, and stays open", "once the plugin's stop has begun a run that waits is no longer looked at" and "over random
-  work, turns and looks a run is never archived while something of it runs, and always once two looks found it at rest" in
-  `test/sb-stage1-background.test.ts`; there too "docs/messages.md names the time between two looks at a run that waits"
+  work that can't be read counts as running, until it can be read", "a run that waits is kept waiting while Paseo or
+  the settings can't be read", "a silent run waits while a subagent or a workflow may run on, which Paseo tells by its
+  workspace alone, and is archived once that is over", "a run whose workspace can't be read waits, until it can be",
+  "a run of a schedule an agent set waits on while Paseo's schedule list can't be read", "an own turn that says
+  nothing, whatever else it did, leaves the answer before it, unless another agent wrote into it", "a turn Claude
+  begins as a subagent of the run ended has no notice, so the run is left to its owner, also when it is silent", "a
+  turn a run began by itself, as its background work ended, decides by its answer: silent is archived, anything else
+  is left open without a push", "a run whose own turn starts more in its background waits on, and one that never
+  answers the end of its work goes by the answer before", "a run that waits is left to its owner once somebody wrote
+  to it, its own turn failed, or it asks something", "a run that waits is left to its owner when its own turn failed
+  or was canceled as the settings couldn't be read, also once a later one is silent", "a run whose own turn completed
+  as the settings couldn't be read is decided by that turn once they can be", "a run that waits is never archived
+  while a turn of it ended that the plugin did not hear of", "a run that waits is left as it is, and no longer looked
+  at, once its schedule or the job is off, or it is gone", "a report is told at once, whatever still runs in its
+  background, and stays open", "once the plugin's stop has begun a run that waits is no longer looked at" and "over
+  random work, turns and looks a run is never archived while something of it runs, and always once two looks found it
+  at rest" in `test/sb-stage1-background.test.ts`; there too "docs/messages.md names the time between two looks at a
+  run that waits"
 - "every change after any read of a run that says …" in `test/sb-stage1-interleave.test.ts`, whose changes hold work and
   a subagent that begin in the run's background

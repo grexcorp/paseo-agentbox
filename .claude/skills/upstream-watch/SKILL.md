@@ -486,7 +486,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `packages/server/src/server/agent/providers/claude/agent.ts`, as of 0.23.0; invariant SR12): another name leaves such
   runs open. The turn after a subagent or a workflow has none (`appendTaskNotificationEvents` in `agent.ts`), and its ID
   begins with `autonomous-turn-` like that of a message sent into a running turn and read after it: a sign of its own
-  would let such runs be tidied up. `backgroundWork` never counts them, while the workspace's `status` is `running`
+  would let such runs be tidied up. Another agent's message is a tool call named `agent_message` in the turn it reached
+  (`agent-messages/envelope.ts`) and sets no `lastUserMessageAt` either: under another name such a turn counts as the
+  run's own. `backgroundWork` never counts them, while the workspace's `status` is `running`
   for as long as one runs, unless `needs_input` or `failed` stands over it, and Claude's process tells of them all the
   same, so there is a count from then on (premise `subagents-in-workspace-state`:
   `packages/server/src/server/workspace-directory.ts`,

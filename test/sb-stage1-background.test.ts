@@ -203,6 +203,27 @@ test("a run of a schedule an agent set waits on while Paseo's schedule list can'
   tidied(host);
 });
 
+test("an own turn that says nothing, whatever else it did, leaves the answer before it, unless another agent wrote into it", async (t) => {
+  const cases: [string, unknown[], typeof tidied][] = [
+    ["it used a tool", [toolCall("Bash", "t2")], tidied],
+    ["another notice", [woken("t2")], tidied],
+    ["a blank answer is one", [answer(" ", "t2")], left],
+    ["another agent wrote", [toolCall("agent_message", "t2")], left],
+    ["another agent wrote, and it is silent", [toolCall("agent_message", "t2"), answer("silent", "t2")], left],
+  ];
+  for (const [what, entries, then] of cases) {
+    await t.test(what, async (t) => {
+      const { host, ends } = await started(t);
+      const run = addRun(host, { backgroundWork: { count: 1 } });
+      await ends(run);
+      run.backgroundWork = { count: 0 };
+      (run.timeline as unknown[]).push(woken("t2"), ...entries);
+      await ends(run, { turnId: "t2" });
+      then(host);
+    });
+  }
+});
+
 test("a turn a run began by itself, as its background work ended, decides by its answer: silent is archived, anything else is left open without a push", async (t) => {
   for (const says of ["silent", "The backup is done."]) {
     const { host, ends, looks, pushes } = await started(t);
