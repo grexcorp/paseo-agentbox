@@ -1579,7 +1579,8 @@ The plugin downloads software for the box image only after the user of the host 
 confirmed dialog of *Build Image…* (`agentbox.boxes.image.build`), whether or not that build ends well, or of *Set Up Box Mode…*, noted before the setup starts, as
 it copies the data folder; both dialogs name what is downloaded from where and that later builds run by themselves.
 What the chosen languages load belongs to it: every dialog that says what an image downloads names their hosts too, those
-that offer the choice for what is ticked in them (B53). A language chosen later asks for no agreement of its own: *Choose
+that offer the choice for what is ticked in them (B53). While the boxes' settings aren't read it says that what the languages
+load isn't known. A language chosen later asks for no agreement of its own: *Choose
 Languages* names its hosts.
 The note is `image-build-allowed.json` in the data folder (0600, `server/build-consent.ts`). Nothing else is an agreement: not a box image that is there,
 of whatever version, and not a note that cannot be read or says something else.
@@ -2734,8 +2735,9 @@ own Containerfile's (B28), with settings in it that switch on Claude Code's plug
   version's", "B53: the dialog that builds the image first saves the choice, then sends one build; a save that fails,
   or Cancel while it runs, sends none", "B53: with nothing ticked on a host nothing was ever saved on, nothing is
   written and the build starts", "B53: settings that can't be read hold the build back only where the choice is
-  offered; elsewhere it starts at once and the dialog says what the saved languages load", "B53: a choice once offered
-  stays in its dialog, whatever a later read of the boxes says", "B53: the build dialog and box mode's say first what
+  offered; elsewhere it starts at once and the dialog says what the saved languages load", "B38 B53: Update and
+  Update All name what the chosen languages load, and while the settings aren't read that this isn't known", "B53: a
+  choice once offered stays in its dialog, whatever a later read of the boxes says", "B53: the build dialog and box mode's say first what
   they do, with what the saved languages load, then offer the languages with what those ticked mean, and wait with
   them" (`test/box-languages.view.test.ts`)
 - "B53 with a real Podman: the languages' image builds, its server answers in a box of the plugin's, the label says

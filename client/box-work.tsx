@@ -14,7 +14,6 @@ import {
   type GroupsChange,
 } from "../shared/box-groups";
 import type { BoxImageLine } from "../shared/box-image";
-import type { BoxLanguage } from "../shared/box-languages";
 import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import { agentToolsOffRpc, boxActionRpc, boxImageBuildRpc, boxUpdateRpc, type HomeWithoutRecord } from "../shared/rpc";
@@ -391,7 +390,7 @@ export function useBoxWork(
       {dialog?.kind === "update" || dialog?.kind === "updateAll" ? (
         <UpdateModal
           name={dialog.kind === "update" ? dialog.name : null}
-          languages={boxesSet?.languages ?? []}
+          settings={boxesSet}
           theme={theme}
           close={close}
           ask={(input) => void ask(input)}
@@ -554,14 +553,14 @@ function ForceUpdateModal({ name, ...props }: AskUpdateProps & { name: string })
   return <AskUpdateModal dialog={forceUpdateDialog(name, useHolds(name, true), Date.now())} {...props} />;
 }
 
-/** *Update* of a box (`name`) or *Update All* (null), whose build loads the chosen `languages` too. */
+/** *Update* of a box (`name`) or *Update All* (null), whose build loads the languages chosen in `settings` too, null while those aren't read. */
 function UpdateModal({
   name,
-  languages,
+  settings,
   ...props
-}: AskUpdateProps & { name: string | null; languages: readonly BoxLanguage[] }) {
+}: AskUpdateProps & { name: string | null; settings: BoxSettings | null }) {
   const dialog = updateDialog(name);
-  const facts = afterLoads(dialog.facts, languageLoads(languages));
+  const facts = afterLoads(dialog.facts, languageLoads(settings?.languages ?? null));
   return <AskUpdateModal dialog={{ ...dialog, facts }} {...props} />;
 }
 

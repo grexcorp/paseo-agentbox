@@ -140,7 +140,7 @@ export function useBuildLanguages(image: BoxImageLine | null, close: () => void)
   return {
     picker,
     /** What the saved languages add to the dialog's downloads; where they are offered, the offer says it of those ticked. */
-    loads: picker === null ? languageLoads(choice.saved ?? []) : [],
+    loads: picker === null ? languageLoads(choice.saved) : [],
     /** The choice is offered but can't be read, so nothing can be saved nor built. */
     unread: picker !== null && picker.picked === null,
     busy: choice.busy,

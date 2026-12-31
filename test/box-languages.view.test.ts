@@ -14,7 +14,7 @@ import {
   withPicked,
 } from "../client/box-languages-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { dialogShown } from "../client/boxes-view";
+import { dialogShown, updateDialog } from "../client/boxes-view";
 import { sendDialogWrite, type AfterWrite, type DialogWriteState } from "../client/dialog-write";
 import type { Known } from "../client/known";
 import type { ListRow } from "../client/list";
@@ -89,6 +89,7 @@ test("L27: the row of the languages is short, whatever is chosen, missing or not
 test("B53: the dialog names every host the ticked languages load from and no other, what they take on the disk and of the memory, and nothing of it while none is ticked", () => {
   assert.deepEqual(languageFacts([]), []);
   assert.deepEqual(languageLoads([]), []);
+  assert.deepEqual(languageLoads(null), [T.loadsUnread], "not read is never none");
   const hosts = [...new Set([...ALL.flatMap((one) => LANGUAGES[one].hosts), KIT_HOST])];
   for (const picked of CHOICES.slice(1)) {
     const facts = languageFacts(picked);
@@ -403,10 +404,27 @@ test("B53: settings that can't be read hold the build back only where the choice
   const later = builder(settings(["go"]), IMAGE);
   assert.deepEqual([later.now().picker, later.now().unread], [null, false]);
   assert.deepEqual(later.now().loads, languageLoads(["go"]));
-  later.world.state = "failed";
-  assert.deepEqual([later.now().unread, later.now().loads], [false, []]);
+  for (const state of ["reading", "failed"] as const) {
+    later.world.state = state;
+    assert.deepEqual([later.now().unread, later.now().loads], [false, [T.loadsUnread]], state);
+  }
   later.now().confirm(later.build);
   assert.deepEqual([later.did, later.world.saves], [["closed", "build after 0 saves"], []]);
+});
+
+test("B38 B53: Update and Update All name what the chosen languages load, and while the settings aren't read that this isn't known", () => {
+  for (const name of ["web", null])
+    for (const [saved, loads] of [
+      [settings(["go"]), languageLoads(["go"])],
+      [settings([]), []],
+      [null, [T.loadsUnread]],
+    ] as const) {
+      const drawn = mounted<[object], Drawn>("client/box-work.tsx", "UpdateModal", {
+        ...{ afterLoads, languageLoads, updateDialog, AskUpdateModal: "AskUpdateModal" },
+      })({ name, settings: saved, theme: {}, close: () => {}, ask: () => {} });
+      const { facts } = drawn.props.dialog as { facts: unknown };
+      assert.deepEqual(facts, afterLoads(updateDialog(name).facts, loads));
+    }
 });
 
 test("B53: a choice once offered stays in its dialog, whatever a later read of the boxes says", () => {

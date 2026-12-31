@@ -403,6 +403,11 @@ export const BOX_TEXTS = {
       label: "More downloads",
       value: `With every new image, by Podman from ${hosts}; in a box, Claude loads its language plugins from ${inBox}`,
     }),
+    /** While the settings, and with them the chosen languages, aren't read. */
+    loadsUnread: {
+      label: "More downloads",
+      value: "Not known: the boxes' settings aren't read, and with them which languages are chosen",
+    },
     memory: {
       label: "More memory",
       value: "Each chat runs language servers of its own; in a large project one can take 2 GB of the box's memory",
