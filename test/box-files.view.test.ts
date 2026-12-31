@@ -1326,23 +1326,34 @@ test("B43: what is answered with an error or no time again and again is soon tak
     [late, error, gone].map(({ sent }) => sent.length),
     [ANSWERED_TIMES + 1, ANSWERED_TIMES + 1, AGAIN_TIMES + 1],
   );
+  // The last try is the last one, also when just that one is answered that there was no time.
+  let tries = 0;
+  const write: TransferCalls["write"] = async () => {
+    if (++tries > AGAIN_TIMES + 10) return { ok: true };
+    if (tries === AGAIN_TIMES + 1) return { ok: false, why: "late" };
+    throw new Error("offline");
+  };
+  await assert.rejects(upload({ ...boxOf().calls, write }, TO, picked("a", one), false, going()), /offline/);
+  assert.equal(tries, AGAIN_TIMES + 2);
 });
 
 test("B43: an upload given up while its last part has no answer says so only when nothing of it can be there", async () => {
-  const run = async (dropped: { ok: true } | { ok: false; why: "gone" } | null) => {
+  const run = async (dropped: { ok: true } | { ok: false; why: "gone" } | null, size = FILE_PART_BYTES + 5) => {
     let given = false;
     const calls: TransferCalls = {
-      ...lossy(boxOf().calls, 1, Infinity, true).calls,
+      ...lossy(boxOf().calls, size > FILE_PART_BYTES ? 2 : 1, Infinity, true).calls,
       pause: async () => void (given = true),
       drop: async () => dropped ?? Promise.reject(new Error("offline")),
     };
     const how = { given: () => given, progress: () => undefined };
-    return upload(calls, TO, picked("a", some(5)), true, how).catch(() => "unread");
+    return upload(calls, TO, picked("a", some(size)), true, how).catch(() => "unread");
   };
   assert.deepEqual(await run({ ok: true }), { ok: false, why: "cancelled" });
   // Placed already, or nobody can tell.
   assert.equal(await run({ ok: false, why: "gone" }), "unread");
   assert.equal(await run(null), "unread");
+  // All of it in one part: a call still on its way makes it anew.
+  assert.equal(await run({ ok: true }, 5), "unread");
 });
 
 test("B43: folders that go up while the connection is lost go on with the same batch, told that some of it may be there", async () => {

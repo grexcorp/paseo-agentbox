@@ -367,17 +367,26 @@ test("B43: a part sent again never takes the place of a file that was worked on 
   const root = tempDir("av-files-");
   const files = programIn(root);
   const file = join(root, "a");
+  // As the host asks: the program has 15 s from then on.
+  const until = () => Date.now() + 15_000;
   const over = { replace: true, again: { mark: null, since: 5_000 } };
   writeFileSync(file, "old");
   assert.deepEqual(await files.write(["a"], "new", { replace: true }), DONE);
   writeFileSync(file, "worked on");
-  assert.deepEqual(await files.write(["a"], "new", over), no("changed"));
+  assert.deepEqual(await files.write(["a"], "new", { ...over, until: until() }), no("changed"));
   const things = [{ kind: "file", path: ["a"], size: 3, replace: true }];
-  const put = await files.ask({ does: "put", path: [], id: ID, things, again: over.again }, Buffer.from("new"));
+  const put = await files.ask(
+    { does: "put", path: [], id: ID, things, again: over.again, until: until() },
+    Buffer.from("new"),
+  );
   assert.deepEqual(put, { ok: true, did: 1, stayed: [{ nth: 0, why: "changed" }] });
   assert.equal(readFileSync(file, "utf8"), "worked on");
+  // The first call, long under way while the one after it placed the file.
+  assert.deepEqual(await files.write(["a"], "new", { replace: true, until: until() - 5_000 }), no("changed"));
+  assert.equal(readFileSync(file, "utf8"), "worked on");
   // The file from before the upload is replaced: its time is long before the one it was sent at.
-  assert.deepEqual(await files.write(["a"], "new", { replace: true, again: { mark: null, since: -120_000 } }), DONE);
+  const early = { replace: true, again: { mark: null, since: -120_000 }, until: until() };
+  assert.deepEqual(await files.write(["a"], "new", early), DONE);
   assert.equal(readFileSync(file, "utf8"), "new");
   // One of several parts is known by its mark, whatever it holds by now.
   const m = mark(await files.write(["b"], "abc", { size: 6 }));

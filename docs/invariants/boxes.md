@@ -1849,7 +1849,7 @@ The files of a box (`server/box-files.ts`, `server/box-files.mjs`, `shared/box-f
   (device, number and the time it was made), one that is the whole upload by what the file holds; any other file there stays another's.
   A file of one part whose place holds something changed since the upload was first sent is refused (`changed`), as that may be the
   upload itself, worked on since. Given up while the last part has no answer, the upload is only called given up when what came of it
-  could be removed; else the screen says to look whether the file is there. The late first of the two ends nothing. Any other refusal ends the upload at once.
+  could be removed (never for one of a single part, which a call still on its way makes anew); else the screen says to look whether the file is there. The late first of the two ends nothing. Any other refusal ends the upload at once.
 - **A file is read as it was at the first part:** another file, size or time at a later part ends the download, as does a size
   over `FILE_MAX_BYTES`.
 - **The largest file** is chosen in the boxes' settings (`FILE_LIMITS_MB`, 100 MB unless set). The daemon decides at a file's first

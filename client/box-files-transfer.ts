@@ -399,7 +399,7 @@ async function untilAnswered<T extends { ok: true }>(
       if (answer.ok || answer.why !== "late" || ++answered > ANSWERED_TIMES) return answer;
     } catch (error) {
       if (error instanceof Error && ANSWERED.includes(error.name)) answered++;
-      if (times === AGAIN_TIMES || answered > ANSWERED_TIMES) throw error;
+      if (times >= AGAIN_TIMES || answered > ANSWERED_TIMES) throw error;
     }
     going.progress(share, true);
     for (let second = 0; second < Math.min(times + 1, AGAIN_PAUSE); second++) {
@@ -446,7 +446,8 @@ export async function upload(
       );
       if (!done.ok && done.why === "cancelled" && offset + bytes.length === size) {
         const gone = await calls.drop({ ...to, id }).catch(() => null);
-        if (gone?.ok) return { ok: false, why: "cancelled" };
+        // One that is all in this part may be made anew by a call that is still on its way.
+        if (gone?.ok && offset > 0) return { ok: false, why: "cancelled" };
         throw new Error("given up without an answer");
       }
       if (!done.ok) return await give(done.why);
