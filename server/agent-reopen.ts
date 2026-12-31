@@ -14,6 +14,11 @@ import type { PaseoCalls } from "./stop";
 
 /** How long one read of an agent or its workspace may take. */
 const LOOK_MS = 5_000;
+/** The same for an agent that is told to go on right after, whose reload has to fit in the time of that too. */
+const BEHIND_MS = 2_000;
+/** How long Paseo has to see that an agent's process ended: it took 2 ms at rest, more on a busy computer. */
+const SEEN_MS = 1_000;
+
 /** How long one end of a process, or one reload, may take before the next agent's turn comes. */
 const CHANGE_MS = 60_000;
 /** After what failed (no session to be had, a reload), it is not tried again for this long. */
@@ -63,6 +68,14 @@ const isDaemons = ({ id }: { id: string }): boolean => id.startsWith("heartbeat:
  */
 const MAY_RUN = new Set(["running", "needs_input", "failed"]);
 
+/** What a change of an agent's Claude account goes by (`AgentReopener.changeAccount`). */
+export interface AccountChange {
+  /** Whether it is still to be made: looked at right before the agent's process is ended or its chat reloaded. */
+  holds: () => boolean;
+  /** Told right before the process is ended, or when there is none: the agent has no process with its last account. */
+  ends: () => void;
+}
+
 export interface AgentReopenerOptions {
   lifetime: Registration;
   /** Paseo's calls, or null while there are none after a start (`Lifetime.paseoSeen`). */
@@ -77,7 +90,7 @@ export interface AgentReopenerOptions {
   noteOlder: (agentId: string, projectId: string | null) => void;
   /** The project whose sessions the agents of a workspace get; null when they get none. */
   projectOf: (paseo: PaseoCalls, workspaceId: string) => Promise<string | null>;
-  starts: Pick<AgentStarts, "way" | "end" | "silent">;
+  starts: Pick<AgentStarts, "way" | "end" | "silent" | "startsAgain">;
   /** Makes sure the project has a session to give its agents, or none assigned any more. */
   ready: (projectId: string) => Promise<void>;
   now: () => number;
@@ -195,6 +208,46 @@ export class AgentReopener {
     else {
       await paseo.agents.ref(agentId).reload();
       noteOlder(agentId, null);
+    }
+  }
+
+  /**
+   * As `changeOver`, for another Claude account, with which the agent is told to go on right after. Paseo reloads the
+   * chat where the end of its process would be a failure in it, as something runs in its background, and where a process
+   * may run that never asks (`silent`): it would go on with the account it has. `change` says until when the agent is to
+   * change, and is told right before the plugin ends the process, or finds none.
+   */
+  async changeAccount(paseo: PaseoCalls, agentId: string, change: AccountChange): Promise<void> {
+    const { lifetime, noteOlder, starts } = this.options;
+    // Without a process nothing tells `way` of one that never starts again.
+    if (!starts.startsAgain(agentId) || starts.silent(agentId) || (await this.worksBehind(paseo, agentId))) {
+      if (!change.holds()) return;
+      await paseo.agents.ref(agentId).reload();
+      return noteOlder(agentId, null);
+    }
+    // Paseo refuses a reload once the stop has begun (P1); the end of a process nobody refuses.
+    if (lifetime.begun || !change.holds()) return;
+    change.ends();
+    // Its next process asks by itself.
+    if (starts.way(agentId) === "asks") return;
+    await starts.end(agentId);
+    // A message Paseo gets before it has seen the end goes to the process that is gone.
+    await lifetime.within(SEEN_MS, new Promise<void>(() => undefined), { resolve: undefined });
+  }
+
+  /** Whether the agent's process has something in its background that Paseo names; also when Paseo cannot say it. */
+  private async worksBehind(paseo: PaseoCalls, agentId: string): Promise<boolean> {
+    const { lifetime, starts } = this.options;
+    if (starts.way(agentId) === "asks") return false;
+    const late = { reject: () => new Error("not answered in time") };
+    const ref = paseo.agents.ref(agentId);
+    try {
+      const found = await lifetime.within(BEHIND_MS, ref.refresh(), late);
+      if (!found) return true;
+      if (!found.agent.backgroundWork?.count) return false;
+      return (await lifetime.within(BEHIND_MS, ref.backgroundWork.list(), late)).some((item) => !isDaemons(item));
+    } catch {
+      return true;
     }
   }
 

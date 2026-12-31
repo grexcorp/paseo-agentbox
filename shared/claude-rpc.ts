@@ -115,7 +115,7 @@ export const claudeReopenRpc = defineRpc({
 
 /**
  * Has a project moved at a limit (null: the agents without one) start with its first account again; running agents keep
- * theirs until they are opened again. Answers with the status afterwards.
+ * theirs until they start again. Answers with the status afterwards.
  */
 export const claudeBackRpc = defineRpc({
   name: "agentbox.claude.back",

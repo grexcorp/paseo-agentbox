@@ -230,7 +230,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `box-mode/allocator-sha256.txt`) is a finding; a setting or hook that turns `portScript` off makes the patch
   removable. The same patch relies on `withTerminalCreateHook` (`terminal/terminal-create-hook.ts`) being the one way a
   terminal starts (around the one `startWorkerTerminalManager` call in `bootstrap.ts`, or around the name
-  `terminalWorkers` it has there from 0.23.1-nightly.20261228.2 on, used otherwise only to launch the worker) and on
+  `terminalWorkers` it has there in nightlies from 0.23.1-nightly.20261228.2 on, not yet in 0.23.2, used otherwise only to launch the worker) and on
   `prepareLifecycleCommand` in `utils/worktree.ts` coming before each of the two runs of a `worktree.setup` or
   `worktree.teardown` command (`execLifecycleCommand`) and before the port script: it refuses a start without a wrap
   there (BM32, BM11), a teardown without `prepareCommand` (`prepareAndTryPluginWorktreeRemove`) and a port script no
@@ -350,7 +350,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   the daemon's processes in the old unit from others, `on` relies on Paseo's supervisor writing its PID as `pid` into
   `PASEO_HOME/paseo.pid` (`server/src/server/pid-lock.ts`) and on its CLI running with a path into
   `@getpaseo/cli` or `@getpaseo/server` on its command line (the supervisor and daemon worker set a title of their
-  own); and on Paseo's terminal worker, which the daemon starts at once (`eagerLaunch` in `bootstrap.ts`; from 0.23.1-nightly.20261228.2 on `launchWorker`, once it listens; unless `lazyTerminalWorker`, which only its test daemon sets) detached from
+  own); and on Paseo's terminal worker, which the daemon starts at once (`eagerLaunch` in `bootstrap.ts`; in nightlies from 0.23.1-nightly.20261228.2 on, not yet in 0.23.2, `launchWorker`, once it listens; unless `lazyTerminalWorker`, which only its test daemon sets) detached from
   it but in the unit, running from its copy `PASEO_HOME/terminal-worker/<runtime>/terminal-worker.mjs`
   (`TERMINAL_WORKER_BUNDLE_NAME`) with `--paseo-terminal-worker <record id>` right after that file
   (`TERMINAL_WORKER_MARKER_ARG`), under no `process.title` of its own, and writing its record `PASEO_HOME/terminal-worker/<pid>.json`

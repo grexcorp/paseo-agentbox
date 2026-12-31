@@ -455,7 +455,7 @@ const LIFECYCLE_RUN = [
 
 /**
  * Every terminal of the daemon goes through the hooked manager (ONLY: no other worker manager), in one of two forms: the
- * manager made inside the hook's call (up to 0.23.1), or named first, to launch its worker once the daemon listens. The
+ * manager made inside the hook's call (in releases, so far up to 0.23.2), or named first, to launch its worker once the daemon listens. The
  * name then stands only in these three places, so no terminal starts through it past the hook. The first form can go
  * once FLOOR (paseo-updater.mjs) has the second.
  */

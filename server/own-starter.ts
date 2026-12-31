@@ -178,6 +178,12 @@ export function neutralStartFiles(given: { home: string; node: string; podman: s
 /** Where Claude Code sends its requests, and the token it sends there; `withClaudeRoute` sets them for a box. */
 const CLAUDE_URL_ENV = "ANTHROPIC_BASE_URL";
 const CLAUDE_TOKEN_ENV = "ANTHROPIC_AUTH_TOKEN";
+/**
+ * How long the cache of a chat's conversation lasts, not that of its subagents. On a subscription Claude Code asks for an
+ * hour by itself, but behind the placeholder it knows of none and asks for five minutes: after each longer pause the
+ * whole conversation would count as new.
+ */
+const CLAUDE_CACHE_ENV = "CLAUDE_CODE_PROMPT_CACHE_TTL";
 
 /**
  * `env` with Claude's requests on the gateway route `route` and the placeholder as the token (invariant OS8), or
@@ -185,7 +191,8 @@ const CLAUDE_TOKEN_ENV = "ANTHROPIC_AUTH_TOKEN";
  */
 export function withClaudeRoute(env: Readonly<Record<string, string>>, route: string | null): Record<string, string> {
   const { [CLAUDE_URL_ENV]: _url, [CLAUDE_TOKEN_ENV]: _token, ANTHROPIC_API_KEY: _key, ...rest } = env;
-  return route === null ? rest : { ...rest, [CLAUDE_URL_ENV]: route, [CLAUDE_TOKEN_ENV]: TOKEN_PLACEHOLDER };
+  if (route === null) return rest;
+  return { [CLAUDE_CACHE_ENV]: "1h", ...rest, [CLAUDE_URL_ENV]: route, [CLAUDE_TOKEN_ENV]: TOKEN_PLACEHOLDER };
 }
 
 /** The most Git entries passed; more than the plugin ever sets. */

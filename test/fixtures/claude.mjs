@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for Claude Code behind Paseo's own Claude client (test/agent-starts.test.ts): it answers the SDK's
 // requests and ends each turn at once. Every start is noted as one JSON line in `claude-starts` beside this file, with
-// its variables. The message `work` starts a turn it never ends.
+// its variables. The message `work` starts a turn it never ends. A turn on the account `full` ends at that one's limit.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -32,7 +32,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     say({ type: "command_lifecycle", command_uuid: message.uuid, state: "started", ...of });
     say({ type: "system", subtype: "init", ...about, ...of });
     if (text.includes("work")) continue;
-    say({ type: "result", subtype: "success", is_error: false, result: "done", num_turns: 1, usage: {}, ...of });
+    const full = process.env.CLAUDE_GATEWAY_ACCOUNT === "full";
+    const result = full ? "You've hit your session limit" : "done";
+    say({ type: "result", subtype: "success", is_error: full, result, num_turns: 1, usage: {}, ...of });
     say({ type: "system", subtype: "session_state_changed", state: "idle", ...of });
   }
 }

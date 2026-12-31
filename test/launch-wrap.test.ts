@@ -313,7 +313,7 @@ test("LW2: a preparation that does not end within the hook's bound refuses the s
     workspace: () => assert.fail("not reached"),
     projects: () => assert.fail("not reached"),
     claude: { seen: () => undefined, accountForOpen: () => assert.fail("not reached") },
-    agentStarts: { serve: () => assert.fail("not reached"), hold: () => assert.fail("not reached") },
+    agentStarts: { serve: () => assert.fail("not reached"), hold: () => assert.fail("not reached"), way: () => "asks" },
   };
   const passed = lifetime.deadline(0);
   await assert.rejects(
@@ -590,7 +590,7 @@ function launchesIn(
     projects: async (paseo) =>
       (await paseo.projects.list()).projects.map((p) => ({ id: p.projectId, rootPath: p.projectRootPath })),
     claude: { seen: () => undefined, accountForOpen: async () => null },
-    agentStarts: { serve: async () => undefined, hold: () => null },
+    agentStarts: { serve: async () => undefined, hold: () => null, way: () => "asks" },
   });
   if (box) {
     mkdirSync(join(data, "boxes", "a"), { recursive: true });

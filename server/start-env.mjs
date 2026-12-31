@@ -62,6 +62,12 @@ export const START_ENV = Object.freeze([
   plugin("CLAUDE_GATEWAY_ACCOUNT", "the Claude account's name for the gateway, checked"),
   plugin("ANTHROPIC_BASE_URL", "the gateway's route, only with the placeholder as the token (invariant OS8)"),
   plugin("ANTHROPIC_AUTH_TOKEN", "the placeholder, never a token (invariant OS8)"),
+  {
+    ...plugin("CLAUDE_CODE_PROMPT_CACHE_TTL", "a chat's cache lasts an hour behind the gateway too (withClaudeRoute)", [
+      "claude",
+    ]),
+    form: /^(?:5m|1h)$/,
+  },
   // The one value of the host that is meant: its time zone.
   paseo("TZ", EVERY, "the host's time zone", { form: /^[A-Za-z0-9_+\-:/.,<>]{0,64}$/ }),
   paseo("SWITCHBOARD_BADGE", HOOKED, "the Switchboard part sets it after the vault's hook"),

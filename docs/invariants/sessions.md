@@ -447,8 +447,8 @@ process after an hour without work, unless its setting `agents.idleRuntimeCleanu
 or a turn's, and at every round of the upkeep.
 Claude's process is ended, and Paseo starts another with the chat's next message (S13). Any other provider's chat Paseo
 reloads: it does not start their process again. Claude's chats are not reloaded, also not by *Reopen Agents*, because a
-reload reads the whole conversation anew ([Limits](../limits.md#paseos-reload)). The one exception is a process from
-before the plugin was loaded, which nothing else reaches:
+reload reads the whole conversation anew ([Limits](../limits.md#paseos-reload)). For another Claude account Paseo reloads one in a few cases
+(C18), for a session only one with a process from before the plugin was loaded, which nothing else reaches:
 Once the plugin was loaded again, Paseo asks for a chat's variables before its next message, but keeps the process while
 something runs in the background. Its session ended with the plugin's stop. The plugin has no connection to such a process.
 Background work of a chat no process of which has asked for its variables since (S13) tells of it, as a new process has none
@@ -517,8 +517,8 @@ started from a terminal of the plugin's holds that terminal's session.
 
 ### S13
 
-Each start of an agent's process has the plugin's variables of that moment, never those its chat was opened with. The one
-exception is the Claude account with its gateway route, which stays that of the open: the chat changes it with a reload.
+Each start of an agent's process has the plugin's variables of that moment, never those its chat was opened with, also its
+Claude account with the gateway route (C18).
 Paseo runs `agent.open.before` when it opens a chat, keeps the answer, and starts the chat's process again later without
 the hook: after its box was restarted, after a crash, for a changed option.
 So the own starter asks the plugin at every start (`--ask`, step 2d in `server/own-starter.ts`) over a socket in the
