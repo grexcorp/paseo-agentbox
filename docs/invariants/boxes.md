@@ -2630,9 +2630,10 @@ own Containerfile's (B28), with settings in it that switch on Claude Code's plug
   read for it. Only the choice itself is read before each build and box.
 - **Not read is never "none".** While the choice can't be read nothing is built, no box is out of date, no image goes, and a
   box that is there starts. What needs an image (*Create Box*, a missing box's start, *Set Up Again*, an update) takes the one of
-  the languages last read as chosen (`chosen` in `box-images.json`), or while that is not there the one of the last finished
-  build (`last`; a box made without a build changes it only while none has finished), of whatever plugin version, or on a host
-  that never chose any the one without; only where there is none does that one box end, as `chosen languages not read`. *Build Image…* ends so before Podman
+  the last finished build (`last` in `box-images.json`), of whatever plugin version, or on a host that never chose any the one
+  without; only where there is none does that one box end, as `chosen languages not read`. A box made from an image that was
+  already there moves `last` too, so after a change of the choice and back it can be the image of the choice between; the next
+  update once the choice is read puts the box right. *Build Image…* ends so before Podman
   builds, and that holds the box `none` back no longer than it lasts.
 - **How long it is waited for.** The box list goes by the choice read last while the settings stay unchanged, else waits
   `LANGUAGES_LIST_MS`; a build or a box's job waits as long as its own time lasts, so a late read delays that box alone.
@@ -2700,9 +2701,7 @@ own Containerfile's (B28), with settings in it that switch on Claude Code's plug
   read, gets the image of the last finished build", "B53 B150: a build that ended as the choice could not be read
   holds the box none back no longer than that: its next start makes it", "B53 B150: in box mode a build that ended as
   the admin's Claude settings could not be read holds the box none back no longer than that, whether the dialog or
-  that box itself began it; one whose own time was over then does", "B53: while the choice can't be read, Set Up
-  Again takes no language out of a box that is built and chosen, whatever was made or built in between, also after a
-  restart", "B53: what a box takes while the choice can't
+  that box itself began it; one whose own time was over then does", "B53: what a box takes while the choice can't
   be read follows the choice read last once its old image went; a note of the builds that can't be read gives none",
   "B53 B246: a read of the choice that hangs holds no list up: that goes by the choice read last while the settings
   stay as they are, and by a read of its own after a change", "B53: the admin's own Claude settings win: a plugin they

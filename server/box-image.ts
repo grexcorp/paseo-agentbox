@@ -353,9 +353,7 @@ export class BoxImage {
    * all are read now, for as long as `left` lasts. Never throws.
    */
   async target(forList = false, left?: Deadline): Promise<ImageTarget> {
-    const target = await this.targetOf(await (forList ? this.listChoice() : this.choice(left)), forList, left);
-    if (target.ok) await this.store.chose(target.image);
-    return target;
+    return this.targetOf(await (forList ? this.listChoice() : this.choice(left)), forList, left);
   }
 
   /** The languages chosen now, in their fixed order. Never throws. */
@@ -442,10 +440,9 @@ export class BoxImage {
   }
 
   /**
-   * The image of the languages last read as chosen, or while that is not there the one of the last finished build, for a
-   * box while the chosen languages can't be read: null when neither is there, also as the first build with languages
-   * never ended: the plugin's image alone would lack them; undefined when Podman did not say. On a host that never
-   * built any it is the one boxes start from without them. Never throws.
+   * The image of the last finished build, for a box while the chosen languages can't be read: null when it is not there
+   * any more or the first build with languages never ended, as the plugin's image alone would lack them; undefined when
+   * Podman did not say. On a host that never built any it is the one boxes start from without them. Never throws.
    */
   private async lastFinished(left: Deadline, forList = false): Promise<string | null | undefined> {
     let last = await this.store.last();
@@ -453,12 +450,9 @@ export class BoxImage {
       const plain = await this.targetOf({ ok: true, languages: [] }, forList, left);
       last = plain.ok ? plain.image : null;
     }
-    for (const image of new Set([(await this.store.lastChosen()) ?? null, last])) {
-      const there = image === null ? null : await this.store.named(image, left);
-      if (there === undefined) return undefined;
-      if (there !== null) return image;
-    }
-    return null;
+    if (last === null) return null;
+    const there = await this.store.named(last, left);
+    return there === undefined ? undefined : there === null ? null : last;
   }
 
   /**
@@ -555,13 +549,14 @@ export class BoxImage {
    * Null once it is ready, else why not. Never throws.
    */
   async ready(image: string, left: Deadline): Promise<ImageJobFailure | null> {
-    const { failure } = await this.prepare(image, left);
-    if (failure === null) await this.store.madeFrom(image);
-    return failure;
+    return (await this.prepare(image, left)).failure;
   }
 
   private async prepare(image: string, left: Deadline): Promise<BuildEnd> {
-    if (await this.isReady(image, left)) return READY;
+    if (await this.isReady(image, left)) {
+      await this.store.finished(image);
+      return READY;
+    }
     const { command } = this.options;
     const end = await this.work.alone(
       // Asked again: another one may have made it ready meanwhile.
@@ -573,6 +568,7 @@ export class BoxImage {
       },
     );
     this.notReady = end.failure === null ? null : { image, failure: end.failure };
+    if (end.failure === null) await this.store.finished(image);
     return end;
   }
 
@@ -815,7 +811,6 @@ export class BoxImage {
         noted = await noteBuilt(layer.image);
       }
       const ready = await this.prepare(target.image, left);
-      if (ready.failure === null) await this.store.finished(target.image);
       // Once more where Podman did not say before which image it is.
       if (!noted && !(await noteBuilt(target.image)) && !this.options.command.stopping)
         this.options.log(logLine`box image: the tools' versions at the build could not be noted`);

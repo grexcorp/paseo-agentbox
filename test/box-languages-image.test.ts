@@ -608,42 +608,6 @@ test("B53: what a box takes while the choice can't be read follows the choice re
   assert.deepEqual(w.built(), []);
 });
 
-test("B53: while the choice can't be read, Set Up Again takes no language out of a box that is built and chosen, whatever was made or built in between, also after a restart", async () => {
-  const go = named(["go"]);
-  const [plain, both] = [BOX_IMAGE, named(["go", "rust"])];
-  for (const [what, between, takes] of [
-    ["a box without it", ["new"], go],
-    ["a build without it", ["build"], go],
-    // Without a build, what a box was made from says nothing: the image with Go is still the last build's.
-    ["a box without it, then another choice that is not built", ["new", "choose"], go],
-    ["no language since", ["new", "keep"], plain],
-  ] as const) {
-    const w = host(["go"]);
-    await w.job("new", "web");
-    w.h.choice = [];
-    if (between[0] === "new") assert.deepEqual(await w.job("new", "api"), ["done", null], w.logs.join("\n"));
-    else assert.deepEqual(await w.build(), ["done", null], w.logs.join("\n"));
-    if (between[1] !== "keep") w.h.choice = between[1] === "choose" ? ["go", "rust"] : ["go"];
-    assert.equal((await w.current()).web, between.length === 1, what);
-    w.h.choice = null;
-    w.restart();
-    w.runs();
-    assert.deepEqual(await w.job("renew", "web"), ["done", null], w.logs.join("\n"));
-    assert.deepEqual(w.built(), []);
-    assert.equal(await w.from("web"), w.id(takes), what);
-  }
-  // Once two were built and one of them alone after that, both ticked again are the image that is there.
-  const w = host(["go", "rust"]);
-  await w.job("new", "web");
-  w.h.choice = ["go"];
-  await w.job("new", "api");
-  w.h.choice = ["go", "rust"];
-  assert.deepEqual(await w.current(), { web: true, api: false });
-  w.h.choice = null;
-  assert.deepEqual(await w.job("renew", "web"), ["done", null], w.logs.join("\n"));
-  assert.equal(await w.from("web"), w.id(both));
-});
-
 test("B53 B246: a read of the choice that hangs holds no list up: that goes by the choice read last while the settings stay as they are, and by a read of its own after a change", async () => {
   const w = host(["go"]);
   await w.job("new", "web");

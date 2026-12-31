@@ -258,8 +258,7 @@ Paseo does not remove it when you uninstall the plugin.
 - `box-images.json` (mode 600): the ids of the images that have or had one of the plugin's box image names, so it removes the old ones of them
   and no other
   ([Setup](setup.md#built-in-boxes)), which versions of Claude Code and Codex npm named as newest when each was built, and the
-  names of the images of the languages last read as chosen and of the last finished build: a box gets the first, or the
-  second while that is not there, while the chosen languages can't be read.
+  name of the image last built or last used for a new box, which a box gets while the chosen languages can't be read.
 - `newest-tools.json` (mode 600): the versions npm named as newest last, and when it was asked: at
   `registry.npmjs.org`, which gets only the names of the two packages ([Setup](setup.md#newer-tools)).
 - `box-updates.json` (mode 600): the boxes that wait for an update, how far the last *Update All* got and each box's
