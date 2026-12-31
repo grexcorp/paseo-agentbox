@@ -671,6 +671,14 @@ test("L26: a press at the right end of a section's head keeps the keyboard's foc
   assert.deepEqual(presses, ["read"]);
 });
 
+test("L26: what a press at the right end of a section's head says breaks into lines where it is wider than a phone; no word is cut", () => {
+  const [press] = jsxIn(functionIn("client/list.tsx", "HeadPress"), "Pressable");
+  const [said] = jsxIn(press!.node, "Text");
+  assert.match(printed(press!.node), /\.\.\.target, flexShrink: 1\b/);
+  const drawn = objectOf(said!.values.get("style"));
+  assert.deepEqual([drawn.get("flexShrink"), drawn.get("textAlign")], ["1", '"right"']);
+});
+
 test("a More line on a phone has no empty line under its value where its pill or its action is handed in as null", () => {
   const draw = mounted<[object], Drawn>("client/visuals.tsx", "Facts", {
     ...{ ROW_PADDING, MORE_GAP: 8, MORE_LINE: 24, CardLinesContext: null },

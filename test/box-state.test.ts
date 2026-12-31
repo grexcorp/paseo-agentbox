@@ -120,6 +120,12 @@ test("while the list loads every box is being read; a list that can't be read, o
     ],
     ["reading", "failed", "none", "read"],
   );
+  // The plugin's own work on its image holds Podman (B319): not read yet, or as it was read last.
+  assert.deepEqual(boxStates(projects, answer([], { available: false, imageWork: true })), { state: "reading" });
+  assert.deepEqual(
+    [boxListState(answer([], { available: false, imageWork: true })), boxListState(answer([], { imageWork: true }))],
+    ["reading", "read"],
+  );
 });
 
 test("N3: one state per box in both places: a project's Boxes row and its card on the Connections page show the same dot and word, also while the list loads or can't be read, and busy for an action sent that the list does not show yet", () => {

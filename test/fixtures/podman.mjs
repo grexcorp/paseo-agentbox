@@ -2,7 +2,8 @@
 // A stand-in for Podman, started as `podman` from the PATH (test/box-fixtures.ts, `podmanFolder`). Every start is noted
 // as one JSON line in $XDG_RUNTIME_DIR/podman-runs (arguments, folder, environment), except `info`, which only says how
 // it runs: it prints $XDG_RUNTIME_DIR/podman-info.json, else a rootless Podman 5.4.2, as `info --format json` does, and
-// except `images`, which prints JSON; 125 when `images` is a line of podman-fail.
+// except `images`, which prints JSON; 125 when `images` is a line of podman-fail, and with the text `hang` in
+// podman-images-list it adds a line to podman-images-hangs and never ends.
 // `ps` prints the file
 // $XDG_RUNTIME_DIR/podman-ps.json as it is (`[]` without it; with the text `live` the boxes `run` made), unless $XDG_RUNTIME_DIR/podman-ps says otherwise:
 // `fail` exit 125, `signal` ends by SIGTERM, `hang` never ends, `slow` answers after 300 ms, `big` prints 2 MiB and
@@ -122,6 +123,10 @@ const upkeep = () => {
   appendFileSync(join(dir, "podman-upkeep"), `${JSON.stringify({ argv: args, after })}\n`);
 };
 if (args[0] === "images" && args.includes("--format=json")) {
+  if (read("podman-images-list") === "hang") {
+    appendFileSync(join(dir, "podman-images-hangs"), "1\n");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+  }
   if ((read("podman-fail") ?? "").split("\n").includes("images")) process.exit(125);
   const all = args.includes("--all");
   process.stdout.write(JSON.stringify(hostImages().filter(({ Names }) => all || Names !== null)));

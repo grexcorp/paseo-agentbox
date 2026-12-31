@@ -58,12 +58,30 @@ when `podman` is not there), for an exit other than 0 with Podman's own from its
 The same line comes again only once a list was read in between, or once the plugin stops.
 Neither the log nor the answer holds what the list printed, and no length of the error output fails a list.
 
+**While the plugin works on its image** (B319). Podman holds the lock of its storage while it writes or deletes a layer, and
+answers nobody then: during a build, the first container of a new image and the clean-up of old ones (B28), seconds and
+on a slow disk more than the 5 s of a read. When such work was under way at the start or the end of a read whose time ran
+out, also that of the images, the boxes answer alone gives the last list it gave, as it was: with its `checkedAt`, the
+memory read with it and `imageWork`. The jobs stand beside it as that list saw them (B19), so an action that ended since is
+still under way there and its row takes no press. The last list goes with an answer that has none for another reason,
+and once it is older than the 10 minutes the ended actions are told. Without a last list the answer is "not available"
+with `imageWork`: still being read.
+Every reader that acts (actions, updates, the idle stop, memory, snapshots) gets no list then, never the last one. The
+log's line is the same.
+
 **Test:**
 
 - "B3: a Podman list that fails gives no box list, no error, and a log line with the reason, without the list's output"
 - "B221: a list that fails says Podman's reason once, and again only after a list or for another reason; a long error
   output changes nothing"
 - "boxes rpc: without Podman on the PATH, no box list and no log line"
+- "B319: while the plugin builds its image, a list Podman does not give in time is the last one read, with its time and
+  the word of the work; what acts gets none, and without such work it is an error", "B319: the last list stands also while
+  an image's first container or the clean-up after a build holds Podman, when that ends or begins during the read, and
+  when only the images are not listed in time", "B319: an action that ended after the last list was read is under way
+  beside it, so a box deleted meanwhile takes no press, until a list shows what became of it", "B319: the last list goes
+  once it is older than the ended actions told beside it, and with an answer that says there is no list"
+  (`test/boxes-interface.test.ts`)
 
 ### B4
 
@@ -159,6 +177,11 @@ known, with no button and no box data, and a red step of the setup says why, als
 read or can't be: that Podman didn't answer, or, when the app's own call failed, only that the boxes couldn't be read.
 The setup stands above the projects while something does not work, by the last answers that could be read
 (`setupLeads` in `client/setup-view.ts`), and below them before any could be, so a read that fails moves nothing.
+While the answer says that the box image is worked on (`imageWork`, B3) the box list counts as nothing wrong: the tab shows
+the last boxes, or without any that they are being read, the head of its first section says *Working on the box image* and
+how old the tab is (L2), and the list is read every 2 s until an answer comes without it, also after the build is done.
+The setup's checks ask Podman on their own and wait at the same work: until they are read again, at most a minute, a step
+can still say to build the image right after a build, or that Podman is slow to answer, and then starts are refused (LW2).
 With an overview, each project shows its box or why it has none, and every box no project maps to is listed apart.
 The view finds a project's box, a row's group and a row's job through a map made once per view, never by a walk over
 the boxes, the groups or the jobs per row, so its work is linear in the projects, which Paseo does not cap
@@ -172,6 +195,14 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
 - "one state of the boxes on the Boxes tab: wherever a project's row says that its box's state is not known, a red step
   says why, and neither Podman nor the image counts as fine when Podman did not answer; elsewhere the setup is as the
   daemon judged it"
+- "B319: while the box image is worked on the tab shows the last boxes and says so where it says how old they are; the
+  list is read fast until that is over, also once the build is done", "B319: while the box image is worked on the
+  head still says that something shown could not be read, or is still being read, and the time of the oldest answer
+  shown", "B319: while the box image is worked on and no list
+  was read before, the boxes are being read: no row says that there is none or that it can't be known, and no step says
+  that Podman or the image is wrong"
+- "while the list loads every box is being read; a list that can't be read, or no box overview, leaves every box
+  unreadable" (`test/box-state.test.ts`)
 - "a box list the app itself could not read is a red step of its own with Try Again: Podman is not blamed, and what the
   daemon judged stays"
 - "the setup stays where the last answers that could be read put it, before any below the projects: a read that fails
@@ -596,7 +627,7 @@ the image boxes start from; an exit other than 0 fails the build, and no box is 
 *Set Up Again*, *Stop*, *Start*, *Restart* and *Delete* that begin then wait for it before their first step, outside their own
 limits (`server/box-work.ts`), as they do while old images go; it waits before for the steps of those under way, at most 2 minutes. After it failed the
 neutral box is not tried again by itself, as after a failed build (B150). A list of images Podman does not give within
-5 s is a failed box list with a log line, never boxes out of date.
+5 s is a failed box list with a log line, never boxes out of date; what the tab shows while this work holds Podman says B3.
 An image that is there without it (a build cut off, an own Containerfile taken away again) gets it before the next box starts from it.
 
 **Old images** go after a build, a *Set Up Again* and a *Delete*, in the background
@@ -2199,7 +2230,7 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
   None is taken with less than `SNAPSHOT_FREE_MIN` free on the disk, or of more than `SNAPSHOT_ENTRIES_MAX` files and folders.
   One cut off is none, and leaves nothing behind.
 - **By themselves** they are taken only while the setting is on, in boxes that a session is in, one box after another, an hour after the newest at the earliest.
-  While the settings can't be read, none is taken.
+  While the settings can't be read, none is taken. A list of boxes that can't be read is not one without a box in use: it is asked for again after `SNAPSHOTS_LIST_AGAIN_MS`.
   One that was refused is tried again after `SNAPSHOTS_AGAIN_MS`, with one log line for each reason, and the screen says so until one is taken, also the one before *Restore…*.
   The app's own Git in a box asks for none.
 - **One job per box at a time.** What was asked for goes on without the app, which hears how it stands and how it ended with `agentbox.snapshots`.
@@ -2245,6 +2276,7 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
   - "B46: what kept a job from being done is said as what it is, and the snapshots known stay; the log has Podman's own words, never the program's"
   - "B46: a container of an earlier start of the daemon is removed when it does not run, and waited for when it does"
   - "B46: by itself one is taken only while that is turned on, of boxes at work, an hour after the newest, and one box after another"
+  - "B46 B319: a list of boxes that can't be read is not one without a box in use: a minute later it is asked for again, until it is there"
   - "B46: one by itself that finds nothing changed waits for the next look; one refused is said once and tried an hour later"
   - "B46: a box deleted with its data loses its snapshots once nothing is at them: one being taken is ended, one being brought back goes through; and none comes back"
   - "B46: snapshots that couldn't be read are read again when the app asks a little later, and what else failed stays said"

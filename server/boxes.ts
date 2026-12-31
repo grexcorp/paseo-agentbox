@@ -2,7 +2,7 @@ import type { ChosenGit } from "../shared/git-identity";
 import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
 import type { FileLimitMb } from "../shared/box-files";
 import type { IdleChoice } from "../shared/box-idle";
-import { DEFAULT_BOX_MEMORY, memoryOf, type MemoryChoice } from "../shared/box-memory";
+import { DEFAULT_BOX_MEMORY, memoryOf, type BoxMemoryView, type MemoryChoice } from "../shared/box-memory";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import type { BoxPorts } from "../shared/box-ports";
 import type { BoxProgramsAnswer } from "../shared/box-programs";
@@ -11,7 +11,7 @@ import type { BoxesResult } from "../shared/rpc";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { boxNameOf } from "../shared/boxes";
-import { BoxActions } from "./box-actions";
+import { BOX_JOB_KEPT_MS, BoxActions } from "./box-actions";
 import { BoxCommand } from "./box-command";
 import { BoxFiles } from "./box-files";
 import { BoxImage } from "./box-image";
@@ -29,7 +29,7 @@ import { ListeningPorts } from "./box-ports";
 import { BoxPrograms } from "./box-programs";
 import { BoxResources } from "./box-resources";
 import { BoxSnapshots, type SnapshotSettings } from "./snapshots";
-import { BoxSource } from "./box-source";
+import { BoxSource, type BoxList } from "./box-source";
 import { BoxUpdates } from "./box-updates";
 import { BoxWeekly } from "./box-weekly";
 import type { SignedIn } from "./box-sign-in";
@@ -45,6 +45,7 @@ import { OwnFiles } from "./own-files";
 import { PODMAN, podmanOnPath } from "./podman-boxes";
 import { podmanScope } from "./podman-scope";
 import { checkProgram } from "./program-check";
+import { wallMs } from "./time";
 
 /*
  * The built-in boxes behind one interface: what callers do with them. Read the Boxes tab's answer, start an action,
@@ -207,6 +208,13 @@ export function projectAt(
 /** Without Paseo's projects nobody knows whose their files are. */
 const notListed = () => Promise.reject(new Error("no project list"));
 
+/** The last list the Boxes tab got, with the jobs ended before it (`BoxActions.ends`) and the memory read with it. */
+interface KeptList {
+  list: BoxList;
+  ends: number;
+  memory: BoxMemoryView | null;
+}
+
 /** The built-in boxes: one object, made once by the plugin. */
 export class Boxes {
   /** The one runner of Podman; only the setup's host programs get it from here. */
@@ -229,6 +237,8 @@ export class Boxes {
   private readonly memory: BoxMemoryLimits;
   private readonly idle: BoxIdle;
   private swaps: Promise<void> = Promise.resolve();
+  /** The list the last answer gave; null when that had none. */
+  private kept: KeptList | null = null;
 
   constructor(private readonly options: BoxesOptions) {
     const { data, daemonEnv, profile, lifetime, caFile, previews, git, log, now } = options;
@@ -245,6 +255,7 @@ export class Boxes {
     this.source = new BoxSource({
       command,
       currentImage: (failed) => this.image.currentId(failed),
+      holdsPodman: () => this.image.holdsPodman(),
       caPath: () => this.builtIn.caPath(),
       log,
       ...timing,
@@ -347,17 +358,20 @@ export class Boxes {
 
   /**
    * The Boxes tab's answer. Never an error: without a box list the answer says it is not available, and the log says
-   * why. The jobs stand as the list saw them, so an action that ended shows only with a list it left. `projects` lists
+   * why; but while the plugin's own work on its image holds Podman it is the last list, for this answer alone (B319).
+   * The jobs stand as the list saw them, so an action that ended shows only with a list it left. `projects` lists
    * Paseo's projects, for whose their files are (B52).
    */
   async answer(projects: () => Promise<readonly ProjectFolder[]> = notListed): Promise<BoxesResult> {
     const { ends } = this.actions;
-    const [list, builtIn, image, projectOwners] = await Promise.all([
-      this.source.read(),
+    const [read, builtIn, image, projectOwners] = await Promise.all([
+      // Kept as each read ends, so never one from before a newer one.
+      this.source.read().then((list) => this.keep({ list, ends, memory: null })),
       podmanOnPath(this.options.daemonEnv.PATH).catch(() => false),
       this.image.read(),
       this.builtIn.projectOwners(projects),
     ]);
+    const { list } = read;
     // In built-in mode the Stage 1 line shows only with the box list, which runs the same Podman check as each start:
     // with a Podman the check refuses nothing starts, and the tab says there is no box overview instead.
     const starter = builtIn && list.available;
@@ -374,10 +388,13 @@ export class Boxes {
       ),
     );
     const weekly = await this.weekly.answer();
-    const memory = await this.memory.answer(list.boxes.filter((box) => box.state === "running").map((box) => box.name));
+    const running = list.boxes.filter((box) => box.state === "running").map((box) => box.name);
+    // With a list from before, Podman would not say it in time either.
+    const memory = (list.imageWork && read.memory) || (await this.memory.answer(running));
+    if (this.kept?.list === list) this.kept.memory = memory;
     // With the jobs in one step, so a box is never shown as waiting beside its running update.
     const updates = await this.updates.answer(list.boxes.map((box) => box.name));
-    const jobs = this.actions.list(ends);
+    const jobs = this.actions.list(read.ends);
     const idleStopped = this.idle.answer(list.boxes, list.checkedAt);
     return {
       ...list,
@@ -394,6 +411,20 @@ export class Boxes {
       idleStopped,
       projectOwners,
     };
+  }
+
+  /**
+   * What the answer goes by after `read`: that read itself, or the last list while only the plugin's own work on its image
+   * kept Podman from giving one. No longer than the ended jobs are told that say what became of its boxes since.
+   */
+  private keep(read: KeptList): KeptList {
+    const { kept } = this;
+    if (read.list.imageWork && kept !== null) {
+      const age = (this.options.now ?? wallMs)() - Date.parse(kept.list.checkedAt);
+      if (age >= 0 && age <= BOX_JOB_KEPT_MS) return { ...kept, list: { ...kept.list, imageWork: true } };
+    }
+    this.kept = read.list.available ? read : null;
+    return read;
   }
 
   /** Of the boxes `names`, which lack the proxy's CA, those whose project gets services: no call of theirs gets through. */
@@ -513,9 +544,10 @@ export class Boxes {
     );
   }
 
-  /** The boxes that run and that a session holds now; none without a list. Never throws. */
-  private async inUse(): Promise<string[]> {
-    const { boxes } = await this.source.read();
+  /** The boxes that run and that a session holds now; null without a list, which is not none. Never throws. */
+  private async inUse(): Promise<string[] | null> {
+    const { available, boxes } = await this.source.read();
+    if (!available) return null;
     const running = boxes.filter((box) => box.state === "running").map((box) => box.name);
     const held = await Promise.all(running.map((name) => sessionHolds(boxStateFolder(this.options.data, name))));
     return running.filter((_, i) => held[i]?.kind === "inUse");

@@ -331,9 +331,9 @@ function HeadPress({
       accessibilityState={{ disabled: busy, busy }}
       aria-busy={busy}
       onPress={busy ? undefined : action.onPress}
-      style={({ pressed }) => ({ ...target, opacity: pressed && !busy ? 0.6 : 1 })}
+      style={({ pressed }) => ({ ...target, flexShrink: 1, opacity: pressed && !busy ? 0.6 : 1 })}
     >
-      <Text style={words}>{action.said ?? action.label}</Text>
+      <Text style={{ flexShrink: 1, textAlign: "right", ...words }}>{action.said ?? action.label}</Text>
       <View style={{ width: icon, alignItems: "center" }}>
         {busy ? (
           <ActivityIndicator size={12} color={mutedTextColor(theme.colors)} />

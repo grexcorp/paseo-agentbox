@@ -23,6 +23,9 @@ export interface ReadAgainView {
   disabled: boolean;
   /** Null while something shown was never read and nothing has failed: then it is still being read. */
   hint: string | null;
+  /** What the hint is made of: when the oldest answer shown was read, and whether it says that something could not be. */
+  at: number | null;
+  failed: boolean;
 }
 
 /** `at`: when the oldest answer shown was read (`oldestRead`); `failed`: something shown could not be read (`readFailed`). */
@@ -36,6 +39,8 @@ export function readAgainView(reading: boolean, at: number | null, failed: boole
     disabled: reading,
     // One thought stands without its full stop, two sentences each with it (L27).
     hint: said.length === 0 ? null : said.length === 1 ? said[0]! : `${said.join(". ")}.`,
+    at,
+    failed: failed && !reading,
   };
 }
 
@@ -43,7 +48,11 @@ export function readAgainView(reading: boolean, at: number | null, failed: boole
  * Check Again as what stands at the right end of a section's head (`Section` in client/list.tsx): how old what the
  * section shows is, in its place that it is being read, and one press that reads it again.
  */
-export function readAgainHead({ disabled, hint, press }: Omit<ReadAgainView, "label"> & { press(): void }): HeadAction {
+export function readAgainHead({
+  disabled,
+  hint,
+  press,
+}: Pick<ReadAgainView, "disabled" | "hint"> & { press(): void }): HeadAction {
   const reading = disabled || hint === null;
   const said = reading ? SUMMARY_TEXTS.checking : hint;
   return { label: LABEL, said, icon: "RotateCw", busy: reading, onPress: press };

@@ -222,12 +222,23 @@ export function boxCounts(boxes: readonly Box[]): string {
 }
 
 /**
- * How far the box list is known: `none` when the host has no box overview, as Podman did not answer. While it is `none`
- * or `failed` the projects' rows say that their box's state is not known, and the setup says why (`setupView`).
+ * How far the box list is known: `none` when the host has no box overview, as Podman did not answer; still `reading` when
+ * that is for the plugin's own work on the box image, as a list comes once that is over. While it is `none` or `failed`
+ * the projects' rows say that their box's state is not known, and the setup says why (`setupView`).
  */
 export function boxListState(answer: Known<BoxesResult>): KnownState | "none" {
   if (answer.state !== "read") return answer.state;
-  return answer.value.available ? "read" : "none";
+  if (answer.value.available) return "read";
+  return answer.value.imageWork ? "reading" : "none";
+}
+
+/**
+ * While the plugin's own work on the box image keeps Podman from giving the list (B319): when the list shown was read,
+ * null where there is none yet. Undefined while there is no such work.
+ */
+export function imageWorkSince(answer: Known<BoxesResult>): string | null | undefined {
+  if (answer.state !== "read" || !answer.value.imageWork) return undefined;
+  return answer.value.available ? answer.value.checkedAt : null;
 }
 
 /**
@@ -240,8 +251,8 @@ export function boxStates(
   pending: Pending = NO_PENDING,
   asked: ReadonlySet<string> = NONE_ASKED,
 ): Known<BoxesRead> {
-  if (answer.state === "reading") return { state: "reading" };
-  if (answer.state === "failed" || !answer.value.available) return { state: "failed" };
+  const known = boxListState(answer);
+  if (answer.state !== "read" || known !== "read") return { state: known === "reading" ? "reading" : "failed" };
   const { boxes, jobs, updates, checkedAt } = answer.value;
   // One map, not a walk per box.
   const byName = new Map<string, BoxJob>();

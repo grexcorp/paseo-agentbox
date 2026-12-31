@@ -163,7 +163,7 @@ cannot tell whose it is, and lists that box under *Other boxes*, as the boxes th
 each project's folder a name of its own. The tab keeps at most the first 1000 boxes and says how many it skipped.
 
 **How Podman is called.** Each time the tab asks (when it opens, every minute while it is open, every 2 seconds while
-one of its actions runs or an update goes on, but not while all that is left only waits, and when you
+one of its actions runs, an update goes on or the box image is worked on, but not while all that is left only waits, and when you
 press *Updated …* at the head of its boxes), the daemon lists the boxes with `podman`, found on the daemon's `PATH`,
 never named by a setting:
 
@@ -171,7 +171,8 @@ never named by a setting:
 - with only `PATH`, `LANG`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` from the daemon's environment
   (those that are set; in box mode also `CONTAINER_HOST`, `HOME` and `TMPDIR`), so rootless Podman works and nothing else is passed on;
 - for at most 5 seconds: then the process group (Podman and what it started in it) is killed; after a normal end
-  nothing is killed;
+  nothing is killed. While the plugin builds the box image, makes it ready or removes old ones, Podman can take longer: the
+  tab then shows the last boxes it read, or that it is reading them, and says *Working on the box image*;
 - reading at most 1 MiB of its standard output (more counts as a failure, and the process group is killed then, as at
   an error of the run after it started); of the error output only the end is read, for
   the daemon log. It has to exit with 0.

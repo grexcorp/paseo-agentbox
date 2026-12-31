@@ -535,6 +535,9 @@ instead, never a clear.
   the weekly update ran last, what became of it, and when it runs next while it is on. `idleStopped` names the boxes that
   stand still since they were stopped as idle, each with when and after how many hours; a restart of the plugin forgets them.
   `caMissing` names the boxes without the proxy's certificate whose project gets services (invariant B29).
+  `imageWork` is there, as `true`, only while the plugin's own work on the box image (a build, the first container of a new
+  image, the clean-up of old ones) kept Podman from giving the list within 5 seconds: the answer then holds the last list,
+  read at `checkedAt`, or, with `available: false`, none, as there was none to show yet (invariant B3).
 - `agentbox.boxes.action`, input `{ action, name, data?, force?, project?, home? }` and no other key: `action` is `new`,
   `renew`, `stop`, `start`, `restart`, `rm` or `takeBack` (which makes a project's files yours again), `name` a box
   name, `data` (only with `rm`, which alone takes `true`) also deletes the box's chats and settings, `force` (only with

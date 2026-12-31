@@ -15,7 +15,7 @@ import { totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import fc from "fast-check";
 import { SETTINGS_RETRY_MS } from "../server/apply-retries";
-import { BOX_ACTION_TIMEOUT_MS, BoxActions } from "../server/box-actions";
+import { BOX_ACTION_TIMEOUT_MS, BOX_JOB_KEPT_MS, BoxActions } from "../server/box-actions";
 import { BoxCommand, boxCommandEnv, type RunResult } from "../server/box-command";
 import { BOX_IMAGE } from "../server/box-image";
 import { UPDATE_LOOK_MS } from "../server/box-updates";
@@ -26,7 +26,7 @@ import { GB } from "../shared/box-memory";
 import { boxSettingsSchema } from "../shared/box-settings";
 import { SESSIONS_FOLDER } from "../server/box-lock";
 import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
-import { APP_GIT, Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
+import { APP_GIT, Boxes, type BoxesOptions, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
 import { hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
 import { RAN_OUT_FILE } from "../server/box-ran-out";
@@ -125,7 +125,11 @@ const container = (box: string, fields: Record<string, unknown> = {}) => ({
 });
 
 /** The interface on `daemonEnv`, with a data folder of its own, no CA, and its log lines. */
-function boxesWith(daemonEnv: NodeJS.ProcessEnv, cgroup = NO_UNIT) {
+function boxesWith(
+  daemonEnv: NodeJS.ProcessEnv,
+  cgroup = NO_UNIT,
+  options: Partial<Pick<BoxesOptions, "lifetime" | "now" | "snapshots">> = {},
+) {
   const logs: string[] = [];
   const data = new DataFolder(tempDir("av-boxes-data-"), { land: (write) => write() });
   agreeToBuilds(data.dir);
@@ -137,6 +141,7 @@ function boxesWith(daemonEnv: NodeJS.ProcessEnv, cgroup = NO_UNIT) {
     caFile: async () => null,
     log: (m) => logs.push(m),
     cgroup: async () => cgroup,
+    ...options,
   });
   return { boxes, logs, data };
 }
@@ -1756,6 +1761,153 @@ test("B3: a Podman list that fails gives no box list, no error, and a log line w
     assert.deepEqual(logs, [line], behavior);
     assert.ok(!JSON.stringify(answer).includes(MARKER));
   }
+});
+
+/** What a boxes answer says of the list itself. */
+const listOf = ({ available, boxes, checkedAt, imageWork }: Awaited<ReturnType<Boxes["answer"]>>) => ({
+  available,
+  boxes: boxes.map(({ name }) => name),
+  checkedAt,
+  imageWork,
+});
+
+/** The interface on a clock of the test's own, with the box `web-shop`. */
+function boxesOnClock() {
+  const dir = runDir();
+  const time = manualClock();
+  const says = (file: string, text: string) => writeFileSync(join(dir, file), text);
+  says("podman-images", `${BOX_IMAGE}\n`);
+  says("podman-ps.json", JSON.stringify([container("web-shop")]));
+  const lifetime = new Lifetime({ clock: time.clock });
+  const { boxes, logs } = boxesWith(env(dir), NO_UNIT, { lifetime, now: () => time.clock.wall().getTime() });
+  /** What `ask` answers a second later, with Podman giving no list of `of` until the time of each read is over. */
+  const late = async <T>(ask: () => Promise<T>, of: "boxes" | "images" = "boxes"): Promise<T> => {
+    const file = of === "boxes" ? "podman-ps" : "podman-images-list";
+    const asks = () => (of === "boxes" ? starts(dir) : notes(join(dir, "podman-images-hangs")).length);
+    says(file, "hang");
+    time.advance(1_000);
+    let seen = asks();
+    let done = false;
+    const asked = ask().finally(() => (done = true));
+    // The answer's own read may wait behind one of the plugin's own.
+    while (!done) {
+      await until(() => done || asks() > seen, `Podman is asked for the ${of}`);
+      seen = asks();
+      if (!done) time.advance(BOX_TIMEOUT_MS);
+    }
+    says(file, "");
+    return asked;
+  };
+  /** Work that holds Podman until `end`, as an image's first container and the clean-up of old ones do (B28). */
+  const hold = () => {
+    let end = (): void => undefined;
+    const gone = new Promise<void>((resolve) => (end = resolve));
+    const held = boxes.image.work.alone(
+      () => gone,
+      () => Promise.resolve(),
+    );
+    return () => (end(), held);
+  };
+  return { dir, boxes, logs, says, late, hold, advance: time.advance };
+}
+
+test("B319: while the plugin builds its image, a list Podman does not give in time is the last one read, with its time and the word of the work; what acts gets none, and without such work it is an error", async () => {
+  const { boxes, logs, says, late } = boxesOnClock();
+  says("podman-build", "gate");
+  assert.deepEqual(boxes.buildImage(), { ok: true });
+  try {
+    // None read yet: not known, and never that there is no box.
+    const none = await late(() => boxes.answer());
+    assert.deepEqual([none.available, none.boxes, none.imageWork], [false, [], true]);
+    const read = await boxes.answer();
+    assert.deepEqual([listOf(read).boxes, read.imageWork], [["web-shop"], undefined]);
+    const kept = await late(() => boxes.answer());
+    assert.deepEqual(listOf(kept), { ...listOf(read), imageWork: true });
+    assert.deepEqual([kept.starter, kept.memory, kept.image?.job?.state], [read.starter, read.memory, "running"]);
+    // An app takes an older daemon's answer, which never has the word, and drops a word it does not know, as an older app does this one.
+    for (const said of [read, kept, { ...kept, later: true }]) {
+      const taken = boxesRpc.output.parse(said);
+      assert.deepEqual([taken.boxes, "later" in taken], [read.boxes, false]);
+    }
+    // What acts reads for itself.
+    assert.equal(await late(() => boxes.running("web-shop")), false);
+    assert.equal((await late(() => boxes.memoryNow("web-shop"))).is, "unknown");
+    assert.deepEqual([await boxes["inUse"](), await late(() => boxes["inUse"]())], [[], null]);
+    assert.deepEqual(await late(() => boxes.update({ ask: "updateAll" })), { ok: false, reason: "noList" });
+  } finally {
+    says("podman-build-go", "");
+  }
+  await boxes.settled();
+  assert.equal((await boxes.answer()).available, true);
+  logs.length = 0;
+  const error = await late(() => boxes.answer());
+  assert.deepEqual([error.available, error.boxes, "imageWork" in error], [false, [], false]);
+  assert.deepEqual(logs, [`box list: timeout after ${BOX_TIMEOUT_MS} ms`]);
+});
+
+test("B319: the last list stands also while an image's first container or the clean-up after a build holds Podman, when that ends or begins during the read, and when only the images are not listed in time", async () => {
+  const { boxes, late, hold } = boxesOnClock();
+  const read = { ...listOf(await boxes.answer()), imageWork: true };
+  const end = hold();
+  assert.deepEqual(listOf(await late(() => boxes.answer())), read);
+  assert.deepEqual(listOf(await late(() => boxes.answer(), "images")), read);
+  const during = async (change: () => void) =>
+    listOf(
+      await late(() => {
+        const asked = boxes.answer();
+        change();
+        return asked;
+      }),
+    );
+  assert.deepEqual(await during(() => void end()), read);
+  await end();
+  let endNext = end;
+  assert.deepEqual(await during(() => (endNext = hold())), read);
+  await endNext();
+});
+
+test("B319: an action that ended after the last list was read is under way beside it, so a box deleted meanwhile takes no press, until a list shows what became of it", async () => {
+  const { boxes, says, late, hold } = boxesOnClock();
+  await boxes.answer();
+  assert.deepEqual(boxes.act({ action: "stop", name: "web-shop" }, noProjects), { ok: true });
+  assert.deepEqual(boxes.act({ action: "rm", name: "gone" }, noProjects), { ok: true });
+  await boxes.settled();
+  const end = hold();
+  const states = ({ jobs }: { jobs: BoxJob[] }) => jobs.map(({ name, state }) => [name, state]).sort();
+  const kept = await late(() => boxes.answer());
+  assert.deepEqual(states(kept), [
+    ["gone", "running"],
+    ["web-shop", "running"],
+  ]);
+  says("podman-ps.json", "[]");
+  const read = await boxes.answer();
+  assert.deepEqual([read.boxes, states(read).every(([, state]) => state !== "running")], [[], true]);
+  // That list counts from now on.
+  assert.deepEqual((await late(() => boxes.answer())).boxes, []);
+  await end();
+});
+
+test("B319: the last list goes once it is older than the ended actions told beside it, and with an answer that says there is no list", async () => {
+  const { boxes, says, late, hold, advance } = boxesOnClock();
+  const end = hold();
+  const none = [false, [], true];
+  const answer = async () => {
+    const { available, boxes: of, imageWork } = listOf(await late(() => boxes.answer()));
+    return [available, of, imageWork];
+  };
+  await boxes.answer();
+  advance(BOX_JOB_KEPT_MS - 60_000);
+  assert.deepEqual(await answer(), [true, ["web-shop"], true]);
+  advance(60_000);
+  assert.deepEqual(await answer(), none);
+  await boxes.answer();
+  assert.deepEqual(await answer(), [true, ["web-shop"], true]);
+  // Not late: Podman says itself that it gives no list, whatever holds it.
+  says("podman-ps", "fail");
+  const failed = await boxes.answer();
+  assert.deepEqual([failed.available, "imageWork" in failed], [false, false]);
+  assert.deepEqual(await answer(), none);
+  await end();
 });
 
 test("B221: a list that fails says Podman's reason once, and again only after a list or for another reason; a long error output changes nothing", async () => {

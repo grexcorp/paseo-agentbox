@@ -19,6 +19,9 @@ whether a read or a change of the connection still goes on, whoever asked for it
 answers wait 5 seconds and say nothing of it: they are asked for again within a minute, when that read has ended with
 its list or its error.
 
+A box list Podman did not give in time while the plugin works on its image is `imageWork` (`server/box-source.ts`, B3),
+never no boxes and never a broken Podman; the automatic snapshots get null for it, never "no box in use" (`inUse` in
+`server/boxes.ts`, B46).
 An answer Podman did not give in time has a value of its own in the setup checklist (`late`, `server/setup-facts.ts`),
 never that of a missing image or an incomplete setup; it closes starts all the same (LW2).
 An own Containerfile that could not be read has one too in the box list (`CONTAINERFILE_UNREAD`, `server/box-image.ts`),
@@ -35,6 +38,12 @@ BM8), never the null of a folder without a workspace: both run without a session
 
 **Covered by:**
 
+- B3: "B319: while the plugin builds its image, a list Podman does not give in time is the last one read, with its time and
+  the word of the work; what acts gets none, and without such work it is an error" (`test/boxes-interface.test.ts`)
+- B10: "B319: while the box image is worked on and no list was read before, the boxes are being read: no row says that
+  there is none or that it can't be known, and no step says that Podman or the image is wrong" (`test/boxes.view.test.ts`)
+- B46: "B46 B319: a list of boxes that can't be read is not one without a box in use: a minute later it is asked for again,
+  until it is there" (`test/snapshots.test.ts`)
 - LW2: "B238: while Podman does not answer in time every start is refused, also after a good check, and hears that Podman
   isn't answering, also when the start's own time ends first; the next start asks anew" (`test/setup-checklist.test.ts`)
 - B28: "B28 B76: an own Containerfile that cannot be read just now makes no box out of date, and the log says so once; one

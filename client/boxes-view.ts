@@ -45,15 +45,17 @@ import { programsLine } from "./box-programs-view";
 import { idleLine, idleStoppedText } from "./box-idle-view";
 import { memoryLine, ranOutLately, ranOutLine } from "./box-memory-view";
 import { accountViews, type AccountView, type MeterView } from "./claude-view";
-import { dayClock, yearClock } from "./clock";
+import { clock, dayClock, yearClock } from "./clock";
 import { count, listOf } from "./count";
 import type { Known } from "./known";
 import type { LeadTone, RowLine } from "./list";
+import type { ReadAgainView } from "./read-again";
 import { SNAPSHOTS_TEXTS } from "./snapshots-view";
-import { RAN_OUT } from "./ui-texts";
+import { RAN_OUT, sentences, SUMMARY_TEXTS } from "./ui-texts";
 import {
   boxLine,
   boxListState,
+  imageWorkSince,
   boxNoNetwork,
   boxRuns,
   boxStateFact,
@@ -175,7 +177,7 @@ export function refusalOf<Reason extends CallRefusal["reason"] = never>(
 
 /**
  * How often the list is read: every 2 s while a job is under way (`underWayNames`), an update moves
- * (`updatesMove`) or a running box gets its new memory limit soon, else every minute.
+ * (`updatesMove`), a running box gets its new memory limit soon or the box image is worked on, else every minute.
  */
 export const POLL_FAST_MS = 2_000;
 export const POLL_MS = 60_000;
@@ -184,8 +186,27 @@ export function pollMs(answer: Known<BoxesResult>, tab: TabState): number {
   if (tab.pending.size > 0) return POLL_FAST_MS;
   if (answer.state !== "read") return POLL_MS;
   const { image, updates, memory } = answer.value;
+  if (imageWorkSince(answer) !== undefined) return POLL_FAST_MS;
   if (image?.job?.state === "running" || updatesMove(updates) || memory.moving) return POLL_FAST_MS;
   return underWayNames(answer.value).length > 0 ? POLL_FAST_MS : POLL_MS;
+}
+
+/**
+ * What the list's head says of how old the tab is (`again`), at `now`: while the box image is worked on, the list shown
+ * counts with when it was read, and beside what else the head says stands that this is why it is not read anew (B319).
+ * What was never read and has not failed is still being read, as without that work.
+ */
+export function duringImageWork<T extends Pick<ReadAgainView, "hint" | "at" | "failed">>(
+  again: T,
+  answer: Known<BoxesResult>,
+  now: number,
+): T {
+  const since = imageWorkSince(answer);
+  if (since === undefined || again.hint === null) return again;
+  const at = since === null || again.at === null ? null : Math.min(again.at, Date.parse(since));
+  const read = at === null ? [] : [SUMMARY_TEXTS.updated(clock(at, now))];
+  const failed = again.failed ? [SUMMARY_TEXTS.notAllRead] : [];
+  return { ...again, at, hint: sentences([...read, ...failed, BOX_TEXTS.imageWork]) };
 }
 
 /** What happened to a row's box, under the row until it is dismissed. */

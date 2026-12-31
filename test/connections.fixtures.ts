@@ -243,7 +243,12 @@ const anyProjects = (s: Secrets) =>
   );
 const anyBoxes = (s: Secrets): fc.Arbitrary<Known<BoxesResult>> =>
   fc.oneof(
-    fc.constantFrom<Known<BoxesResult>>({ state: "reading" }, { state: "failed" }, answer([], { available: false })),
+    fc.constantFrom<Known<BoxesResult>>(
+      { state: "reading" },
+      { state: "failed" },
+      answer([], { available: false }),
+      answer([], { available: false, imageWork: true }),
+    ),
     fc
       .tuple(
         fc.array(

@@ -1071,6 +1071,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "boxRuns",
       "boxStateFact",
       "boxStates",
+      "imageWorkSince",
       "jobEnded",
       "runHoldsUp",
       "runMoves",
@@ -1140,6 +1141,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "createDialog",
       "deleteDialog",
       "dialogShown",
+      "duringImageWork",
       "forceDialog",
       "forceUpdateDialog",
       "giveDialog",
@@ -2784,7 +2786,7 @@ const RAW_FIELDS: ReadonlyArray<{ file: string; holder: string; fields: readonly
     {
       file: "shared/rpc.ts",
       holder: "boxesRpc",
-      fields: ["available", "jobs", "checkedAt"],
+      fields: ["available", "imageWork", "jobs", "checkedAt"],
       homes: ["client/box-state.ts", "client/box-list.ts"],
     },
     {

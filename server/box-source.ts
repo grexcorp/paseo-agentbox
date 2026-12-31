@@ -17,10 +17,13 @@ export interface BoxSourceOptions {
   command: BoxCommand;
   /**
    * The id of the image a box has to run from to be up to date (`BoxImage.currentId`); null when no box is, as
-   * without this. With why to `failed`: undefined when Podman did not say, and then there is no list either;
+   * without this. With why to `failed`, and whether its time ran out: undefined when Podman did not say, and then there
+   * is no list either;
    * `CONTAINERFILE_UNREAD` when only that is not known, and then the list calls no box out of date.
    */
-  currentImage?: (failed: (why: LogText) => void) => Promise<CurrentImage>;
+  currentImage?: (failed: (why: LogText, late: boolean) => void) => Promise<CurrentImage>;
+  /** Whether the plugin's own work on its image holds Podman now (`BoxImage.holdsPodman`); never without this. */
+  holdsPodman?: () => boolean;
   /** The path a box has the proxy's CA at when it is made now (`BuiltInBoxes.caPath`); null when it would get none. */
   caPath?: () => Promise<string | null>;
   log: (text: LogText) => void;
@@ -28,6 +31,15 @@ export interface BoxSourceOptions {
   /** Replaces the 5 s limit of a run, for tests. */
   timeoutMs?: number;
 }
+
+/**
+ * One read of the box list, as the boxes answer has it. `imageWork` is there only without a list: Podman gave none in
+ * time, while the plugin's own work on its image held it.
+ */
+export type BoxList = Pick<
+  BoxesResult,
+  "available" | "boxes" | "skipped" | "caMissing" | "checkedAt" | "previewBase" | "imageWork"
+>;
 
 /**
  * The box list: runs Podman's list through the one runner (`server/box-command.ts`, `server/podman-boxes.ts`), reading
@@ -46,39 +58,11 @@ export class BoxSource {
   }
 
   /** A fresh list: calls at the same time share a run, never one that began before they asked. */
-  read(): Promise<
-    Omit<
-      BoxesResult,
-      | "jobs"
-      | "starter"
-      | "image"
-      | "attachmentsOld"
-      | "homesWithoutRecord"
-      | "updates"
-      | "weekly"
-      | "memory"
-      | "idleStopped"
-      | "projectOwners"
-    >
-  > {
+  read(): Promise<BoxList> {
     return this.shared.latest();
   }
 
-  private async run(): Promise<
-    Omit<
-      BoxesResult,
-      | "jobs"
-      | "starter"
-      | "image"
-      | "attachmentsOld"
-      | "homesWithoutRecord"
-      | "updates"
-      | "weekly"
-      | "memory"
-      | "idleStopped"
-      | "projectOwners"
-    >
-  > {
+  private async run(): Promise<BoxList> {
     const checkedAt = new Date(this.now()).toISOString();
     const { command } = this.options;
     const log = (line: LogText) => {
@@ -88,6 +72,10 @@ export class BoxSource {
     };
     const previewBase = command.previewBase();
     const none = { available: false, boxes: [], skipped: 0, caMissing: [], checkedAt, previewBase };
+    const holds = () => this.options.holdsPodman?.() === true;
+    const held = holds();
+    // The work may have ended, or begun, while Podman was waited for.
+    const outOfTime = (): BoxList => (held || holds() ? { ...none, imageWork: true } : none);
     const limits: RunLimits = {
       timeoutMs: this.options.timeoutMs ?? BOX_TIMEOUT_MS,
       maxBytes: MAX_BOX_OUTPUT_BYTES,
@@ -101,21 +89,25 @@ export class BoxSource {
     if (!outcome.ok) {
       // One line, also for a refused program (B26).
       log(logLine`box list: ${outcome.reason}`);
-      return none;
+      return outcome.kind === "timeout" ? outOfTime() : none;
     }
     if (outcome.code !== 0) {
       log(logLine`box list: ${podmanExit(outcome)}`);
       return none;
     }
     let unread = logLine`box list: the box image could not be read`;
+    let late = false;
     const image =
       this.options.currentImage === undefined
         ? null
-        : await this.options.currentImage((why) => (unread = logLine`${unread} (${why})`));
+        : await this.options.currentImage((why, timedOut) => {
+            unread = logLine`${unread} (${why})`;
+            late = timedOut;
+          });
     if (image === undefined) {
       // Not known is not out of date: without it every box would ask to be set up again.
       if (!command.stopping) log(unread);
-      return none;
+      return late ? outOfTime() : none;
     }
     const containerfileUnread = image === CONTAINERFILE_UNREAD;
     const ca = (await this.options.caPath?.()) ?? null;

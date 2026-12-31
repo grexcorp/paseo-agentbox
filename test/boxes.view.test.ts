@@ -18,6 +18,7 @@ import {
   forceDialog,
   forceUpdateDialog,
   giveDialog,
+  duringImageWork,
   NO_GROUPS_STATE,
   NO_TAB_STATE,
   openPreview,
@@ -51,6 +52,7 @@ import {
 import { asksPorts, otherDevicesDialog, withServers } from "../client/box-ports-view";
 import { asksHolds, withHolds } from "../client/box-programs-view";
 import { boxCounts } from "../client/box-state";
+import { readAgainHead, readAgainView } from "../client/read-again";
 import {
   boxGroupsSchema,
   EMPTY_GROUPS,
@@ -3893,6 +3895,70 @@ test("B28: while a build runs or its call is under way the step says so with a s
   assert.equal(pollMs(listed(false, RUNNING), NO_TAB_STATE), 2_000);
   const done = { ...RUNNING, state: "done" as const, endedAt: iso(CHECKED) };
   assert.equal(pollMs(listed(true, done), NO_TAB_STATE), 60_000);
+});
+
+/** The boxes answer while the plugin's work on its image holds Podman: the last list, or none yet. */
+const DURING_WORK = {
+  kept: (patch: Partial<BoxesResult> = {}) => answer([box("web-shop")], { imageWork: true, ...patch }),
+  none: (patch: Partial<BoxesResult> = {}) => answer([], { available: false, imageWork: true, ...patch }),
+};
+
+test("B319: while the box image is worked on the tab shows the last boxes and says so where it says how old they are; the list is read fast until that is over, also once the build is done", () => {
+  const { kept, none } = DURING_WORK;
+  const built = { present: null, own: false, askFirst: false, job: { ...RUNNING, state: "done" as const } };
+  assert.equal(pollMs(kept({ image: built }), NO_TAB_STATE), 2_000);
+  assert.equal(pollMs(none({ image: built }), NO_TAB_STATE), 2_000);
+  const shop = row(boxesView(PROJECTS, kept()), "Web shop");
+  assert.deepEqual(shop, row(boxesView(PROJECTS, answer([box("web-shop")])), "Web shop"));
+
+  const again = { ...readAgainView(false, NOW, false, NOW), press: () => undefined };
+  const said = (list: Known<BoxesResult>) => readAgainHead(duringImageWork(again, list, NOW)).said;
+  assert.equal(said(kept()), `Updated ${time(CHECKED)}. Working on the box image.`);
+  assert.equal(said(none()), "Working on the box image");
+  for (const list of [answer([]), READING, FAILED]) assert.equal(duringImageWork(again, list, NOW), again);
+});
+
+test("B319: while the box image is worked on the head still says that something shown could not be read, or is still being read, and the time of the oldest answer shown", () => {
+  const { kept, none } = DURING_WORK;
+  const head = (list: Known<BoxesResult>, at: number | null, failed: boolean) => {
+    const again = { ...readAgainView(false, at, failed, NOW), press: () => undefined };
+    const { said, busy } = readAgainHead(duringImageWork(again, list, NOW));
+    return [said, busy];
+  };
+  const unread = "Not everything could be read. Working on the box image.";
+  assert.deepEqual(head(kept(), NOW, true), [`Updated ${time(CHECKED)}. ${unread}`, false]);
+  // Another answer is older than the list, or was never read at all.
+  const older = CHECKED - 60 * 60_000;
+  assert.deepEqual(head(kept(), older, true), [`Updated ${time(older)}. ${unread}`, false]);
+  assert.deepEqual(head(kept(), null, true), [unread, false]);
+  assert.deepEqual(head(none(), NOW, true), [unread, false]);
+  for (const list of [kept(), none()]) assert.deepEqual(head(list, null, false), ["Checking…", true]);
+});
+
+test("B319: while the box image is worked on and no list was read before, the boxes are being read: no row says that there is none or that it can't be known, and no step says that Podman or the image is wrong", () => {
+  const none = DURING_WORK.none({ image: { present: null, own: false, askFirst: false, job: null } });
+  assert.deepEqual(
+    boxesView(PROJECTS, none).projects.map((r) => [r.line, r.button]),
+    [
+      [{ text: "Checking…" }, null],
+      [{ text: "Checking…" }, null],
+    ],
+  );
+  for (const list of [none, DURING_WORK.kept(none.state === "read" ? { image: none.value.image } : {})]) {
+    const view = setupView(setupRead(ALL_GREEN), list);
+    assert.deepEqual([view.steps, view.rest?.title], [[], "Everything is set up"]);
+    assert.equal(setupLeads(setupRead(ALL_GREEN), list), false);
+    // Whether the image is there is not known then: with the checks not readable nothing says that it is missing.
+    assert.deepEqual(
+      setupView({ state: "failed" }, list).steps.map((s) => s.key),
+      ["failed"],
+    );
+  }
+  assert.deepEqual(boxesPart(setupView(setupRead(ALL_GREEN), none), "read", none), {
+    line: BOX_TEXTS.setup.reading,
+    tone: "muted",
+    pill: "Checking",
+  });
 });
 
 test("B28 B150: a failed build says why in plain words by its fixed reason and offers the build again", () => {
