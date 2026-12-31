@@ -235,7 +235,7 @@ const sumOf = (download: Download) => `sum_${download.name.replaceAll("-", "_")}
 /** The download of one file and, in the next line, the check of what came. */
 function fetched(download: Download): string[] {
   const { name, url, hash, sums } = download;
-  const file = `${TEMP}/${name}${/\.(?:tgz|nupkg|tar\.[a-z]+)$/.exec(url)?.[0] ?? ""}`;
+  const file = `${TEMP}/${name}${/\.(?:tgz|nupkg|tar\.gz|tar\.xz)$/.exec(url)?.[0] ?? ""}`;
   const sum = "all" in sums ? sums.all : `$${sumOf(download)}`;
   return [`curl -fsSL --retry 3 -o ${file} "${url}"`, `echo "${sum}  ${file}" | ${hash}sum -c -`];
 }
