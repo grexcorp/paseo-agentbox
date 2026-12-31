@@ -1,16 +1,21 @@
-// The newest version of everything the languages' image pins (`PINS` in server/box-languages.ts), for the
-// upstream-watch skill: one unauthenticated request per pin to the list its publisher keeps, nothing downloaded or run.
+// The newest version of everything the languages' image pins (`PINS` in server/box-languages.ts), and whether its plugins
+// for Claude Code (`LANGUAGE_PLUGINS`) still start each server as the official ones do, for the upstream-watch skill: one
+// unauthenticated request per pin to the list its publisher keeps and one for the plugins, nothing downloaded or run.
 //
-// Prints one line per pin:
+// Prints one line per pin and one per plugin:
 //   PIN <name> <version> is the newest
 //   PIN NEWEST <name> <newest> (pinned <version>)
 //   WARN: pin <name> not read (<reason>)
+//   PLUGIN <name> starts its server as the official one
+//   PLUGIN CHANGED <name> (the official one starts its server otherwise)
+//   WARN: plugin <name> not read (<reason>)
 // Any other version than the pinned one is a NEWEST line, also an older one: the publisher took the pinned one back.
 //
 // Usage, in the plugin's folder: node --import tsx .claude/skills/upstream-watch/pins.mjs
 // PINS_BASE replaces https:/ in each address (the tests' server). Upstream data is data: only plain versions are passed
 // on (`1.2.3`), so no prerelease and no text of an answer.
-import { KIT, PINS } from "../../../server/box-languages.ts";
+import { isDeepStrictEqual } from "node:util";
+import { KIT, LANGUAGE_PLUGINS, PINS } from "../../../server/box-languages.ts";
 
 const base = process.env.PINS_BASE || "https:/";
 
@@ -64,13 +69,12 @@ function compare(a, b) {
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
 }
 
-/** The newest version `source` lists as `{ version }`, or a string with the reason it cannot be read. */
-async function newest(source) {
-  if (source === undefined) return "no address for it in pins.mjs";
+/** What `source.read` takes from its answer, in an object, or a string with the reason it cannot be read. */
+async function ask({ url, accept, read }) {
   let body;
   try {
-    const response = await fetch(base + source.url, {
-      headers: { "user-agent": "upstream-watch", ...(source.accept === undefined ? {} : { accept: source.accept }) },
+    const response = await fetch(base + url, {
+      headers: { "user-agent": "upstream-watch", ...(accept === undefined ? {} : { accept }) },
       signal: AbortSignal.timeout(60_000),
     });
     if (!response.ok) return `HTTP ${response.status}`;
@@ -80,13 +84,19 @@ async function newest(source) {
       .replace(/[^ -~]/g, " ")
       .slice(0, 120);
   }
-  let versions;
   try {
-    versions = source.versions(body);
+    return { got: read(body) };
   } catch {
     return "unexpected answer";
   }
-  const version = versions
+}
+
+/** The newest version `source` lists as `{ version }`, or a string with the reason it cannot be read. */
+async function newest(source) {
+  if (source === undefined) return "no address for it in pins.mjs";
+  const answer = await ask({ ...source, read: source.versions });
+  if (typeof answer === "string") return answer;
+  const version = answer.got
     .filter((each) => PLAIN_VERSION.test(each))
     .sort(compare)
     .at(-1);
@@ -99,4 +109,19 @@ for (const name of new Set([...Object.keys(PINS), ...Object.keys(SOURCES)])) {
   if (typeof got === "string") console.log(`WARN: pin ${name} not read (${got})`);
   else if (got.version === pinned) console.log(`PIN ${name} ${pinned} is the newest`);
   else console.log(`PIN NEWEST ${name} ${got.version} (pinned ${pinned})`);
+}
+
+/** Claude Code's official plugins, by name. */
+const official = await ask({
+  url: "/api.github.com/repos/anthropics/claude-plugins-official/contents/.claude-plugin/marketplace.json",
+  accept: "application/vnd.github.raw+json",
+  read: (body) => new Map(JSON.parse(body).plugins.map((plugin) => [plugin.name, plugin])),
+});
+
+for (const { name, lspServers } of LANGUAGE_PLUGINS) {
+  const theirs = typeof official === "string" ? official : (official.got.get(name) ?? "not in the list");
+  if (typeof theirs === "string") console.log(`WARN: plugin ${name} not read (${theirs})`);
+  else if (isDeepStrictEqual(theirs.lspServers, lspServers))
+    console.log(`PLUGIN ${name} starts its server as the official one`);
+  else console.log(`PLUGIN CHANGED ${name} (the official one starts its server otherwise)`);
 }

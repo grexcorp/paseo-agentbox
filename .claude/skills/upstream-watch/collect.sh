@@ -9,7 +9,8 @@
 # prints `<UPSTREAM> ERROR` (PASEO, INFISICAL, INFISICAL-CLI); a failure of the copy itself, or
 # tests refused for too little memory, prints `BUILD ERROR`. Before the build, the state of the listed chance items (chances.mjs): a line
 # `CHANCE <item> ...` for each that moved since the last run, a `WARN` for one not read; and the newest version of each
-# tool the boxes' languages pin (pins.mjs): a line `PIN NEWEST <name> ...` for each other than the pinned one.
+# tool the boxes' languages pin (pins.mjs): a line `PIN NEWEST <name> ...` for each other than the pinned one, and
+# `PLUGIN CHANGED <name> ...` for each of their plugins that starts its server otherwise than Claude Code's official one.
 #
 # Usage: collect.sh [update]. Monthly runs start each upstream at its tag in state.json; `update` (before
 # raising the Paseo version) starts Paseo at the @getpaseo/plugin version in package.json instead.
@@ -322,7 +323,8 @@ chances() {
 
 chances || echo "WARN: chances not checked (see the lines above)"
 
-# The languages of the boxes (server/box-languages.ts): the newest version of each pin, in the main checkout, which has tsx.
+# The languages of the boxes (server/box-languages.ts): the newest version of each pin and the official plugins, in the
+# main checkout, which has tsx.
 pins() {
   (cd "$main" && node --import tsx "$skill/pins.mjs")
 }

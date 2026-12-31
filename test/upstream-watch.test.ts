@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { KIT, PINS } from "../server/box-languages";
+import { KIT, LANGUAGE_PLUGINS, PINS } from "../server/box-languages";
 import { nodesIn, parseSource } from "./source-code";
 import { shippedSources } from "./sources";
 import { tempDir } from "./temp-dir";
@@ -599,6 +599,17 @@ const pins = (api: Record<string, object | string | number>) =>
     "PINS_BASE",
   );
 
+/** Where Claude Code's official plugins are listed. */
+const OFFICIAL = "/api.github.com/repos/anthropics/claude-plugins-official/contents/.claude-plugin/marketplace.json";
+
+/** That list with `plugins`, each entry with more than what is compared, beside one of no language. */
+const official = (plugins: readonly object[]) => ({
+  plugins: [
+    { name: "frontend-design", source: "./x" },
+    ...plugins.map((one) => ({ ...one, version: "1.0.0", strict: false })),
+  ],
+});
+
 /** Where each publisher lists its versions, and its answer (cut to what is read) when `version` of each is the newest. */
 function publishers(version: Record<string, string>): Record<string, object | string | number> {
   const npm = (name: string, more: string[]) => ({
@@ -632,16 +643,19 @@ function publishers(version: Record<string, string>): Record<string, object | st
       { name: `v${version["lsp-enforcement-kit"]}` },
       { name: "nightly" },
     ],
+    [OFFICIAL]: official(LANGUAGE_PLUGINS),
   };
 }
+
+const samePlugins = LANGUAGE_PLUGINS.map(({ name }) => `PLUGIN ${name} starts its server as the official one`);
 
 test("pins: every version the languages' image pins is looked up at its publisher, each once, and nothing else is asked", async () => {
   const api = publishers(PINS);
   const { out, asked } = await pins(api);
-  assert.deepEqual(
-    out,
-    Object.entries(PINS).map(([name, version]) => `PIN ${name} ${version} is the newest`),
-  );
+  assert.deepEqual(out, [
+    ...Object.entries(PINS).map(([name, version]) => `PIN ${name} ${version} is the newest`),
+    ...samePlugins,
+  ]);
   assert.deepEqual(asked.sort(), Object.keys(api).sort());
 });
 
@@ -656,7 +670,7 @@ test("pins: a newer version is one PIN NEWEST line, and TypeScript stays on 6", 
       `PIN NEWEST dotnet-sdk 11.0.200 (pinned ${PINS["dotnet-sdk"]})`,
     ],
   );
-  assert.equal(out.length, Object.keys(PINS).length);
+  assert.equal(out.length, Object.keys(PINS).length + samePlugins.length);
 });
 
 test("pins: a publisher that gives no answer, or one without a plain version, is a WARN and never the newest", async () => {
@@ -669,7 +683,7 @@ test("pins: a publisher that gives no answer, or one without a plain version, is
     "/registry.npmjs.org/pyright": {},
   });
   assert.deepEqual(
-    out.filter((line) => !line.endsWith(" is the newest")),
+    out.filter((line) => !line.endsWith(" is the newest") && !line.startsWith("PLUGIN ")),
     [
       "WARN: pin pyright not read (unexpected answer)",
       "WARN: pin go not read (HTTP 503)",
@@ -678,7 +692,30 @@ test("pins: a publisher that gives no answer, or one without a plain version, is
       "WARN: pin csharp-ls not read (unexpected answer)",
     ],
   );
-  assert.equal(out.length, Object.keys(PINS).length);
+  assert.equal(out.length, Object.keys(PINS).length + samePlugins.length);
+});
+
+test("pins: a language's plugin that starts its server otherwise than Claude Code's official one is a PLUGIN CHANGED line, without a text of the answer; a list not read, or without the plugin, is a WARN", async () => {
+  const plugins = async (answer: object | string | number) =>
+    (await pins({ ...publishers(PINS), [OFFICIAL]: answer })).out.filter((line) => !line.startsWith("PIN "));
+  const [typescript, pyright, gopls, ...rest] = LANGUAGE_PLUGINS;
+  const server = { command: "gopls", args: ["CHANGED"], extensionToLanguage: { ".go": "go" } };
+  const reordered = { lspServers: pyright!.lspServers, name: pyright!.name };
+  assert.deepEqual(await plugins(official([reordered, { ...gopls, lspServers: { gopls: server } }, ...rest])), [
+    `WARN: plugin ${typescript!.name} not read (not in the list)`,
+    samePlugins[1],
+    "PLUGIN CHANGED gopls-lsp (the official one starts its server otherwise)",
+    ...samePlugins.slice(3),
+  ]);
+  for (const [answer, reason] of [
+    [503, "HTTP 503"],
+    ["<html>", "unexpected answer"],
+    [{ plugins: { name: "PIN x" } }, "unexpected answer"],
+  ] as const)
+    assert.deepEqual(
+      await plugins(answer),
+      LANGUAGE_PLUGINS.map(({ name }) => `WARN: plugin ${name} not read (${reason})`),
+    );
 });
 
 test("pins: collect.sh runs the look, and names each host it asks", async () => {

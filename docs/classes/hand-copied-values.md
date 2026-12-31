@@ -21,6 +21,8 @@ The versions, addresses and checksums of the languages in the boxes have one hom
 writes them into the Containerfile and names the versions for the monthly look (`PINS`). The app may not import it, so
 the hosts it names stand in `shared/box-languages.ts`, and a test compares them with the addresses, both ways (B53);
 another holds the table in docs/security.md to them.
+Its five plugins for Claude Code (a command, its arguments and the file endings) say what Claude Code's official ones
+say, by hand: the monthly look compares the two (`.claude/skills/upstream-watch/pins.mjs`).
 The seed list is one sentence (docs/invariants.md, "Other seeds and replaying a failure").
 Which tests CI runs with a new seed and repeats is not listed by hand: its stress job runs the whole suite, with a
 seed from the range `propertyOptions` takes.

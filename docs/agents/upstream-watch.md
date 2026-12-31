@@ -6,7 +6,7 @@ no longer exists; this text is now the only copy.
 **Purpose.** The watch says reliably when a new upstream release (Paseo, and for Agent Vault also Infisical)
 breaks the plugin, changes something the plugin uses, or changes a security premise, and when upstream brings
 something with which own code (a patch, a wrapper, a guard) could go. It also says when a tool the boxes' languages pin
-has a newer version. The watch stays in this repository and checks only this plugin's surface. It does not try to cover
+has a newer version, or Claude Code's official plugin for one starts its server otherwise than ours. The watch stays in this repository and checks only this plugin's surface. It does not try to cover
 every edge case, and it spends few tokens: scripts fetch, build and filter; the model reads only what they print and the
 hunks around their hits.
 
@@ -39,8 +39,9 @@ hunks around their hits.
    one request each and no diff, printed only when it moved since the last run (step 5). One not read is a `WARN`,
    not a finding; the run goes on.
    Pinned versions: the newest stable version of each at its publisher, one request each. A newer one is a finding
-   (Q4); one not read is "Check not possible".
-   No new release on any upstream, no movement of a chance, no newer version of a pin and nothing failing: answer
+   (Q4); one not read is "Check not possible". What the plugin took over from an upstream by hand is compared with it the
+   same way; a difference is a finding (Q2).
+   No new release on any upstream, no movement of a chance, no newer version of a pin, no such difference and nothing failing: answer
    `silent`.
 2. **Build**: the plugin in a throwaway copy with the newest `@getpaseo/plugin`: install, typecheck,
    `check:rules` where the repository has it, tests, build check, `npm audit --omit=dev --audit-level=high`.
