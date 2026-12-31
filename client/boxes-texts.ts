@@ -707,6 +707,8 @@ export const BOX_TEXTS = {
   removeAllConfirm: "Delete Box and Chats",
 
   checking: SUMMARY_TEXTS.checking,
+  /** At the list's head, after when it was read: why it can't be read anew just now (B319). */
+  imageWork: "Working on the box image",
   /** A change made in a project's sheet that was not saved; `said` is why. */
   unsaved: {
     services: (said: string) => `Its services weren't changed. ${asSentence(said)}`,

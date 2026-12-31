@@ -690,6 +690,10 @@ test("L2: Messages, Scheduled runs and the threads screen say how old they are a
 test("L2: Boxes says how old it is and reads it again once, in the head of its first section, whichever that is, and nowhere else", () => {
   const boxes = functionIn("client/boxes-screen.tsx", "Boxes");
   assert.deepEqual(initializers(boxes, "head").map(printed), ["readAgainHead(again)"]);
+  // The same head says why the list is not read anew while the box image is worked on (B319).
+  assert.deepEqual(initializers(boxes, "again").map(printed), [
+    "duringImageWork(useReadAgain(BOXES_TAB_KEYS), answer, Date.now())",
+  ]);
   assert.deepEqual(
     jsxIn(boxes, "Section").map((section) => section.attributes.get("action")),
     // Update All's own section, above the list while there is something to say of it, has none.

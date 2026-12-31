@@ -20,7 +20,7 @@ import {
 } from "../shared/setup-checklist";
 import { DOCS_URL, PLUGIN_VERSION } from "../shared/plugin-version";
 import type { BoxesResult, SetupResult } from "../shared/rpc";
-import { boxListState } from "./box-state";
+import { boxListState, imageWorkSince } from "./box-state";
 import { BOX_TEXTS } from "./boxes-texts";
 import type { Tone } from "./colors";
 import type { Known } from "./known";
@@ -466,6 +466,8 @@ function linesFromList(list: Known<BoxesResult>, sent: SetupSent): SetupLine[] {
   if (boxListState(list) === "none") return [{ check: "podman", closes: false, light: "red", reason: "noBoxOverview" }];
   if (list.value.image === null || list.value.image.present === true) return [];
   const building = imageJob(list, sent) === "running";
+  // Podman could not say in time whether it is there, for the plugin's own work on it: not known is not missing.
+  if (!building && list.value.image.present === null && imageWorkSince(list) !== undefined) return [];
   if (!building && list.value.image.askFirst)
     return [{ check: "image", closes: true, light: "red", reason: "imageNotAllowed" }];
   const reason: SetupReason = building ? "imageBuilding" : "imageMissing";

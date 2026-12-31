@@ -177,6 +177,9 @@ known, with no button and no box data, and a red step of the setup says why, als
 read or can't be: that Podman didn't answer, or, when the app's own call failed, only that the boxes couldn't be read.
 The setup stands above the projects while something does not work, by the last answers that could be read
 (`setupLeads` in `client/setup-view.ts`), and below them before any could be, so a read that fails moves nothing.
+While the answer says that the box image is worked on (`imageWork`, B3) nothing is wrong: the tab shows the last boxes, or
+without any that they are being read, the head of its first section says when the list was read and *Working on the box
+image*, and the list is read every 2 s until an answer comes without it, also after the build is done.
 With an overview, each project shows its box or why it has none, and every box no project maps to is listed apart.
 The view finds a project's box, a row's group and a row's job through a map made once per view, never by a walk over
 the boxes, the groups or the jobs per row, so its work is linear in the projects, which Paseo does not cap
@@ -190,6 +193,12 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
 - "one state of the boxes on the Boxes tab: wherever a project's row says that its box's state is not known, a red step
   says why, and neither Podman nor the image counts as fine when Podman did not answer; elsewhere the setup is as the
   daemon judged it"
+- "B319: while the box image is worked on the tab shows the last boxes and says so where it says how old they are; the
+  list is read fast until that is over, also once the build is done", "B319: while the box image is worked on and no list
+  was read before, the boxes are being read: no row says that there is none or that it can't be known, and no step says
+  that Podman or the image is wrong"
+- "while the list loads every box is being read; a list that can't be read, or no box overview, leaves every box
+  unreadable" (`test/box-state.test.ts`)
 - "a box list the app itself could not read is a red step of its own with Try Again: Podman is not blamed, and what the
   daemon judged stays"
 - "the setup stays where the last answers that could be read put it, before any below the projects: a read that fails

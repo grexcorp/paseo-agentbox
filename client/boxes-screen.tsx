@@ -9,7 +9,7 @@ import { useBoxWork } from "./box-work";
 import { BOX_MODE_TEXTS } from "./box-mode-texts";
 import { boxModeRow } from "./box-mode-view";
 import { BOX_TEXTS } from "./boxes-texts";
-import { weeklyHint, type BoxRow, type BoxSection, type RunRow, type SaidRow } from "./boxes-view";
+import { duringImageWork, weeklyHint, type BoxRow, type BoxSection, type RunRow, type SaidRow } from "./boxes-view";
 import { collapsedIn, setCollapsed } from "./collapsed";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY } from "./keys";
 import { List, RowMore, Section, type HeadAction, type ListRow, type RowAction } from "./list";
@@ -63,7 +63,7 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   const sheet = useProjectSheet();
   const nav = useNav();
   const checks = useSetup();
-  const again = useReadAgain(BOXES_TAB_KEYS);
+  const again = duringImageWork(useReadAgain(BOXES_TAB_KEYS), answer, Date.now());
   /** How *Not Needed* goes (B293): said in its step, which goes once the checks are read again. */
   const [away, setAway] = useState<"saving" | "failed" | null>(null);
   const toast = useToast();
