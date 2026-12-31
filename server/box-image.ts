@@ -288,11 +288,41 @@ export class BoxImage {
     const present = imageThere(result);
     if (present !== true) return { present, own, job: this.job() };
     const target = await this.target(true);
-    if (!target.ok) return { present: await this.presentWithout(target), own, job: this.job() };
+    if (!target.ok) {
+      const there = await this.presentWithout(target);
+      // Which languages it lacks can't be told either.
+      const missing = target.of === "languages" ? { languagesMissing: null } : {};
+      return { present: there, own, job: this.job(), ...missing };
+    }
     if (target.layers.length === 0) return { present, own, job: this.job() };
     // Boxes start from the last layer: the line says whether that one is built.
     const last = await command.podman(podmanImageExistsArgv(target.image), limits);
-    return { present: imageThere(last), own, job: this.job() };
+    const there = imageThere(last);
+    const languagesMissing = there === true ? await this.languagesMissing(target) : [];
+    const missing = languagesMissing?.length === 0 ? {} : { languagesMissing };
+    return { present: there, own, job: this.job(), ...missing };
+  }
+
+  /**
+   * The chosen languages the finished image of `target` lacks, by its label: an own Containerfile whose last stage is
+   * built on another base than `BOX_IMAGE` leaves them all out. Null when Podman does not say, or while the plugin's own
+   * work on its image holds it (B319). Never throws.
+   */
+  private async languagesMissing({
+    image,
+    layers,
+    languages,
+  }: ImageTarget & { ok: true }): Promise<BoxLanguage[] | null> {
+    // The languages' own image has what its name says.
+    if (languages.length === 0 || layers.at(-1)?.kind !== "own") return [];
+    if (this.holdsPodman()) return null;
+    const left = this.options.command.deadline(IMAGE_CHECK_TIMEOUT_MS);
+    try {
+      const has = (await this.store.named(image, left))?.languages ?? null;
+      return has === null ? null : languages.filter((language) => !has.includes(language));
+    } finally {
+      left.release();
+    }
   }
 
   /** What the image line says of the image while `target` can't be told, with the plugin's there; null for not known. */

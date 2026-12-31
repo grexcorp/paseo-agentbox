@@ -101,19 +101,44 @@ if (args[0] === "info") {
 }
 // The images as Podman keeps them: each line of podman-images is one built then, and only the last line of a name still
 // has it. `ps` with `--format=json` lists `podman-containers`, with a filter `label=` those whose `labels` have that one.
-// `podman-foreign` holds further ones, a JSON array of `{ Id, Names, Created }`; `rmi` notes what it removed in
-// podman-removed. `images` with `--format=json`, such a `ps`, `rmi` and the first container of an image
-// (`--entrypoint=/bin/true`) are noted in podman-upkeep, not in podman-runs: `after` is how many of those came before.
+// Each has the labels of its last stage, by its Containerfile (`labelsBuilt`), and `null` without any; with
+// podman-no-labels the list leaves the field out. `podman-foreign` holds further ones, a JSON array of
+// `{ Id, Names, Created }`; `rmi` notes what it removed in podman-removed. `images` with `--format=json`, such a `ps`,
+// `rmi` and the first container of an image (`--entrypoint=/bin/true`) are noted in podman-upkeep, not in podman-runs:
+// `after` is how many of those came before.
 const imageId = (line) => createHash("sha256").update(line).digest("hex");
+/** The labels each built image has, by its id. */
+const labelsKept = () => JSON.parse(read("podman-labels") ?? "{}");
+/**
+ * The labels of the image the Containerfile `text` makes on `base`: its last stage's, which are those of the stage or
+ * the image it is built on and its own. A COPY from another stage brings none.
+ */
+const labelsBuilt = (text, base) => {
+  const ofImage = (name) => labelsKept()[hostImages().find(({ Names }) => Names?.includes(name))?.Id];
+  const stages = new Map();
+  let last = {};
+  for (const line of text.replaceAll("\\n", " ").split("\n")) {
+    const from = /^\s*FROM\s+(\S+)(?:\s+AS\s+(\S+))?/i.exec(line);
+    const label = /^\s*LABEL\s+([^\s=]+)=(\S*)/i.exec(line);
+    if (from !== null) {
+      const image = from[1].replace("${BOX_IMAGE}", base ?? "");
+      last = { ...(stages.get(image) ?? ofImage(image)) };
+      if (from[2] !== undefined) stages.set(from[2], last);
+    } else if (label !== null) last[label[1]] = label[2];
+  }
+  return last;
+};
 const hostImages = () => {
   const lines = (read("podman-images") ?? "").split("\n").filter(Boolean);
   const removed = (read("podman-removed") ?? "").split("\n");
   const created = Number(read("podman-image-created") ?? Math.floor(Date.now() / 1000));
+  const labels = labelsKept();
   return [
     ...lines.map((tag, i) => ({
       Id: imageId(`${i} ${tag}`),
       Names: lines.lastIndexOf(tag) === i ? [tag] : null,
       Created: created - lines.length + i,
+      ...(read("podman-no-labels") === null ? { Labels: labels[imageId(`${i} ${tag}`)] ?? null } : {}),
     })),
     ...JSON.parse(read("podman-foreign") ?? "[]"),
   ].filter(({ Id }) => !removed.includes(Id));
@@ -448,7 +473,13 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   else {
     const build = () => {
       copyFileSync(option("file"), join(dir, "podman-built"));
+      const labels = labelsBuilt(readFileSync(option("file"), "utf8"), base);
       appendFileSync(join(dir, "podman-images"), `${option("tag")}\n`);
+      if (Object.keys(labels).length > 0)
+        writeFileSync(
+          join(dir, "podman-labels"),
+          JSON.stringify({ ...labelsKept(), [imageNamed(option("tag"))]: labels }),
+        );
     };
     if (behavior !== "gate") build();
     else {

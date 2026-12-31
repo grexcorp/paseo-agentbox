@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOX_IMAGE, CONTAINERFILE, ownImageName, TARGET_UNREAD } from "../server/box-image";
+import { BOX_IMAGE, CONTAINERFILE, IMAGE_CHECK_TIMEOUT_MS, ownImageName, TARGET_UNREAD } from "../server/box-image";
 import { BOX_IMAGES_FILE } from "../server/box-image-store";
 import { adminNames, languagesContainerfile } from "../server/box-languages";
 import { Boxes } from "../server/boxes";
@@ -13,6 +13,7 @@ import { Lifetime } from "../server/lifetime";
 import { OWN_LIST_CACHE_MS } from "../server/own-files";
 
 import { LANGUAGES_BUILD_FAILED, LANGUAGES_UNREAD, OWN_RULES_INVALID, type BoxAction } from "../shared/box-actions";
+import { boxImageSchema, type BoxImageLine } from "../shared/box-image";
 import type { BoxLanguage } from "../shared/box-languages";
 import { NO_BOX } from "../shared/box-record";
 import { agreeToBuilds, fixtureImageId, nodeFolder, notes, NO_UNIT, podmanFolder } from "./box-fixtures";
@@ -672,4 +673,69 @@ test("B53: without a language the admin's Claude settings are read for no image,
   w.time.advance(1);
   await w.boxes.image.currentId();
   assert.equal(readsOf(w.runs(), w.settings), 1);
+});
+
+test("B53: the image line names the chosen languages the finished image lacks, by its label and never by the own Containerfile's text: with a last stage on another base all, on BOX_IMAGE none, also over a named stage or with files copied from another one", async () => {
+  const base = "ARG BOX_IMAGE\nFROM ${BOX_IMAGE}";
+  for (const [what, containerfile, missing] of [
+    ["on BOX_IMAGE", `${base}\nRUN true\n`, undefined],
+    ["on another base", `${base}\nRUN true\nFROM docker.io/library/debian:13\nRUN true\n`, ["python", "go"]],
+    [
+      "with files of another stage",
+      `${base}\nFROM docker.io/library/debian:13 AS tools\nRUN true\nFROM \${BOX_IMAGE}\nCOPY --from=tools /a /a\n`,
+      undefined,
+    ],
+    ["over a named stage", `${base}\nFROM \${BOX_IMAGE} AS tools\nRUN true\nFROM tools\nRUN true\n`, undefined],
+    ["with only a part of them", `${base}\nFROM scratch\nLABEL paseo-agentbox.languages=go,cobol\n`, ["python"]],
+  ] as const) {
+    const w = host(["python", "go"], { containerfile });
+    // Not built yet is not missing.
+    assert.equal("languagesMissing" in (await w.boxes.image.read())!, false, what);
+    assert.deepEqual(await w.build(), ["done", null], w.logs.join("\n"));
+    const line = (await w.boxes.answer()).image!;
+    assert.deepEqual([line.present, line.languagesMissing], [true, missing], what);
+    assert.equal("languagesMissing" in line, missing !== undefined, what);
+    assert.deepEqual(boxImageSchema.parse(line), line);
+  }
+});
+
+test("B53: an image without any label lacks every chosen language; a list that says nothing of labels, or gives none in time, is not read, and while the plugin works on its image nobody is asked", async () => {
+  const w = host(["go"], { containerfile: "ARG BOX_IMAGE\nFROM ${BOX_IMAGE}\nFROM scratch\n" });
+  await w.build();
+  const missing = async () => (await w.boxes.image.read())!.languagesMissing;
+  assert.deepEqual(await missing(), ["go"], "Podman writes null for no label");
+  w.says("podman-no-labels", "");
+  assert.equal(await missing(), null);
+  rmSync(join(w.run, "podman-no-labels"));
+  w.says("podman-images-list", "hang");
+  const hangsOf = (h: typeof w) => notes(join(h.run, "podman-images-hangs")).length;
+  const hangs = () => hangsOf(w);
+  /** The image line of `h`, which asks Podman for no list of images. */
+  const unasked = async (h: typeof w) => {
+    let line: BoxImageLine | null = null;
+    void h.boxes.image.read().then((read) => (line = read));
+    await until(() => line !== null || hangsOf(h) > 0, "the line comes, or Podman is asked for the images");
+    assert.equal(hangsOf(h), 0);
+    return line as BoxImageLine | null;
+  };
+  let end = (): void => undefined;
+  const held = w.boxes.image.work.alone(
+    () => new Promise<void>((resolve) => (end = resolve)),
+    () => Promise.resolve(),
+  );
+  assert.equal((await unasked(w))?.languagesMissing, null);
+  end();
+  await held;
+  const late = missing();
+  await until(() => hangs() === 1, "Podman is asked for the images");
+  w.time.advance(IMAGE_CHECK_TIMEOUT_MS);
+  assert.equal(await late, null);
+  w.says("podman-images-list", "");
+  w.h.choice = null;
+  assert.equal(await missing(), null, "the choice itself is not read");
+  // The languages' own image has them all, as its name says: nobody is asked.
+  const plain = host(["go"]);
+  await plain.build();
+  plain.says("podman-images-list", "hang");
+  assert.equal("languagesMissing" in (await unasked(plain))!, false);
 });
