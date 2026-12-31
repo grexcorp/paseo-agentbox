@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   afterLoads,
+  asksLanguages,
   lackedOf,
   languageFacts,
   languageLoads,
@@ -18,6 +19,9 @@ import { sendDialogWrite, type AfterWrite, type DialogWriteState } from "../clie
 import type { Known } from "../client/known";
 import type { ListRow } from "../client/list";
 import { updateDocument, type Updatable } from "../client/settings-update";
+import { boxModeDialog } from "../client/box-mode-view";
+import { imageBuildDialog } from "../client/setup-view";
+import { LANGUAGES_BUILD_FAILED } from "../shared/box-actions";
 import { BOX_LANGUAGES, inOrder, KIT_HOST, LANGUAGES, type BoxLanguage } from "../shared/box-languages";
 import type { BoxImageLine } from "../shared/box-image";
 import { DEFAULT_BOX_SETTINGS, type BoxSettings } from "../shared/box-settings";
@@ -317,4 +321,122 @@ test("B53: Choose Languages says what the languages are, when the boxes get them
   const buttons = (drawn: Drawn) => drawnIn(drawn, "DialogButtons")[0]!.props;
   assert.deepEqual([buttons(none).confirm, buttons(none).disabled], ["Save", false]);
   assert.equal(buttons(draw({ picked: null, saved: null }, null)).disabled, true);
+});
+
+const FAILED_JOB = { state: "failed", reason: LANGUAGES_BUILD_FAILED, startedAt: "", endedAt: "" } as const;
+
+test("B53: the choice is offered where the box image is built first: until the first agreement, or after a build that failed while there is no image; never on a host that agreed and waits for a new version's", () => {
+  assert.equal(asksLanguages({ ...IMAGE, askFirst: true, present: false }), true);
+  assert.equal(asksLanguages({ ...IMAGE, askFirst: true }), true);
+  assert.equal(asksLanguages({ ...IMAGE, present: false, job: FAILED_JOB }), true);
+  // Agreed before, and this version's image is missing or being built: no question.
+  assert.equal(asksLanguages({ ...IMAGE, present: false }), false);
+  assert.equal(
+    asksLanguages({ ...IMAGE, present: false, job: { ...FAILED_JOB, state: "running", reason: null } }),
+    false,
+  );
+  // A finished image, also where only the build anew failed; and what Podman didn't say, or nobody read, asks nothing.
+  assert.equal(asksLanguages(IMAGE), false);
+  assert.equal(asksLanguages({ ...IMAGE, job: FAILED_JOB }), false);
+  assert.equal(asksLanguages({ ...IMAGE, present: null, job: FAILED_JOB }), false);
+  assert.equal(asksLanguages(null), false);
+});
+
+/** What `useBuildLanguages` gives a dialog that builds the image. */
+interface BuildLanguages {
+  picker: Choice | null;
+  facts: Array<{ label: string; value: string }>;
+  unread: boolean;
+  busy: boolean;
+  confirm(build: () => void): void;
+}
+
+/** The hook `useBuildLanguages` over `chooser`: the dialog of an image as the boxes answer has it. */
+function builder(values: BoxSettings, image: BoxImageLine | null = { ...IMAGE, present: false, askFirst: true }) {
+  const { world, now: choose, closed, leave } = chooser(values);
+  const did: string[] = [];
+  const use = mounted<[BoxImageLine | null, () => void], BuildLanguages>(FILE, "useBuildLanguages", {
+    ...{ asksLanguages, languageFacts, languageLoads, useLanguageChoice: choose },
+  });
+  const now = (line = image) => use(line, () => did.push("closed"));
+  return { world, now, leave, closed, did, build: () => void did.push(`build after ${world.saves.length} saves`) };
+}
+
+test("B53: the dialog that builds the image first saves the choice, then sends one build; a save that fails, or Cancel while it runs, sends none", async () => {
+  const good = builder(DEFAULT_BOX_SETTINGS);
+  good.now().picker!.toggle("go");
+  good.now().confirm(good.build);
+  good.now().confirm(good.build);
+  await settled();
+  assert.deepEqual([good.did, good.closed], [["build after 1 saves"], ["closed"]]);
+  assert.deepEqual(good.world.stored.values.languages, ["go"]);
+
+  const bad = builder(DEFAULT_BOX_SETTINGS);
+  bad.world.fails = true;
+  bad.now().picker!.toggle("go");
+  bad.now().confirm(bad.build);
+  await settled();
+  assert.deepEqual([bad.did, bad.closed, bad.world.toasts], [[], [], [BOX_TEXTS.settings.notSaved]]);
+
+  const cancelled = builder(DEFAULT_BOX_SETTINGS);
+  cancelled.now().picker!.toggle("go");
+  cancelled.world.hold();
+  cancelled.now().confirm(cancelled.build);
+  cancelled.leave();
+  cancelled.world.letGo();
+  await settled();
+  assert.deepEqual([cancelled.world.saves.length, cancelled.did], [1, []], "saved perhaps, never built");
+});
+
+test("B53: with nothing ticked on a host nothing was ever saved on, nothing is written and the build starts", async () => {
+  const { world, now, did, build } = builder(DEFAULT_BOX_SETTINGS);
+  assert.deepEqual([now().unread, now().facts], [false, []]);
+  now().confirm(build);
+  await settled();
+  assert.deepEqual([world.saves, did], [[], ["build after 0 saves"]]);
+});
+
+test("B53: settings that can't be read hold the build back only where the choice is offered; elsewhere it starts at once and the dialog says what the saved languages load", async () => {
+  const first = builder(settings(["go"]));
+  first.world.state = "failed";
+  assert.deepEqual([first.now().unread, first.now().facts], [true, []]);
+  const later = builder(settings(["go"]), IMAGE);
+  assert.deepEqual([later.now().picker, later.now().unread], [null, false]);
+  assert.deepEqual(later.now().facts, languageLoads(["go"]));
+  later.world.state = "failed";
+  assert.deepEqual([later.now().unread, later.now().facts], [false, []]);
+  later.now().confirm(later.build);
+  assert.deepEqual([later.did, later.world.saves], [["closed", "build after 0 saves"], []]);
+});
+
+test("B53: a choice once offered stays in its dialog, whatever a later read of the boxes says", () => {
+  const { now } = builder(DEFAULT_BOX_SETTINGS);
+  now().picker!.toggle("rust");
+  for (const line of [IMAGE, null]) assert.deepEqual(now(line).picker?.picked, ["rust"]);
+});
+
+test("B53: the build dialog and box mode's hand the choice to one block, say what is ticked among their facts, and wait with it", () => {
+  const sent: string[] = [];
+  const more = languageFacts(["go"]);
+  for (const [file, name, given, dialog] of [
+    ["client/box-work.tsx", "ImageModal", { build: () => sent.push("build") }, imageBuildDialog()],
+    ["client/box-mode-screen.tsx", "SetUpModal", { unit: null, setUp: () => sent.push("setUp") }, boxModeDialog(null)],
+  ] as const) {
+    const image = { ...IMAGE, askFirst: true };
+    for (const unread of [false, true]) {
+      const languages = { picker: {}, facts: more, unread, busy: false, confirm: (build: () => void) => build() };
+      const drawn = mounted<[object], Drawn>(file, name, {
+        ...{ afterLoads, imageBuildDialog, boxModeDialog, BOX_TEXTS },
+        useBuildLanguages: (line: unknown) => (assert.equal(line, image), languages),
+      })({ ...given, image, close: () => {}, theme: { colors: {} }, lines: "strong" });
+      const [offer] = drawnIn(drawn, "LanguageOffer");
+      assert.equal(offer!.props.languages, languages, name);
+      const facts = drawnIn(drawn, "DialogFacts")[0]!.props.facts as typeof dialog.facts;
+      assert.deepEqual(facts, afterLoads(dialog.facts, more));
+      const buttons = drawnIn(drawn, "DialogButtons")[0]!.props;
+      assert.equal(buttons.disabled, unread);
+      if (!unread) (buttons.onConfirm as () => void)();
+    }
+  }
+  assert.deepEqual(sent, ["build", "setUp"]);
 });

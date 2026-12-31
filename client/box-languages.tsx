@@ -1,11 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { inOrder, type BoxLanguage } from "../shared/box-languages";
+import type { BoxImageLine } from "../shared/box-image";
 import {
+  asksLanguages,
   lackedOf,
   languageFacts,
+  languageLoads,
   missingText,
   rowsOfLanguages,
   withLanguages,
@@ -18,11 +22,12 @@ import type { CardLines } from "./colors";
 import { useDialogWrite } from "./dialog-write";
 import { BOXES_KEY } from "./keys";
 import { List } from "./list";
+import { SPACE } from "./shapes";
 import { Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
 
 /*
- * The languages of the boxes (B53), chosen in a dialog of the boxes' settings: one choice (`useLanguageChoice`) and one
- * picker (`LanguagePicker`). Which image the boxes get from it is the daemon's work.
+ * The languages of the boxes (B53), chosen in a dialog of the boxes' settings, and where the box image is built first
+ * (the build dialog and box mode's): one choice (`useLanguageChoice`) and one picker (`LanguagePicker`). Which image the boxes get from it is the daemon's work.
  */
 
 /** The languages ticked in a dialog that `close` closes, and the one place they are saved. */
@@ -120,5 +125,52 @@ export function LanguagesModal({
         theme={theme}
       />
     </Dialog>
+  );
+}
+
+/**
+ * The languages in a dialog that `close` closes and whose verb builds the box image: offered as `asksLanguages` says of
+ * `image`, and then saved before the build. Once offered they stay, so no later read takes away what was ticked.
+ */
+export function useBuildLanguages(image: BoxImageLine | null, close: () => void) {
+  const choice = useLanguageChoice(close);
+  const offered = useRef(false);
+  if (asksLanguages(image)) offered.current = true;
+  const picker = offered.current ? choice : null;
+  return {
+    picker,
+    /** What the languages add to what the dialog says of the build: of those ticked, or else of those saved. */
+    facts: picker === null ? languageLoads(choice.saved ?? []) : languageFacts(picker.picked ?? []),
+    /** The choice is offered but can't be read, so nothing can be saved nor built. */
+    unread: picker !== null && picker.picked === null,
+    busy: choice.busy,
+    confirm: (build: () => void) => {
+      if (picker !== null) return picker.confirm(build);
+      close();
+      build();
+    },
+  };
+}
+
+/** The languages where the box image is built first, free to leave as they are; nothing where they are not offered. */
+export function LanguageOffer({
+  languages: { picker },
+  lines,
+  theme,
+}: {
+  languages: ReturnType<typeof useBuildLanguages>;
+  lines: CardLines;
+  theme: PluginTheme;
+}) {
+  const T = BOX_TEXTS.languages.offer;
+  if (picker === null) return null;
+  return (
+    <View style={{ gap: SPACE.s }}>
+      <View style={{ gap: SPACE.xs }}>
+        <DialogText text={T.what} theme={theme} />
+        <DialogText text={T.later} tone="quiet" theme={theme} />
+      </View>
+      <LanguagePicker choice={picker} lines={lines} theme={theme} />
+    </View>
   );
 }

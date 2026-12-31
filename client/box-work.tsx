@@ -13,6 +13,7 @@ import {
   type BoxGroups,
   type GroupsChange,
 } from "../shared/box-groups";
+import type { BoxImageLine } from "../shared/box-image";
 import type { BoxLanguage } from "../shared/box-languages";
 import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
@@ -32,7 +33,7 @@ import { useHolds } from "./box-programs-read";
 import { withKeepRunning } from "./box-idle-view";
 import { keep, nextId, useBoxKept } from "./box-kept";
 import { boxSent, useBoxList } from "./box-list";
-import { LanguagesModal } from "./box-languages";
+import { LanguageOffer, LanguagesModal, useBuildLanguages } from "./box-languages";
 import { afterLoads, languageLoads, missingLanguages } from "./box-languages-view";
 import { MemoryModal } from "./box-memory";
 import { otherDevicesDialog } from "./box-ports-view";
@@ -443,8 +444,9 @@ export function useBoxWork(
       {dialog?.kind === "image" ? (
         <ImageModal
           theme={theme}
-          own={answer.state === "read" && answer.value.image?.own === true}
+          image={answer.state === "read" ? answer.value.image : null}
           close={close}
+          lines={lines}
           build={() => void sendBuild()}
         />
       ) : null}
@@ -618,14 +620,38 @@ function OtherDevicesModal({
   );
 }
 
-/** The image build: what it does and about how long it takes, then Cancel or Build Image; only its confirm builds. */
-function ImageModal({ theme, own, close, build }: { theme: PluginTheme; own: boolean; close(): void; build(): void }) {
-  const dialog = imageBuildDialog(own);
+/**
+ * The image build: what it does and about how long it takes, the first time with the languages for the boxes, then Cancel
+ * or Build Image; only its confirm builds, once the choice is saved.
+ */
+function ImageModal({
+  image,
+  close,
+  build,
+  lines,
+  theme,
+}: {
+  image: BoxImageLine | null;
+  close(): void;
+  build(): void;
+  lines: CardLines;
+  theme: PluginTheme;
+}) {
+  const dialog = imageBuildDialog(image?.own);
+  const languages = useBuildLanguages(image, close);
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />
-      <DialogFacts facts={dialog.facts} theme={theme} />
-      <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), build())} close={close} theme={theme} />
+      <LanguageOffer languages={languages} lines={lines} theme={theme} />
+      <DialogFacts facts={afterLoads(dialog.facts, languages.facts)} theme={theme} />
+      <DialogButtons
+        confirm={dialog.confirm}
+        disabled={languages.unread}
+        work={{ word: BOX_TEXTS.languages.working, now: languages.busy }}
+        onConfirm={() => languages.confirm(build)}
+        close={close}
+        theme={theme}
+      />
     </Dialog>
   );
 }

@@ -1,4 +1,5 @@
 import { BOX_LANGUAGES, inOrder, KIT_HOST, LANGUAGES, type BoxLanguage } from "../shared/box-languages";
+import type { BoxImageLine } from "../shared/box-image";
 import type { BoxSettings } from "../shared/box-settings";
 import type { BoxesResult } from "../shared/rpc";
 import { BOX_TEXTS } from "./boxes-texts";
@@ -94,3 +95,11 @@ export function languageFacts(picked: readonly BoxLanguage[]): Told[] {
 /** A dialog's `facts` with `more` right after what the box image loads; one that loads nothing gets none of it. */
 export const afterLoads = (facts: readonly Told[], more: readonly Told[]): Told[] =>
   facts.flatMap((fact) => (fact.value === BOX_TEXTS.image.loads.value ? [fact, ...more] : [fact]));
+
+/**
+ * Whether a dialog that builds the box image offers the languages too, so one build does instead of two: while the user
+ * has yet to agree to builds on this host, or the latest build failed and there is no image. Not after an update of the
+ * plugin on a host that agreed before, nor while it isn't known (`image` null: no answer).
+ */
+export const asksLanguages = (image: BoxImageLine | null): boolean =>
+  image !== null && (image.askFirst || (image.present === false && image.job?.state === "failed"));

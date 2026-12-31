@@ -1048,6 +1048,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
     "client/box-languages-view.ts": [
       "MissingLanguages",
       "afterLoads",
+      "asksLanguages",
       "lackedOf",
       "languageFacts",
       "languageLoads",
@@ -1058,7 +1059,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "withLanguages",
       "withPicked",
     ],
-    "client/box-languages.tsx": ["LanguagesModal"],
+    "client/box-languages.tsx": ["LanguageOffer", "LanguagesModal", "useBuildLanguages"],
     "client/box-memory-view.ts": [
       "memoryChoices",
       "memoryDialog",
@@ -1860,7 +1861,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "isNewName",
       "mbBytes",
     ],
-    "shared/box-image.ts": ["IMAGE_BUILD_TIMEOUT_MS", "IMAGE_BUILD_USUALLY", "ImageJobFailure"],
+    "shared/box-image.ts": ["BoxImageLine", "IMAGE_BUILD_TIMEOUT_MS", "IMAGE_BUILD_USUALLY", "ImageJobFailure"],
     "shared/box-idle.ts": ["DEFAULT_IDLE_HOURS", "IDLE_HOURS", "IdleHours", "IdleStopped", "idleHoursOf"],
     "shared/box-languages.ts": ["BOX_LANGUAGES", "BoxLanguage", "KIT_HOST", "LANGUAGES", "inOrder"],
     "shared/box-memory.ts": [

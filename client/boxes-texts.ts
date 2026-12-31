@@ -407,6 +407,11 @@ export const BOX_TEXTS = {
       label: "More memory",
       value: "Each chat runs language servers of its own; in a large project one can take 2 GB of the box's memory",
     },
+    /** Above the picker where the box image is built first. */
+    offer: {
+      what: "Languages for your boxes, if you like",
+      later: "You can change this later in the settings of the Boxes tab.",
+    },
     /** In the picker's place while the boxes' settings can't be read. */
     unread: "The boxes' settings can't be read, so this can't start. Reload or reset them at the end of the Boxes tab.",
     confirm: "Save",

@@ -22,6 +22,7 @@ import { UPDATE_LOOK_MS } from "../server/box-updates";
 import { weeklyAfter } from "../server/box-weekly";
 import { IDLE_LOOK_MS } from "../server/box-idle";
 import { MEMORY_LOOK_MS } from "../server/box-memory";
+import { BUILD_CONSENT_FILE } from "../server/build-consent";
 import { GB } from "../shared/box-memory";
 import { boxSettingsSchema } from "../shared/box-settings";
 import { SESSIONS_FOLDER } from "../server/box-lock";
@@ -1224,6 +1225,34 @@ test("B53 B39: through the plugin, a settings document that can't be read or is 
     );
     await stop();
   }
+});
+
+test("B53: through the plugin, the languages saved right before the first build are in it: one job builds the plugin's image and the languages, and one first container runs, of the last", async () => {
+  const dir = runDir();
+  const { h, stop, logs } = startPlugin({ ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") });
+  // A host whose user was never asked.
+  rmSync(join(h.dir, "data", BUILD_CONSENT_FILE));
+  const image = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).image;
+  assert.deepEqual([(await image())?.present, (await image())?.askFirst], [false, true]);
+  h.setBoxSettings({ languages: ["python", "go"] });
+  assert.deepEqual(await h.rpc("agentbox.boxes.image.build", {}), { ok: true });
+  await until(async () => (await image())?.job?.state !== "running", "the build is over");
+  const line = await image();
+  await stop();
+  assert.deepEqual([line?.job?.state, line?.present, line?.askFirst], ["done", true, false], logs.join("\n"));
+  assert.equal(line?.languagesMissing, undefined);
+  const runs = podmanRuns(dir).map(({ argv }) => argv);
+  const tags = runs.flatMap((argv) =>
+    argv[0] === "build" ? [argv.find((a) => a.startsWith("--tag="))!.slice(6)] : [],
+  );
+  assert.equal(tags.length, 2);
+  assert.equal(tags[0], BOX_IMAGE);
+  assert.match(tags[1]!, /^localhost\/paseo-agentbox-box-languages:/);
+  const first = notes<{ argv: string[] }>(join(dir, "podman-upkeep")).filter(({ argv }) => argv[0] === "run");
+  assert.deepEqual(
+    first.map(({ argv }) => argv.at(-1)),
+    [tags[1]],
+  );
 });
 
 test("B45: through the plugin, what the host and the running boxes use comes from the kernel's files; Podman only says which run", async () => {
