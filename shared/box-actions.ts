@@ -329,8 +329,10 @@ export const boxJobSchema = z.object({
   reason: z.enum(BOX_JOB_FAILURES).nullable(),
   /** Only with `PREVIEW_PORT_TAKEN`: which of the box's own preview ports (`takenPort`). */
   port: z.number().refine(isPreviewPort).optional(),
-  /** Only for a `new` or a `renew` after which the box has another preview address than people know. */
+  /** Only for a job after which the box has another preview address than people know. */
   moved: portMoveSchema.optional(),
+  /** Only with `moved`: which of the ports at the old place was taken, where not `from`; null where nobody knows it any more. */
+  taken: z.number().refine(isPreviewPort).nullable().optional(),
   startedAt: z.string(),
   /**
    * Only for a `new` that says what becomes of a home without a record (`HomeChoice`), or that gives the project's files

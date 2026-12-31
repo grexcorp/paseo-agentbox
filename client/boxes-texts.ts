@@ -578,17 +578,27 @@ export const BOX_TEXTS = {
       : `Couldn't create ${quoted(name)}: a box of this name is there already. If no chat starts in it, ${inPlace ? "open its row, choose Delete Box…" : "choose Delete Box… under the project's More"} and keep its chats, then choose Create Box.`,
   /**
    * A preview port of the box is taken on the host; `further`: one it has only with more than one preview address. Only
-   * Create Box and Set Up Again give it another one, and where they failed they found none (B314).
+   * Create Box and Set Up Again give it another one, and where they failed they found none (B314). A Start or Restart keeps
+   * the ports the box was made with, so a lower number changes nothing for it.
    */
   portTaken: (action: BoxJobAction, name: string, port: number | null, further: boolean, inPlace: boolean) => {
     const why = `Couldn't ${VERBS[action]} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}.`;
-    const stop = `Stop that one${further ? " or set fewer preview addresses in the Boxes tab" : ""}, then try again`;
+    const made = action !== "start" && action !== "restart";
+    const stop = `Stop that one${further && made ? " or set fewer preview addresses in the Boxes tab" : ""}, then try again`;
     if (action === "renew") return `${why} ${stop}.`;
     return `${why} ${stop}, or ${action === "new" ? "choose Create Box" : setUpAgainWhere(inPlace)} to give the box another port.`;
   },
-  /** *Create Box* or *Set Up Again* gave the box another preview port, as the old one was taken (B314). */
-  portMoved: (name: string, address: string, from: number) =>
-    `${quoted(name)} has a new preview address: ${address}. Another program or box uses its old port ${from}, so change bookmarks and forwards that name it.`,
+  /**
+   * *Create Box* or *Set Up Again* gave the box another preview port than `from` (B314), as that was taken, or `taken`, a
+   * further one of the box's; null where nobody knows any more which.
+   */
+  portMoved: (name: string, address: string, from: number, taken: number | null = from) => {
+    const has = `${quoted(name)} has a new preview address: ${address}.`;
+    if (taken === null) return `${has} Change bookmarks and forwards that name its old port ${from}.`;
+    if (taken !== from)
+      return `${has} Another program or box uses its preview port ${taken}, and all its ports change together. Change bookmarks and forwards that name ${from} or another old port.`;
+    return `${has} Another program or box uses its old port ${from}, so change bookmarks and forwards that name it.`;
+  },
   /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */
   sharedHistoryName: (name: string) =>
     `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,

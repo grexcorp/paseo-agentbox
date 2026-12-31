@@ -870,6 +870,36 @@ test("B314: a box that got another preview port says its new address and the old
   assert.deepEqual(at({ action: "renew", state: "running" }), []);
 });
 
+test("B314: the notice of a new address blames only the port that was taken, a further one by its number, and none where nobody knows it any more", () => {
+  const says = (taken: number | null) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop")], {
+        jobs: [job("web-shop", { action: "renew", state: "done", moved: { from: 27500, to: 27501 }, taken })],
+      }),
+    ).projects[0]!.notices.map((n) => n.text);
+  const moved = "“web-shop” has a new preview address: http://127.0.0.1:27501/.";
+  assert.deepEqual(says(27100), [
+    `${moved} Another program or box uses its preview port 27100, and all its ports change together. Change bookmarks and forwards that name 27500 or another old port.`,
+  ]);
+  assert.deepEqual(says(null), [`${moved} Change bookmarks and forwards that name its old port 27500.`]);
+});
+
+test("B314 B197: a Start or Restart that finds a further preview port taken does not advise fewer preview addresses, as the box starts with the ports it was made with", () => {
+  const says = (action: BoxAction) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop")], {
+        jobs: [job("web-shop", { action, state: "failed", reason: PREVIEW_PORT_TAKEN, port: 27101 })],
+      }),
+    ).projects[0]!.notices.map((n) => n.text);
+  for (const action of ["start", "restart"] as const)
+    assert.deepEqual(says(action), [
+      `Couldn't ${action} “web-shop”: another program or box uses its preview port 27101. Stop that one, then try again, or choose Set Up Again… under the project's More to give the box another port.`,
+    ]);
+  assert.match(says("new")[0]!, /Stop that one or set fewer preview addresses in the Boxes tab, then try again, or/);
+});
+
 test("B9 B91: with a preview base the answer names, a built-in box's preview shows and opens only at that base", () => {
   const base = previewBase("http://server-a.example.com");
   assert.ok(base);

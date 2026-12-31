@@ -513,7 +513,7 @@ function activityOf(
       notices.push({
         key: `${key}:moved`,
         tone: "warning",
-        text: BOX_TEXTS.portMoved(called(name), address, job.moved.from),
+        text: BOX_TEXTS.portMoved(called(name), address, job.moved.from, job.taken),
       });
   }
   const update = box === null ? null : read.update(box);

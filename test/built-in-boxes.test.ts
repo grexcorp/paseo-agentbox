@@ -2060,6 +2060,27 @@ test("B314 B27: Create Box and Set Up Again move a box whose preview port is tak
   }
 });
 
+test("B314: a job that gave a box another preview port says which of its ports was taken, where that is not the first one", async () => {
+  const w = world(undefined, undefined, false, { previews: () => 2 });
+  const held = join(w.run, "podman-taken-ports");
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(held, "27100\n");
+  const further = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([further.moved, further.taken], [{ from: 27500, to: 27501 }, 27100]);
+  assert.equal(boxJobSchema.parse(further).taken, 27100);
+  writeFileSync(held, "27501\n");
+  assert.deepEqual((await w.act({ action: "stop", name: "web" })).moved, undefined);
+  const first = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([first.moved, "taken" in first], [{ from: 27501, to: 27500 }, false]);
+
+  // A creation cut off at another port, whose box is then set up again: no job knows any more what was taken.
+  const note = `${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)} 27503`;
+  writeFileSync(join(w.dataDir, "boxes", "web", "run"), note);
+  const later = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([later.moved, later.taken], [{ from: 27503, to: 27500 }, null]);
+});
+
 test("B314: a box of the older range moves whole to the new one, and never to a place another box has or had before its swap", async () => {
   const w = world(undefined, undefined, false, { previews: () => 2 });
   for (const name of ["old", "web"]) w.project(name);

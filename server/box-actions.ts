@@ -335,7 +335,16 @@ export class BoxActions {
       const port = result.kind === "failed" && result.port !== undefined ? { port: result.port } : {};
       const back = "deleted" in result && result.deleted === true ? { back: "files" as const } : {};
       const moved = result.moved === undefined ? {} : { moved: result.moved };
-      Object.assign(job, { state, reason, ...port, ...moved, ...back, endedAt: new Date(this.now()).toISOString() });
+      const taken = result.taken === undefined ? {} : { taken: result.taken };
+      Object.assign(job, {
+        state,
+        reason,
+        ...port,
+        ...moved,
+        ...taken,
+        ...back,
+        endedAt: new Date(this.now()).toISOString(),
+      });
       entry.nth = ++this.ended;
       log(
         // A refused program (B26): the one line names the path and why, in the check's form `<runner>: <path> <reason>`.

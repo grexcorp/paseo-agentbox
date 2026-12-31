@@ -363,9 +363,9 @@ type HistoryMissing = "too long" | "taken" | "another box's";
  * fixed kind and a reason for the log (`build`: its image build failed, whatever the kind). `found`: a creation that made
  * nothing, as the box was there already or came back with the end of what was cut off. `deleted`: a deletion that was to
  * take the project back too, whose box is gone and whose files are not all back. `moved`: the box has another preview port
- * since (B314), however the steps after its run ended.
+ * since (B314), however the steps after its run ended, and with it `taken` as `boxJobSchema` has it.
  */
-export type BoxOutcome = { moved?: PortMove } & (
+export type BoxOutcome = { moved?: PortMove; taken?: number | null } & (
   | { kind: "done"; found?: true }
   | { kind: "inUse" }
   | { kind: "refused"; step: PodmanStep; why: LogText; deleted?: true }
@@ -551,6 +551,8 @@ export class BuiltInBoxes {
    * again at once, take folders one inside the other.
    */
   private records: Promise<unknown> = Promise.resolve();
+  /** Which preview port the last job of each box found taken, and at which place of the box's (`onFreePort`), for `sayingMove`. */
+  private readonly takenAt = new Map<string, { place: number; port: number }>();
   /** The boxes whose container a *Set Up Again* of this plugin swaps now: `settle` leaves their note to it. */
   private readonly swapping = new Set<string>();
   /** The `settle` under way of each box, joined by whoever comes next. */
@@ -1593,6 +1595,7 @@ export class BuiltInBoxes {
     let at = place;
     const first = await run(at);
     let ran = first;
+    if (portIsTaken(ran)) this.takenAt.set(own.name, { place: place.port, port: ran.port ?? place.port });
     const taken: number[] = [];
     while (moves && portIsTaken(ran) && !ran.stays && taken.length < PORT_TRIES - 1) {
       taken.push(at.port);
@@ -1617,15 +1620,19 @@ export class BuiltInBoxes {
 
   /**
    * `work`, a job that may give the box `name` another preview port: its outcome, with the move where people know the box
-   * by another port than its record names since (B314). Nothing is said while a note of that box stays, as it is not known
+   * by another port than its record names since (B314) and what was `taken` there. Nothing is said while a note of that box stays, as it is not known
    * which container it keeps.
    */
   private async sayingMove(name: string, work: () => Promise<BoxOutcome>): Promise<BoxOutcome> {
     const from = await this.knownPort(name);
+    this.takenAt.delete(name);
     const ended = await work();
     if (from === null || (await this.swap(name))?.done === false || (await this.runNote(name)) !== null) return ended;
     const to = (await this.record(name))?.port ?? from;
-    return to === from ? ended : { ...ended, moved: { from, to } };
+    if (to === from) return ended;
+    const at = this.takenAt.get(name);
+    const taken = at?.place === from ? at.port : null;
+    return { ...ended, moved: { from, to }, ...(taken === from ? {} : { taken }) };
   }
 
   /**

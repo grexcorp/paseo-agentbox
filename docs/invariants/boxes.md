@@ -508,12 +508,13 @@ That last one ends a *Create Box* or *Set Up Again* that someone pressed, and an
 record), only after `PORT_TRIES` ports (B231, B314): each refused try's container goes, a log line names both ports, and the next
 port no box has is tried. With the first port the further ones change too, as they follow from it (`previewPorts`), so a box never
 has ports of two slots; a box of the older range gets a place in the new one. A refused try whose container could not be removed is
-the last one. A box that ran once and got another port has both in its job (`moved`), and the tab says the new address; where no
+the last one. A box that ran once and got another port has both in its job (`moved`), and the tab says the new address and which of its ports was taken (`taken`, where not the first; it blames none where
+a creation cut off before had moved it); where no
 place is free its record gets the old port back, and the job names what is taken there. A run at another port that ends in no known way
 (the job's limit, the plugin's stop, the daemon's end) leaves the record at that port, as the box may have come up there; the old port
 stands in the note of the swap (B30) or of the run (B33), and until what ends the cut removes the note no other box gets either of the two.
 A cut the daemon's end made has no job to say the new address: the box's row shows it. An update (B40), *Start*, *Restart* and a start in a missing box never change the port of a box that ran, as nobody pressed for another address: they end `failed` with that reason and the port, also when Podman's `start` says so, and the
-tab points to *Set Up Again…*, or *Create Box*. After any other refusal than the taken name the
+tab points to *Set Up Again…*, or *Create Box*, and to fewer preview addresses only where the job makes the container (B39). After any other refusal than the taken name the
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID and removed by its id, so no container
 of another creation ever goes (B168). The UUID is one creation's own; only the tries after one that was cut off go on
 with its UUID (B33). A job that ends `refused`
@@ -539,7 +540,8 @@ without a log line and an action fails as *could not start*.
 - "B314 B27: Create Box and Set Up Again move a box whose preview port is taken to the next free place with all its ports,
   say the new address and keep home and chats; a free port stays", "B314: a box of the older range moves whole to the new
   one, and never to a place another box has or had before its swap", "B314: an update, a Start and a start that makes a
-  missing box leave a box that ran its preview port, name the taken one and leave the box as it was", "B314 B30: a Set Up
+  missing box leave a box that ran its preview port, name the taken one and leave the box as it was", "B314: a job that gave
+  a box another preview port says which of its ports was taken, where that is not the first one", "B314 B30: a Set Up
   Again that finds no free place, or is cut off on its way to one, leaves the box its old port", "B314 B30: a Set Up
   Again cut off in its run at the new port keeps the box that runs, with its port in the record, and says the new address;
   else the old box is back at its own", "B314 B30: a swap whose new container Podman made only after the old port was back in
@@ -552,7 +554,9 @@ without a log line and an action fails as *could not start*.
   that port still taken and free again, and with Podman ending its call without the plugin (`test/box-cut-off.test.ts`)
 - "B314: a start and an update that find the preview port taken name it and point to Set Up Again, and Create Box to
   another press", "B314: a box that got another preview port says its new address and the old port until closed, also when
-  a later step failed" (`test/boxes.view.test.ts`)
+  a later step failed", "B314: the notice of a new address blames only the port that was taken, a further one by its number,
+  and none where nobody knows it any more", "B314 B197: a Start or Restart that finds a further preview port taken does not
+  advise fewer preview addresses, as the box starts with the ports it was made with" (`test/boxes.view.test.ts`)
 - "B231 B27: a refused try whose container can't be removed is the last one, and the job names the port"
 - "B231 B27: Create Box gives up after ten preview ports other programs hold, naming the last, and the next try works
   once that is free"
