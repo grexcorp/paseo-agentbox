@@ -1638,7 +1638,7 @@ takes the image that is there, also one that waits for days. The queue starts ea
   Podman gives three lists, read in this order: `pid etime`, `pid args`, by whose words a program is judged, and `pid comm`, from which the
   name comes. The words and the name are the box's own, and Podman prints a line break in them as it is, so either list may show one program
   as several. The first holds nothing of the box's: how many there are, and since when, comes from it alone, and a line of words is a
-  program's beginning only with a pid of that list. The lock's own look stays the harsher one: any line it can't tell keeps the box in use.
+  program's beginning only with a pid of that list. A program's words may fill the whole list with such lines, so the work is linear in the lists. The lock's own look stays the harsher one: any line it can't tell keeps the box in use.
   The words may hold secrets: they stay in `server/box-programs.ts`, and neither an answer nor a log line holds
   them. A name is plain characters alone, `PROGRAM_NAME_MAX` at most, and in no log line. A program's chat is not named: a session's file holds no more than a pid.
   What can't be read leaves the row's general sentence, never that nothing runs, with one log line until that box can be read again.
@@ -1756,7 +1756,8 @@ takes the image that is there, also one that waits for days. The queue starts ea
   never an argument", "B316: what a program calls itself in the box is cut and holds no character that isn't plain; a
   start that can't be read is none", "B316: one program is one, whatever line breaks its words or its name hold and whatever
   other program they look like, and none hides another", "B316: whatever Podman prints, a box is held as `onlyIdles` judges it and by nothing
-  else, and the answer keeps its form", "B316: a box is asked with fixed words but for its name, all windows share one
+  else, and the answer keeps its form", "B316 B32: what runs in a box is told in time linear in Podman's lists, whatever a
+  program's words or name hold", "B316: a box is asked with fixed words but for its name, all windows share one
   look, and what only a session holds is said so", "B316: a list that can't be read says nothing of the box, never that
   nothing runs, and the log says why once, without what Podman printed" (`test/box-programs.test.ts`)
 - "B316 B40: the opened row of a box that waits until nothing runs in it names what still does, with since when, or says

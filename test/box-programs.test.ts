@@ -16,6 +16,7 @@ import {
   type PodmanArgv,
 } from "../server/podman-boxes";
 import { boxProgramsSchema, PROGRAM_NAME_MAX, PROGRAMS_NAMED } from "../shared/box-programs";
+import { linearOnLongList } from "./linear-cost";
 import { propertyOptions } from "./property";
 import { tempDir } from "./temp-dir";
 
@@ -147,6 +148,35 @@ test("B316: whatever Podman prints, a box is held as `onlyIdles` judges it and b
     }),
     propertyOptions({ seed: 316, numRuns: 500 }),
   );
+});
+
+test("B316 B32: what runs in a box is told in time linear in Podman's lists, whatever a program's words or name hold", () => {
+  const pids = (n: number) => Array.from({ length: n }, (_, i) => i + 3);
+  const same = (n: number) => times(...pids(n).map((pid) => `${pid} 5s x`));
+  const at = { at: [100, 1000, 4000], ceilingMs: 3000 };
+  // One program's words name another a hundred times per program there is: always the same one, each in turn, or itself.
+  for (const [what, named] of [
+    ["one other", () => 9],
+    ["each other", (i: number, n: number) => 3 + (i % n)],
+    ["itself", (_: number, n: number) => n + 2],
+  ] as const)
+    linearOnLongList(
+      `holdsFrom, a program's words that name ${what}`,
+      "programs",
+      at,
+      (n) => ({
+        words: words(
+          ...pids(n).map((pid) => `${pid} x`),
+          Array.from({ length: n * 100 }, (_, i) => named(i, n)).join("\n"),
+        ),
+        lists: same(n),
+      }),
+      (list) => held(list.words, list.lists, false),
+    );
+  // Words of white space before a line break other than the list's own.
+  const sizes = { at: [2_000, 20_000, 200_000], ceilingMs: 10 };
+  const spaced = (n: number) => words(`57 ${" ".repeat(n)}x\ry`);
+  linearOnLongList("onlyIdles, words after white space", "characters", sizes, spaced, onlyIdles);
 });
 
 /** What holds the box `web`, whose Podman answers each of the two lists as `answers` does. */

@@ -247,11 +247,9 @@ export function podmanPortsArgv(name: string): PodmanArgv {
 /** The words of a program the box runs by itself, by those of its first process, `first` (`onlyIdles`). */
 function idleBy(first: string): (words: string) => boolean {
   // From its " -- " on, so only whole words given to it count.
-  const given = first.slice(first.indexOf(" -- ") + 3);
-  return (words) =>
-    words === "sleep infinity" ||
-    words === PORTS_LOOK.join(" ") ||
-    (first.includes(" -- ") && given.endsWith(` ${words}`));
+  const from = first.indexOf(" -- ");
+  const given = from === -1 ? "" : first.slice(from + 3);
+  return (words) => words === "sleep infinity" || words === PORTS_LOOK.join(" ") || given.endsWith(` ${words}`);
 }
 
 /**
@@ -264,7 +262,8 @@ function idleBy(first: string): (words: string) => boolean {
  */
 export function onlyIdles(stdout: string): boolean {
   const [, ...lines] = stdout.trimEnd().split("\n");
-  const entries = lines.map((line) => /^([0-9]+)\s+(.*)$/.exec(line.trim()));
+  // The words begin with no white space, else a long run of it is read again from each of its characters.
+  const entries = lines.map((line) => /^([0-9]+)\s+(\S.*)$/.exec(line.trim()));
   const idle = idleBy(entries.find((entry) => entry?.[1] === "1")?.[2] ?? "");
   return entries.length > 0 && entries.every((entry) => entry !== null && (entry[1] === "1" || idle(entry[2] ?? "")));
 }
@@ -275,22 +274,23 @@ export function onlyIdles(stdout: string): boolean {
  * another program's: a line begins one only with a pid of `pids`, and any other belongs to the program before it. Of
  * several beginnings with one pid the harshest counts, so no program hides another. The box's own first two, its first
  * process and that one's command, are the exception: nothing of the box's stands before them, so their first line is
- * theirs. Pure.
+ * theirs. Linear in the output: a program's words may name each pid as often as they have room for. Pure.
  */
 export function runsBesides(stdout: string, pids: readonly string[]): string[] {
   if (onlyIdles(stdout)) return [];
-  const known = new Set(pids);
-  const entries: { pid: string; words: string[] }[] = [];
+  const known = new Map<string, string[][]>(pids.map((pid) => [pid, []]));
+  let last: string[] | undefined;
   for (const line of stdout.trimEnd().split("\n").slice(1)) {
     const [, pid = "", words = ""] = /^([0-9]+)(?:\s+([^]*))?$/.exec(line.trim()) ?? [];
-    if (known.has(pid)) entries.push({ pid, words: [words] });
-    else entries.at(-1)?.words.push(line);
+    const begun = known.get(pid);
+    if (begun === undefined) last?.push(line);
+    else begun.push((last = [words]));
   }
-  const idle = idleBy(entries.find(({ pid }) => pid === "1")?.words[0] ?? "");
-  return [...known].filter((pid, i) => {
-    const own = entries.filter((entry) => entry.pid === pid);
-    if (pid === "1" || own.length === 0) return false;
-    return i === 1 ? !idle(own[0]!.words[0]!) : own.some(({ words }) => !idle(words.join("\n")));
+  const idle = idleBy(known.get("1")?.[0]?.[0] ?? "");
+  return [...known].flatMap(([pid, own], i) => {
+    if (pid === "1" || own.length === 0) return [];
+    const more = i === 1 ? !idle(own[0]![0]!) : own.some((words) => !idle(words.join("\n")));
+    return more ? [pid] : [];
   });
 }
 
