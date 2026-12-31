@@ -791,7 +791,8 @@ out.
   it by aria-expanded too"
 - In `test/visuals.test.ts`: "L26: where the presses of a section's head break into lines, what a finger hits of two of
   them does not overlap", "L26: a press at the right end of a section's head keeps the keyboard's focus while it runs: it
-  is not disabled, says that it is busy, and a press does nothing until it is done"
+  is not disabled, says that it is busy, and a press does nothing until it is done", "L26: what a press at the right end
+  of a section's head says breaks into lines where it is wider than a phone; no word is cut"
 - In `test/import-allowlist.test.ts`: "L12: the import allowlist keeps a button's, a choice's and a pill's colours, a
   button's height and a row's measures to the building blocks, and react-native's Switch to no group, in every form"
 - In `test/boxes.view.test.ts`: "a row has at most one button, for what comes next: Create Box where the box is missing,
