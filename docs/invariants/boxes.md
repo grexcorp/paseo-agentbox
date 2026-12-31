@@ -2624,8 +2624,8 @@ Kit, and settings that switch them on.
   `LABEL` and no heredoc, as Podman 4.2 knows no more.
 - **The name says the content.** The image is `localhost/paseo-agentbox-box-languages:<plugin tag>-<first 12 hex of its
   Containerfile's sha256>`, built from `box-image/languages/` with the own build's exact call, with the plugin's image as its
-  base. So another choice, a new version's steps or other names in the admin's settings make another image: every box is out of
-  date, and nothing builds or starts for it. No box starts from the plugin's image while the one with the languages is not
+  base. So another choice, a new version's steps or an admin's settings that leave out something else make another
+  image: every box is out of date, and nothing builds or starts for it. No box starts from the plugin's image while the one with the languages is not
   built. A build that fails here ends as `languages build failed`, builds nothing after it and leaves the boxes and their image.
 - **Without a language** Podman gets the calls it got before there were any, in the same order, and nothing of the admin's is
   read for it. Only the choice itself is read before each build and box.
@@ -2652,10 +2652,11 @@ Kit, and settings that switch them on.
   decide: a language's plugin at any value of `<name>@paseo-agentbox`, or at `false` of `<name>@claude-plugins-official`
   (`true` there changes nothing); the kit and its download at any key that begins with `lsp-enforcement-kit@`; and
   `LSP_KIT_MANAGED_DIR` with its folder when their `env` names it. The marketplace is there while one plugin of it is on. None
-  of the file's text gets into the Containerfile. It never writes `strictKnownMarketplaces`, as Claude Code adds up those lists. A name
-  added or taken away there counts from the next image build on; a box's own file (`50-<box>.json`, B35) overrules the image's
-  without one. The file is read only while a language is chosen. Not read, it holds as the choice not read does (in box mode,
-  where a container of the plugin's image reads it, once that was built, and a build whose own time was over by then has
+  of the file's text gets into the Containerfile. It never writes `strictKnownMarketplaces`, as Claude Code adds up those lists. A
+  change there counts from the next image build on, and makes another image only when it changes what is left out: `false` to
+  `true` does at an official plugin's name, not at one of ours or the kit's. A box's own file (`50-<box>.json`, B35)
+  overrules the image's without a build. The file is read only while a language is chosen. Not read, it holds as the choice
+  not read does (in box mode, where a container of the plugin's image reads it, once that was built, and a build whose own time was over by then has
   failed); read and no JSON object, the build ends as `agent
   rules not usable` and no box is up to date.
 - **What the boxes lack is read from the finished image**, by its label `paseo-agentbox.languages`, never from the own

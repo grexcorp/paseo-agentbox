@@ -646,6 +646,8 @@ test("B53: the admin's own Claude settings win: a plugin they turn off is not tu
     assert.deepEqual(await w.current(), { web: true });
     w.admin(JSON.stringify({ ...claude, permissions: { deny: ["Bash(curl:*)"] } }));
     assert.deepEqual(await w.current(), { web: true }, "nothing the build reads was changed");
+    w.admin(JSON.stringify({ enabledPlugins: { [GOPLS]: true } }));
+    assert.deepEqual(await w.current(), { web: true }, "ours is left out at any value, so true does not bring it back");
     w.admin(JSON.stringify({ enabledPlugins: { [GOPLS]: false, "lsp-enforcement-kit@somewhere": true } }));
     assert.deepEqual(await w.current(), { web: false });
     await w.current();

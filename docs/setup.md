@@ -692,8 +692,10 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   at once when written in place (the box mounts the file itself; an editor that saves through a new file needs *Set
   Up Again* too), in box mode with the next copy (*Create Box*, *Set Up Again*). What your Claude settings say of the
   languages' plugins, the kit and its variable counts from the next image build on, as the image's own file is read
-  after yours: a change of it there shows every box as *Update available*. Without a build, the box's [own
-  file](#built-in-boxes-rules-per-box) decides, which Claude Code reads after the image's.
+  after yours: a change there that leaves out something else by the table above shows every box as *Update available*, any
+  other changes no box. To get a plugin or the kit back into the image, remove its key: `true` instead of `false` does that
+  only at the official plugin's name. Without a build, the box's [own file](#built-in-boxes-rules-per-box) decides, which
+  Claude Code reads after the image's.
 - **Leave `CMD` as it is.** One that starts further programs keeps the box *in use* for *Set Up Again* all the time; then
   use *Delete Box*, which keeps the files and chats, and *Create Box*.
 - The exact calls and rules: invariants B28, B29 and B53.
