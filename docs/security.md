@@ -229,6 +229,11 @@ language, from:
   plugin of these you turn off there stays on in the boxes until they are updated; a box's own rules file
   ([Setup](setup.md#built-in-boxes-rules-per-box)) turns it off without a build. The image's settings are root's, so no
   agent in a box changes them, and they never name `strictKnownMarketplaces`, as Claude Code adds up the lists of all its files.
+- **`allowManagedHooksOnly` doesn't stop hooks in the official plugins.** The image's settings switch these plugins on, so
+  [Claude Code](https://code.claude.com/docs/en/settings-reference#allowmanagedhooksonly) counts their hooks as the admin's, but
+  it runs them from a copy in the box's home, which every program in the box can change: a hook written there runs in
+  later sessions. The kit runs from root's folder in the image, which none can change. A box with languages that is to run
+  the admin's hooks alone needs those plugins off ([how](setup.md#built-in-boxes-rules-per-box)).
 
 <a id="own-files"></a>
 

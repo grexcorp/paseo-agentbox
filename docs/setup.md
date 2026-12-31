@@ -713,6 +713,25 @@ Each part of a box's subfolder is optional, and the box gets it read-only:
   (`enabledPlugins`), allow only Claude's own hooks and permission rules (`allowManagedHooksOnly`,
   `allowManagedPermissionRulesOnly`), so hooks and `Bash(*)` allowances in the box's home and project do not work,
   and name a hook from `/etc/claude-code/hooks`.
+- **Only Claude's own hooks, with [languages](#box-languages).** `allowManagedHooksOnly` alone is then not enough: a hook
+  written into the official language plugins' copy in the box's home runs all the same ([why](security.md#box-languages)).
+  Turn the plugin of each chosen language off in the same file, which leaves the tools and takes Claude's language
+  servers away, and the kit too, which would refuse searches without them:
+
+  ```json
+  {
+    "allowManagedHooksOnly": true,
+    "enabledPlugins": {
+      "typescript-lsp@claude-plugins-official": false,
+      "pyright-lsp@claude-plugins-official": false,
+      "gopls-lsp@claude-plugins-official": false,
+      "rust-analyzer-lsp@claude-plugins-official": false,
+      "csharp-lsp@claude-plugins-official": false,
+      "lsp-enforcement-kit@paseo-agentbox": false
+    }
+  }
+  ```
+
 - **Codex.** Codex reads one `requirements.toml` and no drop-in folder for it, so a box gets Codex's skills only; its
   requirements stay those for every box.
 - **The folder** has to be one no box can change: an absolute path reached without links, root's or yours alone to

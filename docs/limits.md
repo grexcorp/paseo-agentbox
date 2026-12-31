@@ -344,7 +344,8 @@ With [languages](setup.md#box-languages) in the boxes:
 - **The kit also refuses** the first read of a large file as a whole; the same call goes through the second time.
 - **An admin's `strictKnownMarketplaces`** has to allow the GitHub repository `anthropics/claude-plugins-official` and the
   folder `/usr/local/share/paseo-agentbox/marketplace`. What it doesn't allow is missing in the boxes, and nothing else
-  changes. `allowManagedHooksOnly` turns neither the plugins nor the kit off.
+  changes. `allowManagedHooksOnly` turns neither the plugins nor the kit off, and hooks written into the official plugins'
+  copy in the box's home run in spite of it ([Security](security.md#box-languages)).
 - **The official plugins aren't fixed to a version:** Claude Code may renew them in the background. The kit, the tools and the
   language servers change only with the image.
 - **The kit of your own beside ours.** A key for it in `managed-settings.json` keeps the plugin's out. One in the file of a
