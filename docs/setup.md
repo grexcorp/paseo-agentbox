@@ -1417,7 +1417,7 @@ boxes' user may have changed by then.
 **Boxes made outside box mode** survive the move with their logins and chats, in the copy for `off`. Press *Set Up
 Again* once for each such box on the *Boxes* tab after the move (the tab names it; also for the shared box `none`),
 before you start anything in it: the plugin stops the box, copies its old home into the `--box-homes` folder and
-makes the box anew on that copy, with box mode's network, the same project and the same preview port. *Create Box* after
+makes the box anew on that copy, with box mode's network, the same project and the same preview port, or the next free one where that is taken. *Create Box* after
 *Delete Box* without its chats does the same. The copy needs as much free space there as the old home takes, and counts
 in the job's time; sockets and pipes in the home are left out. When it fails (no space, a file that cannot be read, time
 up), nothing of it stays (what a stop of Paseo leaves goes with the next try) and the old box is back as it was. The old home stays where it was,

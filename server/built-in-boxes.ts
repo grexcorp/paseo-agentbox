@@ -2016,7 +2016,7 @@ export class BuiltInBoxes {
   /**
    * The swap of the box `name`'s container, from the note `swap` on: the new worktrees folder `found` claimed in the
    * record, the old container stopped (with `force` its programs asked to end first, B47), the copy of the old home `old` made (B166), the old container put aside, the
-   * copy put in its place, then `run`. Both containers have the same ports and home, so they never run at once. The
+   * copy put in its place, then `run`. Both containers have the same home, and mostly the same ports (`onFreePort`), so they never run at once. The
    * box is marked as being created meanwhile: a daemon that ends here leaves it as missing for its starters, so none
    * comes in before the swap has ended (`settle`). Null when `run` ended so, else how the job ends.
    */

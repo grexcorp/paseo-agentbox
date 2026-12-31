@@ -1106,7 +1106,7 @@ plugin writes nothing into the home. A later step that ends other than 0 ends th
 the box does not take is a log line. Of what Podman prints only why a step was refused is kept, for the log (LG4). The *Boxes* tab's Set Up Again dialog says, in
 built-in mode only, that the image is built anew first and about how long that takes.
 
-**The swap** keeps the old container until the new one runs; both have the same ports and home, so they never run at
+**The swap** keeps the old container until the new one runs; both have the same home and, but for a new one that had to move (B27), the same ports, so they never run at
 once. In this order: `ps --all --filter label=paseo-agentbox.box=<name> --format json` for whether the box has a
 container and whether it runs (a paused one counts as running, and `unpause` comes before the look and its `stop`); B32's look at what runs in it; the note `<data folder>/boxes/<box>/swap.json` (`server/box-swap.ts`: that, the record's
 port and `worktrees` and, in box mode, once a home is copied, its place and the copy's inode); B33's mark of a creation under way; the record; `stop
