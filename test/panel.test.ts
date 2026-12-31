@@ -453,9 +453,10 @@ test("the panel and the project's sheet draw the one row Session in use, the she
     assert.deepEqual([given.get("projectId") ?? projectId, given.get("press")], [projectId, "presses.press"], file);
     assert.match(given.get("disabled") ?? "", /^off\b/, file);
   }
-  const rows = jsxIn(functionIn("client/project-sheet.tsx", "Sheet"), "MoreRows");
+  // In the list of the services' editor, under its note, so a line stands between it and what surrounds it.
+  const rows = jsxIn(functionIn("client/project-sheet.tsx", "Sheet"), "ProjectServicesEditor");
   assert.deepEqual(
-    rows.map((e) => e.attributes.get("rows")),
+    rows.map((e) => e.attributes.get("first")),
     ["[presses.drawn(session)]"],
   );
 });

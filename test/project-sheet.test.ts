@@ -358,6 +358,9 @@ test("B51: while a project's services are written every switch of them is locked
     };
     const [defaults] = drawnIn(editor(writing)(given), "Framed")[0]!.props.rows as ListRow[];
     assert.equal(defaults!.toggle?.disabled, writing);
+    const first = { key: "renew", title: "Session in use" };
+    const withFirst = drawnIn(editor(writing)({ ...given, first: [first] }), "Framed")[0]!.props.rows as ListRow[];
+    assert.deepEqual([withFirst[0], withFirst[1]!.key], [first, "defaults"], "the sheet's own row stands above");
     assert.equal(locked.pop(), writing);
   }
 });

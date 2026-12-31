@@ -111,6 +111,7 @@ export function ProjectServicesEditor({
   disabled,
   catalogError,
   lines,
+  first = [],
 }: {
   hostId: string;
   projectId: string;
@@ -123,6 +124,8 @@ export function ProjectServicesEditor({
   catalogError?: string | null;
   /** The card line of the tab (L7), or null in what a row of the project's sheet opens. */
   lines: CardLines | null;
+  /** Rows of the caller's own above the switches, in the same list. */
+  first?: readonly ListRow[];
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -180,7 +183,7 @@ export function ProjectServicesEditor({
         disabled: off,
         theme,
       });
-  const list = <Framed lines={lines} note={RUNNING_NOTE} rows={[defaults, ...rows]} theme={theme} />;
+  const list = <Framed lines={lines} note={RUNNING_NOTE} rows={[...first, defaults, ...rows]} theme={theme} />;
   return lines === null ? (
     list
   ) : (

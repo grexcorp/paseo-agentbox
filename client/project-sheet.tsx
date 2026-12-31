@@ -27,7 +27,7 @@ import { CONNECTION_TEXTS } from "./connections-texts";
 import { useCopy } from "./copy";
 import { statusKey } from "./keys";
 import { loaded } from "./known";
-import { List, MoreRows, RowMore, type ListRow, type RowAction, type RowLead } from "./list";
+import { List, RowMore, type ListRow, type RowAction, type RowLead } from "./list";
 import { OrderDialog } from "./order-dialog";
 import { ProjectAccount, ProjectOrder, useWayBack } from "./project-account";
 import { ProjectLeft, useProjectMessages, type MessagesDocuments } from "./project-messages";
@@ -416,20 +416,18 @@ function Sheet({
       vault === null || listed.state === "reading" ? (
         <RowMore notes={[vault === null ? unread : BOX_TEXTS.checking]} actions={[]} theme={theme} />
       ) : (
-        <>
-          <MoreRows rows={[presses.drawn(session)]} theme={theme} />
-          <ProjectServicesEditor
-            hostId={hostId}
-            projectId={id}
-            values={vault}
-            update={updateVault}
-            services={services}
-            catalogError={listed.state === "failed" ? LIST_UNREAD : null}
-            disabled={presses.busy}
-            lines={null}
-            theme={theme}
-          />
-        </>
+        <ProjectServicesEditor
+          hostId={hostId}
+          projectId={id}
+          values={vault}
+          update={updateVault}
+          services={services}
+          catalogError={listed.state === "failed" ? LIST_UNREAD : null}
+          disabled={presses.busy}
+          lines={null}
+          first={[presses.drawn(session)]}
+          theme={theme}
+        />
       ),
     ),
     part(
