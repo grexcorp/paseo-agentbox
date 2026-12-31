@@ -58,12 +58,30 @@ when `podman` is not there), for an exit other than 0 with Podman's own from its
 The same line comes again only once a list was read in between, or once the plugin stops.
 Neither the log nor the answer holds what the list printed, and no length of the error output fails a list.
 
+**While the plugin works on its image** (B319). Podman holds the lock of its storage while it writes or deletes a layer, and
+answers nobody then: during a build, the first container of a new image and the clean-up of old ones (B28), seconds and
+on a slow disk more than the 5 s of a read. When such work was under way at the start or the end of a read whose time ran
+out, also that of the images, the boxes answer alone gives the last list it gave, as it was: with its `checkedAt`, the
+memory read with it and `imageWork`. The jobs stand beside it as that list saw them (B19), so an action that ended since is
+still under way there and its row takes no press. The last list goes with an answer that has none for another reason,
+and once it is older than the 10 minutes the ended actions are told. Without a last list the answer is "not available"
+with `imageWork`: still being read.
+Every reader that acts (actions, updates, the idle stop, memory, snapshots) gets no list then, never the last one. The
+log's line is the same.
+
 **Test:**
 
 - "B3: a Podman list that fails gives no box list, no error, and a log line with the reason, without the list's output"
 - "B221: a list that fails says Podman's reason once, and again only after a list or for another reason; a long error
   output changes nothing"
 - "boxes rpc: without Podman on the PATH, no box list and no log line"
+- "B319: while the plugin builds its image, a list Podman does not give in time is the last one read, with its time and
+  the word of the work; what acts gets none, and without such work it is an error", "B319: the last list stands also while
+  an image's first container or the clean-up after a build holds Podman, when that ends or begins during the read, and
+  when only the images are not listed in time", "B319: an action that ended after the last list was read is under way
+  beside it, so a box deleted meanwhile takes no press, until a list shows what became of it", "B319: the last list goes
+  once it is older than the ended actions told beside it, and with an answer that says there is no list"
+  (`test/boxes-interface.test.ts`)
 
 ### B4
 
@@ -596,7 +614,7 @@ the image boxes start from; an exit other than 0 fails the build, and no box is 
 *Set Up Again*, *Stop*, *Start*, *Restart* and *Delete* that begin then wait for it before their first step, outside their own
 limits (`server/box-work.ts`), as they do while old images go; it waits before for the steps of those under way, at most 2 minutes. After it failed the
 neutral box is not tried again by itself, as after a failed build (B150). A list of images Podman does not give within
-5 s is a failed box list with a log line, never boxes out of date.
+5 s is a failed box list with a log line, never boxes out of date; what the tab shows while this work holds Podman says B3.
 An image that is there without it (a build cut off, an own Containerfile taken away again) gets it before the next box starts from it.
 
 **Old images** go after a build, a *Set Up Again* and a *Delete*, in the background

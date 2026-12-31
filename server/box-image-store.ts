@@ -55,6 +55,9 @@ const noteSchema = z.object({ images: z.array(notedSchema.extend({ id: idSchema 
 const pluginName = (name: string): boolean =>
   BOX_IMAGE_REPOSITORIES.some((repository) => name.startsWith(`${repository}:`));
 
+/** Gets why Podman gave no list, and whether it was that its time ran out. */
+export type ReadFailed = (why: LogText, late: boolean) => void;
+
 export interface BoxImageStoreOptions {
   command: Pick<BoxCommand, "podman" | "stopping">;
   data: DataFolder;
@@ -68,8 +71,8 @@ export class BoxImageStore {
 
   constructor(private readonly options: BoxImageStoreOptions) {}
 
-  /** The image `name` means now, null when there is none, undefined when Podman gave no list (`failed` gets why). Never throws. */
-  async named(name: string, left?: Deadline, failed?: (why: LogText) => void): Promise<HostImage | null | undefined> {
+  /** The image `name` means now, null when there is none, undefined when Podman gave no list (`failed` gets why, and whether its time ran out). Never throws. */
+  async named(name: string, left?: Deadline, failed?: ReadFailed): Promise<HostImage | null | undefined> {
     const images = await this.images(podmanBoxImagesArgv(), left, failed);
     return images === null ? undefined : (images.find((image) => image.names.includes(name)) ?? null);
   }
@@ -184,7 +187,7 @@ export class BoxImageStore {
     return this.listed(podmanUsedImagesArgv(), usedImages);
   }
 
-  private images(argv: PodmanArgv, left?: Deadline, failed?: (why: LogText) => void): Promise<HostImage[] | null> {
+  private images(argv: PodmanArgv, left?: Deadline, failed?: ReadFailed): Promise<HostImage[] | null> {
     return this.listed(argv, hostImages, left, failed);
   }
 
@@ -193,13 +196,13 @@ export class BoxImageStore {
     argv: PodmanArgv,
     read: (stdout: string) => T | null,
     left?: Deadline,
-    failed?: (why: LogText) => void,
+    failed?: ReadFailed,
   ): Promise<T | null> {
     if (left?.passed) return null;
     const timeoutMs = left?.limit(LIST_LIMITS.timeoutMs) ?? LIST_LIMITS.timeoutMs;
     const run = await this.options.command.podman(argv, { ...LIST_LIMITS, timeoutMs });
-    if (!run.ok) failed?.(run.reason);
-    else if (run.code !== 0) failed?.(podmanExit(run));
+    if (!run.ok) failed?.(run.reason, run.kind === "timeout");
+    else if (run.code !== 0) failed?.(podmanExit(run), false);
     return ProgramAnswer.ofRun(run).read({
       refused: () => null,
       failed: () => null,

@@ -343,7 +343,10 @@ export type HomeWithoutRecord = z.output<typeof homeWithoutRecordSchema>;
 /**
  * The built-in boxes Podman lists, read anew for each call (calls at the same time share a read
  * that began after they asked). `available` is false when there is no list: no Podman on the PATH, or
- * it failed; the daemon log says why. `jobs`
+ * it failed; the daemon log says why. `imageWork` is there when it came to that only because the plugin's own work on the
+ * box image held Podman for too long: `boxes` are then those of the last list, read at `checkedAt`, or, with `available`
+ * false, there is none to show and they are still being read. A daemon before it never sends it, an app before it shows
+ * the last list as any other. `jobs`
  * are the box actions under way and those that ended in the last 10 minutes (one per box, the
  * latest), read after the list. `starter` says whether the setup says what the boxes protect here (invariant LW4): in
  * built-in mode with a box list (server/boxes.ts). `image` is the box image's state (`shared/box-image.ts`), only with
@@ -367,6 +370,7 @@ export const boxesRpc = defineRpc({
   output: z
     .object({
       available: z.boolean(),
+      imageWork: z.literal(true).optional(),
       boxes: z.array(boxSchema),
       /** Entries of the list left out: invalid, a name given twice, or past the first 1000. */
       skipped: z.number().int().nonnegative(),

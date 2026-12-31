@@ -11,7 +11,7 @@ import {
 import { IMAGE_BUILD_TIMEOUT_MS, type BoxImageLine, type ImageJob, type ImageJobFailure } from "../shared/box-image";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { ProgramAnswer, type BoxCommand, type RunFailure, type RunLimits, type RunResult } from "./box-command";
-import { BoxImageStore } from "./box-image-store";
+import { BoxImageStore, type ReadFailed } from "./box-image-store";
 import { BoxWork } from "./box-work";
 import { BuildConsent } from "./build-consent";
 import type { DataFolder } from "./data-dir";
@@ -230,9 +230,9 @@ export class BoxImage {
    * The id of the image a box has to run from to be up to date, for the box list: the one boxes start from now. Null
    * when no box is: that image is not there, its Containerfile is not usable, or npm has newer tools than at its build
    * (B42). Undefined when Podman did not say, `CONTAINERFILE_UNREAD` when the own Containerfile could not be read though
-   * the plugin's image, which reads it, is there (`failed` gets why). Never throws.
+   * the plugin's image, which reads it, is there (`failed` gets why, and whether Podman's time ran out). Never throws.
    */
-  async currentId(failed?: (why: LogText) => void): Promise<CurrentImage> {
+  async currentId(failed?: ReadFailed): Promise<CurrentImage> {
     const target = await this.target(true);
     if (!target.ok && !target.unread) return null;
     const left = this.options.command.deadline(IMAGE_CHECK_TIMEOUT_MS);
@@ -240,7 +240,7 @@ export class BoxImage {
       const image = await this.store.named(target.ok ? target.image : BOX_IMAGE, left, failed);
       if (image === undefined) return undefined;
       if (image !== null && !target.ok) {
-        failed?.(target.detail);
+        failed?.(target.detail, false);
         return CONTAINERFILE_UNREAD;
       }
       return image === null || (await this.outdated(image.id)) ? null : image.id;
@@ -389,6 +389,14 @@ export class BoxImage {
     if (there === false) return true;
     const pluginLate = !plugin.ok && plugin.kind === "timeout";
     return target.failure === FAILURES.timeout && (there === true || pluginLate) ? "late" : false;
+  }
+
+  /**
+   * Whether the plugin's own work on its image holds Podman now, so nobody gets an answer of it in time (B319): a build,
+   * the first container of a new image, or the clean-up of old ones.
+   */
+  holdsPodman(): boolean {
+    return this.latest?.job.state === "running" || this.work.opened() !== null;
   }
 
   /** The latest build as a copy, or null before the first. */
