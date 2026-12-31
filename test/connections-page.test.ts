@@ -73,6 +73,8 @@ const SHEET = "client/project-sheet.tsx";
 const MESSAGES = "client/project-messages.tsx";
 const SERVICES = "client/project-services.tsx";
 const ACCOUNT = "client/project-account.tsx";
+/** The row *Session in use* over the services, with *Renew Session*. */
+const IN_USE = "client/session-in-use.ts";
 /** Where the page changes a connection itself: the one place of it that writes, what a change is, and what takes it back. */
 const CHANGING = "client/connections-changing.tsx";
 const CHANGE = "client/connections-change.ts";
@@ -110,12 +112,16 @@ const REQUESTS: Allowed = {
   "client/read-again.ts": ["catalogRpc"],
   // Back to the account a project was moved from at a limit.
   [ACCOUNT]: ["claudeBackRpc"],
+  // Renew Session, only when pressed.
+  [IN_USE]: ["renewRpc"],
   // The project's status with how many of its agents work, for its box, and nothing else the sheet asks for itself.
   [SHEET]: ["statusRpc"],
   // Once before a change that takes a service away: how many agents are at work there.
   [CHANGING]: ["statusRpc"],
 };
-const QUERIES = Object.keys(REQUESTS).filter((file) => !["client/read-again.ts", ACCOUNT, CHANGING].includes(file));
+const QUERIES = Object.keys(REQUESTS).filter(
+  (file) => !["client/read-again.ts", ACCOUNT, CHANGING, IN_USE].includes(file),
+);
 
 /** The settings documents read, each where it is read. */
 const DOCUMENTS: Allowed = {
@@ -143,6 +149,8 @@ const RELOADING: Allowed = {
   [SHEET_READS]: ["invalidateQueries"],
   // A project's status in its workspace, after its services changed.
   [SERVICES]: ["invalidateQueries"],
+  // After Renew Session: the service list, which the plugin read anew for it, and the project's status.
+  [IN_USE]: ["invalidateQueries"],
   // The Overview's answer of its own check of the connection; the page asks for none.
   "client/connection-state.ts": ["setQueryData"],
 };
@@ -232,6 +240,7 @@ const OWN = [
   MESSAGES,
   SERVICES,
   ACCOUNT,
+  IN_USE,
   "client/connections-sheet-view.ts",
   "client/sb-routes.ts",
   ...Object.keys(REQUESTS),
@@ -260,7 +269,7 @@ function onlySchedulesReload(source: string): boolean {
 function graphOf(override: ReadonlyMap<string, string>): Map<string, string> {
   const source = override.get(SHEET) ?? code(SHEET);
   const bare = new Map(override).set(SHEET, "export {};");
-  const graphs = [PAGE, MESSAGES, SERVICES, ACCOUNT].map((entry) => importGraph(entry, bare));
+  const graphs = [PAGE, MESSAGES, SERVICES, ACCOUNT, IN_USE].map((entry) => importGraph(entry, bare));
   const imported = graphs[0]!.has(SHEET) ? [[SHEET, source] as const] : [];
   return new Map([...graphs.flatMap((graph) => [...graph]).filter(([file]) => file !== SHEET), ...imported]);
 }
@@ -337,6 +346,8 @@ test("N7: the check of what the page may do fails on a request, a reload or a wr
   const other = after("export function useOther() { return useSettingsUpdater(useVaultSettings()); }");
   finds(
     // Each allowance stays where it is.
+    [IN_USE, after("export const useSet = () => useRpc(setTokenRpc);"), `${IN_USE} requests setTokenRpc`],
+    [IN_USE, after("export const useIt = () => useQuery({});"), `${IN_USE} runs a query`],
     [SHEET_READS, after("export const useSet = () => useRpc(setTokenRpc);"), `${SHEET_READS} requests setTokenRpc`],
     [
       SERVICES,

@@ -167,14 +167,15 @@ Severity:
   client/sb-job-reads.ts) and the sheet's (`agentbox.sb.lists`, `agentbox.sb.agent-schedules`,
   `agentbox.sb.instructions` and `agentbox.sb.agent-schedules.delete`,
   through client/connections-sheet-reads.ts, `agentbox.catalog`, through
-  client/service-list.ts, `agentbox.status` for the sheet's box, in client/project-sheet.tsx, and `agentbox.logins`, in client/sign-in.ts, and the same once before a
+  client/service-list.ts, `agentbox.status` for the sheet's box, in client/project-sheet.tsx, `agentbox.logins`, in client/sign-in.ts, `agentbox.renew`,
+  when *Renew Session* is pressed, for the sheet's own project, in client/session-in-use.ts, and `agentbox.status` once before a
   service is taken from a project, for how many agents work there, in client/connections-changing.tsx), decides where the
   job of messages is other than by `phaseView` (client/sb-phase.ts), changes anything but a project's
   routes, messages within it, its rules for schedules set by agents and what is left of one Paseo no longer lists
   through `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules` and
   `withoutProject`, its services through `addSingleService`, the Agent Vault tab's editor
   (`ProjectServicesEditor`) and, for one service or bundle changed on the page itself, `changeProjectServices`, and its
-  Claude account through `setProjectAccount`, takes one of the page's changes back other than by
+  Claude account through `setProjectAccount` and, when pressed, its session through `agentbox.renew`, takes one of the page's changes back other than by
   client/connections-undo.ts (N18), offers a change of the messages document
   while the job is turned off, shows a route as on that the daemon refuses, removes a route with settings of its own without asking, deletes
   anything but one agent schedule through `agentbox.sb.agent-schedules.delete`, or changes a box other than from those
