@@ -59,6 +59,11 @@ where rules start or end there but no message reaches where they lead by a name 
 variables would hold under the text, and refuses with a log line where the settings cannot be read.
 A read that fails or runs late at an open takes the text from no agent and writes a log line: in its place stand the
 settings last applied and what the opens' reads last found (Paseo's project list, the workspace's project).
+The same holds while a saved change of the settings can't be read (SL9): agents get the text and the variables by the
+settings last read, before the change or by an open since, and no badge (SL1). So a route such a read saw gone is named no
+more, and there is no text once it saw messages off or the settings invalid, nor for a project that had none.
+*Rest window:* after a start whose first read of the settings fails, no agent gets the text until they can be read, as
+nobody knows the address.
 *Rest window:* where nothing was found yet of the workspace since the plugin's start, an agent of a project no rule
 concerns gets the text too, without the variables, and loses it at the next open.
 
@@ -78,6 +83,11 @@ concerns gets the text too, without the variables, and loses it at the next open
   schedule concerns its project"
 - "SM3: the first open after a start gets the same text while Paseo's project list can't be read, and a project no route
   concerns none"
+- "SM3: while a saved change can't be read, agents get the text and variables as last read, without a badge; a project
+  that had no text gets none"
+- "SM3: while a saved change can't be read, no route a later read saw gone is told of, and no text once it saw messages
+  off"
+- "SM3: settings that can't be read bring no text back that was off when they were last applied"
 - "SM3: a list in a variable never grows past what a start can carry, and says how many more there are"
 - "C-3: the messages screen is told why a project with routes gets no text: messages off, no address for agents, or no
   target it can name"

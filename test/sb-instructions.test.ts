@@ -6,7 +6,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { rpcError } from "../server/switchboard/texts";
-import { instructionsRpc, setTokenRpc } from "../shared/switchboard/rpc";
+import { instructionsRpc, listenerStatusRpc, setTokenRpc } from "../shared/switchboard/rpc";
 import { CAPABILITIES } from "./fake-host";
 import type { FakeProject } from "./switchboard/harness";
 import {
@@ -264,6 +264,69 @@ test("SM3: the first open after a start gets the same text while Paseo's project
   assert.equal(textOf(later), textOf(opened));
   assert.ok(textOf(later) !== null);
   assert.equal(projectsOf(later), "Beta, Gamma");
+});
+
+/** Saves `settings` while no read of them goes through, so what was applied is not known to hold any more. */
+async function savedUnread(host: Awaited<ReturnType<typeof ready>>["host"], settings: Record<string, unknown>) {
+  host.fail["settings.read"] = true;
+  await host.setSettings(settings);
+  const { reason } = await host.rpc(listenerStatusRpc.name, {});
+  assert.equal(reason, "settings-unread");
+}
+
+test("SM3: while a saved change can't be read, agents get the text and variables as last read, without a badge; a project that had no text gets none", async (t) => {
+  const { host, open, base } = await ready(t, SCHEDULING_TOO);
+  const before = new Map<FakeProject, Record<string, any>>();
+  for (const p of [ALPHA, BETA, DELTA]) before.set(p, await open("agent-1", p));
+  // Twice, as a second try that fails changes nothing either.
+  for (let outage = 0; outage < 2; outage++) {
+    await savedUnread(host, base);
+    for (const [p, { env, ...rest }] of before) {
+      const { [BADGE_VARIABLE]: _badge, ...unbadged } = env;
+      assert.deepEqual(await open("agent-1", p), { ...rest, env: unbadged }, p.name);
+    }
+  }
+  // Nor does an agent keep a badge already in the request.
+  const planted = await open("agent-1", ALPHA, { env: { [BADGE_VARIABLE]: "planted", OTHER: "1" } });
+  assert.equal(planted.env[BADGE_VARIABLE], undefined);
+  assert.equal(planted.env.OTHER, "1");
+  host.fail["settings.read"] = false;
+  await host.setSettings(base);
+  assert.deepEqual(await open("agent-1", ALPHA), before.get(ALPHA));
+});
+
+test("SM3: while a saved change can't be read, no route a later read saw gone is told of, and no text once it saw messages off", async (t) => {
+  const { host, open, base } = await ready(t, SCHEDULING_TOO);
+  const alpha = () => open("agent-1", ALPHA);
+  const text = textOf(await alpha());
+  assert.ok(text !== null);
+  await savedUnread(host, { ...base, pairs: [rule(ALPHA, BETA)], agentSchedules: {} });
+  // The first open's own read goes through, the next one's fails.
+  for (const fails of [false, true]) {
+    host.fail["settings.read"] = fails;
+    const opened = await alpha();
+    assert.equal(textOf(opened), text);
+    assert.deepEqual([projectsOf(opened), schedulesOf(opened)], ["Beta", undefined], `the read fails: ${fails}`);
+  }
+  for (const off of [{ activeIn: "not-here" }, { stage2Enabled: false }, { stage2Enabled: "yes" }]) {
+    host.fail["settings.read"] = false;
+    await host.setSettings(base);
+    assert.equal(textOf(await alpha()), text);
+    await savedUnread(host, { ...base, ...off });
+    for (const fails of [false, true]) {
+      host.fail["settings.read"] = fails;
+      assert.deepEqual((await alpha()).env, openRequest("agent-1").env, JSON.stringify(off));
+      assert.equal(textOf(await alpha()), null, JSON.stringify(off));
+    }
+  }
+});
+
+test("SM3: settings that can't be read bring no text back that was off when they were last applied", async (t) => {
+  const { host, open, base } = await ready(t);
+  assert.ok(textOf(await open("agent-1", ALPHA)) !== null);
+  await host.setSettings({ ...base, activeIn: "not-here" });
+  await savedUnread(host, base);
+  assert.equal(textOf(await open("agent-1", ALPHA)), null);
 });
 
 test("SM3: one text to the byte for every project it concerns, whatever its routes and limits, and it names no project", async (t) => {

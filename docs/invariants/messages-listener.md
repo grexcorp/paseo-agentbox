@@ -25,6 +25,8 @@ The hook answers from memory; only the instructions' reads make a start wait, fo
 of one that fails or runs late stands what was last read (SM3).
 The badge is decided again after those reads, on the settings applied by then: Turn Off or the stop while they ran
 leaves the start as it is.
+While a saved change can't be read, no agent gets a badge, but the text as last read (SM3); a badge already in such a
+request is taken out.
 *Rest window:* a document saved but not applied yet when that check runs is not seen.
 
 **Test:**
@@ -200,6 +202,7 @@ reads them again every `settingsRetryMs` (10 s), one read at a time and with one
 and then does what they say.
 Until then nothing listens and no agent gets a badge (SL1, SL3): the last known settings do not count, as the change
 that could not be read may be the owner turning messages off or moving the address, and the part cannot tell.
+Only the agents' text stays as last read (SM3): it gives no access, and a chat keeps its cached prompt.
 A retry never undoes a saved change: once one came after the retry was set, also while it reads, the retry applies
 nothing and leaves it to that change's own apply. The stop ends the retries.
 *Rest window:* a change Paseo has saved but not yet told the part of is not seen; its own apply then follows.

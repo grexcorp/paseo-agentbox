@@ -211,7 +211,8 @@ stands in two variables:
 The project's sheet shows the text and what the variables hold under *May message*, *What
 agents here are told*. The variables are filled when Paseo opens the agent, so an agent already open learns a change only once Paseo
 opens it again; every request is checked on its own either way. Reading what they hold makes an agent's start wait at most 2
-seconds; when the reads fail, the agent gets what was last read, and the text in any case. A provider that Paseo says does not apply such a text gets its
+seconds; when the reads fail, the agent gets what was last read, and the text in any case. While a change of the settings can't be read, that holds too,
+but the agent gets no badge. A provider that Paseo says does not apply such a text gets its
 badge and no text.
 
 Each agent gets its own badge in `SWITCHBOARD_BADGE` when Paseo opens it; agents already open get one only once Paseo

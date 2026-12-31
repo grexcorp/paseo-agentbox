@@ -117,6 +117,11 @@ export function createStage2(deps: Stage2Deps) {
   let status: ListenerStatus = { state: "pending" };
   /** The settings last applied, null before the first apply and while they cannot be read. */
   let applied: Settings | null = null;
+  /**
+   * While `applied` is null as a change can't be read: the settings last read before, or by an open since, where the part
+   * did the job by them. Agents go on getting the text by them, never a badge (SM3). Else null.
+   */
+  let lastTold: Settings | null = null;
   /** What the opens' reads last found (`readInstructions`). */
   const lastRead: LastRead = { projects: null, projectOf: new Map() };
   /**
@@ -238,6 +243,8 @@ export function createStage2(deps: Stage2Deps) {
         const apply = retries.begin();
         const next = await wanted();
         if (stopped() || of?.superseded()) return;
+        const told = badgeKeys() !== null && anyInstructions ? applied : null;
+        lastTold = retries.lastReadFailed ? (lastTold ?? told) : null;
         enabled = next.enabled;
         anyInstructions = next.anyInstructions;
         applied = next.values;
@@ -255,6 +262,7 @@ export function createStage2(deps: Stage2Deps) {
       .catch(async (error: unknown) => {
         enabled = false;
         applied = null;
+        lastTold = null;
         port = null;
         status = notListening("apply-failed");
         log(stage2Text.applyFailed(error));
@@ -273,17 +281,19 @@ export function createStage2(deps: Stage2Deps) {
    * schedules set by agents on, unless the provider says it does not apply appended texts. Only those reads make an
    * agent's start wait, for at most `instructionsMs`; in place of one that fails or runs late stands what was last read
    * (SM3). The badge is decided again after them, on the settings applied by then: Turn Off (a document that no longer gives
-   * the job here), or the stop, while they ran leaves the start as it is. It keeps everything the request holds, earlier handlers' variables and
+   * the job here), or the stop, while they ran leaves the start as it is. While a change of the settings can't be read, the
+   * agent gets the text by `lastTold` and no badge. It keeps everything the request holds, earlier handlers' variables and
    * texts too, and only adds, but for its own variables: one already there is replaced by the agent's own, or taken out (SL1).
    * Never rejects.
    */
   async function openBefore(request: OpenRequest, api: PaseoCalls): Promise<OpenResult> {
-    if (badgeKeys() === null || applied === null) return undefined;
+    const values = badgeKeys() === null ? lastTold : applied;
+    if (values === null) return undefined;
     const { workspaceId } = request;
     // Paseo before 0.21 sends no capabilities: the text is added as there.
     const appends = request.capabilities?.appendSystemPrompt !== false;
     let told: Told | null = null;
-    if (anyInstructions && appends && workspaceId !== null && workspaceId !== "") {
+    if ((anyInstructions || values === lastTold) && appends && workspaceId !== null && workspaceId !== "") {
       // The reads run at once, each under `instructionsMs`, and share it as one deadline, so together they take no longer.
       const time = {
         deadline: deps.stop.deadline(deps.limits.instructionsMs),
@@ -291,8 +301,14 @@ export function createStage2(deps: Stage2Deps) {
         cliMs: deps.limits.instructionsMs,
       };
       try {
-        const read = await readInstructions(deps.reads.on(api, time), workspaceId, applied, lastRead);
+        const reads = deps.reads.on(api, time);
+        const settings = reads.settings();
+        const read = await readInstructions({ ...reads, settings: () => settings }, workspaceId, values, lastRead);
         told = read.told;
+        const now = await settings;
+        // What this open read counts for the next one too: a route it saw gone, or messages turned off.
+        if (values === lastTold && now.state !== "unread")
+          lastTold = now.state === "ready" && deps.assigned(now.values) ? now.values : null;
         if (read.failed !== null) log(stage2Text.instructionsUnread(request.agentId, read.failed.error));
       } catch (error) {
         log(stage2Text.instructionsUnread(request.agentId, error));
@@ -302,12 +318,15 @@ export function createStage2(deps: Stage2Deps) {
     }
     // The last check before the start gets anything: the settings applied now, not those before the reads.
     const held = badgeKeys();
-    if (held === null) return undefined;
-    const { [PROJECTS_VARIABLE]: _projects, [SCHEDULES_VARIABLE]: _schedules, ...env } = request.env;
-    const badged = {
-      ...request,
-      env: { ...env, ...told?.variables, [BADGE_VARIABLE]: badgeFor(held, request.agentId) },
-    };
+    if (held === null && (lastTold === null || told === null)) return undefined;
+    const {
+      [BADGE_VARIABLE]: _badge,
+      [PROJECTS_VARIABLE]: _projects,
+      [SCHEDULES_VARIABLE]: _schedules,
+      ...env
+    } = request.env;
+    const badge: Record<string, string> = held === null ? {} : { [BADGE_VARIABLE]: badgeFor(held, request.agentId) };
+    const badged = { ...request, env: { ...env, ...told?.variables, ...badge } };
     if (told === null) return badged;
     return { ...badged, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), told.text] };
   }
@@ -360,6 +379,7 @@ export function createStage2(deps: Stage2Deps) {
   let closing: Promise<void> | null = null;
   const shutdown = (): Promise<void> => {
     enabled = false;
+    lastTold = null;
     retries.cancel();
     Promise.resolve(unsubscribe()).catch((error: unknown) => log(stage2Text.unsubscribeFailed(error)));
     return (closing ??= listener.shutdown());

@@ -164,7 +164,7 @@ be read, the plugin keeps the settings it applied last and reads them again ever
 start there are none yet, so agents start without a session and without an account until then. When that read was the
 one for a change of the connection or of the stored credentials, the old connection gives no more sessions: agents get
 none until the settings can be read and are valid. While the messages settings cannot be read, nothing listens and no
-agent gets a badge; the plugin reads them again every 10 seconds until it can.
+agent gets a badge, only the text it had before; the plugin reads them again every 10 seconds until it can.
 
 ## What a launch gets
 
