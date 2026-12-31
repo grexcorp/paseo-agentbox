@@ -3,15 +3,17 @@
 [Guide](README.md) · [What is what](what-is-what.md) · **Which setup fits you** · [Why it is built this way](why.md)
 
 Boxes are the base: without rootless Podman nothing starts. Everything else is added on top, in any order that suits
-you, with one exception: messages need Agent Vault.
+you. Two parts need others first: messages need Agent Vault, and the queue needs box mode and a gateway for Claude
+accounts.
 
 | You want | Take | Extra work |
 | --- | --- | --- |
 | each project's agents in a room of their own | [Boxes](#only-boxes) | little |
 | agents that use services without holding your tokens | [Boxes and Agent Vault](#boxes-and-agent-vault) | an Infisical project and a proxy |
-| to close the ways around the boxes, on a computer that matters to you | [and box mode](#with-box-mode) | two folders handed to the boxes, two lines in Paseo's service, one command with `sudo`; Claude and Codex only |
+| to close the ways around the boxes, on a computer that matters to you | [and box mode](#with-box-mode) | your folders of projects, worktrees and box homes handed to the boxes, two lines in Paseo's service, one command with `sudo`; Claude and Codex only |
 | projects that ask each other | [and messages](#with-messages) | a protected path from the proxy to Paseo: on the same computer, or encrypted |
 | to use several Claude subscriptions | [and accounts](#with-several-claude-accounts) | a gateway of your own |
+| tasks that start one after another | [and the queue](../reference.md#the-queue-tab) | box mode and a gateway; Claude only |
 
 [Scheduled runs that tidy up](../messages.md#scheduled-runs) need nothing besides Paseo and work with each of them.
 
@@ -29,8 +31,8 @@ versions of the plugin build their image without asking again. Paseo's agent too
 
 **What it costs:** the project's files belong to its box, so you no longer write them yourself, and Paseo makes no
 commits or worktrees there; the agent does that in the box. You can [take a project
-back](../setup.md#take-a-project-back). Box mode gives Paseo's commits back, and its worktrees once [their folder lies
-with the projects](../setup.md#box-mode-built-in-boxes).
+back](../setup.md#take-a-project-back). Box mode gives Paseo's commits back, and its worktrees, in the [folder you
+choose for them](../setup.md#box-mode-built-in-boxes).
 
 **What it does not protect:**
 
@@ -70,9 +72,11 @@ or on one that is always on.
 **What you get in addition:** what an agent leaves in a project, such as a port script or a program in its Git
 configuration, no longer runs as you, and the boxes do not reach the network addresses of this computer.
 
-**What you set up:** *Box mode* in the *Boxes* tab leads you through five steps: you choose the folders for your projects, the
-worktrees and the boxes' homes, give them to the boxes, and start the setup; the last step is one command with `sudo` for
-the network guard ([Box mode: set up from the app](../setup.md#box-mode-set-up-from-the-app)). Paseo restarts twice.
+**What you set up:** *Box mode* in the *Boxes* tab leads you through five steps. You choose the folders for your
+projects, the worktrees and the boxes' homes, give them to the boxes, and start the setup; the last step turns on the
+network guard with `sudo`. Where a step copies a command, run it in a terminal on that computer, as the user Paseo ran
+as before box mode, not in one of Paseo's terminals ([Box mode: set up from the
+app](../setup.md#box-mode-set-up-from-the-app)). Paseo restarts twice.
 
 **What it costs:**
 
@@ -98,9 +102,9 @@ split a job: one project reads, another may act.
 **What you get in addition:** agents ask agents of other projects, only along the routes you allow on the *Connections*
 page. You can also let an agent set up scheduled runs for its own project.
 
-**What you set up:** a service in Agent Vault that leads to the plugin's listener, the address at which it takes
-messages, and a protected path between the two ([Set it up](../messages.md#set-it-up)). With box mode the proxy is on
-another machine, so the path is an encrypted tunnel ([The path to the
+**What you set up:** a service in Agent Vault that leads to the plugin's listener (the address at which the plugin takes
+messages), and a protected path from Agent Vault's proxy to it ([Set it up](../messages.md#set-it-up)). With box mode
+the proxy is on another machine, so the path is an encrypted tunnel ([The path to the
 listener](../messages.md#the-path-to-the-listener)).
 
 **What it does not protect:** a message is marked as data, but a model reads it, and a cleverly written text can still

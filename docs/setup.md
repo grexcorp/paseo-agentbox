@@ -5,8 +5,9 @@
 You need:
 
 - **Paseo 0.23.0 or later**, its app too, with plugins switched on (`"pluginsEnabled": true` in the daemon's
-  `config.json`). An older one gives the plugin no client of its own to work with while no app is connected, so it
-  refuses the plugin ([when it checks](limits.md#paseo-version-checked)).
+  `config.json`, `~/.paseo/config.json` by default; restart the daemon after you change it). An older Paseo doesn't load
+  the plugin, as it can't let a plugin work while no app is connected ([when it
+  checks](limits.md#paseo-version-checked)).
 - **Rootless Podman** 4.2.0 or later on the daemon host, with a recent pasta, its network helper from the package
   `passt` ([which one](#built-in-boxes)). Without it no agent, terminal or command starts.
 - **Claude Code or Codex** on the daemon host too, though the agents run in boxes ([why](#setup-checklist)).
@@ -16,13 +17,14 @@ You need:
   running [proxy](https://infisical.com/docs/documentation/platform/agent-vault/proxies), and access bundles that hold
   the [services](https://infisical.com/docs/documentation/platform/agent-vault/services) you want to hand out.
 
-Install the plugin on the daemon host:
+In a terminal on the daemon host, as the user Paseo's daemon runs as, install the plugin:
 
 ```bash
 paseo plugin install npm:paseo-agentbox
 ```
 
-Or install *Agentbox* from the plugin store in Paseo, once it is listed there.
+Or install *Agentbox* from the plugin store in Paseo, once it is listed there. Then open *Settings → Plugins → Agentbox*
+in Paseo: *Setup* in the *Boxes* tab names what is still missing.
 
 Do not mark the plugin `required` in Paseo; it is not required. Since Paseo 0.21, a required plugin that stops
 unexpectedly stops the whole daemon, and with it every agent on the host.
@@ -44,11 +46,11 @@ to its box; and a program of your own that managed boxes (`AGENT_VAULT_BOX_COMMA
    ```
 
 3. **Install Agentbox** ([above](#before-you-start-and-install)).
-4. **Set it up anew:** [connect Agent Vault](#in-infisical-and-paseo) with the same values (the machine identity and its
-   bundles in Infisical stay as they are; only a proxy or gateway at `localhost`, in box mode at any address of this
-   computer, needs another address, as a box does not reach it; the forms refuse `localhost`), choose the services per project, enter the [Claude
-   accounts](claude-accounts.md), and press *Create Box* for each project ([Boxes](#boxes)). In each box you [sign
-   in](#sign-in-in-a-box) once.
+4. **Set it up anew:** [connect Agent Vault](#in-infisical-and-paseo) with the same values. The machine identity and its
+   bundles in Infisical stay as they are. Only the address of a proxy or gateway may need a change: a box does not reach
+   `localhost` (the forms refuse it), in box mode no address of this computer. Then choose the services per project,
+   enter the [Claude accounts](claude-accounts.md), and press *Create Box* for each project ([Boxes](#boxes)). In each
+   box you [sign in](#sign-in-in-a-box) once.
 5. **Delete what is left**, once everything works: the old plugin's folder `$PASEO_HOME/plugin-data/agent-vault`
    (`~/.paseo/plugin-data/agent-vault` by default) still holds the client ID and secret.
 
@@ -149,10 +151,16 @@ The *Boxes* tab shows each project of the host with its box: the box named like 
 (`/srv/projects/shop` has the box `shop`), its state, whether its image is current and its preview addresses, next to
 the project's Agent Vault services and Claude account. A box name is at most 63 lower-case letters, digits and hyphens
 and begins with a letter or digit: in a project whose folder has another name (`MyShop`, `my_shop`, `example.com`) or is
-called `none`, nothing starts until you rename the folder. The tab's buttons create, update, set up again, stop, start and
-delete boxes, and open the [files of a box](reference.md#the-files-of-a-box). The boxes are the plugin's own, run with rootless Podman ([Built-in boxes](#built-in-boxes)). Without
-`podman` on the daemon's `PATH` the tab still shows the projects, each with *Box state unknown*, and above them its
-[setup](#setup-checklist) says to install it; when Podman fails, the setup says so and the daemon log says why.
+called `none`, nothing starts until you rename the folder. The tab's buttons create, update, set up again, stop, start
+and delete boxes, and open the [files of a box](reference.md#the-files-of-a-box). The boxes are the plugin's own, run
+with rootless Podman ([Built-in boxes](#built-in-boxes)). Without `podman` on the daemon's `PATH` the tab still shows
+the projects, each with *Box state unknown*, and above them its [setup](#setup-checklist) says *Install Podman* (with no
+log line); when Podman fails, the setup says so and the daemon log says why.
+
+Of two projects whose folders end in the same name only one can have the box of that name: the one whose agent, terminal
+or command starts first gets it, and starts of the other are refused. The tab shows neither of them a box, since it
+cannot tell whose it is, and lists that box under *Other boxes*, as the boxes that no project's folder names. So give
+each project's folder a name of its own. The tab keeps at most the first 1000 boxes and says how many it skipped.
 
 **How Podman is called.** Each time the tab asks (when it opens, every minute while it is open, every 2 seconds while
 one of its actions runs or an update goes on, but not while all that is left only waits, and when you
@@ -188,54 +196,54 @@ the next read works again, without a restart.
 `pam_umask`), so `npm -g` with the prefix `~/.local` and the daemon make their folders with mode 775, writable by the
 user's group. The program check then refuses every program the plugin starts, since every folder of the `PATH` counts:
 the daemon log says, for example, `paseo cli: /home/<user>/.local is writable by group or others`, and the
-[setup](#setup-checklist) says *Make a program safe to start* (`programRefused`).
-Fix each folder the log names with `chmod go-w <folder>`; so that new folders stay that way, set `UMask=0022` in the
-`[Service]` section of the daemon's systemd unit (as box mode's `paseo-box-updater.service` does), then
-`systemctl --user daemon-reload` and restart the daemon.
-
-Of two projects whose folders end in the same name only one can have the box of that name: the one whose agent, terminal
-or command starts first gets it, and starts of the other are refused. The tab shows neither of them a box, since it
-cannot tell whose it is, and lists that box under *Other boxes*, as the boxes that no project's folder names. So give
-each project's folder a name of its own. The tab keeps at most the first
-1000 boxes and says how many it skipped.
+[setup](#setup-checklist) says *Make a program safe to start*. Fix each folder the log names with `chmod go-w <folder>`;
+so that new folders stay that way, set `UMask=0022` in the `[Service]` section of the daemon's systemd unit (as box
+mode's `paseo-box-updater.service` does), then `systemctl --user daemon-reload` and restart the daemon.
 
 **Jobs.** Each action runs as a job, since Paseo gives up on a plugin call after 30 seconds: the button gets its answer
 at once, and the tab follows the job in the box list. A box has at most one job at a time, and at most 4 run at once. A
 finished job shows for 10 minutes, or until the next job for that box; at most 50 finished jobs are kept, the oldest go
-first. *Create Box* and *Set Up Again* may take up to 15 minutes, *Set Up Again* also the image build's 30 before, and
-*Create Box* the build's 30 before only when it builds the image (that is, when it is not built yet); *Restart* 4 minutes, *Stop*, *Start*
-and *Delete Box* 2, *Take Project Back* 15, also after a *Delete Box* that takes the project back; then Podman's process group is killed. After a normal end nothing is killed, so the
-containers Podman started keep running. Of each output the plugin reads at most 64 KiB and drops the rest; none of it
-is shown, and only why Podman refused is logged. The daemon log gets one line per finished job, with the action, the box and how it went; a job
-Podman refused names the step, its exit code and Podman's reason there, and the step in the tab. The plugin never deletes the shared box
-`none`, which serves the starts without a project.
+first. A job may take this long before Podman's process group is killed:
+
+- *Stop*, *Start* and *Delete Box*: 2 minutes;
+- *Restart*: 4 minutes;
+- *Take Project Back*, also after a *Delete Box* that takes the project back: 15 minutes;
+- *Create Box* and *Set Up Again*: 15 minutes, and 30 more for the image build before it (*Create Box* builds only an
+  image that is not there yet).
+
+After a normal end nothing is killed, so the containers Podman started keep running. Of each output the plugin reads at
+most 64 KiB and drops the rest; none of it is shown, and only why Podman refused is logged. The daemon log gets one line
+per finished job, with the action, the box and how it went; a job Podman refused names the step, its exit code and
+Podman's reason there, and the step in the tab. The plugin never deletes the shared box `none`, which serves the starts
+without a project.
 
 ### Built-in boxes
 
 The plugin runs rootless Podman itself for the tab, through the check of its rights above, without a shell, in `/`,
 with the limits above.
 
-Every agent, terminal and worktree command of a project
-starts in the project's box, behind the plugin's own starter: a small program the plugin writes into its
-[data folder](reference.md#files-the-plugin-keeps) and starts with the daemon's Node. It starts a stopped box, runs
-the command there as the box's user in the start's folder, passes the session's variables, what Paseo sets for the
-start ([Security](security.md#the-own-starter)), the host's time zone
-(`TZ`, the daemon's or else `/etc/localtime`'s) and the Switchboard badge (none while the daemon's own environment
-holds one) by name only, and ends the session in the box when Paseo ends it. The first start of a project without its box creates it, as *Create Box*
-does (the box image too, when it is not built yet), and waits for it (a few minutes, up to the build's limit and a
-creation's when it builds the image); a terminal shows that the box is being created. Before you agreed to the image
-build ([below](#image-build-allowed)), while the image is missing, it creates and builds nothing: the start is refused and names *Build Image*. A start without
-a project goes into the shared box `none`, made the same way on its first start but without a project folder: its
-working folder is the box's home. In box mode the plugin creates `none` at its start, so it may build the image then, once
-you agreed, and a start in a workspace that belongs to no project is refused.
-When an image build failed, neither the plugin on its own nor a start without a project builds again: such a start is
-refused with a sentence that says so. Press *Build Image…* in the setup of the *Boxes* tab, which says why the
-build failed; creating a project's box or a restart of the plugin builds again too. A start from a folder outside the
-project's folder and its worktrees folder (*Worktrees* below) starts nothing and says why in one sentence; so do a box that does not start and a creation that fails (the Boxes tab shows the job).
-Without Podman on the daemon's `PATH`, with a Podman that runs as root or one older than 4.2.0, the
-[setup checklist](#setup-checklist) closes every start (invariants LW2, LW3, OS1 to OS7, OS9, B33). With it, the last
-row of the setup in the *Boxes* tab says the Stage 1 boundary: the own starter, the plugin and Paseo belong to the same
-user (invariant LW4). Other plugins with a wrapper of their own: [below](#other-plugins-with-a-wrapper-of-their-own).
+Every agent, terminal and worktree command of a project starts in the project's box, behind the plugin's own starter: a
+small program the plugin writes into its [data folder](reference.md#files-the-plugin-keeps) and starts with the daemon's
+Node. It starts a stopped box, runs the command there as the box's user in the start's folder, passes the session's
+variables, what Paseo sets for the start ([Security](security.md#the-own-starter)), the host's time zone (`TZ`, the
+daemon's or else `/etc/localtime`'s) and the badge for [messages between projects](messages.md) (none while the daemon's
+own environment holds one) by name only, and ends the session in the box when Paseo ends it. The first start of a
+project without its box creates it, as *Create Box* does (the box image too, when it is not built yet), and waits for it
+(a few minutes, up to the build's limit and a creation's when it builds the image); a terminal shows that the box is
+being created. Before you agreed to the image build ([below](#image-build-allowed)), while the image is missing, it
+creates and builds nothing: the start is refused and names *Build Image*. A start without a project goes into the shared
+box `none`, made the same way on its first start but without a project folder: its working folder is the box's home. In
+box mode the plugin creates `none` at its start, so it may build the image then, once you agreed, and a start in a
+workspace that belongs to no project is refused. When an image build failed, neither the plugin on its own nor a start
+without a project builds again: such a start is refused with a sentence that says so. Press *Build Image…* in the setup
+of the *Boxes* tab, which says why the build failed; creating a project's box or a restart of the plugin builds again
+too. A start from a folder outside the project's folder and its worktrees folder (*Worktrees* below) starts nothing and
+says why in one sentence; so do a box that does not start and a creation that fails (the Boxes tab shows the job).
+Without Podman on the daemon's `PATH`, with a Podman that runs as root or one older than 4.2.0, the [setup
+checklist](#setup-checklist) closes every start (invariants LW2, LW3, OS1 to OS7, OS9, B33). With it, the last row of
+the setup in the *Boxes* tab says *Stage 1*, which is how far this protects: the plugin, its starter and Paseo belong to
+the same user, so whoever gets that user's rights gets past the boxes (invariant LW4). Other plugins with a wrapper of
+their own: [below](#other-plugins-with-a-wrapper-of-their-own).
 
 Built-in boxes are tested on Linux with rootless Podman only; other systems (macOS, Windows, Podman Desktop) are
 untested.
@@ -430,24 +438,22 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     boxes](#box-mode-built-in-boxes)).
   - **Worktrees.** Paseo puts a project's worktrees in `<base>/<hash>`: the base is `worktrees.root` of Paseo's
     `config.json` (relative to Paseo's home), else `$PASEO_HOME/worktrees`, and the hash is Paseo's of the project
-    folder (Paseo 0.21.6, `getPaseoWorktreesRoot` in `dist/server/utils/worktree.js` of `@getpaseo/server`). The box
-    mounts exactly that folder, never the base or one above it, and the plugin makes it when it is not there. It is
-    not mounted, with a line in the daemon log, when it (or the nearest folder above it that is there) is reached
-    through a link, holds the project folder or one of your home, Paseo's home or the plugin's data folder, lies in
-    the data folder or (outside Paseo's home) in a hidden folder directly in your home, is, holds or lies in another
+    folder. The box mounts exactly that folder, never the base or one above it, and the plugin makes it when it is not
+    there. It is not mounted, with a line in the daemon log, when it (or the nearest folder above it that is there) is
+    reached through a link, holds the project folder or one of your home, Paseo's home or the plugin's data folder, lies
+    in the data folder or (outside Paseo's home) in a hidden folder directly in your home, is, holds or lies in another
     box's folder, or Paseo's `config.json` is not a JSON object. One in the project folder gets no mount of its own, as
     the box has it with the project folder; a box made with such a mount before 1.0.2 starts nothing until you choose
-    *Set Up Again…* under *More* in the project's sheet. Its owner is not changed: it stays yours, and so do the worktrees Paseo makes in it, which
-    the box's user cannot write. As the project's Git belongs to the box's user, Paseo cannot make a worktree here
-    anyway; worktrees in a built-in box work in [box mode](#box-mode-built-in-boxes).
+    *Set Up Again…* under *More* in the project's sheet. Its owner is not changed: it stays yours, and so do the
+    worktrees Paseo makes in it, which the box's user cannot write. As the project's Git belongs to the box's user,
+    Paseo cannot make a worktree here anyway; worktrees in a built-in box work in [box mode](#box-mode-built-in-boxes).
     Agents, terminals and worktree setup and teardown commands start in the box only in the project folder and this
-    folder; a start anywhere else is refused. A project whose Git repository root lies above the project folder gets
-    its worktrees from Paseo in another folder, and starts there are refused. Changing `worktrees.root` reaches a box
-    with *Set Up Again*, after a restart of the daemon. Each start in a worktree makes the chat history link for its
-    working folder, as for the project folder, so Paseo shows, resumes and rewinds its chats too (rewinding outside
-    box mode fails as above).
-    A worktree Paseo removes leaves its link in `~/.claude/projects`: it still points only into the box's home and
-    goes with *Delete Box* with the chats.
+    folder; a start anywhere else is refused. A project whose Git repository root lies above the project folder gets its
+    worktrees from Paseo in another folder, and starts there are refused. Changing `worktrees.root` reaches a box with
+    *Set Up Again*, after a restart of the daemon. Each start in a worktree makes the chat history link for its working
+    folder, as for the project folder, so Paseo shows, resumes and rewinds its chats too (rewinding outside box mode
+    fails as above). A worktree Paseo removes leaves its link in `~/.claude/projects`: it still points only into the
+    box's home and goes with *Delete Box* with the chats.
   - **Git identity.** The Git name and e-mail chosen in the plugin (*Enter Name…* in the *Setup*, or *Git name and e-mail*
     at the end of the tab) go into the box's `~/.gitconfig`. One that isn't chosen comes from your `user.name` and
     `user.email`, each read with `git config --global --get`; the plugin never writes those, and nothing else of your Git
@@ -476,23 +482,23 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   set up's 15. Programs installed by hand inside the box are gone afterwards; the files in the home stay. The exact
   calls: invariant B30.
 
-- <a id="update-boxes"></a>**Update** renews everything in a box at once: base system, Git, Claude Code, Codex and your own
-  Containerfile. It does what *Set Up Again* does, with two differences: it takes the image that is there while that is
-  younger than a day (`RECENT_IMAGE_MS`) and npm has no [newer tools](#newer-tools), and builds one only else, and a box in use isn't refused but waits, and is updated
-  by itself once nothing runs in it. *Update All…* at the head of the list builds one new image, then updates every box
-  the same way, two at a time, the shared box and boxes without a project too. While it goes on, a row above the list says
-  how far it is, and the tab's other buttons work as always. That row also ends the waiting of several boxes you
-  updated one by one.
-  Nothing that runs is ever ended for an update: a box waits as long as an agent, a terminal, a service or another
-  program runs in it, also over a restart of Paseo. An open terminal holds it until you close it. *Stop Waiting* ends the
-  waiting of one box, or in the row above the list that of all; those boxes stay as they are.
-  An update never takes the proxy's CA from a box: while the plugin has none to give, a box that has it stays as it is
-  and waits, and the row *Box* of the project's sheet says so. *Set Up Again* goes on without it.
-  A box whose update failed goes on with its old container, says *Update failed* until one succeeds (opened, also
-  while it waits again), and isn't tried again by itself. If the image can't be built, the row above the list says why
-  once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,
-  can't be updated: the row *Box* of the project's sheet says so, and *Update All* passes it over and names it. While boxes in use are all an
-  *Update All* still waits for, you can start a new one; it takes them over, and if its image can't be built, they go on waiting for the last one. The exact rules: invariant B40.
+- <a id="update-boxes"></a>**Update** renews everything in a box at once: base system, Git, Claude Code, Codex and your
+  own Containerfile. It does what *Set Up Again* does, with two differences. It builds a new image only when the one
+  that is there is a day old or npm has [newer tools](#newer-tools). And a box in use isn't refused: it waits, and is
+  updated by itself once nothing runs in it. *Update All…* at the head of the list builds one new image, then updates
+  every box the same way, two at a time, the shared box and boxes without a project too. While it goes on, a row above
+  the list says how far it is, and the tab's other buttons work as always. That row also ends the waiting of several
+  boxes you updated one by one. Nothing that runs is ever ended for an update: a box waits as long as an agent, a
+  terminal, a service or another program runs in it, also over a restart of Paseo. An open terminal holds it until you
+  close it. *Stop Waiting* ends the waiting of one box, or in the row above the list that of all; those boxes stay as
+  they are. An update never takes the proxy's CA from a box: while the plugin has none to give, a box that has it stays
+  as it is and waits, and the row *Box* of the project's sheet says so. *Set Up Again* goes on without it. A box whose
+  update failed goes on with its old container and isn't tried again by itself. It says *Update failed* until an update
+  succeeds; while it waits again, only the opened row says so. If the image can't be built, the row above the list says
+  why once, and the boxes left stay as they were. A box the plugin has no record of, or whose project folder is gone,
+  can't be updated: the row *Box* of the project's sheet says so, and *Update All* passes it over and names it. When an
+  *Update All* only waits for boxes in use, you can start a new one. It takes them over; if its image can't be built,
+  they go on waiting for the last one. The exact rules: invariant B40.
 
 - <a id="weekly-update"></a>**Every week by itself:** set *Update boxes automatically* at the end of the tab to *Weekly*
   (it is *Off* unless you do). Then *Update All* runs every Sunday at 3:00 in the time zone of the computer Paseo runs on,
@@ -501,13 +507,12 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   fails is not tried again before the next week; one whose time comes while an *Update All* builds or updates boxes is
   skipped. A box that is always in use holds up no other: it waits on and gets the newest image once it is free. It waits for your
   [agreement to the first build](#image-build-allowed). The exact rules: invariant B41.
-- <a id="snapshots"></a>**Snapshots:** set *Snapshots of the boxes* at the end of the tab to *Hourly* (it is *Off* unless you do), and
-  each box in which agents work gets a copy of its project folder, worktrees and chats every hour, up to the space you
-  choose. *Snapshots* in the row *Box* of the project's sheet shows them, takes one at any time, also with the setting off, and restores one
-  ([The snapshots of a box](reference.md#the-snapshots-of-a-box)). They lie in the Podman volume `paseo-agentbox-<box>.snapshots`, and what
-  works on them is a container of the same name that Podman removes once it is done. The exact rules: invariant B46.
-
-Without `podman` on the `PATH` the tab's setup says *Install Podman*, with no log line.
+- <a id="snapshots"></a>**Snapshots:** set *Snapshots of the boxes* at the end of the tab to *Hourly* (it is *Off*
+  unless you do), and each box in which agents work gets a copy of its project folder, worktrees and chats every hour,
+  up to the space you choose. *Snapshots* in the row *Box* of the project's sheet shows them, takes one at any time,
+  also with the setting off, and restores one ([The snapshots of a box](reference.md#the-snapshots-of-a-box)). They lie
+  in the Podman volume `paseo-agentbox-<box>.snapshots`, and what works on them is a container of the same name that
+  Podman removes once it is done. The exact rules: invariant B46.
 
 **Instructions for the agents.** Every agent that opens to work in a box gets instructions for its box appended to its
 system prompt, when its provider applies appended texts (Claude Code and Codex do): the proxy and its CA, Git without
@@ -610,9 +615,9 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   variable, the path and why, never the file's text. Claude Code's file must be a JSON object: Claude Code does not
   start with one it cannot read. Codex's file is not checked. Codex's `/etc/codex/managed_config.toml` is not offered: a
   user can change those defaults during a run.
-- **When a build fails**, the daemon log names the step (its number and instruction, not its text), the exit
-  code, but not the reason, as Podman's output cannot be told apart for sure from what your commands print, which may
-  hold a secret. To see it, run the build by hand; a common reason is a full disk.
+- **When a build fails**, the daemon log names the step (its number and instruction, not its text) and the exit code,
+  but not the reason, as Podman's output cannot be told apart for sure from what your commands print, which may hold a
+  secret. To see it, run the build by hand; a common reason is a full disk.
 - **The Containerfile** must begin with the first two lines of this example (blank lines and comments before them are
   fine); what follows is yours:
 
@@ -706,14 +711,13 @@ found (Paseo lists its providers as enabled until told otherwise, installed or n
 too](limits.md#boxes-what-paseo-runs-on-the-host); one it reports `unavailable` counts as off).
 
 **Install Claude Code or Codex on the host too.** Paseo looks for each provider's program (`claude`, `codex`) on the
-daemon's `PATH` and offers no agent of a provider without it, also when the agent runs in a box. The host's program
-does not run the agent of a built-in box, the image's own does; what Paseo runs with the host's is in
+daemon's `PATH` and offers no agent of a provider without it, also when the agent runs in a box. The host's program does
+not run the agent of a built-in box, the image's own does; what Paseo runs with the host's is in
 [Limits](limits.md#boxes-what-paseo-runs-on-the-host). For a provider with a `command` of its own in Paseo's config
-Paseo looks for that command's first word instead; in box mode that is the guard the setup puts there. While no
-provider counts as on, the check "Paseo can wrap starts" is red and the setup says *Install Claude Code or Codex*
-(`wrapNoProvider` in `shared/setup-checklist.ts`); this closes no start, so terminals and commands go on. Paseo keeps
-what it found: after the install, refresh its providers or restart the daemon, or the step stays until Paseo looks
-again by itself.
+Paseo looks for that command's first word instead; in box mode that is the guard the setup puts there. While no provider
+counts as on, the check "Paseo can wrap starts" is red and the setup says *Install Claude Code or Codex*; this closes no
+start, so terminals and commands go on. Paseo keeps what it found: after the install, refresh its providers or restart
+the daemon, or the step stays until Paseo looks again by itself.
 
 Right after the daemon starts, Paseo still looks for its providers' programs: while a provider that would get the
 agent tools is still loading, a start waits up to 5 seconds for Paseo to find it, then is refused. In box mode the check "Paseo can wrap
@@ -722,23 +726,30 @@ mode the check *Box mode* is red while its [network guard](#box-mode-the-network
 cannot be read, and while the [box homes' folder](#box-mode-built-in-boxes) is missing or can't be used.
 
 A check whose program the [program check](#boxes) refused (Podman for Podman and the box image, Git for the Git
-identity; `setpriv`, `systemctl`, `systemd-run` or `paseo` for box mode) says so rather than "no answer"
-(`programRefused` in `shared/setup-checklist.ts`), with the fix behind *Show How ↗* (for box mode, which asks for no step
-then, in the opened last row) and in the report: most often a folder of the daemon's `PATH` group or others can
-write ([umask 002](#umask-002)). Neither the tab nor the report names the folder; the daemon log does.
+identity; `setpriv`, `systemctl`, `systemd-run` or `paseo` for box mode) says so rather than "no answer", with the fix
+behind *Show How ↗* (for box mode, which asks for no step then, in the opened last row) and in the report: most often a
+folder of the daemon's `PATH` group or others can write ([umask 002](#umask-002)). Neither the tab nor the report names
+the folder; the daemon log does.
 
-A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete, so nothing starts. Open
-the Boxes tab in Agentbox's settings to see what is missing.", with the step's name where only one closes starts ("Do this first: Turn off Paseo's agent tools."), and its step says *Agents can't start until then*, for: Paseo can wrap starts (not while the only reason is that no provider counts as on); Podman and the image (missing and not buildable, or missing before you agreed to its [first build](#image-build-allowed); while that alone closes, the start names *Build Image* instead); Paseo's agent tools,
-whenever a provider is behind a wrap; in box mode, box mode while its [network guard](#box-mode-the-network-guard) is
-off or its state cannot be read. Each start reads these checks anew (Podman and the
-image at most every 30 seconds while they close nothing; the tab reads them anew each time). While all that closes is
-that Podman did not answer in time, most often because the computer is busy, the start says so instead and to try again
-in a minute (`podmanLate`). Infisical and the proxy
-close starts only with *When no session can be fetched* set to *Refuse the start*, and their step says so only where it
-refuses a start that needs a session: Infisical's last read failed, or the proxy URL is missing while Infisical is set
-up. The start then fails with the reason Infisical gave. A connection not set up at all, or a proxy CA not fetched,
-lets starts go on without a session or without the CA. The admin group and the Git identity close nothing and are yellow
-at most (the Git identity red only while the program check refuses Git); box mode closes nothing otherwise.
+A red check closes every start, so Paseo opens nothing and says "Agentbox: setup is not complete, so nothing starts.
+Open the Boxes tab in Agentbox's settings to see what is missing.", with the step's name where only one closes starts
+("Do this first: Turn off Paseo's agent tools."), and its step says *Agents can't start until then*. These checks close
+starts:
+
+- *Paseo can wrap starts*, but not while the only reason is that no provider counts as on;
+- *Podman* and the *box image*: missing and not buildable, or missing before you agreed to its [first
+  build](#image-build-allowed) (while that alone closes, the start names *Build Image* instead);
+- *Paseo's agent tools off*, whenever a provider is behind a wrap;
+- *Box mode*, in box mode while its [network guard](#box-mode-the-network-guard) is off or its state cannot be read.
+
+Each start reads these checks anew (Podman and the image at most every 30 seconds while they close nothing; the tab
+reads them anew each time). While all that closes is that Podman did not answer in time, most often because the computer
+is busy, the start says so instead and to try again in a minute. Infisical and the proxy close starts only with *When no
+session can be fetched* set to *Refuse the start*, and their step says so only where it refuses a start that needs a
+session: Infisical's last read failed, or the proxy URL is missing while Infisical is set up. The start then fails with
+the reason Infisical gave. A connection not set up at all, or a proxy CA not fetched, lets starts go on without a
+session or without the CA. The admin group and the Git identity close nothing and are yellow at most (the Git identity
+red only while the program check refuses Git); box mode closes nothing otherwise.
 
 *Copy Report* at the right end of the section's head copies every check as fixed words only (no token, path or host
 name), for a bug report.
@@ -751,8 +762,8 @@ section *Setup* (the *Boxes* tab) copies. What is tested: [Built-in boxes](#buil
 ## Paseo CLI
 
 Paseo gives plugins no API for its schedules, so the parts of the plugin that list, create and delete them (the
-Switchboard part) call Paseo's own CLI. The daemon runs it as `paseo`, as its `PATH` finds it; no setting names
-another program. Each call runs:
+Switchboard part, which does the [messages and scheduled runs](messages.md)) call Paseo's own CLI. The daemon runs it as
+`paseo`, as its `PATH` finds it; no setting names another program. Each call runs:
 
 - with one of three argument lists: `schedule ls --json`; `schedule delete <id> --json`, the ID of letters,
   digits, `_` and `-`, starting with a letter or digit; or `schedule create --cwd <folder> --cron <cron>
@@ -793,7 +804,7 @@ In box mode the daemon runs as the boxes' user (`box-mode/paseo-daemon.sh`, and
 [Limits](limits.md#box-mode-what-the-kernel-must-offer)), and `PASEO_HOME` belongs to that user. The plugin's own calls
 above do not change: they run inside the daemon, as that user already. Your own `paseo` in a terminal of the host,
 though, cannot read the local credential in `PASEO_HOME` any more. Run it through the wrapper the plugin ships,
-`box-mode/paseo-cli.sh`, and `paseo ls`, `paseo send` and the other commands work as before:
+`box-mode/paseo-cli.sh`, and `paseo ls`, `paseo send` and the other commands work as before.
 
 [Box mode's setup](#box-mode-set-up-and-back) copies the wrapper with its second half and `checks.sh` into a folder
 of yours (`~/.local/lib/paseo-box/box-mode`, never where the plugin is installed: that is in `PASEO_HOME`, which the
@@ -835,8 +846,10 @@ It prints one sentence, exits 78 and runs nothing when:
 
 Paseo asks the plugins for a wrap before it runs `worktree.servicePorts.portScript` from a project's `paseo.json`, but
 runs it on the host when none gives one, and in box mode a box can write that file. So box mode runs only a Paseo
-patched to refuse a port script without a plugin's wrap ([Security](security.md#box-mode-what-a-project-names)). The plugin ships
-the patch as `box-mode/apply-patch.mjs`:
+patched to refuse a port script without a plugin's wrap ([Security](security.md#box-mode-what-a-project-names)). [Box
+mode's setup](#box-mode-set-up-and-back) does all of this for you; by hand it is for a Paseo you installed or updated
+yourself. The plugin ships the patch as `box-mode/apply-patch.mjs` (`<plugin>` is the folder the plugin is installed in,
+which `paseo plugin ls` names):
 
 1. Install Paseo as your own user, so that only you (or root) can change it: the starter refuses a Paseo whose port
    allocator, any other file of a package node loads for it, or any folder above them, group or others may write.
@@ -875,17 +888,17 @@ refuses it, as its allocator's sha256 is no longer on the allowlist: install Pas
 
 ## Box mode: Paseo's update button
 
-Paseo's update button runs `npm -g ls @getpaseo/cli` and `npm install -g @getpaseo/cli@latest` (from a
-nightly `@nightly`, which the updater refuses), and in box mode the daemon cannot change Paseo's install. The plugin ships an updater that runs as you and does the update for it
-(`box-mode/paseo-updater.mjs`), with a user unit and its socket (`box-mode/paseo-box-updater.service` and
-`paseo-box-updater.socket`):
+Paseo's update button runs `npm -g ls @getpaseo/cli` and `npm install -g @getpaseo/cli@latest` (from a nightly
+`@nightly`, which the updater refuses), and in box mode the daemon cannot change Paseo's install. The plugin ships an
+updater that runs as you and does the update for it (`box-mode/paseo-updater.mjs`), with a user unit and its socket
+(`box-mode/paseo-box-updater.service` and `paseo-box-updater.socket`).
 
 [Box mode's setup](#box-mode-set-up-and-back) takes these steps for you; by hand they are:
 
 1. Copy `paseo-updater.mjs`, `apply-patch.mjs`, `allocator-sha256.txt` and `worker-copy.mjs` from the plugin's
-   `box-mode/` folder into one folder of your own, as for the CLI wrapper above (`podman unshare cp <the four files>
-   ~/.local/lib/paseo-box/box-mode/`): never use them where the plugin is installed, in `PASEO_HOME`, which the
-   boxes' user may write, while the updater runs as you. Copy them again after each update of the plugin.
+   `box-mode/` folder into one folder of your own, in a terminal as you (`podman unshare cp <the four files>
+   ~/.local/lib/paseo-box/box-mode/`): never use them where the plugin is installed, in `PASEO_HOME`, which the boxes'
+   user may write, while the updater runs as you. Copy them again after each update of the plugin.
 2. Copy the two unit files into `~/.config/systemd/user/` and fill in the paths: `@NODE@` your `node` (absolute; the
    updater runs the `npm` beside it), `@LIB@` the folder of step 1, `@PREFIX@` the npm prefix of Paseo's install
    (`npm prefix -g`), `@COPIES@` the folder of the terminal worker's copies the starter gets as `--worker-copies`
@@ -1193,9 +1206,12 @@ computer), where the checklist reads it. The setup's own checks and refusals sta
 ## Box mode: hand over the folders
 
 Box mode's setup takes only folders that belong to the boxes' user, and refuses yours. The [screen *Box
-mode*](#box-mode-set-up-from-the-app) copies one command for all of it; here it is by hand. You hand over the folder with your
-projects, the one for worktrees where it lies elsewhere, and one for the boxes' homes, here `~/projects` and `~/box-homes`, with everything in them. As in a project with
-a box, you then no longer write there, and read only what everyone may read. Stop what runs in these folders first.
+mode*](#box-mode-set-up-from-the-app) copies one command for all of it; here it is by hand. You hand over the folder
+with your projects, the one for worktrees where it lies elsewhere, and one for the boxes' homes, here `~/projects` and
+`~/box-homes`, with everything in them. As in a project with a box, you then no longer write there, and read only what
+everyone may read. Stop what runs in these folders first. Run the commands in a terminal on this computer, as you. Where
+your worktrees' folder lies outside `~/projects`, name it in step 2, in step 3 and in the command that takes the folders
+back too.
 
 1. Make the folder for the boxes' homes:
 
@@ -1216,7 +1232,7 @@ a box, you then no longer write there, and read only what everyone may read. Sto
    an agent could have left a link that leads the copy into another file of yours. `-execdir` and `cp -PT` follow none put
    there meanwhile; `find` refuses `-execdir` with a relative folder in the `PATH`, hence the short one.
 
-3. Hand both over:
+3. Hand them over:
 
    ```bash
    podman unshare chown -R -P -h 1001:1001 ~/projects ~/box-homes
@@ -1227,16 +1243,16 @@ run `podman unshare chown -R -P -h 0:0 ~/projects ~/box-homes` (the screen's *Go
 
 ## Box mode: set up and back
 
-`box-mode/setup.sh`, in the plugin's folder, moves the Paseo of this host into box mode and back, as you, without
-root. After `on` one step follows that needs root once: [the network guard](#box-mode-the-network-guard); nothing starts
-until it runs. The setup needs:
+`box-mode/setup.sh`, in the plugin's folder, moves the Paseo of this host into box mode and back, as you, without root.
+After `on` one step follows that needs root once: [the network guard](#box-mode-the-network-guard); nothing starts until
+it runs. In box mode only Claude and Codex run, each with box mode's guard before its command; every other provider is
+turned off, and so are Paseo's agent tools. The setup needs:
 
 - Paseo installed as you with `npm install -g` (`<prefix>/lib/node_modules/@getpaseo/cli`), only you or root able to
   change it or a folder above it, and the plugin installed;
 - the daemon run today by a systemd user unit of yours (`--old-unit`; Paseo ships none);
-- `podman` on the `PATH` the daemon gets in box mode: the plugin's own starter wraps every start into the
-  [built-in boxes](#box-mode-built-in-boxes), the command of Claude and Codex gets box mode's guard before it, every
-  other provider is turned off, and Paseo's agent tools are turned off;
+- `podman` on the `PATH` the daemon gets in box mode: every start goes into the [built-in
+  boxes](#box-mode-built-in-boxes) with it;
 - what the [kernel must offer](limits.md#box-mode-what-the-kernel-must-offer), and the `git` named there: `on` does not
   check its version first; with an older one the daemon does not start in box mode, and `on` puts everything back;
 - the data roots (`--root`, with the [box homes' folder](#box-mode-built-in-boxes) among them as `--box-homes`), already
@@ -1245,6 +1261,9 @@ until it runs. The setup needs:
   Paseo's `paseo` and any other;
 - `worktrees.root` in Paseo's `config.json`, a folder outside `PASEO_HOME`, so the worktrees stay where `off` leaves
   them; in a data root, so built-in boxes mount it ([Box mode: built-in boxes](#box-mode-built-in-boxes)).
+
+Run it in a terminal on this computer, as you, outside Paseo. `<plugin>` is the plugin's folder, `paseo.service` your
+unit of the daemon. The parts in square brackets are optional: type them without the brackets.
 
 ```bash
 <plugin>/box-mode/setup.sh on --home ~/.paseo --root ~/projects --root ~/box-homes --box-homes ~/box-homes \
@@ -1411,18 +1430,19 @@ start in its project, with the old home.
 **Boxes made in box mode**, the shared one too, are removed by `off`, so they hold no name and no preview port; their
 homes, with logins and chats, stay in the `--box-homes` folder. The next `on` makes the shared box `none` anew on its
 home. It gives no other home back, as setup does not know for certain which project it belongs to: it names them, and
-you say so once per box. In a project of such a name the button on the *Boxes* tab is *Create Box…*: it names the
-folder and when it last changed, and asks whether it is this project's. *Yes* makes the box on it, with its login and
-chats, which every agent of this project can then read. *No* renames it to `<name>.old-<date>` beside it and the box begins empty; the plugin never deletes a
-renamed home. Until you choose, nothing starts in that project's box. Where a box of that name is still there, the row has
-no *Create Box…*: delete the box first, without its chats. While two of your projects have the same folder name, neither
-shows a button: rename the folder of one of them, or the old home itself with
-`podman unshare mv -T -- <box homes>/<name> <box homes>/<name>.old-<date>` (with the dot, which no box name holds). The plugin takes only a real folder, no link, and only while Podman has no
-container of the box. What `off` moved aside with `PASEO_HOME`, Paseo's own list of chats too, does not come back
-([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). A box mode set up by an older version kept no list of the boxes from before it, and its `off` left all
-boxes: then `off` or the next `on` removes only those recorded in the folder moved aside alone, and names the others.
-Where one of those is in the way, delete it on the *Boxes* tab without its chats, then press *Create Box*; for the
-shared box `none` press *Set Up Again* instead.
+you say so once per box. In a project of such a name the button on the *Boxes* tab is *Create Box…*: it names the folder
+and when it last changed, and asks whether it is this project's. *Yes, use them in the new box* makes the box on it,
+with its login and chats, which every agent of this project can then read. *No, start with an empty box* renames it to
+`<name>.old-<date>` beside it and the box begins empty; the plugin never deletes a renamed home. Until you choose,
+nothing starts in that project's box. Where a box of that name is still there, the row has no *Create Box…*: delete the
+box first, without its chats. While two of your projects have the same folder name, neither shows a button: rename the
+folder of one of them, or the old home itself with `podman unshare mv -T -- <box homes>/<name> <box
+homes>/<name>.old-<date>` (with the dot, which no box name holds). The plugin takes only a real folder, no link, and
+only while Podman has no container of the box. What `off` moved aside with `PASEO_HOME`, Paseo's own list of chats too,
+does not come back ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)). A box mode set up by an older version kept
+no list of the boxes from before it, and its `off` left all boxes: then `off` or the next `on` removes only those
+recorded in the folder moved aside alone, and names the others. Where one of those is in the way, delete it on the
+*Boxes* tab without its chats, then press *Create Box*; for the shared box `none` press *Set Up Again* instead.
 
 **`off`** stops, disables and removes the new units, stops the running built-in boxes (each from before box mode
 starts again at its next use) and removes those made in box mode, hands `PASEO_HOME` back to you (with what the daemon made there),
@@ -1527,18 +1547,18 @@ sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you>
 `<you>` is the user box mode's setup ran as, who runs box mode's Podman. `on` writes the rule to
 `/etc/paseo-box/net-guard.nft` and the system unit `paseo-box-net-guard.service`, which loads it now and at every boot
 before any user's services start; a drop-in for `nftables.service` loads it again after each start and reload of
-`nftables.service`, whose own ruleset may flush every table. The rule drops every new
-connection a process of that user opens to an address of the host other than loopback (`fib daddr type local`, IPv4
-and IPv6), and to Tailscale's service addresses except DNS (TCP and UDP port 53), also on a host without Tailscale,
-which may come later. Run again, it replaces the loaded rule in one step, so the host is never without it, also for
-another user; if that fails, it says so and the old rule stays. `check` says whether it is on
-(as root also whether the table is loaded), and `off` removes the unit, the drop-in, the rule and the file: the way
-back. Box mode's setup names the command at its end while the guard is off, and the check *Box mode* of the
-[setup checklist](#setup-checklist) is red and closes every start until it runs, and while its rule names another user
-than the one whose namespace the daemon runs in. What Paseo starts without its launch hooks (its model and command
-lists, version checks, an ACP probe), which runs in the neutral box `none` behind box mode's guard before Claude's and
-Codex's command, is closed too until then: the plugin's starter asks the same check before every start in box mode
-and ends with one sentence that names the guard and the command above.
+`nftables.service`, whose own ruleset may flush every table. The rule drops every new connection a process of that user
+opens to an address of the host other than loopback (`fib daddr type local`, IPv4 and IPv6), and to Tailscale's service
+addresses except DNS (TCP and UDP port 53), also on a host without Tailscale, which may come later. Run again, it
+replaces the loaded rule in one step, so the host is never without it, also for another user; if that fails, it says so
+and the old rule stays. The same command with `check` in place of `on --user <you>` says whether it is on (with `sudo`
+also whether the table is loaded), and with `off` it removes the unit, the drop-in, the rule and the file: the way back.
+Box mode's setup names the command at its end while the guard is off, and the check *Box mode* of the [setup
+checklist](#setup-checklist) is red and closes every start until it runs, and while its rule names another user than the
+one whose namespace the daemon runs in. What Paseo starts without its launch hooks (its model and command lists, version
+checks, an ACP probe), which runs in the neutral box `none` behind box mode's guard before Claude's and Codex's command,
+is closed too until then: the plugin's starter asks the same check before every start in box mode and ends with one
+sentence that names the guard and the command above.
 
 **What it costs**: [Limits](limits.md#box-mode-what-the-network-guard-costs). In short, the rule matches your user's
 processes, so your own programs reach this host only over loopback and at Tailscale's service addresses only DNS, and

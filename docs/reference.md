@@ -17,15 +17,14 @@
   one is fetched in the background for the following launches; the old one stays valid until it expires. While a session is
   reused, launches get exactly the same variables. A restart of the plugin ends all sessions ([Limits](limits.md)).
 - **Revocation:** when a service a session holds is taken out of the project's assignment (in the settings or the
-  panel), from the panel's *Revoke*, when the plugin stops, and at start for sessions an earlier run of this host left behind (for example after the daemon was killed).
-  Taking a service out of a whole bundle in Infisical counts too, once the plugin has read the service list again; so
-  does choosing a single service for the host of a bundle's service, which that choice puts out (switching one service
-  of a bundle off makes the rest of that bundle single services). Adding a service or a bundle revokes nothing.
-  *Revoke* waits for the project's own
-  session requests under way and does not hold up launches of other projects; a stop and a change of the
-  connection or the credentials wait for every launch under way. Either way, sessions those launches fetch are
-  revoked too. When credentials are replaced or deleted while Infisical cannot be reached, the app says how many
-  sessions stay valid.
+  panel), from the panel's *Revoke*, when the plugin stops, and at start for sessions an earlier run of this host left
+  behind (for example after the daemon was killed). Taking a service out of a whole bundle in Infisical counts too, once
+  the plugin has read the service list again; so does choosing a single service for a host that a service of a whole
+  bundle has too, as it takes that one's place. Switching one service of a bundle off makes the rest of that bundle
+  single services. Adding a service or a bundle revokes nothing. *Revoke* waits for the project's own session requests
+  under way and does not hold up launches of other projects; a stop and a change of the connection or the credentials
+  wait for every launch under way. Either way, sessions those launches fetch are revoked too. When credentials are
+  replaced or deleted while Infisical cannot be reached, the app says how many sessions stay valid.
 - **Running agents:** variables only apply at launch, and Infisical can't add a service to a session. After a service
   was added, running agents and terminals keep the access they have; the next start gets the new service, and the panel
   shows *New services* with a button that reopens the agents started before, once a session with those services is
@@ -50,13 +49,15 @@
   to it once they rest. The old one stays valid until it expires, as terminals and commands may still use it. To end it at
   once, press *Revoke*.
 - <a id="sessions-in-the-log"></a>**Sessions in the log:** the plugin log names each session by its ID, never its token.
-  `fetched session <id> of project <p> for its starts (… sessionKey <key> in the proxy's log)` when it is fetched, with the
-  name the proxy's log has for it; `for one Git command` for the short ones of pull, push and fetch in box mode;
-  `agent <a> (<reason>) starts with session <id> of project <p> (new)` or `(reused)` at each start, with the reason
-  `its process` for the starts of the process in the open chat; `session <id> of project <p> ended: <why>` at its end.
-- **Slow starts in the log:** `agent <a>: its start took <n> s: …` names what a start of more than 10 seconds waited for: the
-  box to be free, Podman, the look at the box's network, or the plugin. One that would take more than 100 seconds (after the
-  box was created, where it waited for that) ends with the reason in the chat, before Paseo gives up on the message.
+  `fetched session <id> of project <p> for its starts (… sessionKey <key> in the proxy's log)` when it is fetched, with
+  the name the proxy's log has for it; `for one Git command` for the short ones of pull, push and fetch in [box
+  mode](guide/which-setup.md#with-box-mode); `agent <a> (<reason>) starts with session <id> of project <p> (new)` or
+  `(reused)` at each start, with the reason `its process` for the starts of the process in the open chat; `session <id>
+  of project <p> ended: <why>` at its end.
+- **Slow starts in the log:** `agent <a>: its start took <n> s: …` names what a start of more than 10 seconds waited
+  for: the box to be free, Podman, the look at the box's network, or the plugin. A start that would take more than 100
+  seconds ends with the reason in the chat, before Paseo gives up on the message. Where it waited for the box to be
+  created, the 100 seconds count from then.
 - **Display:** a badge *Blocked* on the row of a workspace that came from a fork's change request and is not allowed
   yet, while its project has services (read from the saved settings and the workspace's metadata only), and session
   state, errors and services that are no longer granted in the panel.
@@ -67,26 +68,27 @@
   buttons that create, set up again, stop, start and delete boxes ([The Boxes tab](#the-boxes-tab)); and a screen with
   the files of each running box ([The files of a box](#the-files-of-a-box)) and snapshots of its folders
   ([The snapshots of a box](#the-snapshots-of-a-box)). See [Setup](setup.md#boxes).
-- **Queue:** a *Queue* tab with a list of tasks for one project, each of which gets a chat of its own once it is its turn and
-  there is room ([The Queue tab](#the-queue-tab)). Off until you turn it on; it needs [box mode](setup.md#box-mode-a-paseo-patched-for-it).
+- **Queue:** a *Queue* tab with a list of tasks for one project, each of which gets a chat of its own once it is its
+  turn and there is room ([The Queue tab](#the-queue-tab)). Off until you turn it on; it needs [box
+  mode](setup.md#box-mode-a-paseo-patched-for-it).
 - **Resources:** a screen with the memory and the processor time the host and each running box use, live, also of every
   other host the app is connected with ([The Resources screen](#the-resources-screen)).
 - **Pull and push in box mode:** from the app they use the access of the project's bundles, for remotes under one of the
   *Git addresses* (or with *Also set as general proxy*), never over SSH. When Git fails at the access, the message starts
   with what is missing ([Limits](limits.md#boxes-what-paseo-runs-on-the-host)).
 
-Paseo gives up on a call to the plugin after 30 seconds, and calls the plugin's handlers of one event (an agent's
-turn ending, for the Claude accounts and the scheduled runs) one after another within that time. The plugin answers
-every call within 25 seconds: a call from the app whose work takes longer answers *The plugin did not answer in
-time* while the work goes on, and each of its handlers of an event has a share of that time, so a slow one does not
-keep Paseo from calling the next (the scheduled runs' handler of a turn ending has 20 seconds). A start of an agent,
-a terminal or a setup command that the plugin cannot decide within its 15 seconds (for an agent, 4 more for the
-Switchboard part, which waits at most 2 of them for the agent instructions) fails, whatever *When no session can be
-fetched* says: it never starts without the services it should get. Paseo then shows *Plugin agentbox <hook>
-failed:* and the plugin's sentence that it took too long to get the start ready and held it back, to start it
-again (`PluginLateLaunchError` in `server/stop.ts`). A start the plugin fails to get ready for another reason that
-has no sentence of its own shows that it could not get the start ready and held it back, to start it again and to
-look at the plugin log, which names the cause (`HOOK_LAUNCH_FAILED`).
+Paseo gives up on a call to the plugin after 30 seconds, and calls the plugin's handlers of one event (an agent's turn
+ending, for the Claude accounts and the scheduled runs) one after another within that time. The plugin answers every
+call within 25 seconds: a call from the app whose work takes longer answers *The plugin did not answer in time* while
+the work goes on, and each of its handlers of an event has a share of that time, so a slow one does not keep Paseo from
+calling the next (the scheduled runs' handler of a turn ending has 20 seconds). A start of an agent, a terminal or a
+setup command that the plugin cannot decide within its 15 seconds (for an agent, 4 more for the Switchboard part, the
+plugin's part for [messages and scheduled runs](messages.md), which waits at most 2 of them for the agent instructions)
+fails, whatever *When no session can be fetched* says: it never starts without the services it should get. Paseo then
+shows *Plugin agentbox <hook> failed:* and the plugin's sentence that it took too long to get the start ready and held
+it back, to start it again (`PluginLateLaunchError` in `server/stop.ts`). A start the plugin fails to get ready for
+another reason that has no sentence of its own shows that it could not get the start ready and held it back, to start it
+again and to look at the plugin log, which names the cause (`HOOK_LAUNCH_FAILED`).
 
 It does not create or change services, bundles or credentials in Infisical. Its identity only needs the
 project role *Member*.
@@ -221,10 +223,9 @@ Paseo does not remove it when you uninstall the plugin.
   `.taking-over-<name>`.
 - `starts.sock`: the socket where the starters of agents ask for the session of each start, and `starts.key` (mode 600),
   the key of the tickets they show there ([Security](security.md#sessions-of-an-agents-later-starts)).
-- `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock, one file per session the own starter holds
-  and one while *Stop*, *Restart* or *Delete* runs or *Set Up Again* swaps the container (at that swap and at *Restart* with
-  the word `swap`), each with its
-  process's pid and start time (invariant B32).
+- `boxes/<name>/sessions/<pid>` and `boxes/<name>/job`: the box's lock: a file per session the plugin's starter holds,
+  and `job` while *Stop*, *Restart* or *Delete* runs or *Set Up Again* swaps the container. Each holds its process's pid
+  and start time, `job` also the word `swap` at that swap and at *Restart* (invariant B32).
 - `boxes/<name>/creating`: the daemon's pid and start time while the box is being created or *Set Up Again* replaces its
   container, `missing` after a creation that failed or a *Delete Box* that kept data; a start waits for it or creates the box again (invariant B33).
   `boxes/<name>/run` holds the id of the creation's `podman run`, so the next one can remove what one cut off left.
@@ -277,8 +278,8 @@ Paseo does not remove it when you uninstall the plugin.
   cannot be read, messages stay off (invariant SN4).
 
   Keys that do not belong together are refused at every start: the log says "the stored keys do not belong together",
-  and messages and schedules set by agents stay off until the keys are made anew; while the job is this plugin's,
-  messages are on and a listen address and port are set, scheduled runs are not tidied up either. To fix it, delete the
+  and messages and schedules set by agents stay off until the keys are made anew. Scheduled runs are not tidied up then
+  either, where this plugin does the job, messages are on, and a listen address and port are set. To fix it, delete the
   `switchboard/` folder; the next start makes a new secret. Badges, thread records and the marks of schedules set by
   agents made with the old secret then no longer verify, a service token set before has to be set again, and paired
   hosts have to be paired again.
@@ -358,11 +359,11 @@ logged or shown, and the panel shows only "valid until". The connection test's s
 The tab shows two things, each a card with a row per thing: the projects with their boxes, and the
 [setup](setup.md#setup-checklist), which stands above them only while something in it does not work. Below them a row
 leads to the [Resources screen](#the-resources-screen), one to the [*Box mode*
-screen](setup.md#box-mode-set-up-from-the-app), and the settings of the boxes stand at the end. In
-box mode its check *Box mode* is yellow while the host's files are older than the plugin or their version isn't known
-(`BOX_MODE_FILES_VERSION`, set by box mode's starter from `~/.local/lib/paseo-box/state/version`); it closes no start. Without
-[own groups](#own-groups) the boxes have two sections: *Projects*, every project of the host, and *Other boxes*, the
-boxes no project's folder names (the box `none` as *Shared box*, used by what starts without a project), left out
+screen](setup.md#box-mode-set-up-from-the-app), and the settings of the boxes stand at the end. In box mode the setup's
+check *Box mode* is yellow while the host's files are older than the plugin or their version isn't known
+(`BOX_MODE_FILES_VERSION`, set by box mode's starter from `~/.local/lib/paseo-box/state/version`); it closes no start.
+Without [own groups](#own-groups) the boxes have two sections: *Projects*, every project of the host, and *Other boxes*,
+the boxes no project's folder names (the box `none` as *Shared box*, used by what starts without a project), left out
 while there are none. The head of the first section says how old what the tab shows is (*Updated 10:02 PM*), and a press
 there reads it again; left of it stands *Update All…* while there is a box it can update and no such run builds or
 updates one ([Setup](setup.md#update-boxes)).
@@ -414,11 +415,11 @@ the list, with the same facts and actions.
 ### A project's sheet
 
 A press on a project opens the same sheet from the *Boxes*, *Agent Vault* and *Claude accounts* tabs, and *Change…* does
-on the *Connections* page, under the project's
-name with its icon. It holds six rows, seven while something is left to sign in, each of which opens in place; the one it was opened for stands open already. Every
-change is saved at once, and *Done* or the X closes the sheet also while something still works or is saved: how the box's
-job ended, and a change of the services, the account, the messages or the schedules that was not saved, then stands at the project's row in *Boxes*,
-until a change of the same part is saved, wherever it is made. *Keep Running* and *Stop When Idle* say it in a toast alone.
+on the *Connections* page, under the project's name with its icon. It holds the rows below, each of which opens in
+place; the one it was opened for stands open already. Every change is saved at once, and *Done* or the X closes the
+sheet also while something still works or is saved: how the box's job ended, and a change of the services, the account,
+the messages or the schedules that was not saved, then stands at the project's row in *Boxes*, until a change of the
+same part is saved, wherever it is made. *Keep Running* and *Stop When Idle* say it in a toast alone.
 
 - **Box:** its state as in the list, how many of the project's agents are at work while the box runs, and the button for what comes next. Opened:
   the box's facts and *Preview*, *Files*, *Snapshots*, *Stop*, *Restart* and *Update…*. Closing its dialogs leads back to
@@ -526,15 +527,17 @@ instead, never a clear.
   the weekly update ran last, what became of it, and when it runs next while it is on. `idleStopped` names the boxes that
   stand still since they were stopped as idle, each with when and after how many hours; a restart of the plugin forgets them.
   `caMissing` names the boxes without the proxy's certificate whose project gets services (invariant B29).
-- `agentbox.boxes.action`, input `{ action, name, data?, force?, project?, home? }` and no other key: `action` is `new`, `renew`,
-  `stop`, `start`, `restart` or `rm`, `name` a box name, `data` (only with `rm`, which alone takes `true`) also deletes the box's
-  chats and settings, `force` (only with `stop` and `restart`) ends what runs in the box first, `project` (only with `new`) the Paseo project the box is for, `home` (only with `new`) what becomes
-  of a box home already there without a record: `takeOver` or `setAside`. `rm` of `none` is refused. It
-  starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
-  or `{ ok: false, reason }` with `invalid` (a request the plugin does not run, such as `rm none`), `noProject` (a
-  `new` without a project), `busy` (the box has a job under way), `full` (4 jobs run, for other boxes) or
-  `stopping`. `stopping` is a defensive answer the call does not give in practice: once the plugin's stop has
-  begun, the plugin rejects every call with the error "The plugin stopped" before its handler runs.
+- `agentbox.boxes.action`, input `{ action, name, data?, force?, project?, home? }` and no other key: `action` is `new`,
+  `renew`, `stop`, `start`, `restart`, `rm` or `takeBack` (which makes a project's files yours again), `name` a box
+  name, `data` (only with `rm`, which alone takes `true`) also deletes the box's chats and settings, `force` (only with
+  `stop` and `restart`) ends what runs in the box first, `project` the Paseo project: with `new` the one the box is for,
+  with `takeBack` the one whose files are taken back, with `rm` optional, to take its files back after it, `home` (only
+  with `new`) what becomes of a box home already there without a record: `takeOver` or `setAside`. `rm` of `none` is
+  refused. It starts a job and answers at once, since Paseo gives up on a plugin call after 30 seconds: `{ ok: true }`
+  or `{ ok: false, reason }` with `invalid` (a request the plugin does not run, such as `rm none`), `noProject` (a `new`
+  without a project), `busy` (the box has a job under way), `full` (4 jobs run, for other boxes) or `stopping`.
+  `stopping` is a defensive answer the call does not give in practice: once the plugin's stop has begun, the plugin
+  rejects every call with the error "The plugin stopped" before its handler runs.
 
 - `agentbox.boxes.update`, input `{ ask, name? }` and no other key: `ask` is `update` or `stopWaiting`, each with a box
   name, `updateAll` or `stopWaitingAll`. It answers without waiting for a build or a box: `{ ok: true }`, also when the
@@ -703,10 +706,11 @@ itself. *Continue* sends an interrupted chat the word *Continue.* *Skip…* clos
 whether what waited for it stays or may start; what stays waits until you say in *Edit…* when it may start. *Move…*, *Edit…* and *Delete…* are there while an entry waits. *Closed* at the end lists the last 100. An
 entry that was skipped before a chat was known to have its task keeps the text there.
 
-**Room.** *Chats at once* (1 to 5, 3 unless set) counts every chat at work on the host, also those you started. *Free memory
-before a start* (1 to 16 GB, 3 unless set) is asked of the host and of the box; a box with a small limit needs half of it.
-The opened *Status* row shows each number with what it needs. One that isn't known starts nothing, and says that it isn't known,
-never that there is room or none.
+**Room.** *Chats at once* (1 to 5, 3 unless set) counts every chat at work on the host, also those you started. *Free
+memory before a start* (1 to 16 GB, 3 unless set) is asked of the host and of the box; a box with a small limit needs
+half of it. Between two starts lie at least 2 minutes, so that the last one's use shows. The opened *Status* row shows
+each number with what it needs. One that isn't known starts nothing, and says that it isn't known, never that there is
+room or none.
 
 **When it looks.** The queue looks by itself, with the tab closed too. While the tab is open it asks the plugin every 5 seconds
 and has it measure anew when it opens, once a minute, and at *Updated 3:12 PM*. Each press names what you saw: when

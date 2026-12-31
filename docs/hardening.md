@@ -52,10 +52,11 @@ script is a fixed text of the plugin's; the one shell that reads your own files 
 
 ### A program's output stays out of logs and answers
 
-Podman's for a box action (but for why it failed, in the daemon log) and the Paseo CLI's ([Podman](security.md#box-output), also for the three exceptions, Git's own
-words when the app pulls or pushes in box mode, what the [*Files* screen](security.md#box-files) shows and downloads, and the
-numbers and worktree names of a box's [snapshots](security.md#box-snapshots);
-[Paseo CLI](security.md#paseo-cli-arguments)).
+What Podman prints for a box action and what the Paseo CLI prints reaches no answer ([Podman](security.md#box-output),
+[Paseo CLI](security.md#paseo-cli-arguments)); only why a box action failed goes into the daemon log. Three things of a
+box do reach the app: Git's own words when the app pulls or pushes in box mode, what the [*Files*
+screen](security.md#box-files) shows and downloads, and the numbers and worktree names of a box's
+[snapshots](security.md#box-snapshots).
 
 <a id="standard-one-log-line-per-value"></a>
 
@@ -87,18 +88,17 @@ A value from outside cannot add a line to the daemon log that looks like the plu
 
 ### Paseo's own Git
 
-In box mode (the plugin's starter for the daemon) every `git` Paseo starts runs through the plugin's git wrapper,
-under Landlock: nothing a box writes into a repository's configuration runs on the host, and Git reads and writes only
-the repository of the folder it runs in, never another project, a box home or `PASEO_HOME`. Fetch, pull and push from the app run in the project's box instead
+In box mode every `git` Paseo starts runs through the plugin's git wrapper, under Landlock: nothing a box writes into a
+repository's configuration runs on the host, and Git reads and writes only the repository of the folder it runs in,
+never another project, a box home or `PASEO_HOME`. Fetch, pull and push from the app run in the project's box instead
 ([Security](security.md#box-mode-paseos-own-git)). Outside box mode, [Paseo's own Git on the host](#hardened-paseo-git)
 says what a hardened host does.
 
-The topics below are what the plugin needs of the host before it starts anything. *Setup* in the *Boxes* tab checks
-each; a step whose button is *Show How* leads to its topic here. While a check that closes starts is red, every start
-answers that setup is not complete, where to look and, where only one step closes starts, which
-([Setup](setup.md#setup-checklist)); while only the
-[first build of the box image](#standard-box-image) is open, it names *Build Image* instead; while Podman only doesn't
-answer in time, it says that.
+The topics from here on are what the plugin needs of the host before it starts anything. *Setup* in the *Boxes* tab
+checks each; a step whose button is *Show How* leads to its topic here. While a check that closes starts is red, every
+start answers that setup is not complete, where to look and, where only one step closes starts, which
+([Setup](setup.md#setup-checklist)); while only the [first build of the box image](#standard-box-image) is open, it
+names *Build Image* instead; while Podman only doesn't answer in time, it says that.
 
 <a id="standard-paseo-wrap"></a>
 
@@ -132,11 +132,12 @@ Built-in boxes run in rootless Podman, 4.2.0 or later, found on the daemon's `PA
 ([Setup](setup.md#built-in-boxes)). A host where Podman is missing, runs as root or is older closes every start rather
 than running agents outside a box.
 
-**To put it right.** Install Podman and pasta from your system's packages (on Debian and Ubuntu: `sudo apt install podman
-passt`; the step's *Copy Command* has it for the systems it knows), so that `podman` is on the daemon's `PATH`. The checklist does not check pasta, which has a
-[least release](setup.md#built-in-boxes) of its own. `podman --version` says which version it is, and run as the daemon's
-user, `podman info --format '{{.Host.Security.Rootless}}'` answers `true` where it runs without root: a daemon that runs
-as root itself gets no rootless Podman, so give it [a user of its own](#simple-own-user-or-vm).
+**To put it right.** Install Podman and pasta from your system's packages (on Debian 13 or later and Ubuntu 26.04 or
+later: `sudo apt install podman passt`; the step's *Copy Command* has it for the systems it knows), so that `podman` is
+on the daemon's `PATH`. The checklist does not check pasta, which has a [least release](setup.md#built-in-boxes) of its
+own. `podman --version` says which version it is, and run as the daemon's user, `podman info --format
+'{{.Host.Security.Rootless}}'` answers `true` where it runs without root: a daemon that runs as root itself gets no
+rootless Podman, so give it [a user of its own](#simple-own-user-or-vm).
 
 <a id="standard-box-image"></a>
 
@@ -228,13 +229,13 @@ a check), only where you allow them.
 In box mode the daemon runs as the boxes' user in a namespace of its own: it reads and saves the boxes' files without
 following a link a box put there, and no Git config or port script a box wrote runs as you
 ([Security](security.md#box-mode-the-boundary-between-daemon-and-boxes)). The kernel must offer [what box mode
-needs](limits.md#box-mode-what-the-kernel-must-offer). *Box mode*, a row at the end of the *Boxes* tab, opens a screen that
-leads through it: it names your projects' folder and one for the boxes' homes in Paseo's service, gives them to the boxes'
-user, starts the setup and turns on the network guard ([Box mode: set up from the
-app](setup.md#box-mode-set-up-from-the-app)). The way back stands on the same screen, under *Go back* ([Box mode: set up and
-back](setup.md#box-mode-set-up-and-back), `off`). One step needs root once: box mode's network guard, which keeps every
-box from the host's addresses ([Box mode: the network guard](setup.md#box-mode-the-network-guard)); nothing starts until
-it runs.
+needs](limits.md#box-mode-what-the-kernel-must-offer). *Box mode*, a row at the end of the *Boxes* tab, opens a screen
+that leads through it: it copies the commands that name your folders in Paseo's service and give them to the boxes'
+user, starts the setup, and copies the one that turns on the network guard; you run what it copies in a terminal on this
+computer ([Box mode: set up from the app](setup.md#box-mode-set-up-from-the-app)). The way back stands on the same
+screen, under *Go back* ([Box mode: set up and back](setup.md#box-mode-set-up-and-back), `off`). One step needs root
+once: box mode's network guard, which keeps every box from the host's addresses ([Box mode: the network
+guard](setup.md#box-mode-the-network-guard)); nothing starts until it runs.
 
 **To put it right**, by what the step or the screen asks for. Before the daemon runs in box mode:
 

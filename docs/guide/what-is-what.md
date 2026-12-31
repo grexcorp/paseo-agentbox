@@ -29,8 +29,8 @@ working in Paseo as before.
 
 A box is a container: a closed room with its own files, its own programs and its own network. The agents, the terminals
 and the setup commands of a project run in its box. An agent can install npm packages or break a tool in there, and your
-computer and the other projects stay as they are. It has no root rights there; system packages come from [a
-Containerfile of your own](../setup.md#built-in-boxes-own-containerfile-and-agent-rules).
+computer and the other projects stay as they are. It has no root rights there; system packages come from [a build file
+of your own](../setup.md#built-in-boxes-own-containerfile-and-agent-rules), a Containerfile.
 
 All boxes are furnished from one *box image*, which is built on your computer, and again for each new version of the
 plugin. What an agent finds in its box: the project, a home of its own for logins and chats, the tools of the box image,
@@ -130,9 +130,10 @@ More: [Claude accounts](../claude-accounts.md).
 ## Queue
 
 Ten tasks started at once share one account and one computer's memory, and some stop halfway. With the *Queue* you write
-them down once: each gets a chat of its own, in the order you gave them, as soon as there is room. When a chat is done you
-look at its work and press *Merged* or *Done*; only then does the task that waited for it start. It is off until you turn
-it on, it needs box mode, and it asks you which mode its chats run in.
+them down once: each gets a chat of its own, in the order you gave them, as soon as there is room. When a chat is done
+you look at its work and press *Merged* or *Done*; only then does the task that waited for it start. It is off until you
+turn it on. It needs box mode and a gateway for [Claude accounts](#claude-accounts), and starts Claude chats only. You
+choose the project, the model and the mode its chats run in.
 
 More: [The Queue tab](../reference.md#the-queue-tab).
 
