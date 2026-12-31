@@ -204,11 +204,20 @@ export function podmanProcessesArgv(name: string): PodmanArgv {
 }
 
 /**
- * Lists them too, each with its pid there, how long it runs and the name the kernel has of it, but without its words, which
- * may hold secrets (`holdsFrom` in `server/box-programs.ts`). Pure.
+ * Lists them too, each with its pid there and how long it runs. Nothing in it is a word of the box's, so each line is one
+ * program: the words and the names of the other lists may hold line breaks, which Podman prints as they are (`runsBesides`).
+ * Pure.
+ */
+export function podmanTimesArgv(name: string): PodmanArgv {
+  return podman(["top", containerName(name), "pid", "etime"]);
+}
+
+/**
+ * Lists them too, each with its pid there and the name the kernel has of it, but without its words, which may hold secrets
+ * (`holdsFrom` in `server/box-programs.ts`). Pure.
  */
 export function podmanProgramsArgv(name: string): PodmanArgv {
-  return podman(["top", containerName(name), "pid", "etime", "comm"]);
+  return podman(["top", containerName(name), "pid", "comm"]);
 }
 
 /**
@@ -235,32 +244,55 @@ export function podmanPortsArgv(name: string): PodmanArgv {
   return podman(["exec", `--user=${BOX_USER}`, "--workdir=/", containerName(name), ...PORTS_LOOK]);
 }
 
-/**
- * The pids in the output of `podmanProcessesArgv` of all but what a box runs by itself: its first process, the
- * command that one names as given to it (`--init`: `<init> -- <entrypoint> <command>`, of which the node image's
- * entrypoint becomes the command; an own Containerfile may set another), and `sleep infinity`, the image's
- * (`BOX_CONTAINERFILE`). The plugin's own look at what listens there (`podmanPortsArgv`) is nothing either: it ends at
- * once, and an open row in the app starts one every few seconds. Null stands for a line that names none; null alone for a
- * list that is none. Pure.
- */
-export function processesBesides(stdout: string): (string | null)[] | null {
-  const [, ...lines] = stdout.trimEnd().split("\n");
-  const entries = lines.map((line) => /^([0-9]+)\s+(.*)$/.exec(line.trim()));
-  const first = entries.find((entry) => entry?.[1] === "1")?.[2] ?? "";
+/** The words of a program the box runs by itself, by those of its first process, `first` (`onlyIdles`). */
+function idleBy(first: string): (words: string) => boolean {
   // From its " -- " on, so only whole words given to it count.
   const given = first.slice(first.indexOf(" -- ") + 3);
-  const idle = (words: string) =>
+  return (words) =>
     words === "sleep infinity" ||
     words === PORTS_LOOK.join(" ") ||
     (first.includes(" -- ") && given.endsWith(` ${words}`));
-  if (entries.length === 0) return null;
-  return entries.flatMap((entry) =>
-    entry !== null && (entry[1] === "1" || idle(entry[2] ?? "")) ? [] : [entry?.[1] ?? null],
-  );
 }
 
-/** Whether nothing runs in a box but what it runs by itself (`processesBesides`); false for a list that is none. Pure. */
-export const onlyIdles = (stdout: string): boolean => processesBesides(stdout)?.length === 0;
+/**
+ * Whether the output of `podmanProcessesArgv` names nothing but what a box runs by itself: its first process, the
+ * command that one names as given to it (`--init`: `<init> -- <entrypoint> <command>`, of which the node image's
+ * entrypoint becomes the command; an own Containerfile may set another), and `sleep infinity`, the image's
+ * (`BOX_CONTAINERFILE`). The plugin's own look at what listens there (`podmanPortsArgv`) is nothing either: it ends at
+ * once, and an open row in the app starts one every few seconds. False for anything else, also a list that is none or a line
+ * of a program's words. Pure.
+ */
+export function onlyIdles(stdout: string): boolean {
+  const [, ...lines] = stdout.trimEnd().split("\n");
+  const entries = lines.map((line) => /^([0-9]+)\s+(.*)$/.exec(line.trim()));
+  const idle = idleBy(entries.find((entry) => entry?.[1] === "1")?.[2] ?? "");
+  return entries.length > 0 && entries.every((entry) => entry !== null && (entry[1] === "1" || idle(entry[2] ?? "")));
+}
+
+/**
+ * Which of `pids`, those of `podmanTimesArgv`'s list read just before, the output of `podmanProcessesArgv` names as more
+ * than what `onlyIdles` takes for the box's own, each once. A program's words may hold line breaks and lines that look like
+ * another program's: a line begins one only with a pid of `pids`, and any other belongs to the program before it. Of
+ * several beginnings with one pid the harshest counts, so no program hides another. The box's own first two, its first
+ * process and that one's command, are the exception: nothing of the box's stands before them, so their first line is
+ * theirs. Pure.
+ */
+export function runsBesides(stdout: string, pids: readonly string[]): string[] {
+  if (onlyIdles(stdout)) return [];
+  const known = new Set(pids);
+  const entries: { pid: string; words: string[] }[] = [];
+  for (const line of stdout.trimEnd().split("\n").slice(1)) {
+    const [, pid = "", words = ""] = /^([0-9]+)(?:\s+([^]*))?$/.exec(line.trim()) ?? [];
+    if (known.has(pid)) entries.push({ pid, words: [words] });
+    else entries.at(-1)?.words.push(line);
+  }
+  const idle = idleBy(entries.find(({ pid }) => pid === "1")?.words[0] ?? "");
+  return [...known].filter((pid, i) => {
+    const own = entries.filter((entry) => entry.pid === pid);
+    if (pid === "1" || own.length === 0) return false;
+    return i === 1 ? !idle(own[0]!.words[0]!) : own.some(({ words }) => !idle(words.join("\n")));
+  });
+}
 
 /** Whether Podman has a container of the box `name`, or one put aside, also a stopped one: exit 0 yes, 1 no. Pure. */
 export function podmanContainerExistsArgv(name: string, which: "box" | "aside" | "snapshots" = "box"): PodmanArgv {

@@ -54,7 +54,7 @@
 // (125 when there is none of the old name, or one of the new). `ps` with a filter on one box's label lists that box's
 // containers, by their names (125 when `ps` is a line of podman-fail). `container inspect` with the format
 // `{{json .Mounts}}` prints the volumes its `run` named, and with `{{json .Config.WorkingDir}}` its `--workdir=` (125 for no such container). `top` lists a running container's processes: those
-// a box runs by itself, then the text of $XDG_RUNTIME_DIR/podman-top, and that of podman-top-once at the first look only, or for the list with the programs' names that of podman-top-names; 125 for one that does not run. A `stop` that ends 0 writes the
+// a box runs by itself, then those of the files podman-top and, at the first look only, podman-top-once (`topOf`); 125 for one that does not run. A `stop` that ends 0 writes the
 // file $XDG_RUNTIME_DIR/podman-stop-writes names, as a box's last write, 200 ms after it began.
 // With $XDG_RUNTIME_DIR/podman-strict, a `start`, `stop`, `pause`, `unpause` or `exec` also ends as Podman ends it for a
 // container that is not there or not in the state it needs, and a `run` or `start` for a mount whose source is gone, a
@@ -85,6 +85,7 @@ import { join } from "node:path";
 const args = process.argv.slice(2);
 const dir = process.env.XDG_RUNTIME_DIR;
 const MARKER = "PODMAN-OUTPUT-MARKER-77a1";
+const PORT_LABEL = "paseo-agentbox.preview-port";
 const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null);
 const option = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 process.on("exit", (code) => {
@@ -193,6 +194,34 @@ const keep = (change) => {
     rmSync(lock, { recursive: true, force: true });
   }
 };
+/**
+ * What `top` prints of the running programs, in `columns`: those a box runs by itself, then those of podman-top and
+ * podman-top-once, one a line there (`<pid> <words>`), named and timed by podman-top-names (`<pid> <elapsed> <name>`), else
+ * by their first word and as just begun. As Podman does, it lines the columns up and prints a line break in words or a name
+ * (`\\n` in those files) as it is.
+ */
+const topOf = (columns) => {
+  const lines = (name) => (read(name) ?? "").split("\n").filter(Boolean);
+  const raw = (text) => text.replaceAll("\\n", "\n");
+  const names = new Map(
+    lines("podman-top-names").map((line) => [line.split(/\s+/)[0], /^\d+\s+(\S+)\s+(.*)$/.exec(line)]),
+  );
+  const programs = [...lines("podman-top"), ...lines("podman-top-once")].map((line) => {
+    const [, pid, words] = /^(\d+)\s+(.*)$/.exec(line);
+    const [, etime = "967.991654ms", comm = words.split(" ")[0]] = names.get(pid) ?? [];
+    return { pid, args: raw(words), etime, comm: raw(comm) };
+  });
+  const rows = [
+    { pid: "PID", args: "COMMAND", etime: "ELAPSED", comm: "COMMAND" },
+    { pid: "1", args: "/run/podman-init -- sleep infinity", etime: "1h0m0.5s", comm: "podman-init" },
+    { pid: "2", args: "sleep infinity", etime: "1h0m0.4s", comm: "sleep" },
+    ...programs,
+  ];
+  const width = (column) => Math.max(10, ...rows.map((row) => row[column].length)) + 2;
+  return rows
+    .map((row) => `${columns.map((c, i) => (i < columns.length - 1 ? row[c].padEnd(width(c)) : row[c])).join("")}\n`)
+    .join("");
+};
 const runLabel = args.find((a) => a.startsWith("--label=paseo-agentbox.run="))?.split("=")[2];
 // Each `--volume=SOURCE:DESTINATION:options` of a `run`, as `container inspect` names it.
 const mounts = () =>
@@ -295,7 +324,14 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   if (failing("ps")) process.exitCode = 125;
   else
     process.stdout.write(
-      JSON.stringify(listed.map((c) => ({ Names: [c.name], State: c.state ?? "running", ImageID: c.image }))),
+      JSON.stringify(
+        listed.map((c) => ({
+          Names: [c.name],
+          Labels: { "paseo-agentbox.box": box, ...(c.ports?.length > 0 && { [PORT_LABEL]: c.ports[0] }) },
+          State: c.state ?? "running",
+          ImageID: c.image,
+        })),
+      ),
     );
 } else if (args[0] === "exec" && args.includes("/proc/net/tcp") && read("podman-ports") !== null) {
   // Ends 2 as `grep` does without the second list, on a host without IPv6.
@@ -304,14 +340,7 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
 } else if (args[0] === "top") {
   if (failing("top") || !containers().some((c) => c.name === args[1] && (c.state ?? "running") === "running"))
     process.exitCode = 125;
-  else if (args.includes("comm"))
-    process.stdout.write(
-      `PID         ELAPSED     COMMAND\n1           1h0m0.5s    podman-init\n2           1h0m0.4s    sleep\n${read("podman-top-names") ?? ""}`,
-    );
-  else
-    process.stdout.write(
-      `PID         COMMAND\n1           /run/podman-init -- sleep infinity\n2           sleep infinity\n${read("podman-top") ?? ""}${read("podman-top-once") ?? ""}`,
-    );
+  else process.stdout.write(topOf(args.slice(2)));
   rmSync(join(dir, "podman-top-once"), { force: true });
 } else if (args[0] === "container" && option("format") === "{{.Name}} {{.State.CgroupPath}}") {
   const groups = cgroupLines();

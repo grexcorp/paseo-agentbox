@@ -1618,11 +1618,14 @@ takes the image that is there, also one that waits for days. The queue starts ea
 - **What it waits for.** The opened row of a box that waits until nothing runs in it (`use`) names what still does (B316), read when an
   app asks (`agentbox.boxes.programs`, with the box's name alone): when such a row is opened and then every 10 seconds, only while it
   stands open and its window is not in the background. A box that waits for nothing, or for anything else, is not looked into.
-  Named is exactly what the lock's look finds (`processesBesides`, by which `onlyIdles` judges, B32): the oldest three
+  Named is what the lock's look finds (`runsBesides`, which takes for the box's own what `onlyIdles` does, B32): the oldest three
   (`PROGRAMS_NAMED`), each with its name and since when, and how many more. Where no program runs but a session's file holds the box, the row says that.
-  Podman gives two lists: one with each program's words, by which it is judged, and one with pid, `etime` and `comm`, from which the
-  name and the start come. The words may hold secrets: they stay in `server/box-programs.ts`, and neither an answer nor a log line holds
-  them. The name is the box's own word: plain characters alone, `PROGRAM_NAME_MAX` at most, and in no log line. A program's chat is not named: a session's file holds no more than a pid.
+  Podman gives three lists, read in this order: `pid etime`, `pid args`, by whose words a program is judged, and `pid comm`, from which the
+  name comes. The words and the name are the box's own, and Podman prints a line break in them as it is, so either list may show one program
+  as several. The first holds nothing of the box's: how many there are, and since when, comes from it alone, and a line of words is a
+  program's beginning only with a pid of that list. The lock's own look stays the harsher one: any line it can't tell keeps the box in use.
+  The words may hold secrets: they stay in `server/box-programs.ts`, and neither an answer nor a log line holds
+  them. A name is plain characters alone, `PROGRAM_NAME_MAX` at most, and in no log line. A program's chat is not named: a session's file holds no more than a pid.
   What can't be read leaves the row's general sentence, never that nothing runs, with one log line until that box can be read again.
 - **At once.** At most `RUN_UPDATES_AT_ONCE` boxes of the run, `UPDATES_AT_ONCE` with those of clicks, so of the
   `BOX_JOB_LIMIT` jobs one stays free for the user's other actions. *Update All* while one builds or swaps, or waits for
@@ -1736,7 +1739,8 @@ takes the image that is there, also one that waits for days. The queue starts ea
   (`test/boxes.view.test.ts`)
 - "B316: what holds a box is named by each program's name and start alone, the oldest first, and the rest as a number;
   never an argument", "B316: what a program calls itself in the box is cut and holds no character that isn't plain; a
-  start that can't be read is none", "B316: whatever Podman prints, a box is held as `onlyIdles` judges it and by nothing
+  start that can't be read is none", "B316: one program is one, whatever line breaks its words or its name hold and whatever
+  other program they look like, and none hides another", "B316: whatever Podman prints, a box is held as `onlyIdles` judges it and by nothing
   else, and the answer keeps its form", "B316: a box is asked with fixed words but for its name, all windows share one
   look, and what only a session holds is said so", "B316: a list that can't be read says nothing of the box, never that
   nothing runs, and the log says why once, without what Podman printed" (`test/box-programs.test.ts`)

@@ -1104,8 +1104,12 @@ test("B316 B40: with Podman's stand-in, what runs in a box is told only while it
     readFileSync(join(run, "podman-runs"), "utf8")
       .split("\n")
       .filter((line) => line.includes('"argv":["top"')).length;
-  writeFileSync(join(run, "podman-top"), `57          claude --api-key ${SECRET}\n`);
-  writeFileSync(join(run, "podman-top-names"), "57          2h0m0s      claude\n");
+  // One program, as Podman prints it: its words and its name hold line breaks, of which some look like another program's.
+  writeFileSync(
+    join(run, "podman-top"),
+    `57 claude --api-key ${SECRET}\\ndo\\n  make test\\n2 make\\n58 make\\ndone\n`,
+  );
+  writeFileSync(join(run, "podman-top-names"), "57 2h0m0s claude\\n58 1s x\n");
   assert.deepEqual(await p.boxes.programsOf("web"), { holds: null });
   assert.equal(looks(), 0, "a box that waits for nothing is not looked into");
   const sessions = join(boxStateFolder(p.data, "web"), SESSIONS_FOLDER);

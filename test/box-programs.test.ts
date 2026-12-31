@@ -12,6 +12,7 @@ import {
   onlyIdles,
   podmanProcessesArgv,
   podmanProgramsArgv,
+  podmanTimesArgv,
   type PodmanArgv,
 } from "../server/podman-boxes";
 import { boxProgramsSchema, PROGRAM_NAME_MAX, PROGRAMS_NAMED } from "../shared/box-programs";
@@ -35,20 +36,25 @@ const words = (...lines: string[]) =>
     ...lines,
     "",
   ].join("\n");
-/** Podman's list of each process, how long it runs and its name. */
-const times = (...lines: string[]) =>
-  [
-    "PID         ELAPSED           COMMAND",
-    "1           80h0m0.5s         podman-init",
-    "2           80h0m0.4s         sleep",
-    ...lines,
-    "",
-  ].join("\n");
+/** Podman's lists of how long each process runs and of its name, from `<pid> <elapsed> <name>` for each process. */
+const times = (...programs: string[]) => {
+  const all = ["1 80h0m0.5s podman-init", "2 80h0m0.4s sleep", ...programs].map((program) =>
+    /^(\S+)\s+(\S+)\s([^]*)$/.exec(program)!,
+  );
+  const list = (head: string, part: number) =>
+    [`PID         ${head}`, ...all.map((program) => `${program[1]!.padEnd(12)}${program[part]!.trimStart()}`), ""].join(
+      "\n",
+    );
+  return { times: list("ELAPSED", 2), names: list("COMMAND", 3) };
+};
+/** `holdsFrom` for a box that runs these programs, given as `words` and `times` take them. */
+const held = (list: string, programs: ReturnType<typeof times>, session: boolean) =>
+  holdsFrom({ words: list, ...programs }, session, NOW);
 
 const SECRET = "SECRET-MARKER-51c0";
 
 test("B316: what holds a box is named by each program's name and start alone, the oldest first, and the rest as a number; never an argument", () => {
-  const holds = holdsFrom(
+  const holds = held(
     words(
       `57          claude --api-key ${SECRET}`,
       `60          bash -c while :; do sleep 0.1; done`,
@@ -64,7 +70,6 @@ test("B316: what holds a box is named by each program's name and start alone, th
       "71          5s                vim",
     ),
     false,
-    NOW,
   );
   assert.deepEqual(holds, {
     programs: [
@@ -81,7 +86,7 @@ test("B316: what holds a box is named by each program's name and start alone, th
 
 test("B316: what a program calls itself in the box is cut and holds no character that isn't plain; a start that can't be read is none", () => {
   const named = (name: string, elapsed = "5s") =>
-    holdsFrom(words("57 x"), times(`57 ${elapsed} ${name}`), false, NOW)!.programs[0]!;
+    held(words("57 x"), times(`57 ${elapsed} ${name}`), false)!.programs[0]!;
   for (const [comm, name] of [
     ["tmux: server", "tmux: server"],
     ["\u001b[31mred", "??31mred"],
@@ -103,15 +108,39 @@ test("B316: what a program calls itself in the box is cut and holds no character
     assert.equal(named("x", elapsed).since, null, elapsed);
 });
 
+test("B316: one program is one, whatever line breaks its words or its name hold and whatever other program they look like, and none hides another", () => {
+  const counted = (list: string, ...programs: string[]) => {
+    const holds = held(list, times(...programs), false);
+    return holds && [holds.programs.map(({ name }) => name), holds.more];
+  };
+  const script = "for i in 1 2 3\ndo\n  make test\n\ndone";
+  assert.deepEqual(counted(words(`57          bash -c ${script}`), "57 10m0s bash"), [["bash"], 0]);
+  // Lines that name the box's own programs, the program itself, one there is not, and one there is.
+  for (const line of ["1 x", "2 make", "57 sleep infinity", "99 make", "60 sleep infinity", "60 make"]) {
+    const list = words(`57 bash -c x\n${line}`, "60 node server.js", "61 vim\r");
+    const all = ["57 10m0s bash", "60 5m0s node", "61 967.981109ms vim"];
+    assert.deepEqual(counted(list, ...all), [["bash", "node", "vim"], 0], line);
+  }
+  assert.deepEqual(counted(words("57 bash"), "57 10m0s a\n58 1s b"), [["a"], 0]);
+  // Words that begin as the box's own program do not make one of it, nor do empty ones.
+  for (const own of ["sleep infinity\nx", "sleep infinity\n99 x", "", "\nsleep infinity"])
+    assert.deepEqual(counted(words(`57 ${own}`), "57 5s x"), [["x"], 0], JSON.stringify(own));
+  // One that began after the first list is not among them, and by the time of the second another had ended.
+  assert.deepEqual(counted(words("57 bash", "58 git fetch"), "56 5s node", "57 5s bash"), [["bash"], 0]);
+  assert.equal(counted(words("58 git fetch"), "57 5s bash"), null, "what holds it is not known, never nothing");
+});
+
 test("B316: whatever Podman prints, a box is held as `onlyIdles` judges it and by nothing else, and the answer keeps its form", () => {
   const line = fc.oneof(
     fc.constantFrom("2 sleep infinity", "57 claude -p x", "58 bash", "?", "", "1 /run/podman-init -- sleep infinity"),
+    fc.constantFrom("1 80h0m0.5s", "2 80h0m0.4s", "57 967.991654ms", "58 5s"),
     fc.string(),
   );
   fc.assert(
-    fc.property(fc.array(line), fc.array(line), fc.boolean(), (first, second, session) => {
+    fc.property(fc.array(line), fc.array(line), fc.array(line), fc.boolean(), (first, second, third, session) => {
       const list = ["PID COMMAND", ...first].join("\n");
-      const holds = holdsFrom(list, ["PID ELAPSED COMMAND", ...second].join("\n"), session, NOW);
+      const [began, names] = [second, third].map((lines) => ["PID", ...lines].join("\n")) as [string, string];
+      const holds = holdsFrom({ times: began, words: list, names }, session, NOW);
       boxProgramsSchema.parse({ holds });
       if (onlyIdles(list)) assert.deepEqual(holds, session ? { programs: [], more: 0, session } : null);
       else if (holds !== null) assert.ok(holds.programs.length + holds.more > 0);
@@ -121,7 +150,7 @@ test("B316: whatever Podman prints, a box is held as `onlyIdles` judges it and b
 });
 
 /** What holds the box `web`, whose Podman answers each of the two lists as `answers` does. */
-function asking(answers: Partial<Record<"words" | "times", RunResult>>, session = false) {
+function asking(answers: Partial<Record<"words" | "times" | "names", RunResult>>, session = false) {
   const state = tempDir("av-programs-");
   if (session) {
     mkdirSync(join(state, "sessions"));
@@ -134,9 +163,9 @@ function asking(answers: Partial<Record<"words" | "times", RunResult>>, session 
     stopping: false,
     podman: async (argv) => {
       asked.push(argv);
-      return argv.includes("args")
-        ? (answers.words ?? done(words(`57 claude ${SECRET}`)))
-        : (answers.times ?? done(times("57 10m0s claude")));
+      if (argv.includes("args")) return answers.words ?? done(words(`57 claude ${SECRET}`));
+      const list = argv.includes("comm") ? "names" : "times";
+      return answers[list] ?? done(times("57 10m0s claude")[list]);
     },
   };
   const programs = new BoxPrograms({
@@ -152,8 +181,9 @@ test("B316: a box is asked with fixed words but for its name, all windows share 
   const w = asking({});
   const one = { holds: { programs: [{ name: "claude", since: ago(10 * MINUTE) }], more: 0, session: false } };
   assert.deepEqual(await Promise.all([w.programs.answer("web"), w.programs.answer("web")]), [one, one]);
-  assert.deepEqual(w.asked, [podmanProcessesArgv("web"), podmanProgramsArgv("web")]);
-  assert.deepEqual([...podmanProgramsArgv("web")], ["top", containerName("web"), "pid", "etime", "comm"]);
+  assert.deepEqual(w.asked, [podmanTimesArgv("web"), podmanProcessesArgv("web"), podmanProgramsArgv("web")]);
+  assert.deepEqual([...podmanTimesArgv("web")], ["top", containerName("web"), "pid", "etime"]);
+  assert.deepEqual([...podmanProgramsArgv("web")], ["top", containerName("web"), "pid", "comm"]);
   assert.deepEqual(w.logs, []);
 
   const idle: RunResult = { ok: true, code: 0, stdout: words(), stderr: "" };
@@ -168,6 +198,7 @@ test("B316: a list that can't be read says nothing of the box, never that nothin
   for (const answers of [
     { words: refused },
     { times: refused },
+    { names: refused },
     { words: { ok: false, kind: "timeout", reason: logLine`timed out` } as const },
     { words: { ok: true, code: 0, stdout: "", stderr: "" } as const },
   ]) {

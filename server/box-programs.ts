@@ -9,22 +9,26 @@ import { MAX_BOXES } from "../shared/boxes";
 import type { BoxCommand, RunLimits } from "./box-command";
 import { sessionHolds } from "./box-lock";
 import { logLine, outside, type LogText } from "./log-text";
-import { podmanProcessesArgv, podmanProgramsArgv, processesBesides } from "./podman-boxes";
+import { onlyIdles, podmanProcessesArgv, podmanProgramsArgv, podmanTimesArgv, runsBesides } from "./podman-boxes";
 import { SharedRead } from "./shared-read";
 import { wallMs } from "./time";
 
 /*
  * What keeps a box from its update (invariant B40): the programs that run in it besides its own, as `onlyIdles`
  * judges them, each with its name and start. Read when an app asks, which it does only while the opened row or the dialog
- * of a box that waits says so. The list with the programs' words, by which they are judged, never leaves this module, nor
- * goes into the log: secrets may stand in it. The names come from a list of their own that has no words.
+ * of a box that waits says so. How many there are and since when comes from a list without a word of the box's
+ * (`podmanTimesArgv`), as words and names may hold line breaks and look like more programs. The list with the programs'
+ * words, by which they are judged, never leaves this module, nor goes into the log: secrets may stand in it. The names come
+ * from a list of their own that has no words.
  */
 
 /** How long each look may take; the app asks again soon anyway. */
 const LOOK: RunLimits = { timeoutMs: 5_000, maxBytes: 1 << 20, whenOver: "fail", stderr: false };
 
-/** A line of `podmanProgramsArgv`'s list: the pid, how long the program runs, and the name the kernel has of it. */
-const PROGRAM = /^(\d+)\s+(\S+)\s+(.*)$/;
+/** A line of `podmanTimesArgv`'s list: the pid and how long the program runs. */
+const TIME = /^(\d+)\s+(\S+)$/;
+/** A line of `podmanProgramsArgv`'s list: the pid and the name the kernel has of the program, up to its first line break. */
+const PROGRAM = /^(\d+)(?:\s+(.*))?$/;
 /** How long a program runs, as Podman writes it: hours, minutes and seconds, such as `22m33.281706149s`. */
 const ELAPSED = /^(?:(\d{1,9})h)?(?:(\d{1,2})m)?(\d{1,2}(?:\.\d+)?)s$/;
 /** The same of one that began less than a second ago. */
@@ -47,27 +51,42 @@ function shownName(comm: string): string {
   return name.replace(NOT_IN_A_NAME, "?").slice(0, PROGRAM_NAME_MAX).trim() || "?";
 }
 
+/** Podman's lists of what runs in a box, in the order they are read: `podmanTimesArgv`, `podmanProcessesArgv`, `podmanProgramsArgv`. */
+export interface ProgramLists {
+  times: string;
+  words: string;
+  names: string;
+}
+
 /**
- * What holds the box by Podman's list of its processes with their words (`podmanProcessesArgv`) and the one with their
- * names (`podmanProgramsArgv`), read at `now`, and by whether a session does. A program that ended between the two, or
- * that the lists don't name, is only counted. Null when nothing holds it, or the first is no list. Pure.
+ * What holds the box by those lists, the first read at `now`, and by whether a session does. A program that ended between
+ * the first two holds nothing, one the last doesn't name is only counted. Null when nothing holds it, or no list says which
+ * program does. Pure.
  */
-export function holdsFrom(words: string, names: string, session: boolean, now: number): BoxHolds | null {
-  const besides = processesBesides(words);
-  if (besides === null || (besides.length === 0 && !session)) return null;
-  const known = new Map(
-    names.split("\n").flatMap((line) => {
-      const [, pid, elapsed = "", comm = ""] = PROGRAM.exec(line.trim()) ?? [];
-      return pid === undefined ? [] : [[pid, { name: shownName(comm), ms: elapsedMs(elapsed) }] as const];
-    }),
+export function holdsFrom({ times, words, names }: ProgramLists, session: boolean, now: number): BoxHolds | null {
+  const began = new Map(
+    lines(times, TIME).map(([, pid = "", elapsed = ""]): [string, number | null] => [pid, elapsedMs(elapsed)]),
   );
+  const besides = runsBesides(words, [...began.keys()]);
+  if (besides.length === 0 && !(session && onlyIdles(words))) return null;
+  const named = new Map(lines(names, PROGRAM).map(([, pid = "", comm = ""]) => [pid, shownName(comm)]));
   const programs = besides
-    .flatMap((pid) => (pid === null ? [] : (known.get(pid) ?? [])))
+    .flatMap((pid) => {
+      const name = named.get(pid);
+      return name === undefined ? [] : [{ name, ms: began.get(pid) ?? null }];
+    })
     .sort((a, b) => (b.ms ?? -1) - (a.ms ?? -1))
     .slice(0, PROGRAMS_NAMED)
     .map(({ name, ms }) => ({ name, since: startOf(ms, now) }));
   return { programs, more: besides.length - programs.length, session };
 }
+
+/** The lines of `list` that are one of `form`, each as its parts. */
+const lines = (list: string, form: RegExp): string[][] =>
+  list.split("\n").flatMap((line) => {
+    const found = form.exec(line.trim());
+    return found === null ? [] : [[...found]];
+  });
 
 function startOf(ms: number | null, now: number): string | null {
   const at = new Date(ms === null ? Number.NaN : now - ms);
@@ -107,18 +126,23 @@ export class BoxPrograms {
   private async look(name: string): Promise<BoxProgramsAnswer> {
     const { command, stateFolder, now = wallMs } = this.options;
     const session = (await sessionHolds(stateFolder(name)))?.kind === "inUse";
-    const words = await command.podman(podmanProcessesArgv(name), LOOK);
-    if (!words.ok || words.code !== 0) return this.unread(name, words.ok ? exitOf(words.code) : words.reason);
-    const besides = processesBesides(words.stdout);
-    if (besides === null) return this.unread(name, logLine`no list`);
-    let names = "";
-    if (besides.length > 0) {
-      const named = await command.podman(podmanProgramsArgv(name), LOOK);
-      if (!named.ok || named.code !== 0) return this.unread(name, named.ok ? exitOf(named.code) : named.reason);
-      names = named.stdout;
+    const lists: ProgramLists = { times: "", words: "", names: "" };
+    let at = 0;
+    for (const [list, argv] of [
+      ["times", podmanTimesArgv],
+      ["words", podmanProcessesArgv],
+      ["names", podmanProgramsArgv],
+    ] as const) {
+      if (list === "names" && onlyIdles(lists.words)) break;
+      const read = await command.podman(argv(name), LOOK);
+      if (!read.ok || read.code !== 0) return this.unread(name, read.ok ? exitOf(read.code) : read.reason);
+      // Every list has a head and the box's first process.
+      if (read.stdout.trim().split("\n").length < 2) return this.unread(name, logLine`no list`);
+      lists[list] = read.stdout;
+      if (list === "times") at = now();
     }
     this.said.delete(name);
-    return { holds: holdsFrom(words.stdout, names, session, now()) };
+    return { holds: holdsFrom(lists, session, at) };
   }
 
   private unread(name: string, why: LogText): BoxProgramsAnswer {

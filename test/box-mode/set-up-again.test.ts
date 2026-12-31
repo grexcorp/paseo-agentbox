@@ -22,6 +22,7 @@ import {
   podmanMountsArgv,
   podmanProcessesArgv,
   podmanProgramsArgv,
+  podmanTimesArgv,
   podmanRenameArgv,
   podmanWorkdirArgv,
   workdirOf,
@@ -156,7 +157,8 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
   assert.deepEqual(listed(), { box: "exited", aside: null });
   remote(["start", containerName(NAME)]);
   assert.ok(onlyIdles(remote(podmanProcessesArgv(NAME))), "nothing runs in it, over the socket too");
-  assert.match(remote(podmanProgramsArgv(NAME)), /^\s*1\s+\S+s\s+\S/m, "its first process, with its age and name");
+  assert.match(remote(podmanTimesArgv(NAME)), /^\s*1\s+\S+s\s*$/m, "its first process, with its age");
+  assert.match(remote(podmanProgramsArgv(NAME)), /^\s*1\s+\S/m, "and with its name");
 });
 
 /** Writes that it runs, and once asked to end takes a moment for its last write. */
@@ -209,8 +211,13 @@ test("B316 with a real Podman: the programs that keep a box from its update are 
   await begin("tidy", TIDY);
   await begin("stubborn", STUBBORN);
   const list = (argv: readonly string[]) => sh("podman", [...argv]);
-  const names = list(podmanProgramsArgv(UPDATED));
-  const holds = holdsFrom(list(podmanProcessesArgv(UPDATED)), names, false, Date.now());
+  const lists = {
+    times: list(podmanTimesArgv(UPDATED)),
+    words: list(podmanProcessesArgv(UPDATED)),
+    names: list(podmanProgramsArgv(UPDATED)),
+  };
+  const names = JSON.stringify(lists);
+  const holds = holdsFrom(lists, false, Date.now());
   assert.deepEqual([holds?.programs.map(({ name }) => name), holds?.more], [["node", "node"], 0], names);
   for (const { since } of holds!.programs) {
     const at = Date.parse(since ?? "");
