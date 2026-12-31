@@ -75,6 +75,7 @@ import { InfisicalClient } from "./infisical";
 import { LeftoverChecks } from "./leftovers";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { AgentReopener, goneFromPaseo } from "./agent-reopen";
+import { listTerminals } from "./open-terminals";
 import { TICKET_ENV } from "./own-starter";
 import { AgentStarts } from "./agent-starts";
 import { HostLock, SerialQueue, type Lease } from "./host-lock";
@@ -1091,6 +1092,16 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
     const vault = connection?.vault;
     if (vault) await stop.within(5_000, vault.catalog.get(60_000), timeout(logLine`timeout`)).catch(() => undefined);
     manager.prune();
+    const counted = manager.status(projectId, connection);
+    // Which of the terminals it counts are still open only Paseo knows; one that can't be asked changes nothing.
+    if (counted.restartNeeded?.terminals || counted.behind?.terminals) {
+      const { terminals } = manager;
+      const look = async (id: string) => {
+        const list = await listTerminals(paseo, id, terminals, stop);
+        if (list) terminals.listed(id, list);
+      };
+      await Promise.all(terminals.workspacesOf(projectId).map(look));
+    }
     return {
       ...manager.status(projectId, connection),
       untrusted: workspaceId ? await isUntrusted(paseo, workspaceId) : false,

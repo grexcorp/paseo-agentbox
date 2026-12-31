@@ -14,6 +14,7 @@ import {
 } from "../shared/assignment";
 import { assignedServices } from "../shared/settings";
 import type { AgentProcess } from "./agent-starts";
+import { OpenTerminals, type TerminalList } from "./open-terminals";
 import type { Connection, Vault } from "./connection";
 import { SerialQueue, type Lease } from "./host-lock";
 import type { SessionAnswer } from "./proxy-session";
@@ -146,7 +147,6 @@ interface ProjectState {
    * with its stop. Paseo opens each anew by itself once nothing holds it back, so nothing here does.
    */
   older: Set<string>;
-  terminals: Map<string, number>;
   /**
    * Why each session that ended early ended, for "restart needed", kept while agents or terminals
    * still refer to it. A session that is not here ended by expiring.
@@ -210,6 +210,8 @@ export const proxyLogKey = (token: string): string => createHash("sha256").updat
 
 export class SessionManager {
   private readonly projects = new Map<string, ProjectState>();
+  /** The terminals that started with a session, as far as they may be open (S17). */
+  readonly terminals: OpenTerminals;
   /**
    * Sessions taken out of use and not revoked yet; one whose revocation failed stays and is tried again by the regular
    * run (server/plugin.ts), when its project's sessions are revoked, at a connection or credential change and at stop.
@@ -244,7 +246,9 @@ export class SessionManager {
     private readonly now: () => number,
     private readonly log: (text: LogText) => void = () => {},
     private readonly ask: AskProxy = () => Promise.resolve("unknown"),
-  ) {}
+  ) {
+    this.terminals = new OpenTerminals(now);
+  }
 
   /** IDs of every session this process created and has not finished revoking. */
   ownSessionIds(): Set<string> {
@@ -670,9 +674,13 @@ export class SessionManager {
     if (projectId !== null) this.state(projectId).older.add(agentId);
   }
 
-  trackTerminal(projectId: string, sessionId: string): void {
-    const terminals = this.state(projectId).terminals;
-    terminals.set(sessionId, (terminals.get(sessionId) ?? 0) + 1);
+  /**
+   * Records that a terminal of the workspace is about to start with the session, or without one (null). `before`: the
+   * workspace's terminals as listed before that, null when they could not be.
+   */
+  trackTerminal(workspaceId: string, session: LiveSession | null, before: TerminalList | null): void {
+    const of = session && { projectId: session.projectId, sessionId: session.id };
+    this.terminals.starts(workspaceId, of, before);
   }
 
   /**
@@ -983,7 +991,8 @@ export class SessionManager {
         ? { message: state.lastError.message, at: new Date(state.lastError.at).toISOString() }
         : null,
       restartNeeded: state ? this.restartNeeded(projectId, state) : null,
-      behind: state && connection?.vault && expanded ? this.behind(state, connection.vault.api, usable) : null,
+      behind:
+        state && connection?.vault && expanded ? this.behind(projectId, state, connection.vault.api, usable) : null,
     };
   }
 
@@ -1000,12 +1009,11 @@ export class SessionManager {
 
   private restartNeeded(projectId: string, state: ProjectState): ProjectStatus["restartNeeded"] {
     const agents = this.staleAgents(projectId).length;
-    let terminals = 0;
-    for (const [sessionId, count] of state.terminals) if (this.isDead(state, sessionId)) terminals += count;
+    const terminals = this.terminals.count(projectId, (id) => this.isDead(state, id));
     if (agents === 0 && terminals === 0) return null;
     // Each from the sessions they use, so an older session's end never explains a newer one's.
     const reasons = new Set<string>();
-    for (const sessionId of [...usedByAgents(state), ...state.terminals.keys()]) {
+    for (const sessionId of [...usedByAgents(state), ...this.terminals.sessions(projectId)]) {
       if (this.isDead(state, sessionId)) reasons.add(state.ended.get(sessionId)?.reason ?? EXPIRED);
     }
     if (this.withOlder(projectId, state).length > 0) reasons.add(STARTED_AGAIN);
@@ -1018,15 +1026,17 @@ export class SessionManager {
    * The agents whose session is valid but was asked for before some of `reach` was assigned, and those services: they
    * get them with another session; with the terminals that lack one of the same services. Null without such an agent.
    */
-  private behind(state: ProjectState, api: VaultApi, reach: readonly string[]): ProjectStatus["behind"] {
+  private behind(
+    projectId: string,
+    state: ProjectState,
+    api: VaultApi,
+    reach: readonly string[],
+  ): ProjectStatus["behind"] {
     const lacks = (id: string | null) => this.lacks(id === null ? undefined : state.sessions.get(id), api, reach);
     const agents = this.withNewer(state, (id) => lacks(id).length > 0);
     if (agents.length === 0) return null;
     const added = new Set(agents.flatMap((agentId) => [...state.agents.get(agentId)!.values()].flatMap(lacks)));
-    let terminals = 0;
-    for (const [id, opened] of state.terminals) {
-      if (lacks(id).some((name) => added.has(name))) terminals += opened;
-    }
+    const terminals = this.terminals.count(projectId, (id) => lacks(id).some((name) => added.has(name)));
     return { agents: agents.length, terminals, services: [...added].sort() };
   }
 
@@ -1162,10 +1172,7 @@ export class SessionManager {
   /** Forgets terminals started with ended sessions; the user reopens them. */
   clearStaleTerminals(projectId: string): void {
     const state = this.projects.get(projectId);
-    if (!state) return;
-    for (const sessionId of [...state.terminals.keys()]) {
-      if (this.isDead(state, sessionId)) state.terminals.delete(sessionId);
-    }
+    if (state) this.terminals.forget(projectId, (id) => this.isDead(state, id));
   }
 
   /**
@@ -1173,9 +1180,9 @@ export class SessionManager {
    * no call any more.
    */
   prune(): void {
-    for (const state of this.projects.values()) {
-      const used = usedByAgents(state);
-      for (const id of state.ended.keys()) if (!used.has(id) && !state.terminals.has(id)) state.ended.delete(id);
+    for (const [projectId, state] of this.projects) {
+      const used = new Set([...usedByAgents(state), ...this.terminals.sessions(projectId)]);
+      for (const id of state.ended.keys()) if (!used.has(id)) state.ended.delete(id);
       if (state.current && !this.isLive(state.current)) state.current = null;
       for (const [id, s] of state.sessions) {
         if (s.revoked || s.expiresAt === null || s.expiresAt > this.now()) continue;
@@ -1183,8 +1190,7 @@ export class SessionManager {
         s.saidExpired = true;
         // Keep the record while agents or terminals refer to it, for "restart needed", and while
         // Infisical may still accept it, so a revocation still reaches it.
-        const referenced = used.has(id) || state.terminals.has(id);
-        if (!referenced && s.activeUntil !== null && s.activeUntil <= this.now()) state.sessions.delete(id);
+        if (!used.has(id) && s.activeUntil !== null && s.activeUntil <= this.now()) state.sessions.delete(id);
       }
     }
   }
@@ -1209,7 +1215,6 @@ export class SessionManager {
         found: null,
         agents: new Map(),
         older: new Set(),
-        terminals: new Map(),
         ended: new Map(),
       };
       this.projects.set(projectId, state);

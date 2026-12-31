@@ -628,3 +628,25 @@ Into a built-in box goes no variable of these names but the plugin's; elsewhere 
 - "S16: a built-in box gets no variable of connect's that is not the plugin's" (`test/launch-wrap.test.ts`)
 - "S12: a start without a session gets nothing of an earlier one's, neither from its request nor from the daemon"
   (`test/rejected-sessions.test.ts`)
+
+### S17
+
+A terminal that was closed counts no more as one that started with a session that has ended, or before a service was added
+(`OpenTerminals` in `server/open-terminals.ts`). Paseo tells the plugin of a terminal only before it starts, without its ID,
+and its list names a workspace's terminals by ID, without their variables; so a terminal is told by what the list has more
+than right before its start. The list is read before each terminal's start, beside the fetch of its session, and once
+the status has a terminal to count, each time within `TERMINALS_MS` (1 s).
+A list that can't be read or doesn't come changes nothing: every terminal counts as before, and a start goes on.
+No terminal that may be open is ever left out. Where the lists leave open which of two starts a terminal belongs to, the
+count may be too high until that one is closed too: one closed before any list had it, with another started within
+`APPEARS_MS` (a minute) after it.
+
+**Test:**
+
+- "S17: a closed terminal counts no more as one whose session has ended; the open ones do until they are closed or
+  dismissed", "S17: while Paseo's list of terminals can't be read or doesn't come, every terminal counts as before",
+  "S17: a start of a terminal does not fail for a list Paseo can't give, and waits a second for it at most"
+  (`test/rejected-sessions.test.ts`)
+- "S17: no open terminal is ever left out of the count, whatever order starts, lists and closings come in", "S17: where
+  each terminal was in a list before the next one started or it was closed, the count is exact"
+  (`test/open-terminals.properties.test.ts`)

@@ -12,6 +12,7 @@ import { createPlugin, type PluginDeps } from "../server/plugin";
 import { askProxy } from "../server/proxy-session";
 import { ASK_AT_START_MS, ASK_IN_USE_MS, REFUSED_AGAIN_MS } from "../server/sessions";
 import { OLDER_LOOK_MS, REOPEN_AGAIN_MS, REOPEN_SOON_MS } from "../server/agent-reopen";
+import { TERMINALS_MS } from "../server/open-terminals";
 import { workspace, type FakeAgent } from "./fake-host";
 import {
   agentProcess,
@@ -1084,6 +1085,71 @@ const LEFT = {
   GIT_CONFIG_KEY_2: "http.https://git.example.com/.proxyAuthMethod",
   GIT_CONFIG_VALUE_2: "basic",
 };
+
+const TERMINAL = { source: "client", name: null, command: null, args: [], input: null, env: {} };
+/** Starts a terminal of project A, in a second workspace on request; Paseo has it once this is done. */
+const openTerminal = (h: ReturnType<typeof start>["h"], workspaceId = "ws-a") =>
+  h.runHook("terminal.create.before", { request: { ...TERMINAL, workspaceId, cwd: "/projects/prj-a" } });
+const staleTerminals = async (h: ReturnType<typeof start>["h"]) => (await restartOf(h))?.terminals ?? 0;
+const closeTerminal = (h: ReturnType<typeof start>["h"], at: number) =>
+  h.terminals.delete([...h.terminals.keys()][at] ?? assert.fail("no such terminal"));
+
+test("S17: a closed terminal counts no more as one whose session has ended; the open ones do until they are closed or dismissed", async () => {
+  const { h, stop } = start();
+  h.workspaces.set("ws-a2", workspace("ws-a2", "prj-a", "Alpha"));
+  await openTerminal(h);
+  await openTerminal(h);
+  await openTerminal(h, "ws-a2");
+  await takeAway(h);
+  await until(async () => (await staleTerminals(h)) === 3, "all three lost their session");
+  closeTerminal(h, 0);
+  assert.equal(await staleTerminals(h), 2);
+  // One opened since has a session that works, and hides none of the others.
+  await openTerminal(h);
+  assert.equal(await staleTerminals(h), 2);
+  closeTerminal(h, 0);
+  assert.equal(await staleTerminals(h), 1, "the one in the other workspace");
+  await h.rpc("agentbox.restart", { projectId: "prj-a" });
+  assert.equal(await restartOf(h), null, "dismissed");
+  await stop();
+});
+
+test("S17: while Paseo's list of terminals can't be read or doesn't come, every terminal counts as before", async () => {
+  const { advance, h, stop } = start();
+  await openTerminal(h);
+  await takeAway(h);
+  await until(async () => (await staleTerminals(h)) === 1, "it lost its session");
+  closeTerminal(h, 0);
+  h.fail["terminals.list"] = new Error("the terminal worker is too old");
+  assert.equal(await staleTerminals(h), 1);
+  delete h.fail["terminals.list"];
+  h.hang["terminals.list"] = true;
+  const asked = () => h.calls.filter((c) => c.op === "terminals.list").length;
+  const before = asked();
+  const answer = staleTerminals(h);
+  await until(() => asked() > before, "the list is asked for");
+  advance(TERMINALS_MS);
+  assert.equal(await answer, 1);
+  delete h.hang["terminals.list"];
+  assert.equal(await staleTerminals(h), 0);
+  await stop();
+});
+
+test("S17: a start of a terminal does not fail for a list Paseo can't give, and waits a second for it at most", async () => {
+  const { advance, h, stop } = start();
+  h.fail["terminals.list"] = new Error("the terminal worker is too old");
+  assert.match((await openTerminal(h)).env.AGENT_VAULT_PROXY, /x-agent-vault/);
+  delete h.fail["terminals.list"];
+  h.hang["terminals.list"] = true;
+  const starting = openTerminal(h);
+  await until(
+    () => mock.sessions.length === 1 && h.calls.filter((c) => c.op === "terminals.list").length === 2,
+    "asked",
+  );
+  advance(TERMINALS_MS);
+  assert.match((await starting).env.AGENT_VAULT_PROXY, /x-agent-vault/);
+  await stop();
+});
 
 test("S12: a start without a session gets nothing of an earlier one's, neither from its request nor from the daemon", async () => {
   const cleaned = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "user.name", GIT_CONFIG_VALUE_0: "Someone" };

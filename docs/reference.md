@@ -38,7 +38,8 @@
   because its project had no services then, Agent Vault was not connected yet or gave none, gets one the same way once
   there is one for it. After *Revoke* they stay without access until you press it or their process starts again; the
   panel shows *Restart needed*. It shows that also for a chat that goes on with its old process after the plugin was
-  loaded again ([Limits](limits.md)). Reopen terminals yourself.
+  loaded again ([Limits](limits.md)). Reopen terminals yourself; one you closed counts no more, once Paseo's list of
+  terminals can be read.
 - **How an agent changes over:** Claude's process is ended, and Paseo starts another with your next message; the chat stays
   open. Every start of an agent's process asks the plugin for the session of that moment, also after its box was
   restarted. Chats with other providers are reloaded by Paseo. A message sent just as the process ends has to be sent

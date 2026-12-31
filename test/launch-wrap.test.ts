@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import fc from "fast-check";
+import { OpenTerminals } from "../server/open-terminals";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import {
@@ -560,6 +561,7 @@ function launchesIn(
     trackAgent: () => undefined,
     untrackAgent: () => undefined,
     trackTerminal: () => undefined,
+    terminals: new OpenTerminals(() => 0),
   } as unknown as SessionManager;
   const launches = new Launches({
     data: folder,
