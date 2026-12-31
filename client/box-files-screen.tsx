@@ -241,6 +241,7 @@ function Files({ box, beginsIn, onHolds, zone, theme, layout }: BoxFilesProps & 
     put: (input) => latest.current.put(input),
     drop: (input) => latest.current.change({ does: "drop", ...input }),
     pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: () => Date.now(),
   };
 
   // Paseo's own web view, in a browser or its desktop app: only there can a file be picked and saved.

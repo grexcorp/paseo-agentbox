@@ -126,7 +126,7 @@ export const FILES_TEXTS = {
   deleting: "Deleting",
   progress: (percent: number) => `${percent}%`,
   /** While a part of an upload gets no answer, and is sent again until one comes. */
-  waits: "Waiting for the connection",
+  waits: "No answer yet, trying again",
   /** One of several files, after its name. */
   nth: (nth: number, of: number) => `${nth} of ${of}`,
   /** Why what is marked can't be downloaded, in place of the folder's path. */

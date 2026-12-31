@@ -350,7 +350,8 @@ What the [*Files* screen](reference.md#the-files-of-a-box) can't do:
   and says that uploads and downloads need Paseo in a browser.
 - **A box that is stopped** shows no files: the box itself reads them, so it has to run.
 - **An upload whose connection is lost** waits and goes on at the same part once Paseo answers again, for about an hour. The page
-  has to stay open: a closed or reloaded one can't go on, and a new upload begins at the start.
+  has to stay open: a closed or reloaded one can't go on, and a new upload begins at the start. A small file that was to replace
+  one stays out when the one in the box was changed within half a minute before the upload or later; upload it again then.
 - **An upload cut off half way** (the page closed, no connection for too long) leaves a hidden file `.agentbox-upload-…` beside its place. The
   next upload into that folder a day later or more removes it; you can delete it sooner. The same goes for an archive.
 - **A name that is no readable text** (not UTF-8) is only counted. Rename such a file in a terminal of the box.

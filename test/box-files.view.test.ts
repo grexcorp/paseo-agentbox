@@ -18,6 +18,7 @@ import { BOX_TEXTS } from "../client/boxes-texts";
 import * as transfer from "../client/box-files-transfer";
 import {
   AGAIN_TIMES,
+  ANSWERED_TIMES,
   alreadyThere,
   doEach,
   download,
@@ -386,7 +387,7 @@ test("B43: of several uploads a file that is refused holds up none after it, and
       ...{
         put: () => assert.fail("no folder goes up"),
         there: () => assert.fail("nothing is looked up"),
-        pause: noPause,
+        ...{ pause: noPause, now: () => 0 },
       },
     };
     const ended = await uploadEach(
@@ -1156,6 +1157,8 @@ test("B43: the largest file is one of a few sizes, 100 MB unless chosen, and wha
 
 /** An upload waits before it sends a part again: no time passes for that here. */
 const noPause = () => Promise.resolve();
+/** What Paseo throws for a call the host answered with an error. */
+const answeredError = () => Object.assign(new Error("not there"), { name: "DaemonRpcError" });
 /** A file of this device with `bytes`. */
 const picked = (name: string, bytes: Uint8Array): PickedFile => ({
   name,
@@ -1196,6 +1199,7 @@ function boxOf(
       put: () => assert.fail("no folder goes up"),
       there: () => assert.fail("nothing is looked up"),
       pause: noPause,
+      now: () => 0,
     },
   };
   return { calls, made, whole: () => Buffer.concat(parts) };
@@ -1258,7 +1262,7 @@ test("B43: an upload that is refused, given up or fails leaves nothing of it in 
 });
 
 /** A connection that is gone from call number `from` on, for `times` calls, which the box did or did not get. */
-function lossy(calls: TransferCalls, from: number, times: number, got: boolean, why?: "late") {
+function lossy(calls: TransferCalls, from: number, times: number, got: boolean, why?: "late" | "error") {
   const sent: { offset: number; again: unknown }[] = [];
   const pauses: number[] = [];
   const write: TransferCalls["write"] = async (input) => {
@@ -1266,24 +1270,26 @@ function lossy(calls: TransferCalls, from: number, times: number, got: boolean, 
     const gone = sent.length >= from && sent.length < from + times;
     if (!gone) return { ok: true, mark: `m${sent.length}` };
     if (got) await calls.write(input);
-    if (why !== undefined) return { ok: false, why };
+    if (why === "late") return { ok: false, why };
+    if (why === "error") throw answeredError();
     throw new Error("offline");
   };
-  return { sent, pauses, calls: { ...calls, write, pause: async (ms: number) => void pauses.push(ms) } };
+  const now = () => pauses.reduce((sum, ms) => sum + ms, 0);
+  return { sent, pauses, calls: { ...calls, write, now, pause: async (ms: number) => void pauses.push(ms) } };
 }
 
 test("B43: an upload whose connection is lost, or whose box had no time, waits, says so and goes on at the same part, and Cancel ends the wait", async () => {
   const bytes = some(3 * FILE_PART_BYTES);
-  for (const why of [undefined, "late"] as const) {
+  for (const why of [undefined, "late", "error"] as const) {
     const box = lossy(boxOf().calls, 2, 3, false, why);
     const told: [number, boolean][] = [];
     const how = { given: () => false, progress: (share: number, waits = false) => void told.push([share, waits]) };
     assert.deepEqual(await upload(box.calls, TO, picked("a", bytes), false, how), { ok: true, value: null });
-    const second = { offset: FILE_PART_BYTES, again: { mark: "m1" } };
+    const second = (since: number) => ({ offset: FILE_PART_BYTES, again: { mark: "m1", since } });
     assert.deepEqual(box.sent, [
       { offset: 0, again: undefined },
-      { ...second, again: undefined },
-      ...[second, second, second],
+      { offset: FILE_PART_BYTES, again: undefined },
+      ...[second(1_000), second(3_000), second(6_000)],
       { offset: 2 * FILE_PART_BYTES, again: undefined },
     ]);
     // One second, then two, then three.
@@ -1308,12 +1314,45 @@ test("B43: an upload whose connection is lost, or whose box had no time, waits, 
   assert.deepEqual([gone.sent.length, box.made], [1, ["drop"]]);
 });
 
+test("B43: what is answered with an error or no time again and again is soon taken at its word, a lost connection is not", async () => {
+  const one = some(5);
+  const late = lossy(boxOf().calls, 1, Infinity, false, "late");
+  assert.deepEqual(await upload(late.calls, TO, picked("a", one), false, going()), { ok: false, why: "late" });
+  const error = lossy(boxOf().calls, 1, Infinity, false, "error");
+  await assert.rejects(upload(error.calls, TO, picked("a", one), false, going()), /not there/);
+  const gone = lossy(boxOf().calls, 1, Infinity, false);
+  await assert.rejects(upload(gone.calls, TO, picked("a", one), false, going()), /offline/);
+  assert.deepEqual(
+    [late, error, gone].map(({ sent }) => sent.length),
+    [ANSWERED_TIMES + 1, ANSWERED_TIMES + 1, AGAIN_TIMES + 1],
+  );
+});
+
+test("B43: an upload given up while its last part has no answer says so only when nothing of it can be there", async () => {
+  const run = async (dropped: { ok: true } | { ok: false; why: "gone" } | null) => {
+    let given = false;
+    const calls: TransferCalls = {
+      ...lossy(boxOf().calls, 1, Infinity, true).calls,
+      pause: async () => void (given = true),
+      drop: async () => dropped ?? Promise.reject(new Error("offline")),
+    };
+    const how = { given: () => given, progress: () => undefined };
+    return upload(calls, TO, picked("a", some(5)), true, how).catch(() => "unread");
+  };
+  assert.deepEqual(await run({ ok: true }), { ok: false, why: "cancelled" });
+  // Placed already, or nobody can tell.
+  assert.equal(await run({ ok: false, why: "gone" }), "unread");
+  assert.equal(await run(null), "unread");
+});
+
 test("B43: folders that go up while the connection is lost go on with the same batch, told that some of it may be there", async () => {
   const tree = treeOf({ "shop/a": some(5), "shop/b": some(5) });
   const { box, has } = treeBox();
   const asked: unknown[] = [];
+  const ids = new Set<string>();
   const put: TransferCalls["put"] = async (input) => {
     asked.push(input.again);
+    ids.add(input.id);
     if (asked.length < 3) throw new Error("offline");
     return box.put(input);
   };
@@ -1322,7 +1361,17 @@ test("B43: folders that go up while the connection is lost go on with the same b
     stayed: [],
     early: null,
   });
-  assert.deepEqual(asked, [undefined, { mark: null }, { mark: null }]);
+  const again = { mark: null, since: 0 };
+  assert.deepEqual([asked, ids.size], [[undefined, again, again], 1]);
+  // Given up meanwhile, more of it than was answered may be there.
+  let given = false;
+  const lost: TransferCalls = {
+    ...box,
+    put: async () => Promise.reject(new Error("offline")),
+    pause: async () => void (given = true),
+  };
+  const how = { given: () => given, progress: () => undefined };
+  assert.deepEqual(await uploadTree(lost, tree, OPEN, new Set(), how), { did: 0, stayed: [], early: "unread" });
   assert.deepEqual([...has.keys()], ["open/shop", "open/shop/a", "open/shop/b"]);
 });
 
@@ -1366,6 +1415,7 @@ function treeBox(refuse: Record<string, FileRefusal | "lost"> = {}, most = Infin
     read: () => assert.fail("nothing is read"),
     drop: async () => ({ ok: true }),
     pause: noPause,
+    now: () => 0,
     write: async ({ path, offset, size, data }) => {
       const name = path.join("/");
       calls.push({ does: `write ${name}`, count: 1, bytes: size });

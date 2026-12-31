@@ -4,7 +4,7 @@
 // path is ever an argument; it answers one line of JSON, `{ok: true, …}` or `{ok: false, why}`, and ends by itself.
 // Plain JavaScript that imports only Node's own modules, which nothing in the box's folders can replace; its text goes
 // to the box as server/box-files-source.ts, made from it by scripts/starter-sources.mjs, with the call after it.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { access, link, lstat, mkdir, open, readdir, realpath, rename, rm, rmdir, unlink } from "node:fs/promises";
 
@@ -13,6 +13,8 @@ const KEPT = /^\.(?:claude|codex)/;
 /** An upload under way, beside its place; one older than a day was cut off. */
 const UPLOAD = /^\.agentbox-upload-[0-9a-f]{16}$/;
 const CUT_OFF_MS = 86_400_000;
+/** By how much a file counts as changed since an upload was first sent: how long the call sent again may be on its way. */
+const SENT_AGAIN_MS = 30_000;
 /**
  * How long a request for many entries begins with one more, and of what time it has left: the app asks again for the
  * rest, and the last one begun can end in time.
@@ -172,7 +174,8 @@ const markOf = ({ dev, ino, birthtimeNs }) => `${dev}-${ino}-${birthtimeNs}`;
 
 /**
  * Whether the last part of an upload, sent again, had put its file in its place before, and its answer was lost: by the
- * mark the part before was answered with, or, where all of it is in this part, by what the file holds.
+ * mark the part before was answered with, whatever became of the file since, or, where all of it is in this part, by what
+ * the file holds.
  */
 async function isPlaced({ beside, file, offset, size, data, again }) {
   if (!again || offset + data.length !== size) return false;
@@ -180,12 +183,11 @@ async function isPlaced({ beside, file, offset, size, data, again }) {
   if (handle === null) return false;
   try {
     const stat = await handle.stat({ bigint: true });
-    if (!stat.isFile() || stat.size !== BigInt(size)) return false;
-    const up = await lstat(beside, { bigint: true }).catch(() => null);
-    if (up !== null && markOf(up) !== markOf(stat)) return false;
-    if (offset > 0 ? again.mark !== markOf(stat) : !(await handle.readFile()).equals(data)) return false;
-    // Ended between its two names.
-    if (up !== null) await unlink(beside).catch(() => undefined);
+    if (!stat.isFile()) return false;
+    if (offset > 0 && again.mark !== markOf(stat)) return false;
+    if (offset === 0 && (stat.size !== BigInt(size) || !(await handle.readFile()).equals(data))) return false;
+    // Ended between its two names, or this call's own copy beside what the call before placed meanwhile.
+    await unlink(beside).catch(() => undefined);
     return true;
   } finally {
     await handle.close();
@@ -200,13 +202,27 @@ async function isPlaced({ beside, file, offset, size, data, again }) {
  * uploads that were cut off.
  */
 async function write(part) {
-  const { folder, file, id, offset, size, replace, data, now, umask, again = null, tidied = new Set() } = part;
-  const beside = `${folder}/.agentbox-upload-${id}`;
-  const mine = { beside, file, offset, size, data, again };
+  const mine = { ...part, beside: `${part.folder}/.agentbox-upload-${part.id}` };
   if (await isPlaced(mine)) return {};
+  try {
+    return await writePart(mine);
+  } catch (error) {
+    // The call before may have ended at any point of this one.
+    if (await isPlaced(mine)) return {};
+    throw error;
+  }
+}
+
+async function writePart(part) {
+  const { beside, folder, file, offset, size, replace, data, now, umask, again = null, tidied = new Set() } = part;
   const there = await lstat(file).catch(() => null);
   if (there !== null && !replace) throw new Refusal("exists");
   if (there !== null && !there.isFile()) throw new Refusal("otherKind");
+  // An upload of one part has no mark to know its file by. One changed since it was sent may be it, worked on by then: the
+  // one the user agreed to replace is gone.
+  const whole = offset === 0 && data.length === size;
+  if (again && whole && there !== null && there.ctimeMs > now() - again.since - SENT_AGAIN_MS)
+    throw new Refusal("changed");
   if (offset === 0 && !tidied.has(folder)) await endCutOff(folder, now);
   tidied.add(folder);
   const begin = offset > 0 ? 0 : again ? constants.O_CREAT : constants.O_CREAT | constants.O_EXCL;
@@ -232,7 +248,6 @@ async function write(part) {
     else await place(beside, file);
     return {};
   } catch (error) {
-    if (await isPlaced(mine)) return {};
     await unlink(beside).catch(() => undefined);
     throw error;
   }
@@ -411,9 +426,13 @@ async function there({ root, path, home, paths, ...world }) {
   );
 }
 
-/** Puts folders and whole files into the folder `path` and folders of it; a folder that is there already is as good as made. */
-async function put({ root, path, home, things, data, umask, again, ...world }) {
+/**
+ * Puts folders and whole files into the folder `path` and folders of it; a folder that is there already is as good as
+ * made. `id`: the batch's; an app from before it sends none.
+ */
+async function put({ root, path, home, id: batch, things, data, umask, again, ...world }) {
   const { far, now } = world;
+  const batchId = batch ?? randomBytes(8).toString("hex");
   const tidied = new Set();
   let at = 0;
   return each(
@@ -427,7 +446,8 @@ async function put({ root, path, home, things, data, umask, again, ...world }) {
       const folder = await folderAt(root, whole.slice(0, -1));
       const file = `${folder}/${whole.at(-1)}`;
       if (kind === "file") {
-        const id = randomBytes(8).toString("hex");
+        // The same for a thing of a batch sent again, so what the call before left is gone on with.
+        const id = createHash("sha256").update(`${batchId}-${far.did}`).digest("hex").slice(0, 16);
         return write({ folder, file, id, offset: 0, size, replace, data: mine, now, umask, again, tidied });
       }
       await mkdir(file).catch(async (error) => {

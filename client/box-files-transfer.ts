@@ -326,8 +326,8 @@ export function uploadId(): string {
 }
 
 type Refused = { ok: false; why: FileRefusal };
-/** A call that is sent again, with the mark the part before was answered with (`fileWriteRpc`). */
-type Again = { mark: string | null };
+/** A call that is sent again: the mark the part before was answered with, and how long ago it was first sent (`fileWriteRpc`). */
+type Again = { mark: string | null; since: number };
 type Done = { ok: true } | Refused;
 interface Entry {
   box: string;
@@ -347,6 +347,7 @@ export interface TransferCalls {
   put(
     input: Entry & {
       things: ({ kind: "folder"; path: string[] } | { kind: "file"; path: string[]; size: number; replace: boolean })[];
+      id: string;
       again?: Again;
       data: string;
     },
@@ -355,6 +356,8 @@ export interface TransferCalls {
     input: Entry & { paths: string[][] },
   ): Promise<{ ok: true; did: number; found: { nth: number; kind: FileKind }[] } | Refused>;
   pause(ms: number): Promise<void>;
+  /** The time now, in milliseconds. */
+  now(): number;
 }
 
 /** How a transfer goes on: whether it was given up, and what is told of it. */
@@ -371,24 +374,32 @@ export type Ended<T = null> = { ok: true; value: T } | { ok: false; why: FileRef
 export const AGAIN_TIMES = 360;
 /** The longest pause before it, in seconds; the first is one second, each after it one longer. */
 const AGAIN_PAUSE = 10;
+/** How often at most what was answered, but with an error or that the box had no time: long enough to load the plugin again. */
+export const ANSWERED_TIMES = 12;
+/** The errors the host or this app's own check of an answer gives, by name: the connection is there. */
+const ANSWERED: readonly string[] = ["DaemonRpcError", "ZodError", "$ZodError"];
 
 /**
  * Asks until an answer comes: a call that fails (the connection is gone, the plugin is loaded again), or that the box had
- * no time for, is sent again, as the box takes the same part twice (`again`). Any other refusal is an answer. Rejects as
- * the last call did; `cancelled` once it is given up meanwhile.
+ * no time for, is sent again, as the box takes the same part twice (`again`: with how long ago it was first sent). One that
+ * is answered so again and again is soon taken at its word (`ANSWERED_TIMES`). Any other refusal is an answer. Rejects as
+ * the last call did; `cancelled` once it is given up meanwhile: whether the call was carried out isn't known then.
  */
 async function untilAnswered<T extends { ok: true }>(
-  { pause }: Pick<TransferCalls, "pause">,
+  { pause, now }: Pick<TransferCalls, "pause" | "now">,
   going: Going,
   share: number,
-  call: (again: boolean) => Promise<T | Refused>,
+  call: (since: number | null) => Promise<T | Refused>,
 ): Promise<T | Refused | { ok: false; why: "cancelled" }> {
+  const first = now();
+  let answered = 0;
   for (let times = 0; ; times++) {
     try {
-      const answer = await call(times > 0);
-      if (answer.ok || answer.why !== "late" || times === AGAIN_TIMES) return answer;
+      const answer = await call(times > 0 ? Math.max(0, Math.round(now() - first)) : null);
+      if (answer.ok || answer.why !== "late" || ++answered > ANSWERED_TIMES) return answer;
     } catch (error) {
-      if (times === AGAIN_TIMES) throw error;
+      if (error instanceof Error && ANSWERED.includes(error.name)) answered++;
+      if (times === AGAIN_TIMES || answered > ANSWERED_TIMES) throw error;
     }
     going.progress(share, true);
     for (let second = 0; second < Math.min(times + 1, AGAIN_PAUSE); second++) {
@@ -401,7 +412,8 @@ async function untilAnswered<T extends { ok: true }>(
 
 /**
  * Uploads one file, part by part; whatever ends it early, what came of it so far is removed. While no answer comes it
- * waits and goes on at the same part (`untilAnswered`). Rejects as its calls do.
+ * waits and goes on at the same part (`untilAnswered`). Rejects as its calls do, and once it is given up while the part that
+ * puts the file in its place has no answer, unless what came of it could still be removed: the file may be there.
  */
 export async function upload(
   calls: TransferCalls,
@@ -429,9 +441,14 @@ export async function upload(
       if (read?.byteLength !== Math.min(FILE_PART_BYTES, size - offset)) return await give("changed");
       const bytes = new Uint8Array(read);
       const input = { ...to, id, offset, size, replace, data: toBase64(bytes) };
-      const done = await untilAnswered(calls, going, size === 0 ? 0 : offset / size, (again) =>
-        calls.write(again ? { ...input, again: { mark } } : input),
+      const done = await untilAnswered(calls, going, size === 0 ? 0 : offset / size, (since) =>
+        calls.write(since === null ? input : { ...input, again: { mark, since } }),
       );
+      if (!done.ok && done.why === "cancelled" && offset + bytes.length === size) {
+        const gone = await calls.drop({ ...to, id }).catch(() => null);
+        if (gone?.ok) return { ok: false, why: "cancelled" };
+        throw new Error("given up without an answer");
+      }
       if (!done.ok) return await give(done.why);
       mark = done.mark ?? null;
       going.progress(size === 0 ? 1 : Math.min(1, (offset + bytes.length) / size));
@@ -669,11 +686,12 @@ export async function uploadTree(
           ? { kind: "folder" as const, path }
           : { kind: "file" as const, path, size: file.size, replace: over.has(keyOf(path)) },
       );
-      const text = toBase64(data);
-      const answer = await untilAnswered(calls, going, weight / total, (again) =>
-        calls.put({ ...to(), things: asked, ...(again ? { again: { mark: null } } : {}), data: text }),
+      const batch = { things: asked, id: uploadId(), data: toBase64(data) };
+      const answer = await untilAnswered(calls, going, weight / total, (since) =>
+        calls.put({ ...to(), ...batch, ...(since === null ? {} : { again: { mark: null, since } }) }),
       ).catch(() => null);
-      if (answer === null) return { did, stayed, early: "unread" };
+      // Given up without an answer: more than `did` may be there.
+      if (answer === null || (!answer.ok && answer.why === "cancelled")) return { did, stayed, early: "unread" };
       if (!answer.ok) return { did, stayed, early: answer.why };
       const whys = new Map(answer.stayed.map(({ nth, why }) => [nth, why]));
       for (const [nth, { thing }] of rest.slice(0, answer.did).entries()) settle(thing, whys.get(nth) ?? null);

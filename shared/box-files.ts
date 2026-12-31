@@ -158,8 +158,14 @@ export const fileDoneSchema = z.object({ ok: z.literal(true) });
 const uploadMark = z.string().max(100);
 /** `mark`: none after the last part (nor from a daemon from before it). */
 export const fileWrittenSchema = fileDoneSchema.extend({ mark: uploadMark.optional() });
-/** Of a call sent again, as its answer did not come: what it asks for may be done, in part or whole. */
-const again = z.object({ mark: uploadMark.nullable() }).strict().optional();
+/**
+ * Of a call sent again, as its answer did not come: what it asks for may be done, in part or whole. `since`: how long ago
+ * it was first sent, in milliseconds, so the box knows by its own clock what was changed after that.
+ */
+const again = z
+  .object({ mark: uploadMark.nullable(), since: z.number().int().min(0) })
+  .strict()
+  .optional();
 /** The most names of an archive's lacks an answer holds for each reason, the rest counted; and how much of the end of each. */
 export const PACK_NAMED_MAX = 5;
 export const PACK_NAME_CHARS = 300;
@@ -307,6 +313,8 @@ export const filePutRpc = defineRpc({
         )
         .min(1)
         .max(TREE_MAX),
+      /** The batch's, the same when it is sent again; none from an app from before it. */
+      id: uploadId.optional(),
       again,
       /** The files' bytes, one after the other, together at most one part. */
       data: z.base64().max(2 * FILE_PART_BYTES),
