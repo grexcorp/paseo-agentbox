@@ -65,13 +65,33 @@ under *Settings*.
 
 The first line that is not blank of a run's first answer (the last message of its first turn) decides:
 
-- `silent` (in any case, with whitespace around it and one full stop after it): nothing new; the run is archived.
+- `silent` (in any case, with whitespace around it and one full stop after it): nothing new; the run is archived. While
+  something of it still runs in its background, it waits for that first ([below](#a-run-that-still-does-something)).
 - Anything else is a report and stays open. A report line of the form `<n> [deadline] [reply] [info]` (a number from
   1 to 99 and up to three distinct tags) gets a push that names the count and the tags.
 
 It is read strictly, so that nothing in doubt is archived: a blank last message, `**silent**`, `silently`,
 `silent, but`, a no-break space or a look-alike letter make a report, and `07 deadline` gets the plain push. Only a
 line feed ends a line; whitespace and case are ASCII only.
+
+### A run that still does something
+
+Archiving a run ends what it left running in its background, such as a command, a subagent or a workflow. So a silent
+run is archived only once that has ended: the plugin looks every minute, and archives it at the second look in a row
+that finds it at rest. Until then it stays open, and a run that leaves a server running stays open until you end that or
+archive the run.
+
+Claude may answer the end of such work with a turn of its own, also several times. Then the run is archived only if it
+said `silent` again, or nothing at all, in every one of them; once it says anything else the run stays open for you,
+without a push, whatever it says later. So does a run whose own turn failed or was canceled, one with very many such
+turns, one whose turns Paseo's history doesn't tell apart, and now and then one whose own turn ends just as the plugin
+decides on the run. After a subagent or a workflow the run stays open in any case once Claude began such a turn: nothing
+sure tells it from one that another agent's message began. Paseo tells of subagents and workflows only by the state of
+the run's workspace, so a run also waits while another chat there works, asks something or shows an error you have not
+seen yet. That state is also all the plugin goes by where Paseo has no word of what runs in the background, as for some
+other providers and an older Claude Code. What Paseo itself does for a run (its heartbeats, a watch on a pull request)
+holds nothing back; what can't be read does, until it can be. A restart of the daemon or the plugin forgets that a run
+waits: it stays open, and you archive it yourself. A report gets its push at once, whatever still runs.
 
 ### The push
 
@@ -101,7 +121,9 @@ wait for their first run and those that need a look, each only while there is on
 - Runs of schedules that you did not switch on and that no agent set ([Schedules set by agents](#schedules-set-by-agents)
   are tidied up without a switch), background agents and subagents.
 - Runs that failed, were canceled, wait on a permission, are already archived or have more than one turn (for example
-  because you already replied), also while your message still waits for the first one to end.
+  because you already replied), also while your message still waits for the first one to end. Turns a silent run began by
+  itself as its [background work](#a-run-that-still-does-something) ended don't count, but for those after a subagent or a
+  workflow.
 - A schedule without the plugin's signed mark is never taken for an agent schedule ([the mark](#the-mark)).
 - Your projects' files.
 
@@ -197,12 +219,22 @@ that run in separate containers.
 
 While messages are on, an agent in a project that an allowed route starts or ends in (one a message can travel:
 Paseo lists its target under a name no other project has, with a root path), or that allows schedules set by agents,
-gets a short text at the end of its system prompt when Paseo opens it: which projects it may message (only when you ask), that a message may start it and how it replies, how it sets
-up a schedule (only when you ask, with the project's limits), the address, the headers by their variable names
-(never the badge or a token) and what the answers mean. The project's sheet shows the text under *May message*, *What
-agents here are told*. The text is read when Paseo opens the agent, so an agent already open learns a change only once Paseo
-opens it again; every request is checked on its own either way. Reading it holds an agent's start at most 2 seconds;
-when the reads fail, the agent starts without it. A provider that Paseo says does not apply such a text gets its
+gets a short text at the end of its system prompt when Paseo opens it: how it messages another project (only when you
+ask), that a message may start it and how it replies, how it sets up a schedule (only when you ask), the address, the
+headers by their variable names (never the badge or a token) and what the answers mean. The text is the same for every
+such agent and changes only with the address, so a chat keeps its cached prompt and the model's earlier thinking. What its project may do
+stands in two variables:
+
+| Variable | Content |
+|---|---|
+| `SWITCHBOARD_PROJECTS` | The names of the projects the agent may message, separated by commas; not set when there is none |
+| `SWITCHBOARD_SCHEDULES` | The project's limits for schedules set by agents; not set while the project allows none |
+
+The project's sheet shows the text and what the variables hold under *May message*, *What
+agents here are told*. The variables are filled when Paseo opens the agent, so an agent already open learns a change only once Paseo
+opens it again; every request is checked on its own either way. Reading what they hold makes an agent's start wait at most 2
+seconds; when the reads fail, the agent gets what was last read, and the text in any case. While a change of the settings can't be read, that holds too,
+but the agent gets no badge. A provider that Paseo says does not apply such a text gets its
 badge and no text.
 
 Each agent gets its own badge in `SWITCHBOARD_BADGE` when Paseo opens it; agents already open get one only once Paseo
@@ -283,7 +315,7 @@ them, each with *Delete…*. Their runs are tidied up on the *Scheduled runs* ta
 ### Asking an agent
 
 While a project allows schedules set by agents, its agents learn at start how to set one up: only when you ask, never
-because a message from another project asks, with the requests below and the project's limits. Ask an agent there in
+because a message from another project asks, with the requests below and within the project's limits. Ask an agent there in
 your own words.
 
 ### What an agent can send

@@ -520,8 +520,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
 
 **Instructions for the agents.** Every agent that opens to work in a box gets instructions for its box appended to its
 system prompt, when its provider applies appended texts (Claude Code and Codex do): the proxy and its CA, Git without
-credentials, the session's services by name, the preview, files the user attaches, and what does not work in a box.
-They name variables, never their values (invariants AI1 to AI3, `server/agent-instructions.ts`).
+credentials, SSH services, the preview, files the user attaches, and what does not work in a box.
+They are the same at every open and name variables, never their values (invariants AI1 to AI3, `server/agent-instructions.ts`).
 
 ### Sign in in a box
 

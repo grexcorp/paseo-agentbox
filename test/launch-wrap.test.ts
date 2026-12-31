@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import fc from "fast-check";
+import { OpenTerminals } from "../server/open-terminals";
 import { createPlugin } from "../server/plugin";
 import { forgetRefusedLogins } from "../server/infisical";
 import {
@@ -560,6 +561,7 @@ function launchesIn(
     trackAgent: () => undefined,
     untrackAgent: () => undefined,
     trackTerminal: () => undefined,
+    terminals: new OpenTerminals(() => 0),
   } as unknown as SessionManager;
   const launches = new Launches({
     data: folder,
@@ -756,6 +758,8 @@ test("LW3: in built-in mode an agent's wrap names the Switchboard badge its part
   const named = (name: string) =>
     out.wrap.some((arg: string, i: number) => arg === name && out.wrap[i - 1] === "--env");
   assert.ok(named("SWITCHBOARD_BADGE"), `the badge by name: ${out.wrap.join(" ")}`);
+  // The part sets them only for an agent whose project may message another or set up schedules (SM3).
+  for (const name of ["SWITCHBOARD_PROJECTS", "SWITCHBOARD_SCHEDULES"]) assert.ok(named(name), name);
   assert.ok(named("TZ"), `TZ by name: ${out.wrap.join(" ")}`);
   assert.ok(!out.wrap.includes(out.env.SWITCHBOARD_BADGE), "never the badge's value");
 });

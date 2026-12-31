@@ -97,6 +97,13 @@ export interface TimelineEntry {
   turnMetrics?: { id: string; value: string }[];
 }
 
+export interface FakeTerminal {
+  id: string;
+  workspaceId: string;
+  cwd: string;
+  name: string;
+}
+
 export interface FakeAgent {
   id: string;
   workspaceId?: string;
@@ -115,6 +122,8 @@ export interface FakeAgent {
   lifecycle?: "initializing" | "error" | "closed";
   /** What its last turn failed with; Paseo clears it as the next one begins. */
   lastError?: string;
+  /** The turn that ended last, however it ended: the snapshot names it before the hook tells of the end (`fire`). */
+  lastSettledTurnId?: string;
   /** When its last message from a user was recorded; never unless set. */
   lastUserMessageAt?: string;
   /** When Paseo created the agent; a fixed time a day before the tests' `NOW` unless set. */
@@ -361,6 +370,8 @@ export function createHost() {
   /** Projects in Paseo's list, besides those derived from workspaces. Order is creation order. */
   const projects = new Map<string, FakeProject>();
   const providers: FakeProvider[] = [];
+  const terminals = new Map<string, FakeTerminal>();
+  let terminalsMade = 0;
   /**
    * Paseo's daemon config as `config.get` answers it: only the parts a test sets (the agent tools' switches); Paseo
    * fills the rest with its defaults, which the plugin does not read.
@@ -477,6 +488,7 @@ export function createHost() {
       updatedAt: updatedAt(a),
       ...(a.lastError === undefined ? {} : { lastError: a.lastError }),
       lastUserMessageAt: a.lastUserMessageAt ?? null,
+      lastSettledTurnId: a.lastSettledTurnId ?? null,
       status: a.lifecycle ?? (a.running ? "running" : "idle"),
       capabilities: {},
       currentModeId: null,
@@ -980,6 +992,14 @@ export function createHost() {
         };
       },
     },
+    terminals: {
+      /** As Paseo 0.23.2 (terminal-session-controller.ts, packages/client/src/terminals): a workspace's by their IDs, without their variables. */
+      async list(options = {}) {
+        await take({ op: "terminals.list", id: options.workspaceId });
+        const entries = [...terminals.values()].filter(({ workspaceId }) => workspaceId === options.workspaceId);
+        return { requestId: "r", entries: structuredClone(entries) };
+      },
+    },
     providers: {
       async snapshot() {
         await take({ op: "providers.snapshot" });
@@ -1126,6 +1146,11 @@ export function createHost() {
       else current.wrap = wrap;
       changed = true;
     }
+    // The terminal starts, with an ID no hook hears of.
+    if (name === "terminal.create.before") {
+      const id = `terminal-${++terminalsMade}`;
+      terminals.set(id, { id, workspaceId: request.workspaceId, cwd: request.cwd, name: request.name ?? "Terminal" });
+    }
     return changed ? current : undefined;
   }
 
@@ -1211,6 +1236,7 @@ export function createHost() {
     failedOpens,
     projects,
     providers,
+    terminals,
     daemonConfig,
     placement: placement_,
     creating,
@@ -1300,6 +1326,10 @@ export function createHost() {
       ),
     /** Fires a hook as Paseo does and waits until every handler finished. */
     async fire(name: string, payload: unknown): Promise<void> {
+      // As Paseo 0.23.2 (agent/agent-manager.js `finalizeStreamTurn`): a turn's end, of any kind, is on the agent first.
+      const { agent, turnId } = (payload ?? {}) as { agent?: { id?: string }; turnId?: string | null };
+      const ended = name === "agent.turn.after" ? agents.get(agent?.id ?? "") : undefined;
+      if (ended && turnId) ended.lastSettledTurnId = turnId;
       for (const handler of hooks.get(name) ?? []) await handler(structuredClone(payload), hookContext());
     },
     /**

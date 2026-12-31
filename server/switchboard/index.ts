@@ -32,7 +32,7 @@ import type { LogText } from "../log-text";
 import type { PaseoCli } from "../paseo-cli";
 import type { PaseoCalls, PluginHost } from "../stop";
 import { everyAgentSchedule, scheduleRow, type CliDeps } from "./agent-schedules";
-import { instructionsAnswer } from "./instructions";
+import { instructionsAnswer, shownInstructions } from "./instructions";
 import { KeyFolder } from "./key-folder";
 import { SwitchboardKeys, sha256, type KeyCheck } from "./keys";
 import { DEFAULT_LIMITS, hookShares, type Limits } from "./limits";
@@ -180,6 +180,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     time: stop,
     paseoCallMs: limits.paseoCallMs,
     stopped: () => stop.begun,
+    looks: stop,
     log,
   });
 
@@ -215,7 +216,9 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
 
   /** Stage 1 for a scheduled run and archive when done for a message agent, once the part does the job; never rejects. */
   async function turnAfter(event: TurnAfter, paseo: PaseoCalls, time: ReadTime): Promise<void> {
+    let over = () => {};
     try {
+      over = stage1.ended(event);
       const settings = await reads.on(paseo, time).settings();
       if (settings.state === "unread") {
         log(stage1Text.settingsUnread(String(event?.agent?.id), settings.error));
@@ -230,6 +233,8 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
       await Promise.all([stage1.turnAfter(event, paseo, timed), stage2.turnAfter(event, paseo, timed)]);
     } catch (error) {
       log(stage1Text.unexpected(String(event?.agent?.id), error));
+    } finally {
+      over();
     }
   }
 
@@ -257,7 +262,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
 
   // An agent's start waits on the part only for the agent instructions, at most `instructionsMs`. The part's handler
   // runs after the vault's, so it gets the request the vault made (its session's variables) and only adds to it, but
-  // for its own SWITCHBOARD_BADGE, which it replaces (SL1).
+  // for its own variables, which it replaces (SL1).
   host.addHook(
     "agent.open.before",
     async ({ request }, { paseo }) => {
@@ -416,7 +421,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
     }
     if (settings.state === "invalid") throw rpcError.settingsUnread();
     if (!projects.ok) throw projects.error;
-    return instructionsAnswer(settings.values, projectId, projects.value);
+    return shownInstructions(instructionsAnswer(settings.values, projectId, projects.value));
   });
 
   rpc(tokenStatusRpc, "notAnswered", async () => {

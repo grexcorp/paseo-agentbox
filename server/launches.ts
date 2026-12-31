@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PluginHookPayload, PluginHookResult, PluginLaunchWrap } from "@getpaseo/plugin/server";
 import { connectAddress, proxyUrlProblem, type Settings } from "../shared/settings";
-import { agentInstructions, instructionFacts, servicesValue } from "./agent-instructions";
+import { AGENT_INSTRUCTIONS, servicesValue } from "./agent-instructions";
 import type { AgentProcess, AgentStarts } from "./agent-starts";
 import { APP_GIT, type Boxes, type ProjectFolder } from "./boxes";
 import { ACCOUNT_ENV, type ClaudeAccounts, type OpenAccount } from "./claude-accounts";
@@ -13,6 +13,7 @@ import type { HostLock } from "./host-lock";
 import type { HostProfile } from "./host-profile";
 import type { Lifetime } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
+import { listTerminals } from "./open-terminals";
 import { BUILT_IN_REFUSED, OwnStarter, TICKET_ENV, withClaudeRoute, type FinishWrap } from "./own-starter";
 import { runsClaude } from "./paseo-providers";
 import type { Granted as VaultGranted, SessionManager, LiveSession } from "./sessions";
@@ -75,7 +76,7 @@ export interface LaunchesOptions {
   /** Where the neutral start file's starter reads box mode's network guard (`OwnStarterOptions.netGuardPaths`). */
   netGuardPaths?: NetGuardPaths;
   /** The plugin's lifetime: every wait of a start is one of its deadlines. */
-  lifetime: Pick<Lifetime, "time" | "wait">;
+  lifetime: Pick<Lifetime, "time" | "wait" | "within">;
   /** Hands on work no start waits for (`Registration.background`). */
   background: (work: () => Promise<void>) => void;
   /** The setup checklist, whose gate each start passes first. */
@@ -312,7 +313,7 @@ export class Launches {
       inBox ? {} : this.options.daemonEnv,
       inBox,
     );
-    return { ...built, env: { ...built.env, [SERVICES_ENV]: servicesValue(session.services) } };
+    return { ...built, env: { ...built.env, [SERVICES_ENV]: servicesValue(session.services, session.ssh) } };
   }
 
   private async openAgent(
@@ -404,21 +405,11 @@ export class Launches {
     withOpens = lifetime.time.now() + WITH_OPEN_MS;
     if (opening.status === "rejected") throw opening.reason;
     const { start, granted, env } = opening.value;
-    // The agent gets the instructions for its box, when its provider applies appended texts.
+    // The agent gets the instructions, the same at every open, when its provider applies appended texts.
     const instructions =
       request.capabilities?.appendSystemPrompt === true
         ? {
-            appendSystemPrompt: [
-              ...(request.appendSystemPrompt ?? []),
-              agentInstructions(
-                instructionFacts(
-                  granted?.env ?? null,
-                  granted?.session.services ?? [],
-                  { port: null },
-                  granted?.session.ssh ?? [],
-                ),
-              ),
-            ],
+            appendSystemPrompt: [...(request.appendSystemPrompt ?? []), AGENT_INSTRUCTIONS],
           }
         : {};
     try {
@@ -474,16 +465,25 @@ export class Launches {
           : "terminal";
     const wrap = await this.wrapOf(hook, deadline, limit, paseo, request, () => Promise.resolve(kind));
     const given = this.startEnv(request.env, wrap);
+    const { lifetime, vault } = this.options;
+    const { terminals } = vault.manager;
+    // Asked for before the terminal starts, beside the rest: what it lacks and a later one has is what started since.
+    const before =
+      hook === "terminal.create.before" && request.workspaceId !== null
+        ? listTerminals(paseo, request.workspaceId, terminals, lifetime)
+        : null;
     const granted = await this.grant(paseo, request.workspaceId, given, limit, wrap.inBox);
     this.logStart(
       logLine`${"purpose" in request ? logLine`command (${outside(request.purpose)})` : logLine`terminal (${outside(request.source)})`} in workspace ${outside(request.workspaceId ?? "none")}`,
       granted?.session ?? null,
     );
-    if (!granted) return { ...request, env: given, wrap: wrap(given) };
-    const wrapped = wrap(granted.env);
-    if (hook === "terminal.create.before")
-      this.options.vault.manager.trackTerminal(granted.projectId, granted.session.id);
-    return { ...request, env: granted.env, wrap: wrapped };
+    const env = granted?.env ?? given;
+    const wrapped = wrap(env);
+    if (before && request.workspaceId !== null) {
+      const list = await lifetime.wait(before, limit, { resolve: null });
+      vault.manager.trackTerminal(request.workspaceId, granted?.session ?? null, list);
+    }
+    return { ...request, env, wrap: wrapped };
   }
 
   /** The kind of an agent's start: Claude Code's own variables go to no other provider. */

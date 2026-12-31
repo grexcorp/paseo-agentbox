@@ -1249,6 +1249,7 @@ async function assertChangesRefuse({ h, host, paseo }: Awaited<ReturnType<typeof
     workspace: paseo.workspaces.ref("ws-a"),
     workspaces: paseo.workspaces,
     projects: paseo.projects,
+    terminals: paseo.terminals,
     providers: paseo.providers,
     config: paseo.config,
   };

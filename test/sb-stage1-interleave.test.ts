@@ -76,6 +76,31 @@ const CHANGES: Change[] = [
     // The list of open agents is the workspace's decision's last read: nothing lies between it and the archive.
     rest: () => new Set(),
   },
+  {
+    what: "something runs in the run's background",
+    make: (_, run) => {
+      if (run.archivedAt !== null) return false;
+      run.backgroundWork = { count: 1 };
+      return true;
+    },
+    seenBy: new Set(["agent.refresh"]),
+    forbids: new Set(["agent.archive"]),
+    // After the run's last read, the settings read follows.
+    rest: () => new Set(["settings.read"]),
+  },
+  {
+    what: "a subagent runs in the run's background",
+    make: (host, run) => {
+      if (run.archivedAt !== null) return false;
+      // Claude tells of it, which leaves the count at none, and its workspace runs.
+      run.backgroundWork = { count: 0 };
+      host.workspaces.get(run.workspaceId!)!.status = "running";
+      return true;
+    },
+    seenBy: new Set(["agent.refresh", "workspace.refresh"]),
+    forbids: new Set(["agent.archive"]),
+    rest: () => new Set(["settings.read"]),
+  },
 ];
 
 /**
@@ -169,9 +194,10 @@ for (const says of ["silent", "2 deadline"]) {
         makeIn: (part) => (part.cli.schedules.splice(0), true),
         seenBy: new Set(["schedule.ls"]),
         forbids: WRITES,
-        // After Paseo's schedule list, the decision's later reads follow: the timeline, the run, the settings and, for
-        // the workspace, the list of open agents.
-        rest: () => new Set(["agentTimeline.refetch", "agent.refresh", "settings.read", "agents.list"]),
+        // After Paseo's schedule list, the decision's later reads follow: the timeline, for a silent run the state of its
+        // workspace, the run, the settings and, for the workspace, the list of open agents.
+        rest: () =>
+          new Set(["agentTimeline.refetch", "workspace.refresh", "agent.refresh", "settings.read", "agents.list"]),
       },
     ];
     let length = 0;

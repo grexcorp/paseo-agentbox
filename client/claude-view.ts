@@ -763,6 +763,10 @@ export interface PanelRow {
   opens?: readonly string[] | "settings";
 }
 
+/** How *Reopen Agents* differs from the change that comes by itself. */
+const WITHOUT_WAITING =
+  "Reopen Agents doesn't wait: it interrupts a running step and ends what runs in the background.";
+
 /**
  * What there is to say about a workspace's project: what has to be done first, then its session, then what is wrong.
  * `problems`: what the connection still lacks (`connectionProblems`); `listFails`: the service list could not be read
@@ -847,17 +851,13 @@ export function panelRows(
       button: { label: agents > 0 ? "Reopen Agents" : "Dismiss", act: "reopen" },
       opens: [
         `Why: ${reason}.`,
-        ...(byThemselves
-          ? ["Reopen Agents doesn't wait: it interrupts a running step and ends what runs in the background."]
-          : agents > 0
-            ? ["Reopening also ends what runs in the background."]
-            : []),
+        ...(byThemselves ? [WITHOUT_WAITING] : agents > 0 ? ["Reopening also ends what runs in the background."] : []),
         ...(agents > 0 && terminals > 0 ? [`${ended}.`] : []),
         ...(terminals > 0 ? ["Close the terminals that are still open and open them again."] : []),
       ],
     });
   }
-  // Terminals alone get no row: nothing here can reopen them, and whether they are still open is not known.
+  // Terminals alone get no row: nothing here can reopen them, and they keep the access they have.
   if (read.behind && read.behind.agents > 0) {
     const { agents, terminals, services } = read.behind;
     const one = services.length === 1;
@@ -865,12 +865,13 @@ export function panelRows(
       key: "behind",
       title: one ? "New service" : "New services",
       line: {
-        text: `${count(agents, "agent")} ${agents === 1 ? "gets" : "get"} ${one ? "it" : "them"} once reopened. Reopening interrupts a running step.`,
+        text: `${count(agents, "agent")} ${agents === 1 ? "gets" : "get"} ${one ? "it" : "them"} once idle`,
       },
       button: { label: "Reopen Agents", act: "update" },
       opens: [
         `Assigned since they started: ${listOf(services)}.`,
         "Until then they keep the access they have.",
+        WITHOUT_WAITING,
         ...(terminals > 0
           ? [`${count(terminals, "terminal")} started before too. Open a new one to use ${one ? "it" : "them"}.`]
           : []),

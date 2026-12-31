@@ -65,7 +65,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   and one that does not counts as unreadable (sessions it could not look for may stay until they expire). The settings documents' RPCs are
   Paseo's: no plugin code runs for them; `paseo.workspaces.ref(…).refresh/setMetadata/archive`;
   `paseo.agents.ref(…).refresh/reload/send/setMetadata/archive`, `.timeline.refetch` and `.backgroundWork.list`; `paseo.agents.list/create`
-  (of a create only the agent's ID is used); `paseo.projects.list`; `paseo.workspaces.list`; `paseo.providers.snapshot` (the calls in
+  (of a create only the agent's ID is used); `paseo.projects.list`; `paseo.terminals.list` of a workspace, whose terminals are
+  told apart by their IDs alone, as `terminal.create.before` names none (S17: a hook that names the ID would do without the
+  comparison; a terminal must be in the list within a minute of its start); `paseo.workspaces.list`; `paseo.providers.snapshot` (the calls in
   `PASEO_CALLS`, `server/stop.ts`; the Switchboard part's reads and their results in `server/switchboard/reads.ts`:
   the agent list's paging, sorting and filters, a timeline page's `hasOlder`, `turnId` and `error`, a placement's
   `projectKey`, the project list's root path, the provider snapshot's models and modes). What of these calls and
@@ -475,12 +477,32 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `refresh()`'s snapshot with its `pendingPermissions`, `archivedAt` and `workspaceId`; a timeline page
   from the tail with its `assistant_message` items, which holds the whole turn but never more than 200 rows or 512 KiB
   (`packages/server/src/server/agent/timeline/internal`, since 0.23.0), so a page with `hasOlder` says nothing of the
-  number of turns, and the run's first entry is asked for too (`firstTurn` in `reads.ts`); the run record in the agent's metadata
+  number of turns, and the run's first entry is asked for too (`firstTurn` in `reads.ts`); a row without a turn ID
+  joins the turns around it to one page (`continuesTimelineTurn` in `packages/protocol/src/timeline-turn.ts`), so
+  `turnsSince` tells them apart by ID; the run record in the agent's metadata
   (`switchboard/handled`, the key of Switchboard's record, so a run it marked stays handled); an agent and a
   workspace archive that leave the files on disk; and `notifications.send`'s answers (`sent`, `deduplicated`,
   `rate_limited`, `suppressed`; any other is logged as a status the plugin does not know), none of which is
   retried. A new outcome kind or label name, or a smaller bound of a timeline page, is a question
-  for the decision table.
+  for the decision table. A turn Claude begins by itself as something in its background ended begins in the timeline with a
+  tool call named `task_notification`, and sets no `lastUserMessageAt` (premise `own-turn-begins-with-notice`:
+  `packages/server/src/server/agent/providers/claude/task-notification-tool-call.ts`,
+  `packages/server/src/server/agent/providers/claude/agent.ts`, as of 0.23.0; invariant SR12): another name leaves such
+  runs open. The turn after a subagent or a workflow has none (`appendTaskNotificationEvents` in `agent.ts`), and its ID
+  begins with `autonomous-turn-` like that of a message sent into a running turn and read after it: a sign of its own
+  would let such runs be tidied up. Another agent's message is a tool call named `agent_message` in the turn it reached
+  (`agent-messages/envelope.ts`) and sets no `lastUserMessageAt` either: under another name such a turn counts as the
+  run's own. `backgroundWork` never counts them, while the workspace's `status` is `running`
+  for as long as one runs, unless `needs_input` or `failed` stands over it; a snapshot may
+  have no count at all (another provider's, or an older Claude Code's, which sends no `background_tasks_changed`; before
+  2.1.292 it has one only from the first work on), so that state is read for every silent run (premise `subagents-in-workspace-state`:
+  `packages/server/src/server/workspace-directory.ts`,
+  `packages/server/src/server/agent/providers/claude/background-work.ts`,
+  `packages/server/src/server/agent/providers/claude/runtime-safety.ts`, as of 0.23.2; invariant SR12): a state that no
+  longer holds them lets a run be archived under a subagent. The snapshot's `lastSettledTurnId` is the ID of the turn that
+  ended last, however it ended, set before `agent.turn.after` tells of it with the same `turnId` (premise
+  `settled-turn-in-snapshot`: `packages/server/src/server/agent/agent-manager.ts`, as of 0.23.2; invariant SR12): another
+  ID keeps silent runs that waited open for good.
 - **Paseo, the Scheduled runs tab** (`client/sb-runs-screen.tsx`, `client/nav.tsx`): `client.onNotificationOpen`
   gets a tapped push's `data` as the server sent it (`{ kind: "agent-schedule" }` for a schedule an agent set up,
   `SCHEDULE_PUSH_KIND`) and may call `openSettings(<id>)`; a handler that throws lets Paseo fall back to the push's
@@ -523,7 +545,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
 - **Paseo, messages between projects** (the Switchboard part's stage 2: `server/switchboard/stage2.ts`, `listener.ts`,
   `requests.ts`, `request-decision.ts`, `writes.ts`, `threads.ts`): the part's own `agent.open.before`, registered
   after the vault's, gets the request as the vault's handler left it (Paseo chains a plugin's handlers in the order
-  added) and only adds `SWITCHBOARD_BADGE` to `env` and a text to `appendSystemPrompt`; it skips `purpose: "history"`,
+  added) and only adds its own `SWITCHBOARD_*` variables to `env` and a text to `appendSystemPrompt`; it skips `purpose: "history"`,
   reads `workspaceId`, and reads `capabilities.appendSystemPrompt` (since 0.21; `false` means the provider applies no
   appended text, absent counts as true) without returning it changed; a sender is identified by
   `agents.ref(id).refresh()` with its `archivedAt` and its placement's `projectKey`; an agent whose snapshot ID is not

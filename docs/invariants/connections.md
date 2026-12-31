@@ -85,6 +85,8 @@ Names only: no string of the model, or of the page with any thing in the middle,
 search, holds an address (Infisical, proxy, gateway, Git, preview, the listener's address and port, the address for
 agents), a token-like value, a project folder or a credential file path; of the listener's answer only its state is
 used, and a route's note is the fixed text the server sends.
+The project's sheet, which the page opens, says a failed *Renew Session* in fixed words (`RENEW_FAILED` in
+`client/project-sheet.tsx`); why it failed, which may name Infisical's address, stands only in the workspace's panel.
 
 **Test:**
 
@@ -92,6 +94,8 @@ used, and a route's note is the fixed text the server sends.
   list"
 - in `test/connections-focus.test.ts`: "N2 for the page: no address, token-like value or path of the settings or the box
   list reaches it, whatever is in the middle"
+- in `test/panel.test.ts`: "N2: the project's sheet says that Renew Session failed in fixed words, never why: no
+  address, port or text of a failed read"
 
 ### N3
 
@@ -212,7 +216,7 @@ In every Paseo theme the letter reads at 4.5:1 or more on its fill and the fill 
 The page reads, and writes only from the project's sheet and where it changes a connection
 (`client/connections-changing.tsx`); it keeps nothing on the device.
 Across its whole local import graph and that of the sheet's parts that change what the page shows (its services, its
-account, its messages), however deep (the sheet's box is changed as the Boxes tab does it, and that tab's checks hold
+account, its messages) and of the row *Session in use* over its services, however deep (the sheet's box is changed as the Boxes tab does it, and that tab's checks hold
 it, B51, with the row *Sign in*, which reads whether the box has a login and keeps on this device that it was put away): no daemon code; no request but the box list
 (`useRpc(boxesRpc)` and its query, only in `client/box-list.ts`; Paseo's `ProjectIcon` loads a project's icon through
 Paseo's own cache, which is Paseo's read, not a plugin request), the two reads of a route's state
@@ -228,10 +232,12 @@ the job is turned off, and, each while the row that shows it is open, `agentSche
 `client/connections-sheet-reads.ts`), the project's status with how many of its agents work, for the open sheet's box
 (`statusRpc` and its query, once a minute, only in `client/project-sheet.tsx`), the same status once before a change on
 the page that takes a service from a project (`statusRpc`, only in `client/connections-changing.tsx`), and the way back to the account a project was moved from at a limit
-(`claudeBackRpc`, only in `client/project-account.tsx`); no other RPC hook, query, mutation, `fetch`,
+(`claudeBackRpc`, only in `client/project-account.tsx`), and *Renew Session* of the sheet's project, when pressed
+(`renewRpc`, only in `client/session-in-use.ts`); no other RPC hook, query, mutation, `fetch`,
 socket or link; no settings document but this plugin's Agent Vault, Claude account and messages settings.
 Nothing asks for an answer again on its own, but for the services while a read of them goes on (L25): *Check Again* does, for the reads the page shows (`READS`), the sheet for
-the agent schedules alone after a delete, and the services' editor for a project's status in its workspace.
+the agent schedules alone after a delete, the services' editor for a project's status in its workspace, and *Renew
+Session* for the project's status and, once it succeeded, the service list, which the plugin read anew for it.
 No settings write stands anywhere in the graph (`useSettingsUpdater`, `updateDocument`, `resetDocument`,
 `resetAndSay`, also under another name, and `.save`, `.reset`, `.reload` however they are reached, read by `writesIn` in
 `test/source-code.ts`) but inside `useSettingsUpdater` and `useDeviceSetting` in `client/settings-store.ts`,
@@ -655,7 +661,8 @@ saved by then; a bundle falls apart only where one of its services is taken away
 is taken away is taken only if no more goes with it than was said and asked by: a route whose rules are others by then, or
 a service that was not named, is refused in one sentence, nothing is written, and the next press asks. Where the part
 stands as the change just made it when it is made again, it is made and nothing more is written: its save took and only
-the answer was lost, or another window did the same. Which of the two can't be told, so there is no *Undo* then.
+the answer was lost, or another window did the same. Which of the two can't be told, so *Undo* stays, back to what was
+before: a route's agent and archiving would be lost otherwise.
 
 *Undo* (`tracked` in `client/connections-undo.ts`) puts the one part the change wrote back exactly as it was on the
 document that was saved: the list as stored or that there was none, the account with its order, every rule of the route

@@ -211,20 +211,22 @@ test("the last check comes after the run record write, and reads the run and the
   const host = await start(t);
   const run = addRun(host);
   const ops = (await fireTurn(host, turnAfter(run))).map((c) => c.op);
-  // The turn handler reads the settings first; each decision reads the run and the settings, its timeline, then the
-  // run and the settings again. Before its workspace is archived, the run and the settings are read again, its
+  // The turn handler reads the settings first; each decision reads the run and the settings, its timeline and the state
+  // of its workspace, then the run and the settings again. Before its workspace is archived, the run and the settings are read again, its
   // timeline not, then the open agents, last.
   assert.deepEqual(ops, [
     "settings.read",
     "agent.refresh",
     "settings.read",
     "agentTimeline.refetch",
+    "workspace.refresh",
     "agent.refresh",
     "settings.read",
     "agent.setMetadata",
     "agent.refresh",
     "settings.read",
     "agentTimeline.refetch",
+    "workspace.refresh",
     "agent.refresh",
     "settings.read",
     "agent.archive",

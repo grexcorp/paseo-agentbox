@@ -7,11 +7,28 @@ import { join } from "node:path";
 import ts from "typescript";
 import { badgeView, panelRows, sessionView, type PanelRow } from "../client/claude-view";
 import { yearClock } from "../client/clock";
+import { count } from "../client/count";
+import { CATALOG_KEY, statusKey } from "../client/keys";
 import type { Known } from "../client/known";
+import type { ListRow } from "../client/list";
+import type { RowPresses } from "../client/session-in-use";
 import { describeConflict } from "../shared/hosts";
+import { messageOf } from "../shared/one-line";
 import type { ProjectStatus } from "../shared/rpc";
 import { DEFAULT_SETTINGS, UNTRUSTED_KEY, type Settings } from "../shared/settings";
-import { functionIn, holderOf, jsxIn, nodesIn, objectOf, parseSource, printed, returnedJsx } from "./source-code";
+import { until } from "./harness";
+import {
+  functionIn,
+  holderOf,
+  initializers,
+  jsxIn,
+  mounted,
+  nodesIn,
+  objectOf,
+  parseSource,
+  printed,
+  returnedJsx,
+} from "./source-code";
 import { ROOT } from "./sources";
 
 const UNTIL = "2026-12-24T14:05:00.000Z";
@@ -190,23 +207,18 @@ test("the panel says first what has to be done, then the session, then what is w
     "Reopen Agents doesn't wait: it interrupts a running step and ends what runs in the background.",
   ]);
   assert.match(read(waiting(2, 1)), /^Restart needed /, "one of them only reopens by the button");
-  // Services assigned since the agents started: they go on, and get them once reopened.
+  // Services assigned since the agents started: they go on, and get them once they rest.
   const behind = (agents: number, terminals: number, services: string[]) =>
     panelRows(answered({ behind: { agents, terminals, services } }), false, []);
   const added = behind(2, 1, ["mail", "wiki"]).at(-1)!;
-  assert.equal(
-    read(added),
-    "New services | 2 agents get them once reopened. Reopening interrupts a running step. | Reopen Agents",
-  );
+  assert.equal(read(added), "New services | 2 agents get them once idle | Reopen Agents");
   assert.deepEqual(added.opens, [
     "Assigned since they started: mail and wiki.",
     "Until then they keep the access they have.",
+    "Reopen Agents doesn't wait: it interrupts a running step and ends what runs in the background.",
     "1 terminal started before too. Open a new one to use them.",
   ]);
-  assert.equal(
-    read(behind(1, 0, ["mail"]).at(-1)!),
-    "New service | 1 agent gets it once reopened. Reopening interrupts a running step. | Reopen Agents",
-  );
+  assert.equal(read(behind(1, 0, ["mail"]).at(-1)!), "New service | 1 agent gets it once idle | Reopen Agents");
   assert.deepEqual(
     behind(0, 2, ["mail"]).map((row) => row.key),
     ["session"],
@@ -361,6 +373,120 @@ test("the panel of a workspace without a project says so and offers nothing: no 
   );
 });
 
+const IN_USE = "client/session-in-use.ts";
+const quietly = (row: ListRow) => [row.line?.look, row.line?.state?.word, row.line?.text].filter(Boolean).join(" · ");
+
+/** The row *Session in use* as a screen draws it, with a plugin whose answer the test gives; `failed` as in `useRowPresses`. */
+function sessionInUse(...failed: string[]) {
+  const asked: object[] = [];
+  const readAnew: unknown[] = [];
+  const answers: Array<{ resolve(said: { agents: number }): void; reject(error: Error): void }> = [];
+  const queryClient = { invalidateQueries: ({ queryKey }: { queryKey: unknown }) => void readAnew.push(queryKey) };
+  const around = { useQueryClient: () => queryClient, statusKey, messageOf, CATALOG_KEY, count, renewRpc: {} };
+  const presses = mounted<[string, ...string[]], RowPresses>(IN_USE, "useRowPresses", around);
+  const rowOf = mounted<[object], ListRow>(IN_USE, "useSessionInUse", {
+    ...around,
+    useRpc: () => (given: object) => {
+      asked.push(given);
+      return new Promise((resolve, reject) => answers.push({ resolve, reject }));
+    },
+  });
+  const props = { status: status() as ProjectStatus | undefined, disabled: false };
+  return {
+    asked,
+    readAnew,
+    answers,
+    props,
+    row: () => {
+      const { busy, press, drawn } = presses("p-shop", ...failed);
+      return drawn(rowOf({ projectId: "p-shop", ...props, disabled: props.disabled || busy, press }));
+    },
+  };
+}
+
+test("the row Session in use renews the project's session: its line says so meanwhile, and what became of it stands under it until dismissed", async () => {
+  const one = sessionInUse();
+  const { title, action } = one.row();
+  assert.deepEqual([title, action!.label, action!.disabled], ["Session in use", "Renew Session", false]);
+  const said = async (answer: () => void) => {
+    one.row().action!.onPress();
+    assert.deepEqual([quietly(one.row()), one.row().action!.disabled], ["Renewing…", true]);
+    answer();
+    await until(() => !one.row().action!.disabled, "the press has ended");
+    assert.deepEqual([quietly(one.row()), one.row().action!.disabled], [quietly(sessionInUse().row()), false]);
+    return one.row().notes!.map(({ tone, text }) => [tone, text]);
+  };
+  assert.deepEqual(await said(() => one.answers[0]!.resolve({ agents: 2 })), [
+    ["success", "Fetched a new session. 2 agents change over once idle."],
+  ]);
+  // The plugin read the service list anew for it, and the status tells of the new session.
+  assert.deepEqual(one.readAnew, [CATALOG_KEY, statusKey("p-shop")]);
+  one.row().notes![0]!.onDismiss!();
+  assert.deepEqual(one.row().notes, []);
+  assert.deepEqual(await said(() => one.answers[1]!.resolve({ agents: 0 })), [["success", "Fetched a new session."]]);
+  assert.deepEqual(await said(() => one.answers[2]!.reject(new Error("Infisical answers 403"))), [
+    ["danger", "Infisical answers 403"],
+  ]);
+  assert.deepEqual(one.asked, Array(3).fill({ projectId: "p-shop" }));
+});
+
+test("N2: the project's sheet says that Renew Session failed in fixed words, never why: no address, port or text of a failed read", async () => {
+  const sheet = functionIn("client/project-sheet.tsx", "Sheet");
+  const calls = nodesIn(sheet).flatMap((n) =>
+    ts.isCallExpression(n) && printed(n.expression) === "useRowPresses" ? [n.arguments.map(printed)] : [],
+  );
+  assert.deepEqual(calls, [["id", "RENEW_FAILED"]]);
+  const [words] = initializers(code("client/project-sheet.tsx"), "RENEW_FAILED");
+  assert.ok(words !== undefined && ts.isStringLiteral(words), "fixed words");
+  for (const why of [
+    "Cannot read the service catalog: Infisical is not reachable at http://192.0.2.10:8080 (UND_ERR_SOCKET)",
+    "Agent Vault did not answer within 10 s",
+    "This project has no services assigned",
+  ]) {
+    const one = sessionInUse(words.text);
+    one.row().action!.onPress();
+    one.answers[0]!.reject(new Error(why));
+    await until(() => !one.row().action!.disabled, "the press has ended");
+    assert.deepEqual(
+      one.row().notes!.map(({ tone, text }) => [tone, text]),
+      [["danger", words.text]],
+    );
+  }
+});
+
+test("L25: Renew Session can't be pressed where it could only fail: no services assigned, the status not read, or something else under way", () => {
+  const one = sessionInUse();
+  const off = (patch: Partial<typeof one.props>) => {
+    Object.assign(one.props, { status: status(), disabled: false }, patch);
+    return one.row().action!.disabled;
+  };
+  assert.deepEqual(
+    [off({}), off({ status: status({ assigned: [] }) }), off({ status: undefined }), off({ disabled: true })],
+    [false, true, true, true],
+  );
+});
+
+test("the panel and the project's sheet draw the one row Session in use, the sheet in what its row Services opens", () => {
+  for (const [file, name, projectId] of [
+    ["client/panel.tsx", "ProjectPanel", "projectId"],
+    ["client/project-sheet.tsx", "Sheet", "id"],
+  ] as const) {
+    const calls = nodesIn(functionIn(file, name)).filter(
+      (n) => ts.isCallExpression(n) && printed(n.expression) === "useSessionInUse",
+    ) as ts.CallExpression[];
+    assert.equal(calls.length, 1, file);
+    const given = objectOf(calls[0]!.arguments[0]);
+    assert.deepEqual([given.get("projectId") ?? projectId, given.get("press")], [projectId, "presses.press"], file);
+    assert.match(given.get("disabled") ?? "", /^off\b/, file);
+  }
+  // In the list of the services' editor, under its note, so a line stands between it and what surrounds it.
+  const rows = jsxIn(functionIn("client/project-sheet.tsx", "Sheet"), "ProjectServicesEditor");
+  assert.deepEqual(
+    rows.map((e) => e.attributes.get("first")),
+    ["[presses.drawn(session)]"],
+  );
+});
+
 test("a press in the panel says what became of it under the row it was made in, or under the session's once that row is gone, and nothing says it in a toast", () => {
   const source = code("client/panel.tsx");
   assert.ok(!nodesIn(source).some((n) => ts.isIdentifier(n) && n.text === "useToast"));
@@ -372,32 +498,38 @@ test("a press in the panel says what became of it under the row it was made in, 
         : [],
     );
   assert.deepEqual(named("noteAt"), [
-    '[...rows, ...sessions].some(({ key }) => key === said?.key) ? said?.key : "session"',
+    '[...rows, ...sessions].some(({ key }) => key === presses.saidAt) ? presses.saidAt : "session"',
   ]);
   // While it runs the row's line says so with a spinner, and no button of the panel can be pressed (L26).
   assert.match(
-    named("drawn")[0]!,
+    printed(functionIn(IN_USE, "useRowPresses")),
     /line: work\?\.key === row\.key \? \{ state: \{ word: work\.word, dot: "busy" \} \} : row\.line/,
   );
-  assert.deepEqual(named("off"), ["saving || work !== null"]);
+  assert.deepEqual(named("drawn"), ["(row: ListRow): ListRow => presses.drawn(row, noteAt)"]);
+  assert.deepEqual(named("off"), ["saving || presses.busy"]);
   const pressed = nodesIn(panel).flatMap((n) =>
     ts.isObjectLiteralExpression(n) && n.properties.some((p) => p.name?.getText() === "onPress")
       ? [printed(n).match(/disabled: (off)\b/)?.[1] ?? printed(n)]
       : [],
   );
-  assert.deepEqual(pressed, ["off", "off", "off", "off"]);
+  // The row *Session in use* is handed the same (its own test above).
+  assert.deepEqual(pressed, ["off", "off", "off"]);
   // Every press goes through the one way that shows it: the row's key, what the row says meanwhile, and the run.
   assert.deepEqual(
-    nodesIn(panel).flatMap((n) =>
-      ts.isCallExpression(n) && printed(n.expression) === "press" ? [n.arguments.map(printed).join(", ")] : [],
-    ),
+    [panel, functionIn(IN_USE, "useSessionInUse")]
+      .flatMap(nodesIn)
+      .flatMap((n) =>
+        ts.isCallExpression(n) && /^(presses\.)?press$/.test(printed(n.expression))
+          ? [n.arguments.map(printed).join(", ")]
+          : [],
+      ),
     [
       '"untrusted", "Allowing…", allow',
       '"restart", "Reopening…", () => reopen("ended")',
       '"behind", "Reopening…", () => reopen("behind")',
-      '"renew", "Renewing…", newSession',
       '"revoke", "Revoking…", revokeAll',
       '"services", "Reading…", refresh',
+      '"renew", "Renewing…", newSession',
     ],
   );
   // Both cards of the panel are the list's, in Paseo's card line, under a section each.

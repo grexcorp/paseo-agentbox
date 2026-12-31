@@ -228,7 +228,7 @@ test("SN1, MT2, SM3: where the request path refuses a route's target, the route 
       else if (NAMEABLE.has(target!.name)) {
         assert.equal(answer.told, "text");
         assert.ok(
-          answer.told === "text" && answer.text.includes(`${target!.name}.`),
+          answer.told === "text" && answer.variables.SWITCHBOARD_PROJECTS === target!.name,
           "the instructions name the target",
         );
       } else assert.deepEqual(answer, { told: "none", why: "no-target" });

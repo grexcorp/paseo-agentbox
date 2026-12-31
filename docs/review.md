@@ -168,14 +168,15 @@ Severity:
   client/sb-job-reads.ts) and the sheet's (`agentbox.sb.lists`, `agentbox.sb.agent-schedules`,
   `agentbox.sb.instructions` and `agentbox.sb.agent-schedules.delete`,
   through client/connections-sheet-reads.ts, `agentbox.catalog`, through
-  client/service-list.ts, `agentbox.status` for the sheet's box, in client/project-sheet.tsx, and `agentbox.logins`, in client/sign-in.ts, and the same once before a
+  client/service-list.ts, `agentbox.status` for the sheet's box, in client/project-sheet.tsx, `agentbox.logins`, in client/sign-in.ts, `agentbox.renew`,
+  when *Renew Session* is pressed, for the sheet's own project, in client/session-in-use.ts, and `agentbox.status` once before a
   service is taken from a project, for how many agents work there, in client/connections-changing.tsx), decides where the
   job of messages is other than by `phaseView` (client/sb-phase.ts), changes anything but a project's
   routes, messages within it, its rules for schedules set by agents and what is left of one Paseo no longer lists
   through `setRoute`, `removeRoute`, `setRouteDetails`, `setSameProject`, `setAgentScheduleRules` and
   `withoutProject`, its services through `addSingleService`, the Agent Vault tab's editor
   (`ProjectServicesEditor`) and, for one service or bundle changed on the page itself, `changeProjectServices`, and its
-  Claude account through `setProjectAccount`, takes one of the page's changes back other than by
+  Claude account through `setProjectAccount` and, when pressed, its session through `agentbox.renew`, takes one of the page's changes back other than by
   client/connections-undo.ts (N18), offers a change of the messages document
   while the job is turned off, shows a route as on that the daemon refuses, removes a route with settings of its own without asking, deletes
   anything but one agent schedule through `agentbox.sb.agent-schedules.delete`, or changes a box other than from those
@@ -195,8 +196,9 @@ Severity:
   (other than the parsed JSON a successful run hands its caller, and Paseo's error code in its fixed
   shape) reaches a log, an error, an RPC answer or a notification.
   For the Switchboard part's stage 1: a run is archived that is not a silent run of an enabled
-  schedule (a report, a blank or look-alike answer, a run with more than one turn, a pending
-  permission, a failed or canceled turn, a background agent or subagent, a schedule not enabled or
+  schedule (a report, a blank or look-alike answer, a run with more than one turn but those it
+  began by itself as its background work ended (SR12), a run of which something still runs in its
+  background, a pending permission, a failed or canceled turn, one of its own too, a background agent or subagent, a schedule not enabled or
   only enabled by a mark that does not verify), or a workspace another open agent is in; anything is
   archived, marked or pushed while the job is not this plugin's (MT6), or a run is handled twice (also
   one Switchboard marked); a push carries anything of a run's answer beyond the count and the tags,
@@ -211,7 +213,7 @@ Severity:
   settings are invalid or unread, or after the plugin's stop has begun; an agent gets a badge in any
   of those cases or at a history open; or the part's `agent.open.before` drops or replaces a variable
   or text the request already held (the vault's session variables too) other than its own
-  `SWITCHBOARD_BADGE`, keeps one already there instead of the agent's own (invariant SL1), or makes a start wait longer
+  (`SWITCHBOARD_BADGE`, `SWITCHBOARD_PROJECTS`, `SWITCHBOARD_SCHEDULES`), keeps a badge already there instead of the agent's own (invariant SL1), or makes a start wait longer
   than the instructions' time limit; a message's text reaches its agent other than framed as data
   between nonce delimiters, or a message, reply or subject reaches a log, error, answer or push; a
   thread takes a sixth reply, a reply after 7 days, from an agent other than its record's holder or

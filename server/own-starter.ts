@@ -200,7 +200,7 @@ export function withClaudeRoute(env: Readonly<Record<string, string>>, route: st
 }
 
 /** The most Git entries passed; more than the plugin ever sets. */
-const GIT_ENTRIES_MAX = 256;
+const GIT_ENTRIES_MAX = 512;
 
 /** What kind of start it is (server/start-env.mjs), and whether it has a workspace. */
 export interface StartOf {

@@ -4,6 +4,7 @@
 // test/claude.model.test.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { createClaudeAccounts, OPEN_ACCOUNT_MS } from "../server/claude-accounts";
@@ -277,6 +278,49 @@ test("C17: an agent whose turn failed is seen to while its account is checked an
   await until(() => accounts.seesTo("agent-1") === "waits", "switched on again");
   accounts.forget("agent-1");
   await until(() => accounts.seesTo("agent-1") === null, "archived");
+});
+
+test("C17: an agent that waits is seen to no longer once the gateway's address or every account it could get is gone, and again once they are back", async () => {
+  const { h, accounts, open } = stage({ autoSwitch: true }, { a: "refuses", b: "refuses", c: "refuses" });
+  await until(() => accounts.gatewaySet() === true, "the settings are read");
+  await open("agent-1");
+  void h.runHook("agent.turn.after", {
+    outcome: { kind: "failed" },
+    agent: { id: "agent-1", provider: "claude", background: false },
+  });
+  await until(() => accounts.seesTo("agent-1") === "waits", "every account is at its limit");
+  const before = h.claudeSettings();
+  const gone: [string, Partial<ClaudeSettings>][] = [
+    ["no address", { gatewayUrl: "" }],
+    ["an address no box reaches", { gatewayUrl: "http://localhost:8080/{account}" }],
+    ["no account on the list", { accounts: [], activeAccount: "" }],
+    ["no account for its project", { activeAccount: "" }],
+  ];
+  for (const [what, change] of gone) {
+    h.setClaudeSettings(change);
+    await until(() => accounts.seesTo("agent-1") === null, `${what}: nothing has it go on`);
+    h.setClaudeSettings(before);
+    await until(() => accounts.seesTo("agent-1") === "waits", `${what}: it goes on by itself again`);
+  }
+  // Where another account is left it may get that one.
+  h.setClaudeSettings({ accounts: before.accounts.filter(({ name }) => name !== "a"), activeAccount: "b" });
+  await until(() => accounts.status().waiting.length === 1 && accounts.label("a") === "a", "a is off the list");
+  assert.equal(accounts.seesTo("agent-1"), "waits");
+});
+
+test("C17: while the settings were not read an agent that waited before the start is seen to, whatever is set", async () => {
+  const waited = { projectId: "prj_1", projectName: "Alpha", from: "a", since: 1 };
+  const { h, logs, accounts } = stage({ autoSwitch: true, gatewayUrl: "" }, {}, (host) => {
+    mkdirSync(join(host.dir, "data"), { recursive: true });
+    writeFileSync(join(host.dir, "data", "claude-waiting.json"), JSON.stringify({ "agent-1": waited }));
+    host.fail["settings.read"] = true;
+  });
+  await until(() => logs.some((line) => line.includes("trying again")), "the settings can't be read");
+  assert.equal(accounts.gatewaySet(), null);
+  assert.equal(accounts.seesTo("agent-1"), "waits");
+  h.fail["settings.read"] = false;
+  h.setClaudeSettings({ gatewayUrl: "" });
+  await until(() => accounts.seesTo("agent-1") === null, "the settings say there is no gateway");
 });
 
 test("C17: whether a gateway is set is not known before the settings were read, and no address is none", async () => {

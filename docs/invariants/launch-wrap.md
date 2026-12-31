@@ -399,10 +399,11 @@ cannot enter), run in the box as its user, never from the host.
 The variables a start in a built-in box gets by name are the plugin's own present in its final variables, a service's
 that its request holds (`HOST`, `PASEO_PORT`, `PASEO_URL`, `PASEO_SERVICE_<NAME>_PORT` and `_URL`, with `<NAME>` of
 capitals, digits and `_`; no other start gets them, and none from the daemon's environment), `TZ`, the
-Switchboard badge (`SWITCHBOARD_BADGE`), what Paseo sets for its kind of start (invariant OS10), and Git's numbered
+Switchboard badge (`SWITCHBOARD_BADGE`) and, for an agent, the two variables beside it (`SWITCHBOARD_PROJECTS`,
+`SWITCHBOARD_SCHEDULES`), what Paseo sets for its kind of start (invariant OS10), and Git's numbered
 entries up to `GIT_CONFIG_COUNT`; none of the daemon's own (`PATH`, `HOME`, `PASEO_HOME`, `LANG`, `CONTAINER_HOST`) is
 in the table (`START_ENV`, `server/start-env.mjs`).
-`TZ` and the badge are named whatever the request's variables hold: their values reach the starter only after the
+`TZ`, the badge and those two are named whatever the request's variables hold: their values reach the starter only after the
 wrap is made (`TZ` from the daemon's environment, the badge from the Switchboard part's handler after the vault's, and
 Paseo lets no later handler change a wrap).
 The badge is named only while the daemon's environment holds none, so a box never gets the daemon's, and never at a

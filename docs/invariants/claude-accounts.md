@@ -634,9 +634,10 @@ Asking moves nothing, notes no agent, logs no switch and tells nobody, and ends 
 A check it makes is one like any other: it is kept, and an agent that waited for that account goes on by it.
 Which agents this part sees to after a failed turn (`seesTo`) is told from the moment Paseo tells the plugin of the turn's
 end until the agent is moved on or left alone.
-One that waits for an account is seen to only while automatic switching is on, as nothing else has it go on; turned on
-again, it is seen to again.
-While the settings were not read that isn't known, and it counts as seen to.
+One that waits for an account is seen to only while something would have it go on: automatic switching is on, the
+gateway's address is one accounts can be checked at (`gatewaySet`), and there is an account it would get as it opens
+(`expectedFor`), so not once every account is off the list. Once all of that is so again, it is seen to again.
+While the settings were not read none of that is known, and it counts as seen to.
 Who looks at the chat before that moment finds a failed turn that nobody sees to, and only his next look says better.
 
 **Test:**
@@ -650,8 +651,10 @@ Who looks at the chat before that moment finds a failed turn that nobody sees to
   or a gateway address it is unknown, and says which", "C17: a check younger than a round's counts, so asking every
   minute asks the gateway only once in a round", "C17: asked is the account the open right after gets, and asking leaves
   nothing behind, over random settings, limits and moves", "C17: an agent whose turn failed is seen to while its account is
-  checked and while it waits for one, and no longer once it is left alone", "C17: whether a gateway is set is not known
-  before the settings were read, and no address is none"
+  checked and while it waits for one, and no longer once it is left alone", "C17: an agent that waits is seen to no longer
+  once the gateway's address or every account it could get is gone, and again once they are back", "C17: while the
+  settings were not read an agent that waited before the start is seen to, whatever is set", "C17: whether a gateway is
+  set is not known before the settings were read, and no address is none"
 - "C17: a chat of the queue opens with the account that was found to have room for it" in `test/queue.plugin.test.ts`
 
 ### C18

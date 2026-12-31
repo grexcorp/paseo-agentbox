@@ -71,6 +71,8 @@ export const START_ENV = Object.freeze([
   // The one value of the host that is meant: its time zone.
   paseo("TZ", EVERY, "the host's time zone", { form: /^[A-Za-z0-9_+\-:/.,<>]{0,64}$/ }),
   paseo("SWITCHBOARD_BADGE", HOOKED, "the Switchboard part sets it after the vault's hook"),
+  paseo("SWITCHBOARD_PROJECTS", AGENTS, "the projects an agent may message, as the Switchboard part's text says"),
+  paseo("SWITCHBOARD_SCHEDULES", AGENTS, "the limits for schedules set by agents, as the Switchboard part's text says"),
 
   paseo(
     "CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING",

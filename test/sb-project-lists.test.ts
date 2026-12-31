@@ -151,8 +151,9 @@ const toListed = (n: number) => ({
 test("the agent instructions check each rule through one index of the rules, and name each listed target: 50, 160 and 500 rules (MAX_LIST), each to a project Paseo lists or none listed", () => {
   const { values, projects } = toListed(MAX_LIST);
   const told = instructionsFor(values, "prj_from", projects);
-  assert.equal(told?.includes(`To ${MAX_LIST - 3}`), true);
-  assert.equal(told?.includes(`To ${MAX_LIST - 1}`), false);
+  const names = told?.variables.SWITCHBOARD_PROJECTS?.split(", ");
+  assert.equal(names?.includes(`To ${MAX_LIST - 3}`), true);
+  assert.equal(names?.includes(`To ${MAX_LIST - 1}`), false);
   // Without the targets listed, the check of the rules is most of the work; with them, each target's name is looked up.
   linearOnLongList(
     "instructionsFor, no target listed",
