@@ -15,17 +15,24 @@ import { ROOT } from "./sources";
  */
 
 const OPTIONS = propertyOptions({ seed: 313, numRuns: 200 });
-const PLUGINS: Record<BoxLanguage, string> = {
-  typescript: "typescript-lsp@claude-plugins-official",
-  python: "pyright-lsp@claude-plugins-official",
-  go: "gopls-lsp@claude-plugins-official",
-  rust: "rust-analyzer-lsp@claude-plugins-official",
-  csharp: "csharp-lsp@claude-plugins-official",
+/** The plugin of each language, by the name of Claude Code's official one. */
+const NAMES: Record<BoxLanguage, string> = {
+  typescript: "typescript-lsp",
+  python: "pyright-lsp",
+  go: "gopls-lsp",
+  rust: "rust-analyzer-lsp",
+  csharp: "csharp-lsp",
 };
+const ours = (language: BoxLanguage) => `${NAMES[language]}@paseo-agentbox`;
+const official = (language: BoxLanguage) => `${NAMES[language]}@claude-plugins-official`;
 const KIT = "lsp-enforcement-kit@paseo-agentbox";
-const WAIT = "CLAUDE_CODE_SYNC_PLUGIN_INSTALL";
-const LIMIT = "CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS";
+const KIT_NAME = "lsp-enforcement-kit";
+const KIT_VARIABLE = "LSP_KIT_MANAGED_DIR";
 const SETTINGS = "/etc/claude-code/managed-settings.d/10-agentbox-languages.json";
+/** Root's folder in the image with the marketplace and what the kit reads. */
+const FOLDER = "/usr/local/share/paseo-agentbox";
+const MARKETPLACE = `${FOLDER}/marketplace`;
+const KIT_READS = `${FOLDER}/kit-view`;
 
 const ALL = languagesContainerfile(BOX_LANGUAGES);
 /** The Containerfile beside an admin's Claude settings with this content. */
@@ -38,13 +45,34 @@ interface Settings {
   env?: Record<string, string>;
 }
 
-/** The settings file for Claude Code the Containerfile writes. */
-function settingsOf(text: string): Settings {
-  const lines = text.split("\n").filter((line) => line.endsWith(` > ${SETTINGS}`));
-  assert.equal(lines.length, 1);
-  const json = /printf '%s\\n' '([^']*)'/.exec(lines[0]!)?.[1];
-  return JSON.parse(json!) as Settings;
+/** The JSON files the Containerfile writes, by path; a file is written once. */
+function filesOf(text: string): Map<string, unknown> {
+  const files = new Map<string, unknown>();
+  for (const line of text.split("\n").filter((one) => /\bprintf\b/.test(one))) {
+    const [, json, path] = /^ printf '%s\\n' '([^']*)' > ([\w./-]+)(?:; \\)?$/.exec(line) ?? [];
+    assert.ok(json !== undefined && path !== undefined && !files.has(path), line);
+    files.set(path, JSON.parse(json));
+  }
+  return files;
 }
+
+const settingsOf = (text: string) => filesOf(text).get(SETTINGS) as Settings;
+
+/** The plugins of the marketplace in the image, by name; undefined without one. */
+function marketplaceOf(text: string): string[] | undefined {
+  const market = filesOf(text).get(`${MARKETPLACE}/.claude-plugin/marketplace.json`) as
+    { name: string; plugins: Array<{ name: string; source: string }> } | undefined;
+  if (market === undefined) return undefined;
+  assert.equal(market.name, "paseo-agentbox");
+  for (const { name, source } of market.plugins) assert.equal(source, `./${name}`);
+  return market.plugins.map(({ name }) => name);
+}
+
+/** The plugins the kit is told are on; undefined where the image tells it nothing. */
+const toldToKit = (text: string) =>
+  (filesOf(text).get(`${KIT_READS}/managed-settings.json`) as Settings | undefined)?.enabledPlugins;
+
+const on = (names: readonly string[]) => Object.fromEntries(names.map((name) => [name, true]));
 
 /** Each instruction with its continued lines. */
 const instructionsOf = (text: string) => text.trimEnd().split(/(?<!\\)\n/);
@@ -148,58 +176,113 @@ test("B53: the order and doubles of the choice change nothing; the label names t
   assert.throws(() => languagesContainerfile([]), /no language/);
 });
 
-test("B53: Claude's settings in the image switch on the plugin of each chosen language and the kit, never update the kit by themselves, and wait at most 10 s for the plugins at a start", () => {
-  assert.deepEqual(settingsOf(languagesContainerfile(["go", "python"])), {
+test("B53: Claude's settings in the image switch on our own plugin of each chosen language and the kit, from root's folder in the image, which never updates itself: no official plugin and nothing from the network", () => {
+  const text = languagesContainerfile(["go", "python"]);
+  assert.deepEqual(settingsOf(text), {
     extraKnownMarketplaces: {
-      "paseo-agentbox": {
-        source: { source: "directory", path: "/usr/local/share/paseo-agentbox/marketplace" },
-        autoUpdate: false,
-      },
+      "paseo-agentbox": { source: { source: "directory", path: MARKETPLACE }, autoUpdate: false },
     },
-    enabledPlugins: { [PLUGINS.python]: true, [PLUGINS.go]: true, [KIT]: true },
-    env: { [WAIT]: "1", [LIMIT]: "10000" },
+    enabledPlugins: on([ours("python"), ours("go"), KIT]),
+    env: { [KIT_VARIABLE]: KIT_READS },
   });
+  assert.deepEqual(marketplaceOf(text), ["pyright-lsp", "gopls-lsp", "lsp-enforcement-kit"]);
+  // The official names stand in the file only the kit reads.
+  const named = ALL.split("\n").filter((line) => line.includes("claude-plugins-official"));
+  assert.equal(named.length, 1);
+  assert.ok(named[0]!.endsWith(` > ${KIT_READS}/managed-settings.json; \\`));
 });
 
-test("B53: the admin's plugins win: one the admin's settings name is not in the image's, whatever its value", () => {
-  for (const value of [false, true, null, ["x"]]) {
-    const { enabledPlugins } = settingsOf(beside({ enabledPlugins: { [PLUGINS.go]: value } }, ["go", "rust"]));
-    assert.deepEqual(enabledPlugins, { [PLUGINS.rust]: true, [KIT]: true });
+test("B53: the image has a plugin of our own for each chosen language alone, a folder with its plugin.json, which starts the language server the build installs", () => {
+  const servers: Record<BoxLanguage, [command: string, args: string[] | undefined, ending: string, id: string]> = {
+    typescript: ["typescript-language-server", ["--stdio"], ".tsx", "typescriptreact"],
+    python: ["pyright-langserver", ["--stdio"], ".py", "python"],
+    go: ["gopls", undefined, ".go", "go"],
+    rust: ["rust-analyzer", undefined, ".rs", "rust"],
+    csharp: ["csharp-ls", undefined, ".cs", "csharp"],
+  };
+  for (const chosen of [...BOX_LANGUAGES.map((one) => [one]), [...BOX_LANGUAGES]]) {
+    const files = filesOf(languagesContainerfile(chosen));
+    const plugins = [...files].filter(([path]) => path.endsWith("/plugin.json"));
+    assert.deepEqual(
+      plugins.map(([path]) => path),
+      chosen.map((language) => `${MARKETPLACE}/${NAMES[language]}/.claude-plugin/plugin.json`),
+    );
+    for (const [at, [, plugin]] of plugins.entries()) {
+      const { name, lspServers, ...rest } = plugin as {
+        name: string;
+        lspServers: Record<string, { command: string; args?: string[]; extensionToLanguage: Record<string, string> }>;
+      };
+      const [command, args, ending, id] = servers[chosen[at]!];
+      assert.equal(name, NAMES[chosen[at]!]);
+      // Nothing that runs but the server: no hook, command or agent.
+      assert.deepEqual(Object.keys(rest), ["version", "description"]);
+      const [server, ...more] = Object.values(lspServers);
+      assert.deepEqual([server?.command, server?.args, more], [command, args, []]);
+      assert.equal(server?.extensionToLanguage[ending], id);
+    }
   }
-  // The language itself stays: its tools are there, as chosen.
-  assert.ok(
-    beside({ enabledPlugins: { [PLUGINS.go]: false } }).includes(
-      "\nLABEL paseo-agentbox.languages=typescript,python,go,",
-    ),
-  );
 });
 
-test("B53: the admin's kit wins: with a key of the kit from any marketplace the image has no kit, no marketplace and no download of it", () => {
+test("B53: the kit is told the official names of exactly the languages whose plugin the image switches on, in a file only it reads", () => {
+  const list = (...languages: BoxLanguage[]) => on(languages.map(official));
+  assert.deepEqual(toldToKit(ALL), list(...BOX_LANGUAGES));
+  assert.deepEqual(toldToKit(languagesContainerfile(["rust", "go"])), list("go", "rust"));
+  // An own kit of the admin's needs it as ours does.
+  for (const kit of [{}, { "lsp-enforcement-kit@mine": true }]) {
+    const text = beside({ enabledPlugins: { [ours("go")]: false, ...kit } }, ["go", "rust"]);
+    assert.deepEqual(toldToKit(text), list("rust"));
+    assert.deepEqual(settingsOf(text).env, { [KIT_VARIABLE]: KIT_READS });
+  }
+  // None on: the kit reads the host's own settings, as it does by itself.
+  const none = beside({ enabledPlugins: { [ours("go")]: false } }, ["go"]);
+  assert.deepEqual([toldToKit(none), settingsOf(none).env, marketplaceOf(none)], [undefined, undefined, [KIT_NAME]]);
+});
+
+test("B53: the admin's plugins win: ours is left out when their settings name it, whatever the value, or say false of the official one", () => {
+  const leftOut = (enabledPlugins: Record<string, unknown>) => {
+    const text = beside({ enabledPlugins }, ["go", "rust"]);
+    assert.deepEqual(settingsOf(text).enabledPlugins, on([ours("rust"), KIT]));
+    assert.deepEqual(marketplaceOf(text), ["rust-analyzer-lsp", KIT_NAME]);
+    // The language itself stays: its tools are there, as chosen.
+    assert.ok(text.includes("\nLABEL paseo-agentbox.languages=go,rust\n"));
+  };
+  for (const value of [false, true, null, ["x"]]) leftOut({ [ours("go")]: value });
+  leftOut({ [official("go")]: false });
+  leftOut({ [ours("go")]: true, [official("go")]: true });
+});
+
+test("B53: the admin's kit wins: with a key of the kit from any marketplace the image has no kit and no download of it; the languages' plugins stay", () => {
   for (const key of [KIT, "lsp-enforcement-kit@lsp-enforcement-kit", "lsp-enforcement-kit@anything"]) {
     const text = beside({ enabledPlugins: { [key]: false } }, ["go"]);
     const settings = settingsOf(text);
-    assert.deepEqual(settings.enabledPlugins, { [PLUGINS.go]: true }, key);
-    assert.equal("extraKnownMarketplaces" in settings, false, key);
-    assert.doesNotMatch(text, /git |github\.com|paseo-agentbox\/marketplace/, key);
-    // The folder of the settings is made all the same.
-    assert.ok(text.includes("mkdir -p /etc/claude-code/managed-settings.d;"), key);
+    assert.deepEqual(settings.enabledPlugins, on([ours("go")]), key);
+    assert.deepEqual(marketplaceOf(text), ["gopls-lsp"], key);
+    assert.deepEqual(Object.keys(settings.extraKnownMarketplaces ?? {}), ["paseo-agentbox"], key);
+    assert.doesNotMatch(text, /git |github\.com/, key);
+  }
+  // Nothing left of ours: no marketplace either, and the folder of the settings is made all the same.
+  const none = beside({ enabledPlugins: { [KIT]: false, [ours("go")]: false } }, ["go"]);
+  assert.deepEqual([settingsOf(none), marketplaceOf(none)], [{ enabledPlugins: {} }, undefined]);
+  assert.ok(!none.includes(FOLDER) && none.includes("mkdir -p /etc/claude-code/managed-settings.d;"));
+});
+
+test("B53: the admin's variable wins: who names the kit's folder keeps theirs, and the image has none", () => {
+  for (const value of ["/etc/claude-code", "", null]) {
+    const text = beside({ env: { [KIT_VARIABLE]: value } }, ["go"]);
+    assert.equal("env" in settingsOf(text), false);
+    assert.equal(toldToKit(text), undefined);
+    assert.deepEqual(settingsOf(text).enabledPlugins, on([ours("go"), KIT]));
   }
 });
 
-test("B53: the admin's variables win: the wait for the plugins and its limit are left to an admin who names them, and there is never a wait without a limit", () => {
-  const env = (admin: Record<string, unknown>) => settingsOf(beside({ env: admin }, ["go"])).env;
-  // The admin's limit counts for the image's wait.
-  assert.deepEqual(env({ [LIMIT]: "3000" }), { [WAIT]: "1" });
-  // The admin's wait has the admin's limit or none, never one of ours.
-  for (const value of ["0", "1", 1, null]) assert.equal(env({ [WAIT]: value }), undefined);
-  assert.equal(env({ [WAIT]: "1", [LIMIT]: "3000" }), undefined);
-});
-
 test("B53: nothing else in the admin's settings changes the image", () => {
-  const { enabledPlugins, env } = { enabledPlugins: { [PLUGINS.go]: false }, env: { [WAIT]: "1" } };
+  const { enabledPlugins, env } = { enabledPlugins: { [ours("go")]: false }, env: { [KIT_VARIABLE]: "/x" } };
   for (const admin of [
     {},
     { enabledPlugins: {}, env: {} },
+    // They want the official one, and get it beside ours.
+    { enabledPlugins: { [official("go")]: true } },
+    { enabledPlugins: { [official("go")]: null } },
     {
       enabledPlugins: {
         "frontend-design@claude-plugins-official": false,
@@ -208,19 +291,19 @@ test("B53: nothing else in the admin's settings changes the image", () => {
       },
     },
     { enabledPlugins: { "my-lsp-enforcement-kit@x": true, "lsp-enforcement-kit": true } },
-    { env: { ANTHROPIC_BASE_URL: "https://example.com", [`${WAIT}_X`]: "1" } },
+    { env: { ANTHROPIC_BASE_URL: "https://example.com", [`${KIT_VARIABLE}_X`]: "1" } },
     { enabledPlugins: null, env: null },
-    { enabledPlugins: [PLUGINS.go], env: [WAIT] },
-    { enabledPlugins: PLUGINS.go, env: WAIT },
+    { enabledPlugins: [ours("go")], env: [KIT_VARIABLE] },
+    { enabledPlugins: ours("go"), env: KIT_VARIABLE },
     { permissions: { enabledPlugins, env }, strictKnownMarketplaces: [] },
   ])
     assert.equal(beside(admin), ALL, JSON.stringify(admin));
 });
 
-test("B53: whatever the admin's settings say, the Containerfile has only the plugin's own lines, and its settings only the three keys, never strictKnownMarketplaces", () => {
+test("B53: whatever the admin's settings say, the Containerfile has only the plugin's own lines, its settings only the three keys, never strictKnownMarketplaces, and every plugin switched on is in the marketplace", () => {
   const mark = "ADMIN-TEXT-MARKER";
   const key = fc.oneof(
-    fc.constantFrom(...Object.values(PLUGINS), KIT, WAIT, LIMIT),
+    fc.constantFrom(...BOX_LANGUAGES.flatMap((one) => [ours(one), official(one)]), KIT, KIT_VARIABLE),
     fc.string().map((s) => `lsp-enforcement-kit@${mark}${s}`),
     fc.string().map((s) => `${mark}'"; ${s}`),
   );
@@ -230,21 +313,22 @@ test("B53: whatever the admin's settings say, the Containerfile has only the plu
     { enabledPlugins: names, env: names, strictKnownMarketplaces: fc.array(value), [mark]: value },
     { requiredKeys: [] },
   );
-  const lines = new Set(ALL.split("\n"));
-  const ours = new Set([...Object.values(PLUGINS), KIT]);
+  const wrote = (line: string) => / > \S+\.json(?:; \\)?$/.test(line);
   fc.assert(
     fc.property(fc.subarray([...BOX_LANGUAGES], { minLength: 1 }), admin, (languages, settings) => {
       const text = beside(settings, languages);
       assert.ok(!text.includes(mark));
-      const plain = new Set([...languagesContainerfile(languages).split("\n"), ...lines]);
-      const added = text.split("\n").filter((line) => !plain.has(line) && !line.endsWith(` > ${SETTINGS}`));
-      // The settings' folder alone, where the kit's step would have made it.
-      for (const line of added) assert.equal(line, " mkdir -p /etc/claude-code/managed-settings.d; \\");
+      const plain = new Set(languagesContainerfile(languages).split("\n"));
+      for (const line of text.split("\n")) assert.ok(plain.has(line) || wrote(line), line);
       const written = settingsOf(text);
       for (const name of Object.keys(written))
         assert.ok(["extraKnownMarketplaces", "enabledPlugins", "env"].includes(name), name);
-      for (const [name, on] of Object.entries(written.enabledPlugins)) assert.ok(ours.has(name) && on === true, name);
-      for (const name of Object.keys(written.env ?? {})) assert.ok([WAIT, LIMIT].includes(name), name);
+      const market = (marketplaceOf(text) ?? []).map((name) => `${name}@paseo-agentbox`);
+      assert.deepEqual(written.enabledPlugins, on(market));
+      const possible = [...languages.map(ours), KIT];
+      for (const name of market) assert.ok(possible.includes(name), name);
+      assert.equal(written.extraKnownMarketplaces === undefined, market.length === 0);
+      assert.deepEqual(written.env, toldToKit(text) === undefined ? undefined : { [KIT_VARIABLE]: KIT_READS });
     }),
     OPTIONS,
   );

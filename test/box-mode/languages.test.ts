@@ -1,12 +1,12 @@
 // B53 with a real rootless Podman: the languages' own Containerfile builds, here with TypeScript alone; the
 // label it leaves stands in Podman's list of images and goes where the last stage of an own Containerfile goes, so the
 // image line names what is missing; in a box made by the plugin, under its seccomp profile, the language server answers
-// and the settings for Claude Code belong to root, beside the admin's and the box's own; and the images of the languages
-// go once no box uses them. Podman runs on a storage of this test's own, as in image-build.test.ts, with a small
-// stand-in for the plugin's Containerfile. The admin's settings name an enforcement kit of their own, so the build loads
-// nothing from github.com: only Debian's packages and npm's. Not seen here: the other four languages, the kit, Claude
-// Code itself. Fails, never skips, without Podman. Not part of `npm test`: `npm run test:box-mode`, and CI's job
-// `box-mode-tests`.
+// and Claude Code's settings and plugin for it are root's, the settings beside the admin's and the box's own; and the
+// images of the languages go once no box uses them. Podman runs on a storage of this test's own, as in
+// image-build.test.ts, with a small stand-in for the plugin's Containerfile. The admin's settings name an enforcement kit
+// of their own, so the build loads nothing from github.com: only Debian's packages and npm's. Not seen here: the other
+// four languages, the kit, Claude Code itself. Fails, never skips, without Podman. Not part of `npm test`:
+// `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -28,6 +28,7 @@ import { BOX_IMAGE_BASE, sh, testPreviewPort } from "./daemon";
 const NAME = `b313-${process.pid}`;
 const LIMIT_MS = 10 * 60_000;
 const SETTINGS = "/etc/claude-code/managed-settings.d";
+const FOLDER = "/usr/local/share/paseo-agentbox";
 const FIRST = "ARG BOX_IMAGE\nFROM ${BOX_IMAGE}\n";
 
 /** Asks the TypeScript server over stdio where `greet` in main.ts comes from, again until it knows or its time is up. */
@@ -194,14 +195,32 @@ test("B53 with a real Podman: the languages' image builds, its server answers in
   // The image's file beside the two that are mounted: root's, and the box's user can change none and add none.
   const files = inBox("sh", "-c", `ls ${SETTINGS} && stat -c %u:%a ${SETTINGS} ${SETTINGS}/10-agentbox-languages.json`);
   assert.equal(files.out, `10-agentbox-languages.json\n50-${NAME}.json\n0:755\n0:644\n`);
-  const settings = inBox("cat", `${SETTINGS}/10-agentbox-languages.json`);
-  assert.deepEqual(Object.keys((JSON.parse(settings.out) as { enabledPlugins: object }).enabledPlugins), [
-    "typescript-lsp@claude-plugins-official",
-  ]);
+  const json = (path: string) => JSON.parse(inBox("cat", path).out) as Record<string, unknown>;
+  // Our plugin and its marketplace, also beside a kit of the admin's; that one gets the official name to go by.
+  assert.deepEqual(json(`${SETTINGS}/10-agentbox-languages.json`), {
+    extraKnownMarketplaces: {
+      "paseo-agentbox": { source: { source: "directory", path: `${FOLDER}/marketplace` }, autoUpdate: false },
+    },
+    enabledPlugins: { "typescript-lsp@paseo-agentbox": true },
+    env: { LSP_KIT_MANAGED_DIR: `${FOLDER}/kit-view` },
+  });
+  assert.deepEqual(json(`${FOLDER}/kit-view/managed-settings.json`), {
+    enabledPlugins: { "typescript-lsp@claude-plugins-official": true },
+  });
+  const plugin = `${FOLDER}/marketplace/typescript-lsp/.claude-plugin/plugin.json`;
+  assert.equal(json(plugin).name, "typescript-lsp");
+  const theirs = inBox("find", FOLDER, "(", "!", "-uid", "0", "-o", "-perm", "/022", ")", "-print");
+  assert.deepEqual(theirs, { code: 0, out: "" }, "all of it is root's alone to change");
   for (const change of [
     `echo x > ${SETTINGS}/10-agentbox-languages.json`,
     `rm -f ${SETTINGS}/10-agentbox-languages.json`,
     `touch ${SETTINGS}/99-mine.json`,
+    `echo x > ${plugin}`,
+    `mkdir ${FOLDER}/marketplace/typescript-lsp/hooks`,
+    `echo x > ${FOLDER}/marketplace/.claude-plugin/marketplace.json`,
+    `echo x > ${FOLDER}/kit-view/managed-settings.json`,
+    `touch ${FOLDER}/kit-view/mine`,
+    `mv ${FOLDER} ${FOLDER}-gone`,
   ])
     assert.notEqual(inBox("sh", "-c", change).code, 0, change);
 

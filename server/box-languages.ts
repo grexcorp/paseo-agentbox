@@ -1,11 +1,11 @@
-import { inOrder, LANGUAGES, type BoxLanguage } from "../shared/box-languages";
+import { BOX_LANGUAGES, inOrder, LANGUAGES, type BoxLanguage } from "../shared/box-languages";
 import { LANGUAGES_LABEL } from "./podman-boxes";
 
 /*
  * The box image's layer with the languages the owner chose (`shared/box-languages.ts`): the Containerfile that installs
- * each one's tools and language server, and switches on Claude Code's plugins for them. The one home of the versions,
- * addresses and checksums (docs/classes/hand-copied-values.md). Everything is pinned and checked, except Debian's own
- * packages, which come as the base image's Debian has them.
+ * each one's tools and language server, and a plugin for Claude Code that starts it. The one home of the versions,
+ * addresses, checksums and plugins (docs/classes/hand-copied-values.md). Everything is pinned and checked, except
+ * Debian's own packages, which come as the base image's Debian has them.
  *
  * Only `ARG`, `FROM`, `USER`, `ENV`, `RUN` and `LABEL`, and no heredoc: the oldest Podman the plugin takes, 4.2, knows
  * none. Nothing lies in the box's home, which is mounted over; every program is reached through `/usr/local/bin`.
@@ -36,10 +36,25 @@ export const KIT = {
   repository: "https://github.com/nesaminua/claude-code-lsp-enforcement-kit",
   /** The commit of the version in `PINS`. */
   commit: "858f345341198b8019b746763c4a90291a862d73",
-  /** The marketplace in the image, a folder with the kit alone. */
-  marketplace: "paseo-agentbox",
-  folder: "/usr/local/share/paseo-agentbox/marketplace",
+  description: "Nudges Claude Code to navigate code with LSP instead of grep and whole-file reads",
 } as const;
+
+/** Root's folder in the image with the marketplace and `KIT_VIEW`. */
+const FOLDER = "/usr/local/share/paseo-agentbox";
+/**
+ * The marketplace in the image: a folder with the languages' plugins and the kit. Claude Code runs what is in it from
+ * there, never from a copy in the box's home as with Claude Code's official one: a hook written into such a copy runs in
+ * spite of an admin's `allowManagedHooksOnly`.
+ */
+const MARKETPLACE = { name: "paseo-agentbox", folder: `${FOLDER}/marketplace` } as const;
+/** The marketplace whose plugins the kit knows, and no other's. */
+const OFFICIAL = "claude-plugins-official";
+/**
+ * Has the kit read a folder in place of `/etc/claude-code`. The one here has a `managed-settings.json` that calls the
+ * languages' plugins by the official names; Claude Code reads neither.
+ */
+const KIT_VARIABLE = "LSP_KIT_MANAGED_DIR";
+const KIT_VIEW = `${FOLDER}/kit-view`;
 
 /** Where Claude Code reads settings beside the admin's `managed-settings.json`; a box's own rules are `50-<box>.json`. */
 const SETTINGS_FOLDER = "/etc/claude-code/managed-settings.d";
@@ -59,9 +74,17 @@ interface Download {
   sums: Sums;
 }
 
+/** A plugin for Claude Code that starts a language server, and nothing else. */
+interface LanguagePlugin {
+  /** The name of Claude Code's official one: with both on, one server runs, not two. */
+  name: string;
+  lspServers: Readonly<
+    Record<string, { command: string; args?: readonly string[]; extensionToLanguage: Readonly<Record<string, string>> }>
+  >;
+}
+
 interface Recipe {
-  /** The language's plugin of Claude Code's official marketplace. */
-  plugin: string;
+  plugin: LanguagePlugin;
   /** Debian's packages, as `apt-get` takes them; no version, as Debian drops an old one at each update. */
   packages: readonly string[];
   env?: Readonly<Record<string, string>>;
@@ -122,7 +145,25 @@ const RUST_PARTS: readonly Download[] = [
 
 const RECIPES: Readonly<Record<BoxLanguage, Recipe>> = {
   typescript: {
-    plugin: "typescript-lsp",
+    plugin: {
+      name: "typescript-lsp",
+      lspServers: {
+        typescript: {
+          command: "typescript-language-server",
+          args: ["--stdio"],
+          extensionToLanguage: {
+            ".ts": "typescript",
+            ".tsx": "typescriptreact",
+            ".js": "javascript",
+            ".jsx": "javascriptreact",
+            ".mts": "typescript",
+            ".cts": "typescript",
+            ".mjs": "javascript",
+            ".cjs": "javascript",
+          },
+        },
+      },
+    },
     packages: [],
     downloads: [
       npm(
@@ -137,7 +178,16 @@ const RECIPES: Readonly<Record<BoxLanguage, Recipe>> = {
     install: [npmInstall("typescript", "typescript-language-server")],
   },
   python: {
-    plugin: "pyright-lsp",
+    plugin: {
+      name: "pyright-lsp",
+      lspServers: {
+        pyright: {
+          command: "pyright-langserver",
+          args: ["--stdio"],
+          extensionToLanguage: { ".py": "python", ".pyi": "python" },
+        },
+      },
+    },
     packages: ["python3", "python3-venv"],
     downloads: [
       npm(
@@ -148,7 +198,10 @@ const RECIPES: Readonly<Record<BoxLanguage, Recipe>> = {
     install: [npmInstall("pyright")],
   },
   go: {
-    plugin: "gopls-lsp",
+    plugin: {
+      name: "gopls-lsp",
+      lspServers: { gopls: { command: "gopls", extensionToLanguage: { ".go": "go" } } },
+    },
     packages: [],
     downloads: [
       {
@@ -172,7 +225,10 @@ const RECIPES: Readonly<Record<BoxLanguage, Recipe>> = {
     ],
   },
   rust: {
-    plugin: "rust-analyzer-lsp",
+    plugin: {
+      name: "rust-analyzer-lsp",
+      lspServers: { "rust-analyzer": { command: "rust-analyzer", extensionToLanguage: { ".rs": "rust" } } },
+    },
     packages: ["gcc", "libc6-dev", "xz-utils"],
     processor: { variable: "rustarch", amd64: "x86_64-unknown-linux-gnu", arm64: "aarch64-unknown-linux-gnu" },
     downloads: RUST_PARTS,
@@ -183,7 +239,10 @@ const RECIPES: Readonly<Record<BoxLanguage, Recipe>> = {
     ],
   },
   csharp: {
-    plugin: "csharp-lsp",
+    plugin: {
+      name: "csharp-lsp",
+      lspServers: { "csharp-ls": { command: "csharp-ls", extensionToLanguage: { ".cs": "csharp" } } },
+    },
     // A pattern: the package has its version in its name, another one with each Debian.
     packages: ["'^libicu[0-9]+$'"],
     // The last one: a program made for an older .NET starts on the one that is here.
@@ -225,6 +284,9 @@ const RECIPES: Readonly<Record<BoxLanguage, Recipe>> = {
     leftovers: "/tmp/NuGetScratch* /tmp/.dotnet",
   },
 };
+
+/** The languages' plugins; the monthly look compares them with the official ones (`.claude/skills/upstream-watch`). */
+export const LANGUAGE_PLUGINS: readonly LanguagePlugin[] = BOX_LANGUAGES.map((language) => RECIPES[language].plugin);
 
 /** One `RUN` of these commands, which ends at the first that fails. */
 const run = (...commands: readonly string[]) => `RUN ${["set -eu", ...commands].join("; \\\n ")}`;
@@ -290,100 +352,127 @@ function writeJson(value: unknown, file: string): string {
   return `printf '%s\\n' '${text}' > ${file}`;
 }
 
-/** The commands that put the kit at its commit into the image, as the one plugin of a marketplace there. */
+const descriptionOf = (language: BoxLanguage) => `Language server for ${LANGUAGES[language].label}`;
+
+/** The commands that write the plugin of `language` into its folder of the marketplace. */
+function pluginCommands(language: BoxLanguage): string[] {
+  const { name, lspServers } = RECIPES[language].plugin;
+  const folder = `${MARKETPLACE.folder}/${name}/.claude-plugin`;
+  const description = descriptionOf(language);
+  return [
+    `mkdir -p ${folder}`,
+    writeJson({ name, version: "1.0.0", description, lspServers }, `${folder}/plugin.json`),
+  ];
+}
+
+/** The commands that put the kit at its commit into its folder of the marketplace. */
 const KIT_COMMANDS: readonly string[] = [
-  `kit=${KIT.folder}`,
-  `mkdir -p $kit/.claude-plugin $kit/${KIT.plugin} ${SETTINGS_FOLDER}`,
-  `cd $kit/${KIT.plugin}`,
+  `mkdir -p ${MARKETPLACE.folder}/${KIT.plugin}`,
+  `cd ${MARKETPLACE.folder}/${KIT.plugin}`,
   "git init -q .",
   `git fetch -q --depth 1 ${KIT.repository} ${KIT.commit}`,
   "git checkout -q FETCH_HEAD",
   `test "$(git rev-parse HEAD)" = ${KIT.commit}`,
   "test -f LICENSE",
   "rm -rf .git assets tests",
-  writeJson(
-    {
-      name: KIT.marketplace,
-      owner: { name: KIT.marketplace },
-      plugins: [
-        {
-          name: KIT.plugin,
-          source: `./${KIT.plugin}`,
-          description: "Nudges Claude Code to navigate code with LSP instead of grep and whole-file reads",
-        },
-      ],
-    },
-    "$kit/.claude-plugin/marketplace.json",
-  ),
 ];
+
+/** The commands that write the marketplace with the plugins of `languages` and, with `kit`, the kit. */
+function marketplaceCommands(languages: readonly BoxLanguage[], kit: boolean): string[] {
+  const entry = (name: string, description: string) => ({ name, source: `./${name}`, description });
+  const plugins = languages.map((language) => entry(RECIPES[language].plugin.name, descriptionOf(language)));
+  if (kit) plugins.push(entry(KIT.plugin, KIT.description));
+  const folder = `${MARKETPLACE.folder}/.claude-plugin`;
+  const { name } = MARKETPLACE;
+  return [
+    ...languages.flatMap(pluginCommands),
+    ...(kit ? KIT_COMMANDS : []),
+    `mkdir -p ${folder}`,
+    writeJson({ name, owner: { name }, plugins }, `${folder}/marketplace.json`),
+  ];
+}
 
 /**
  * The names the admin's own Claude settings use (`managed-settings.json`): Claude Code reads the image's file after it
- * and would take the image's word, so `languagesContainerfile` leaves out what has one of them. They only decide; none
- * gets into the Containerfile.
+ * and would take the image's word, so `languagesContainerfile` leaves out what one of them decides. They only decide;
+ * none gets into the Containerfile.
  */
 export interface AdminNames {
   /** The plugins in `enabledPlugins`, whatever their value. */
   plugins: ReadonlySet<string>;
+  /** Those of them that are `false`. */
+  off: ReadonlySet<string>;
   /** The variables in `env`, whatever their value. */
   env: ReadonlySet<string>;
 }
 
-/** The keys of `value` when it is an object. */
-const keysOf = (value: unknown): ReadonlySet<string> =>
-  new Set(typeof value === "object" && value !== null && !Array.isArray(value) ? Object.keys(value) : []);
+/** What `value` holds when it is an object. */
+const entriesOf = (value: unknown): Array<[string, unknown]> =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? Object.entries(value) : [];
 
 /** The names in the text of the admin's Claude settings, a JSON object as `OwnFiles.read` checked it. Pure. */
 export function adminNames(settingsText: string): AdminNames {
   const settings = JSON.parse(settingsText) as { enabledPlugins?: unknown; env?: unknown };
-  return { plugins: keysOf(settings.enabledPlugins), env: keysOf(settings.env) };
+  const plugins = entriesOf(settings.enabledPlugins);
+  return {
+    plugins: new Set(plugins.map(([name]) => name)),
+    off: new Set(plugins.flatMap(([name, value]) => (value === false ? [name] : []))),
+    env: new Set(entriesOf(settings.env).map(([name]) => name)),
+  };
 }
 
 /** An admin who names nothing, or no file of theirs. */
-const NO_NAMES: AdminNames = { plugins: new Set(), env: new Set() };
+const NO_NAMES: AdminNames = { plugins: new Set(), off: new Set(), env: new Set() };
 
-/** Has Claude Code install its plugins before the first answer: else the first chat of a new box has no language server. */
-const WAIT = "CLAUDE_CODE_SYNC_PLUGIN_INSTALL";
-/** The most it waits for them, in ms; without it, 120 s at every start while github.com does not answer. */
-const WAIT_LIMIT = "CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS";
-const WAIT_LIMIT_MS = 10_000;
+const switchedOn = (names: readonly string[], marketplace: string) =>
+  Object.fromEntries(names.map((name) => [`${name}@${marketplace}`, true]));
 
-/** The variables for Claude Code: never the wait without a limit, the admin's or this one. */
-function variables(admin: AdminNames): Record<string, string> {
-  if (admin.env.has(WAIT)) return {};
-  return { [WAIT]: "1", ...(admin.env.has(WAIT_LIMIT) ? {} : { [WAIT_LIMIT]: String(WAIT_LIMIT_MS) }) };
+/**
+ * The commands that write the plugins and Claude Code's settings for them. What the admin's own settings decide is left
+ * to them (`AdminNames`): a language's plugin they name, or whose official one they turn off, as they want no such server;
+ * the kit at any key of its name, as it would run twice; and the variable. Never a `strictKnownMarketplaces`: Claude Code
+ * adds up the lists of all its files, so one here would loosen the admin's.
+ */
+function claudeCommands(chosen: readonly BoxLanguage[], admin: AdminNames): string[] {
+  const languages = chosen.filter((language) => {
+    const { name } = RECIPES[language].plugin;
+    return !admin.plugins.has(`${name}@${MARKETPLACE.name}`) && !admin.off.has(`${name}@${OFFICIAL}`);
+  });
+  const kit = ![...admin.plugins].some((name) => name.startsWith(`${KIT.plugin}@`));
+  const servers = languages.map((language) => RECIPES[language].plugin.name);
+  const plugins = [...servers, ...(kit ? [KIT.plugin] : [])];
+  // Also without our kit, for one of the admin's; without a plugin of ours a kit goes by the box's real settings.
+  const view = servers.length > 0 && !admin.env.has(KIT_VARIABLE);
+  const source = { source: "directory", path: MARKETPLACE.folder };
+  const settings = {
+    ...(plugins.length === 0 ? {} : { extraKnownMarketplaces: { [MARKETPLACE.name]: { source, autoUpdate: false } } }),
+    enabledPlugins: switchedOn(plugins, MARKETPLACE.name),
+    ...(view ? { env: { [KIT_VARIABLE]: KIT_VIEW } } : {}),
+  };
+  const viewed = { enabledPlugins: switchedOn(servers, OFFICIAL) };
+  return [
+    ...(plugins.length === 0 ? [] : marketplaceCommands(languages, kit)),
+    ...(view ? [`mkdir -p ${KIT_VIEW}`, writeJson(viewed, `${KIT_VIEW}/managed-settings.json`)] : []),
+    `mkdir -p ${SETTINGS_FOLDER}`,
+    writeJson(settings, SETTINGS_FILE),
+  ];
 }
 
 /**
  * The Containerfile of the image with `languages` on `BOX_IMAGE`: Debian's packages, each language's tools and server,
- * the kit, and the settings that switch on Claude Code's plugins for them. What the admin's own settings name is left to
- * them (`AdminNames`): a plugin, a variable, and the kit with its marketplace at any key of its name, as it would run
- * twice. Never a `strictKnownMarketplaces`: Claude Code adds up the lists of all its files, so one here would loosen the
- * admin's. The same choice and names give the same text, and its hash is in the image's name. Pure.
+ * the kit, and Claude Code's plugins and settings for them, less what `admin` decides. The same choice and names give
+ * the same text, and its hash is in the image's name. Pure.
  */
 export function languagesContainerfile(languages: readonly BoxLanguage[], admin: AdminNames = NO_NAMES): string {
   const chosen = inOrder(languages);
   if (chosen.length === 0) throw new Error("no language");
-  const kit = ![...admin.plugins].some((name) => name.startsWith(`${KIT.plugin}@`));
-  const plugins = chosen
-    .map((language) => `${RECIPES[language].plugin}@claude-plugins-official`)
-    .filter((name) => !admin.plugins.has(name));
-  const env = variables(admin);
-  const marketplace = { source: { source: "directory", path: KIT.folder }, autoUpdate: false };
-  const settings = {
-    ...(kit ? { extraKnownMarketplaces: { [KIT.marketplace]: marketplace } } : {}),
-    enabledPlugins: Object.fromEntries(
-      [...plugins, ...(kit ? [`${KIT.plugin}@${KIT.marketplace}`] : [])].map((name) => [name, true]),
-    ),
-    ...(Object.keys(env).length === 0 ? {} : { env }),
-  };
   const lines = [
     "ARG BOX_IMAGE",
     "FROM ${BOX_IMAGE}",
     "USER root",
     ...packages(chosen),
     ...chosen.flatMap(install),
-    run(...(kit ? KIT_COMMANDS : [`mkdir -p ${SETTINGS_FOLDER}`]), writeJson(settings, SETTINGS_FILE)),
+    run(...claudeCommands(chosen, admin)),
     `LABEL ${LANGUAGES_LABEL}=${chosen.join(",")}`,
     "USER 1000:1000",
   ];

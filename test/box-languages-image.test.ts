@@ -629,7 +629,7 @@ test("B53 B246: a read of the choice that hangs holds no list up: that goes by t
   assert.deepEqual(await w.current(), { web: false });
 });
 
-const GOPLS = "gopls-lsp@claude-plugins-official";
+const GOPLS = "gopls-lsp@paseo-agentbox";
 /** Podman's runs that read the file `path` for the plugin (box mode). */
 const readsOf = (runs: string[][], path: string) =>
   runs.filter((argv) => argv.includes("--rm") && argv.includes(`--volume=${path}:${path}:ro`)).length;
@@ -640,7 +640,7 @@ test("B53: the admin's own Claude settings win: a plugin they turn off is not tu
     const w = host(["go", "python"], { claude, boxMode });
     assert.deepEqual(await w.job("new", "web"), ["done", null], w.logs.join("\n"));
     const text = languagesContainerfile(["go", "python"], adminNames(JSON.stringify(claude)));
-    assert.ok(!text.includes(GOPLS) && text.includes("pyright-lsp@"));
+    assert.ok(!text.includes("gopls-lsp@") && text.includes("pyright-lsp@"));
     assert.equal(readFileSync(join(w.dataDir, "box-image", "languages", "Containerfile"), "utf8"), text);
     assert.equal(await w.from("web"), w.id(named(["go"], text)));
     assert.deepEqual(await w.current(), { web: true });

@@ -2615,7 +2615,8 @@ the boxes answer): the user's, the box's, partly, or another user's.
 
 The languages whose tools and language servers the boxes get: TypeScript and JavaScript, Python, Go, Rust and C#, none
 unless chosen (`languages` of the `boxes` settings). They are one image for all boxes, built on the plugin's and under the
-own Containerfile's (B28), with settings in it that switch on Claude Code's plugins for them and the LSP Enforcement Kit.
+own Containerfile's (B28), with plugins of our own for Claude Code that start the language servers, the LSP Enforcement
+Kit, and settings that switch them on.
 
 - **Names only.** The setting takes the five names (`shared/box-languages.ts`), each once. Versions, addresses, checksums and
   commands stand in `server/box-languages.ts` alone, and every download is checked there; only Debian's packages have no
@@ -2637,19 +2638,26 @@ own Containerfile's (B28), with settings in it that switch on Claude Code's plug
   builds, and that holds the box `none` back no longer than it lasts.
 - **How long it is waited for.** The box list goes by the choice read last while the settings stay unchanged, else waits
   `LANGUAGES_LIST_MS`; a build or a box's job waits as long as its own time lasts, so a late read delays that box alone.
+- **Claude Code's plugins run from root's folder.** The marketplace `paseo-agentbox` in the image
+  (`/usr/local/share/paseo-agentbox/marketplace`) has one plugin for each chosen language, which only starts its server, and
+  the kit. Claude Code has them from the first chat on, without the network, and no program of a box can write there. The plugins have
+  the names of the official ones (`gopls-lsp@paseo-agentbox`), so with both on one server runs. None of the official ones is
+  switched on: those run from a copy in the box's home, where a hook written into it runs in spite of an admin's
+  `allowManagedHooksOnly`.
+- **The kit knows the official names alone.** `LSP_KIT_MANAGED_DIR` in the image's settings names a folder of root's, whose
+  `managed-settings.json` has the official names of exactly the languages whose plugin the image switches on; Claude Code
+  reads neither. An own kit of the admin's gets it too.
 - **The admin's own Claude settings win** (`AGENTBOX_BOX_CLAUDE_SETTINGS`, B29). Claude Code reads the image's file,
-  `/etc/claude-code/managed-settings.d/10-agentbox-languages.json`, after the admin's, so the build leaves out what theirs name,
-  whatever the value: a plugin in `enabledPlugins`; the kit, its marketplace and its download at any key that begins with
-  `lsp-enforcement-kit@`; and in `env` the two variables of the next point. It takes only names, and none of the
-  file's text gets into the Containerfile. It never writes `strictKnownMarketplaces`, as Claude Code adds up those lists. A name
+  `/etc/claude-code/managed-settings.d/10-agentbox-languages.json`, after the admin's, so the build leaves out what theirs
+  decide: a language's plugin at any value of `<name>@paseo-agentbox`, or at `false` of `<name>@claude-plugins-official`
+  (`true` there changes nothing); the kit and its download at any key that begins with `lsp-enforcement-kit@`; and
+  `LSP_KIT_MANAGED_DIR` with its folder when their `env` names it. The marketplace is there while one plugin of it is on. None
+  of the file's text gets into the Containerfile. It never writes `strictKnownMarketplaces`, as Claude Code adds up those lists. A name
   added or taken away there counts from the next image build on; a box's own file (`50-<box>.json`, B35) overrules the image's
   without one. The file is read only while a language is chosen. Not read, it holds as the choice not read does (in box mode,
   where a container of the plugin's image reads it, once that was built, and a build whose own time was over by then has
   failed); read and no JSON object, the build ends as `agent
   rules not usable` and no box is up to date.
-- **The first chat has the language servers.** `CLAUDE_CODE_SYNC_PLUGIN_INSTALL` has Claude Code install its plugins before
-  the first answer, never without `CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS`: the image's 10 s, or the admin's own. An admin who
-  names the first gets neither from the image.
 - **What the boxes lack is read from the finished image**, by its label `paseo-agentbox.languages`, never from the own
   Containerfile's text: one whose last stage is built on another base than `BOX_IMAGE` drops them all. The image line names
   the missing ones; not told by Podman in time, or not asked while the plugin's own work holds it (B3), it says so
@@ -2667,18 +2675,21 @@ own Containerfile's (B28), with settings in it that switch on Claude Code's plug
   gopls by the checksum of its module, Go's modules from its proxy alone, the kit by its commit", "B53: the hosts the
   app names for each language are those its build downloads from", "B53: docs/security.md names the hosts each
   language's build downloads from, and no other", "B53: the languages' Containerfile has only ARG, FROM, USER, ENV,
-  RUN and LABEL and no heredoc, which Podman 4.2 does not know, and ends as the box user", "B53: Debian's packages are
-  installed without a version, libicu by a pattern, and only those of the chosen languages", "B53: the order and
+  RUN and LABEL and no heredoc, which Podman 4.2 does not know, and ends as the box user", "B53: Debian's packages
+  are installed without a version, libicu by a pattern, and only those of the chosen languages", "B53: the order and
   doubles of the choice change nothing; the label names the languages in the fixed order", "B53: Claude's settings in
-  the image switch on the plugin of each chosen language and the kit, never update the kit by themselves, and wait at
-  most 10 s for the plugins at a start", "B53: the admin's plugins win: one the admin's settings name is not in the
-  image's, whatever its value", "B53: the admin's kit wins: with a key of the kit from any marketplace the image has
-  no kit, no marketplace and no download of it", "B53: the admin's variables win: the wait for the plugins and its
-  limit are left to an admin who names them, and there is never a wait without a limit", "B53: nothing else in the
-  admin's settings changes the image", "B53: whatever the admin's settings say, the Containerfile has only the
-  plugin's own lines, and its settings only the three keys, never strictKnownMarketplaces", "B53: the setting takes
-  the five names, each once, and nothing else: no version, path or address; a document from before it has no language"
-  (`test/box-languages.test.ts`)
+  the image switch on our own plugin of each chosen language and the kit, from root's folder in the image, which
+  never updates itself: no official plugin and nothing from the network", "B53: the image has a plugin of our own for
+  each chosen language alone, a folder with its plugin.json, which starts the language server the build installs",
+  "B53: the kit is told the official names of exactly the languages whose plugin the image switches on, in a file
+  only it reads", "B53: the admin's plugins win: ours is left out when their settings name it, whatever the value, or
+  say false of the official one", "B53: the admin's kit wins: with a key of the kit from any marketplace the image
+  has no kit and no download of it; the languages' plugins stay", "B53: the admin's variable wins: who names the
+  kit's folder keeps theirs, and the image has none", "B53: nothing else in the admin's settings changes the image",
+  "B53: whatever the admin's settings say, the Containerfile has only the plugin's own lines, its settings only the
+  three keys, never strictKnownMarketplaces, and every plugin switched on is in the marketplace", "B53: the setting
+  takes the five names, each once, and nothing else: no version, path or address; a document from before it has no
+  language" (`test/box-languages.test.ts`)
 - "B53: a build makes the plugin's image, the languages on it and the own image on those, in that order and with fixed
   arguments, and one first container, of the last", "B53: a box is never started from the plugin's image while the one
   with the languages is not built: Create Box builds it, and until then the line says there is no image", "B53:
