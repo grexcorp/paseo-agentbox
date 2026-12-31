@@ -5,16 +5,15 @@ no longer exists; this text is now the only copy.
 
 **Purpose.** The watch says reliably when a new upstream release (Paseo, and for Agent Vault also Infisical)
 breaks the plugin, changes something the plugin uses, or changes a security premise, and when upstream brings
-something with which own code (a patch, a wrapper, a guard) could go. The watch stays in this
-repository and checks only this plugin's surface. It does not
-try to cover every edge case, and it spends few tokens: scripts fetch, build and filter; the model reads only
+something with which own code (a patch, a wrapper, a guard) could go. It also says when a tool the boxes' languages pin
+has a newer version. The watch stays in this repository and checks only this plugin's surface. It does not try to cover every edge case, and it spends few tokens: scripts fetch, build and filter; the model reads only
 what they print and the hunks around their hits.
 
 ## The skill
 
 - `.claude/skills/upstream-watch/` with `SKILL.md` (frontmatter `disable-model-invocation: true`) and
-  `collect.sh`; a repository may add one script for the build and one for the chances. `SKILL.md` lists the
-  plugin's surface, its security premises and its chances (one line per candidate: the upstream signal, as an
+  `collect.sh`; a repository may add one script for the build, one for the chances and one for the versions it pins.
+  `SKILL.md` lists the plugin's surface, its security premises and its chances (one line per candidate: the upstream signal, as an
   issue, pull request or discussion number or a search word, and the own part that could go); a run does not
   derive them anew.
 - **Monthly:** `/upstream-watch`, from the last checked release per upstream. Schedule (set up
@@ -38,7 +37,10 @@ what they print and the hunks around their hits.
    pull request and discussion (open, closed, merged, number of comments) through `api.github.com` without a login,
    one request each and no diff, printed only when it moved since the last run (step 5). One not read is a `WARN`,
    not a finding; the run goes on.
-   No new release on any upstream, no movement of a chance and nothing failing: answer `silent`.
+   Pinned versions: the newest stable version of each at its publisher, one request each. A newer one is a finding
+   (Q4); one not read is "Check not possible".
+   No new release on any upstream, no movement of a chance, no newer version of a pin and nothing failing: answer
+   `silent`.
 2. **Build**: the plugin in a throwaway copy with the newest `@getpaseo/plugin`: install, typecheck,
    `check:rules` where the repository has it, tests, build check, `npm audit --omit=dev --audit-level=high`.
    Each step prints `GREEN <step>` or `RED <step>`. For a `RED`, read only the first errors of that step.
@@ -48,15 +50,15 @@ what they print and the hunks around their hits.
    2. **Surface:** a surface item is removed, renamed or behaves differently, or a documented fact the plugin
       relies on no longer holds.
    3. **Security premise:** a premise listed in `SKILL.md` changes, also without a code break.
-   4. **Dependencies:** a `RED` audit.
+   4. **Dependencies:** a `RED` audit; the pinned versions that are no longer the newest, together one finding.
    5. **Chance** (replaces own code): a listed candidate's signal moved: its issue or pull request merged or
       closed, a new answer in a listed discussion, or a new release holds its search word. Never `deadline`.
    Tests, refactors without a behaviour change and features the plugin does not use are not findings, except the
    signals of the candidates listed in `SKILL.md`.
 4. **File** (REST API through the Agent Vault proxy):
    - Labels `watch` and `needs-triage`, created if missing.
-   - Key per finding: `q<question>:<upstream>:<path>:<topic>`, lower case, upstream `paseo`, `infisical` or
-     `infisical-cli`; for Q5 `q5:<upstream>:<signal>:<topic>`, the signal the item or the search word.
+   - Key per finding: `q<question>:<upstream>:<path>:<topic>`, lower case, upstream `paseo`, `infisical`,
+     `infisical-cli` or `languages`; for Q5 `q5:<upstream>:<signal>:<topic>`, the signal the item or the search word.
    - An open `watch` issue whose body holds `<!-- upstream-watch: <key> -->` has the finding already: skip it
      (by hand: report it with its link), unless it now breaks the build; then one comment: `Now breaks on <tag>:
      <one sentence>`. Q5 is never skipped: an open `watch` issue with a `q5:` key of the same topic, under any

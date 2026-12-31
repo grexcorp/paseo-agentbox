@@ -31,7 +31,7 @@ const RUST_DAY = "2026-12-24";
 const GOPLS_SUM = "h1:BF5h3/yaq+++w+mMRlp1Iggdt7sgCRrCIXoWAcgises=";
 
 /** The LSP Enforcement Kit: hooks that have Claude Code ask the language server before it searches the text. */
-const KIT = {
+export const KIT = {
   plugin: "lsp-enforcement-kit",
   repository: "https://github.com/nesaminua/claude-code-lsp-enforcement-kit",
   /** The commit of the version in `PINS`. */
