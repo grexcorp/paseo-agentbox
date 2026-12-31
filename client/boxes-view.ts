@@ -192,18 +192,21 @@ export function pollMs(answer: Known<BoxesResult>, tab: TabState): number {
 }
 
 /**
- * What the list's head says of how old it is (`again`), at `now`: while the box image is worked on, when the list shown was
- * read and that this is why it is not read anew (B319).
+ * What the list's head says of how old the tab is (`again`), at `now`: while the box image is worked on, the list shown
+ * counts with when it was read, and beside what else the head says stands that this is why it is not read anew (B319).
+ * What was never read and has not failed is still being read, as without that work.
  */
-export function duringImageWork<T extends Pick<ReadAgainView, "hint">>(
+export function duringImageWork<T extends Pick<ReadAgainView, "hint" | "at" | "failed">>(
   again: T,
   answer: Known<BoxesResult>,
   now: number,
 ): T {
   const since = imageWorkSince(answer);
-  if (since === undefined) return again;
-  const read = since === null ? [] : [SUMMARY_TEXTS.updated(clock(Date.parse(since), now))];
-  return { ...again, hint: sentences([...read, BOX_TEXTS.imageWork]) };
+  if (since === undefined || again.hint === null) return again;
+  const at = since === null || again.at === null ? null : Math.min(again.at, Date.parse(since));
+  const read = at === null ? [] : [SUMMARY_TEXTS.updated(clock(at, now))];
+  const failed = again.failed ? [SUMMARY_TEXTS.notAllRead] : [];
+  return { ...again, at, hint: sentences([...read, ...failed, BOX_TEXTS.imageWork]) };
 }
 
 /** What happened to a row's box, under the row until it is dismissed. */

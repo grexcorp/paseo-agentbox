@@ -55,6 +55,8 @@ test("Check Again says it reads while it does and cannot be pressed meanwhile; t
     label: "Check Again",
     disabled: false,
     hint: readAgainView(true, NOW, false, NOW).hint,
+    at: NOW,
+    failed: false,
   });
   const reading = readAgainView(true, NOW, false, NOW);
   assert.deepEqual([reading.label, reading.disabled], ["Checking…", true]);

@@ -194,7 +194,9 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
   says why, and neither Podman nor the image counts as fine when Podman did not answer; elsewhere the setup is as the
   daemon judged it"
 - "B319: while the box image is worked on the tab shows the last boxes and says so where it says how old they are; the
-  list is read fast until that is over, also once the build is done", "B319: while the box image is worked on and no list
+  list is read fast until that is over, also once the build is done", "B319: while the box image is worked on the
+  head still says that something shown could not be read, or is still being read, and the time of the oldest answer
+  shown", "B319: while the box image is worked on and no list
   was read before, the boxes are being read: no row says that there is none or that it can't be known, and no step says
   that Podman or the image is wrong"
 - "while the list loads every box is being read; a list that can't be read, or no box overview, leaves every box

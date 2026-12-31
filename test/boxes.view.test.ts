@@ -3918,6 +3918,23 @@ test("B319: while the box image is worked on the tab shows the last boxes and sa
   for (const list of [answer([]), READING, FAILED]) assert.equal(duringImageWork(again, list, NOW), again);
 });
 
+test("B319: while the box image is worked on the head still says that something shown could not be read, or is still being read, and the time of the oldest answer shown", () => {
+  const { kept, none } = DURING_WORK;
+  const head = (list: Known<BoxesResult>, at: number | null, failed: boolean) => {
+    const again = { ...readAgainView(false, at, failed, NOW), press: () => undefined };
+    const { said, busy } = readAgainHead(duringImageWork(again, list, NOW));
+    return [said, busy];
+  };
+  const unread = "Not everything could be read. Working on the box image.";
+  assert.deepEqual(head(kept(), NOW, true), [`Updated ${time(CHECKED)}. ${unread}`, false]);
+  // Another answer is older than the list, or was never read at all.
+  const older = CHECKED - 60 * 60_000;
+  assert.deepEqual(head(kept(), older, true), [`Updated ${time(older)}. ${unread}`, false]);
+  assert.deepEqual(head(kept(), null, true), [unread, false]);
+  assert.deepEqual(head(none(), NOW, true), [unread, false]);
+  for (const list of [kept(), none()]) assert.deepEqual(head(list, null, false), ["Checking…", true]);
+});
+
 test("B319: while the box image is worked on and no list was read before, the boxes are being read: no row says that there is none or that it can't be known, and no step says that Podman or the image is wrong", () => {
   const none = DURING_WORK.none({ image: { present: null, own: false, askFirst: false, job: null } });
   assert.deepEqual(

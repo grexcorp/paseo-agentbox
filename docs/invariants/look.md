@@ -57,8 +57,9 @@ oldest of their latest checks is.
 In Boxes that is the head of its first section of boxes, *Projects* or a group, also where the setup stands above it
 (whose head has *Copy Report*): at the head's right end *Updated …* and ↻, one press for both, read out as *Check Again* with how old the list is; while it is read, *Checking…* and a spinner in the
 icon's place (`readAgainHead` in `client/read-again.ts`, drawn by the list's `Section`, L26).
-While the box image is worked on, it says there when the list shown was read and *Working on the box image*
-(`duringImageWork` in `client/boxes-view.ts`, B10).
+While the box image is worked on, the list shown counts there with when it was read, and *Working on the box image* stands
+after what else the head says; *Checking…* and *Not everything could be read* stay (MT2,
+`duringImageWork` in `client/boxes-view.ts`, B10).
 In Messages, Scheduled runs and the threads screen it is the head of their first section, the same way; what there is to
 count stands in that section's title.
 In Resources it is the head of its one section; the screen reads by itself every 2 seconds (B45), so there it mostly tells that it does.
