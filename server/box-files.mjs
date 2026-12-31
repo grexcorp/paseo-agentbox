@@ -4,7 +4,7 @@
 // path is ever an argument; it answers one line of JSON, `{ok: true, …}` or `{ok: false, why}`, and ends by itself.
 // Plain JavaScript that imports only Node's own modules, which nothing in the box's folders can replace; its text goes
 // to the box as server/box-files-source.ts, made from it by scripts/starter-sources.mjs, with the call after it.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { access, link, lstat, mkdir, open, readdir, realpath, rename, rm, rmdir, unlink } from "node:fs/promises";
 
@@ -13,6 +13,8 @@ const KEPT = /^\.(?:claude|codex)/;
 /** An upload under way, beside its place; one older than a day was cut off. */
 const UPLOAD = /^\.agentbox-upload-[0-9a-f]{16}$/;
 const CUT_OFF_MS = 86_400_000;
+/** How long a call sent again may be on its way to the host: longer than Paseo's app waits for one (60 s). */
+const SENT_AGAIN_MS = 75_000;
 /**
  * How long a request for many entries begins with one more, and of what time it has left: the app asks again for the
  * rest, and the last one begun can end in time.
@@ -114,6 +116,8 @@ async function place(from, to) {
   try {
     await unlink(from);
   } catch (error) {
+    // Another call for the same upload took it away already: it is in its place alone.
+    if (error?.code === "ENOENT") return;
     // It may not leave where it is, so it is not in both.
     await unlink(to).catch(() => undefined);
     throw error;
@@ -165,28 +169,89 @@ async function read({ file, offset, stamp, max, part }) {
   }
 }
 
+/** What tells a file from every other, under whatever name; the time it was made, as a number is given again. */
+const markOf = ({ dev, ino, birthtimeNs }) => `${dev}-${ino}-${birthtimeNs}`;
+
+/**
+ * Whether the last part of an upload, sent again, had put its file in its place before, and its answer was lost: by the
+ * mark the part before was answered with, whatever became of the file since, or, where all of it is in this part, by what
+ * the file holds.
+ */
+async function isPlaced({ beside, file, offset, size, data, again }) {
+  if (!again || offset + data.length !== size) return false;
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
+  if (handle === null) return false;
+  try {
+    const stat = await handle.stat({ bigint: true });
+    if (!stat.isFile()) return false;
+    if (offset > 0 && again.mark !== markOf(stat)) return false;
+    if (offset === 0 && (stat.size !== BigInt(size) || !(await handle.readFile()).equals(data))) return false;
+    // Ended between its two names, or this call's own copy beside what the call before placed meanwhile.
+    await unlink(beside).catch(() => undefined);
+    return true;
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * One part of an upload, into a file beside its place; the last part puts it there in one step. Over a file that is
  * there only with `replace`, whose rights it takes over, and until then only the box's user reads what came in; never
- * over anything else. `tidied`: the folders looked through already for uploads that were cut off.
+ * over anything else. `again`: the part was sent before, without an answer, so some of it, all of it or nothing may be
+ * there, and the call before may still be at it, with the same bytes. `tidied`: the folders looked through already for
+ * uploads that were cut off.
  */
-async function write({ folder, file, id, offset, size, replace, data, now, umask, tidied = new Set() }) {
-  const beside = `${folder}/.agentbox-upload-${id}`;
+async function write(part) {
+  const mine = { ...part, beside: `${part.folder}/.agentbox-upload-${part.id}` };
+  if (await isPlaced(mine)) return {};
+  try {
+    return await writePart(mine);
+  } catch (error) {
+    // The call before may have ended at any point of this one.
+    if (await isPlaced(mine)) return {};
+    throw error;
+  }
+}
+
+async function writePart(part) {
+  const {
+    beside,
+    folder,
+    file,
+    offset,
+    size,
+    replace,
+    data,
+    now,
+    asked,
+    umask,
+    again = null,
+    tidied = new Set(),
+  } = part;
   const there = await lstat(file).catch(() => null);
   if (there !== null && !replace) throw new Refusal("exists");
   if (there !== null && !there.isFile()) throw new Refusal("otherKind");
+  // An upload of one part has no mark to know its file by. One changed since it was sent may be it, worked on by then: the
+  // one the user agreed to replace is gone. So may one changed since the host was asked, by the call sent after this one.
+  const whole = offset === 0 && data.length === size;
+  const sent = asked - (again ? again.since + SENT_AGAIN_MS : 0);
+  if (whole && there !== null && there.ctimeMs > sent) throw new Refusal("changed");
   if (offset === 0 && !tidied.has(folder)) await endCutOff(folder, now);
   tidied.add(folder);
-  const begin = offset === 0 ? constants.O_CREAT | constants.O_EXCL : 0;
+  const begin = offset > 0 ? 0 : again ? constants.O_CREAT : constants.O_CREAT | constants.O_EXCL;
   const flags = constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | begin;
   const handle = await open(beside, flags, there === null ? 0o666 : 0o600);
+  let mark;
   try {
     try {
-      const stat = await handle.stat();
-      if (!stat.isFile() || stat.size !== offset) throw new Refusal("changed");
+      const stat = await handle.stat({ bigint: true });
+      mark = markOf(stat);
+      if (!stat.isFile() || stat.size < offset || stat.size > size) throw new Refusal("changed");
+      // There already: this one was sent again, or is the first of the two and late.
+      if (offset + data.length < size && stat.size >= offset + data.length) return { mark };
       for (let done = 0; done < data.length;)
         done += (await handle.write(data, done, data.length - done, offset + done)).bytesWritten;
-      if (offset + data.length < size) return {};
+      if (offset + data.length < size) return { mark };
       // The rights of the file it replaces; a new file's if that one is gone by now.
       if (replace) await handle.chmod(there === null ? 0o666 & ~umask : there.mode & 0o777);
     } finally {
@@ -374,9 +439,13 @@ async function there({ root, path, home, paths, ...world }) {
   );
 }
 
-/** Puts folders and whole files into the folder `path` and folders of it; a folder that is there already is as good as made. */
-async function put({ root, path, home, things, data, umask, ...world }) {
+/**
+ * Puts folders and whole files into the folder `path` and folders of it; a folder that is there already is as good as
+ * made. `id`: the batch's; an app from before it sends none.
+ */
+async function put({ root, path, home, id: batch, things, data, asked, umask, again, ...world }) {
   const { far, now } = world;
+  const batchId = batch ?? randomBytes(8).toString("hex");
   const tidied = new Set();
   let at = 0;
   return each(
@@ -390,8 +459,9 @@ async function put({ root, path, home, things, data, umask, ...world }) {
       const folder = await folderAt(root, whole.slice(0, -1));
       const file = `${folder}/${whole.at(-1)}`;
       if (kind === "file") {
-        const id = randomBytes(8).toString("hex");
-        return write({ folder, file, id, offset: 0, size, replace, data: mine, now, umask, tidied });
+        // The same for a thing of a batch sent again, so what the call before left is gone on with.
+        const id = createHash("sha256").update(`${batchId}-${far.did}`).digest("hex").slice(0, 16);
+        return write({ folder, file, id, offset: 0, size, replace, data: mine, now, asked, umask, again, tidied });
       }
       await mkdir(file).catch(async (error) => {
         if (error?.code !== "EEXIST") throw error;
@@ -529,7 +599,8 @@ async function run({ input, limitMs, over, ...rest }) {
   const left = Math.min(limitMs, inFull.until - rest.now());
   if (!(left > 0)) throw new Refusal("late");
   over(left);
-  const asked = { ...inFull, ...rest, limitMs: left };
+  // `asked`: when the host was, as it gives a request `limitMs` from then on.
+  const asked = { ...inFull, ...rest, limitMs: left, asked: inFull.until - limitMs };
   const { does, root, path, home } = asked;
   // At the home's top the names of Claude's and Codex's own files are nobody's to list, to read, to change or to take.
   if (home && named(asked).some(([top]) => KEPT.test(top ?? ""))) throw new Refusal("kept");

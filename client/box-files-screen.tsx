@@ -156,6 +156,8 @@ interface Moving extends Pressed {
   nth: string | null;
   /** Null where nobody knows how much there is to do. */
   percent: number | null;
+  /** No answer comes for now. */
+  waits: boolean;
 }
 
 /** Where something leads by the names of now. */
@@ -229,7 +231,18 @@ function Files({ box, beginsIn, onHolds, zone, theme, layout }: BoxFilesProps & 
   const changeEach = useRpc(fileEntriesRpc);
   const put = useRpc(filePutRpc);
   const there = useRpc(fileThereRpc);
-  const calls: TransferCalls = { read, write, put, there, drop: (input) => change({ does: "drop", ...input }) };
+  // An upload goes on over a lost connection, so each of its calls goes by the one of now.
+  const latest = useRef({ write, put, change });
+  latest.current = { write, put, change };
+  const calls: TransferCalls = {
+    read,
+    there,
+    write: (input) => latest.current.write(input),
+    put: (input) => latest.current.put(input),
+    drop: (input) => latest.current.change({ does: "drop", ...input }),
+    pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: () => Date.now(),
+  };
 
   // Paseo's own web view, in a browser or its desktop app: only there can a file be picked and saved.
   const transfers = layout.platform === "web";
@@ -264,10 +277,10 @@ function Files({ box, beginsIn, onHolds, zone, theme, layout }: BoxFilesProps & 
     if (runs.current || left.current) return;
     const now = sinceNow();
     const going = (title: string, doing: string, nth: string | null = null, begun: number | null = 0): Going => {
-      const progress = (share: number | null) =>
+      const progress = (share: number | null, waits = false) =>
         setMoving({
           ...led(pressed, now),
-          ...{ title, now: doing, nth, percent: share === null ? null : Math.floor(share * 100) },
+          ...{ title, now: doing, nth, waits, percent: share === null ? null : Math.floor(share * 100) },
         });
       progress(begun);
       return { given: () => given.current, progress };
@@ -523,7 +536,7 @@ function Files({ box, beginsIn, onHolds, zone, theme, layout }: BoxFilesProps & 
     title: moving.title,
     line: {
       state: { word: moving.percent === null ? moving.now : FILES_TEXTS.progress(moving.percent), dot: "busy" },
-      text: moving.nth,
+      text: moving.waits ? FILES_TEXTS.waits : moving.nth,
     },
     action: cancel,
   });

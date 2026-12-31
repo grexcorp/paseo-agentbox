@@ -577,7 +577,7 @@ its size and date.
   or a link press *Compress…*, then download the archive; a socket, a pipe or a device can't be downloaded.
   Your browser may ask whether the page may download several files ([Limits](limits.md#files-of-a-box)).
 - **Upload.** Files with the names of files already there are replaced only after a dialog that names them. A file shows
-  under its name only once all of it is there. A file that can't be uploaded holds up none of the others. One upload, download,
+  under its name only once all of it is there. When the connection is lost, it waits and goes on where it was. A file that can't be uploaded holds up none of the others. One upload, download,
   move or deletion runs at a time. A row says how far it is, with *Cancel*: that of the file or folder it was started from, or one
   of its own above the list. What became of it stands there too, until you dismiss it, leave that
   folder or start the next one. Leaving the screen ends it as well.

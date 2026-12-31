@@ -71,7 +71,9 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
   for (const offset of [0, FILE_PART_BYTES]) {
     const part = bytes.subarray(offset, offset + FILE_PART_BYTES).toString("base64");
     const upload = { ...at, path: ["up load"], id, offset, size: bytes.length, replace: false, data: part };
-    assert.deepEqual(await files.write(upload), DONE, said());
+    const wrote = await files.write(upload);
+    assert.ok(wrote.ok, said());
+    assert.equal(wrote.mark === undefined, offset > 0, "a part that is not the last is told the file it went into");
   }
   assert.equal(inBox(`stat -c '%u %a' '${project}/up load'`), "1000 644");
   const first = await files.read({ ...at, path: ["up load"], offset: 0, stamp: null });
@@ -150,7 +152,7 @@ test("B43 with a real Podman: files go into a box and out of it unchanged, as th
   };
   const full = randomBytes(FILE_PART_BYTES);
   const upload = { does: "write", id, offset: 0, size: full.length, replace: false };
-  assert.deepEqual(fileAnswer(remote(upload, full), "done"), DONE);
+  assert.deepEqual(fileAnswer(remote(upload, full), "written"), DONE);
   const reading = { does: "read", offset: 0, stamp: null, max: FILE_MAX_BYTES, part: FILE_PART_BYTES };
   // Again and again: an answer cut off at the run's end would show only now and then.
   for (let i = 0; i < 10; i++) {

@@ -326,6 +326,8 @@ export function uploadId(): string {
 }
 
 type Refused = { ok: false; why: FileRefusal };
+/** A call that is sent again: the mark the part before was answered with, and how long ago it was first sent (`fileWriteRpc`). */
+type Again = { mark: string | null; since: number };
 type Done = { ok: true } | Refused;
 interface Entry {
   box: string;
@@ -338,30 +340,81 @@ export interface TransferCalls {
   read(
     input: Entry & { offset: number; stamp: string | null },
   ): Promise<{ ok: true; size: number; stamp: string; data: string } | Refused>;
-  write(input: Entry & { id: string; offset: number; size: number; replace: boolean; data: string }): Promise<Done>;
+  write(
+    input: Entry & { id: string; offset: number; size: number; replace: boolean; again?: Again; data: string },
+  ): Promise<{ ok: true; mark?: string } | Refused>;
   drop(input: Entry & { id: string }): Promise<Done>;
   put(
     input: Entry & {
       things: ({ kind: "folder"; path: string[] } | { kind: "file"; path: string[]; size: number; replace: boolean })[];
+      id: string;
+      again?: Again;
       data: string;
     },
   ): Promise<{ ok: true; did: number; stayed: { nth: number; why: FileRefusal }[] } | Refused>;
   there(
     input: Entry & { paths: string[][] },
   ): Promise<{ ok: true; did: number; found: { nth: number; kind: FileKind }[] } | Refused>;
+  pause(ms: number): Promise<void>;
+  /** The time now, in milliseconds. */
+  now(): number;
 }
 
 /** How a transfer goes on: whether it was given up, and what is told of it. */
 export interface Going {
   given(): boolean;
-  /** The share done, from 0 to 1. */
-  progress(share: number): void;
+  /** The share done, from 0 to 1; `waits`: no answer came, and it is asked again. */
+  progress(share: number, waits?: boolean): void;
 }
 
 /** How a transfer ended; `cancelled`: given up before its end, with nothing of it left. */
 export type Ended<T = null> = { ok: true; value: T } | { ok: false; why: FileRefusal | "cancelled" };
 
-/** Uploads one file, part by part; whatever ends it early, what came of it so far is removed. Rejects as its calls do. */
+/** How often what got no answer is sent again, so for about an hour while the connection is gone. */
+export const AGAIN_TIMES = 360;
+/** The longest pause before it, in seconds; the first is one second, each after it one longer. */
+const AGAIN_PAUSE = 10;
+/** How often at most what was answered, but with an error or that the box had no time: long enough to load the plugin again. */
+export const ANSWERED_TIMES = 12;
+/** The errors the host or this app's own check of an answer gives, by name: the connection is there. */
+const ANSWERED: readonly string[] = ["DaemonRpcError", "ZodError", "$ZodError"];
+
+/**
+ * Asks until an answer comes: a call that fails (the connection is gone, the plugin is loaded again), or that the box had
+ * no time for, is sent again, as the box takes the same part twice (`again`: with how long ago it was first sent). One that
+ * is answered so again and again is soon taken at its word (`ANSWERED_TIMES`). Any other refusal is an answer. Rejects as
+ * the last call did; `cancelled` once it is given up meanwhile: whether the call was carried out isn't known then.
+ */
+async function untilAnswered<T extends { ok: true }>(
+  { pause, now }: Pick<TransferCalls, "pause" | "now">,
+  going: Going,
+  share: number,
+  call: (since: number | null) => Promise<T | Refused>,
+): Promise<T | Refused | { ok: false; why: "cancelled" }> {
+  const first = now();
+  let answered = 0;
+  for (let times = 0; ; times++) {
+    try {
+      const answer = await call(times > 0 ? Math.max(0, Math.round(now() - first)) : null);
+      if (answer.ok || answer.why !== "late" || ++answered > ANSWERED_TIMES) return answer;
+    } catch (error) {
+      if (error instanceof Error && ANSWERED.includes(error.name)) answered++;
+      if (times >= AGAIN_TIMES || answered > ANSWERED_TIMES) throw error;
+    }
+    going.progress(share, true);
+    for (let second = 0; second < Math.min(times + 1, AGAIN_PAUSE); second++) {
+      if (going.given()) return { ok: false, why: "cancelled" };
+      await pause(1_000);
+    }
+    if (going.given()) return { ok: false, why: "cancelled" };
+  }
+}
+
+/**
+ * Uploads one file, part by part; whatever ends it early, what came of it so far is removed. While no answer comes it
+ * waits and goes on at the same part (`untilAnswered`). Rejects as its calls do, and once it is given up while the part that
+ * puts the file in its place has no answer, unless what came of it could still be removed: the file may be there.
+ */
 export async function upload(
   calls: TransferCalls,
   to: Entry,
@@ -377,6 +430,7 @@ export async function upload(
     await calls.drop({ ...to, id }).catch(() => undefined);
     return { ok: false, why };
   };
+  let mark: string | null = null;
   try {
     // An empty file is one part too.
     for (let offset = 0; offset === 0 || offset < size; offset += FILE_PART_BYTES) {
@@ -386,8 +440,18 @@ export async function upload(
       const read = await part.arrayBuffer().catch(() => null);
       if (read?.byteLength !== Math.min(FILE_PART_BYTES, size - offset)) return await give("changed");
       const bytes = new Uint8Array(read);
-      const done = await calls.write({ ...to, id, offset, size, replace, data: toBase64(bytes) });
+      const input = { ...to, id, offset, size, replace, data: toBase64(bytes) };
+      const done = await untilAnswered(calls, going, size === 0 ? 0 : offset / size, (since) =>
+        calls.write(since === null ? input : { ...input, again: { mark, since } }),
+      );
+      if (!done.ok && done.why === "cancelled" && offset + bytes.length === size) {
+        const gone = await calls.drop({ ...to, id }).catch(() => null);
+        // One that is all in this part may be made anew by a call that is still on its way.
+        if (gone?.ok && offset > 0) return { ok: false, why: "cancelled" };
+        throw new Error("given up without an answer");
+      }
       if (!done.ok) return await give(done.why);
+      mark = done.mark ?? null;
       going.progress(size === 0 ? 1 : Math.min(1, (offset + bytes.length) / size));
     }
     return { ok: true, value: null };
@@ -587,7 +651,7 @@ export async function uploadTree(
       const entry = to();
       const ended = await upload(calls, { ...entry, path: [...entry.path, ...path] }, file, over.has(keyOf(path)), {
         given: going.given,
-        progress: (share) => going.progress((weight + share * file.size) / total),
+        progress: (share, waits) => going.progress((weight + share * file.size) / total, waits),
       }).catch(() => null);
       if (ended === null) return { did, stayed, early: "unread" };
       if (!ended.ok && ended.why === "cancelled") return { did, stayed, early: "cancelled" };
@@ -623,8 +687,12 @@ export async function uploadTree(
           ? { kind: "folder" as const, path }
           : { kind: "file" as const, path, size: file.size, replace: over.has(keyOf(path)) },
       );
-      const answer = await calls.put({ ...to(), things: asked, data: toBase64(data) }).catch(() => null);
-      if (answer === null) return { did, stayed, early: "unread" };
+      const batch = { things: asked, id: uploadId(), data: toBase64(data) };
+      const answer = await untilAnswered(calls, going, weight / total, (since) =>
+        calls.put({ ...to(), ...batch, ...(since === null ? {} : { again: { mark: null, since } }) }),
+      ).catch(() => null);
+      // Given up without an answer: more than `did` may be there.
+      if (answer === null || (!answer.ok && answer.why === "cancelled")) return { did, stayed, early: "unread" };
       if (!answer.ok) return { did, stayed, early: answer.why };
       const whys = new Map(answer.stayed.map(({ nth, why }) => [nth, why]));
       for (const [nth, { thing }] of rest.slice(0, answer.did).entries()) settle(thing, whys.get(nth) ?? null);
