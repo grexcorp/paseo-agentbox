@@ -215,6 +215,10 @@ language, from:
   from `anthropics/claude-plugins-official` on `github.com` into the box's home at the first start. Those have no fixed
   version: Claude Code may renew that marketplace by itself in the background, so their code can change in a box without a
   new image.
+- **The language servers run code of the project they open**, also as the box's user and without a command of the agent: the
+  TypeScript server starts the project's own `node_modules/typescript` as soon as it runs, `rust-analyzer` build scripts and
+  procedural macros, and the C# server what the project's MSBuild files say. With these languages, looking up code in a
+  foreign repository is enough to run its code in the box.
 - **What loads in a box as it works**, also as the box's user, and from more hosts than these: the language servers and
   tools fetch what a project names, such as types from npm, .NET packages (`dotnet restore`), crates (Cargo), and Go modules,
   there also from a module's own host. A box has the internet with or without languages.
