@@ -258,8 +258,8 @@ owner, and so is one whose own turn failed or was canceled, whatever a later one
 No run is archived on the end of a turn that is not its last: the end of a turn is noted before anything is read
 (`ended` in `stage1.ts`), and while the snapshot names another turn as ended last (`lastSettledTurnId`, Paseo 0.23.2,
 premise `settled-turn-in-snapshot`) the run waits, for good when that end is never told.
-Without the job or the schedule the wait ends and the run stays open; what cannot be read keeps it waiting, with one log
-line at its beginning.
+Without the job or the schedule the wait ends and the run stays open; what cannot be read, Paseo's schedule list too, keeps
+it waiting, with one log line at its beginning.
 A run whose work begins again between its run record and its archive stays open (`background-work`).
 The wait is kept in memory: once the plugin has stopped, the run stays open.
 A report waits for nothing: it is told at once and never archived.
@@ -271,6 +271,7 @@ A report waits for nothing: it is told at once and never archived.
   work that can't be read counts as running, until it can be read", "a run that waits is kept waiting while Paseo or the
   settings can't be read", "a silent run waits while a subagent or a workflow may run on, which Paseo tells by its
   workspace alone, and is archived once that is over", "a run whose workspace can't be read waits, until it can be", "a
+  run of a schedule an agent set waits on while Paseo's schedule list can't be read", "a
   turn Claude begins as a subagent of the run ended has no notice, so the run is left to its owner, also when it is
   silent", "a turn a run began by itself, as its background work ended, decides by its answer: silent is
   archived, anything else is left open without a push", "a run whose own turn starts more in its background waits on, and

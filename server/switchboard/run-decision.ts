@@ -57,7 +57,7 @@ type NothingReason =
   | "already-handled";
 
 /** A read before row 4 that failed or ran over its time limit; fixed words for the log. */
-type UnreadReason = "agent-unreadable" | "settings-unreadable";
+type UnreadReason = "agent-unreadable" | "settings-unreadable" | "schedules-unreadable";
 
 /**
  * Why a write after the run record does not happen: what the decision says now instead of the row the
@@ -258,6 +258,9 @@ function decideOn(
     secret !== null
   ) {
     if (slow.listed === undefined) return { need: "list" };
+    // A run that waits waits on until the list tells whether its schedule still is.
+    if (!slow.listed.ok && deps.waited !== null)
+      return { row: "unread", reason: "schedules-unreadable", error: slow.listed.why };
     // False when the list cannot be read.
     agentSchedule = slow.listed.ok && isAgentSchedule(secret, slow.listed.rows, scheduleId, projectId);
   }

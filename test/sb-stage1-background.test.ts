@@ -4,21 +4,27 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import fc from "fast-check";
+import { newMark } from "../server/switchboard/keys";
 import { BACKGROUND_LOOK_MS } from "../server/switchboard/limits";
+import { jobStatusRpc } from "../shared/switchboard/rpc";
 import { manualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
+import { fakePaseo } from "./switchboard/fake-paseo";
 import { answer, openPart, prompt, toolCall, type FakeAgent, type Host } from "./switchboard/harness";
 import { active, addRun, archivedAgents, archivedWorkspaces, NOW, runRecord, turnAfter } from "./switchboard/runs";
+import { ALPHA, ALPHA_ON } from "./switchboard/stage3";
 
 const SCHEDULED = active({ schedules: [{ scheduleId: "sched-1", push: true }] });
 /** What Paseo writes into the chat when something in the background ends: Claude answers it with a turn of its own. */
 const woken = (turnId: string) => toolCall("task_notification", turnId);
 
 /** The part on a manual clock; `look` lets the next look come and waits until its reads are over. */
-async function opened() {
+async function opened(settings = SCHEDULED) {
   const time = manualClock({ wall: Date.parse(NOW) });
-  const part = await openPart({ settings: SCHEDULED, time: time.clock });
+  const cli = fakePaseo(() => NOW);
+  const part = await openPart({ settings, time: time.clock, runner: cli.runner });
   const { host } = part;
   const ends = (run: FakeAgent, over: Record<string, unknown> = {}) =>
     host.fire("agent.turn.after", turnAfter(run, over));
@@ -30,11 +36,11 @@ async function opened() {
     for (let i = 0; i < times; i++) await look();
   };
   const pushes = () => host.ops("notifications.send").length;
-  return { part, host, time, ends, look, looks, pushes };
+  return { part, host, cli, time, ends, look, looks, pushes };
 }
 
-async function started(t: TestContext) {
-  const on = await opened();
+async function started(t: TestContext, settings = SCHEDULED) {
+  const on = await opened(settings);
   t.after(() => on.part.close());
   return on;
 }
@@ -174,6 +180,27 @@ test("a run that waits is kept waiting while Paseo or the settings can't be read
     await looks(2);
     tidied(host);
   }
+});
+
+test("a run of a schedule an agent set waits on while Paseo's schedule list can't be read", async (t) => {
+  const settings = active({ schedules: [], agentSchedules: ALPHA_ON });
+  const { host, cli, ends, looks } = await started(t, settings);
+  // Answers once the keys are there.
+  await host.rpc(jobStatusRpc.name, {});
+  const secret = Buffer.from(readFileSync(join(host.dir, "data", "switchboard", "secret"), "utf8").trim(), "hex");
+  const { mark } = newMark(secret, ALPHA.projectId, new Date(Date.parse(NOW) + 86_400_000));
+  cli.add({ id: "a0000001", name: `Check #${mark}`, cadence: "cron:0 9 * * *", nextRunAt: null, cwd: ALPHA.rootPath });
+  const run = addRun(host, { scheduleId: "a0000001", backgroundWork: { count: 1 } });
+  Object.assign(host.workspaces.get("ws-run-1")!, { projectId: ALPHA.projectId, projectName: ALPHA.name });
+  await ends(run);
+  assert.ok(host.logs.some((line) => line.includes("waits, as something")));
+  run.backgroundWork = { count: 0 };
+  cli.answer("ls", { kind: "exit", code: 1, stderr: "busy" });
+  await looks(3);
+  untouched(host);
+  cli.answer("ls", { kind: "paseo" });
+  await looks(2);
+  tidied(host);
 });
 
 test("a turn a run began by itself, as its background work ended, decides by its answer: silent is archived, anything else is left open without a push", async (t) => {
