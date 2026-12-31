@@ -5,13 +5,14 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { BOX_IMAGE, CONTAINERFILE, ownImageName, TARGET_UNREAD } from "../server/box-image";
 import { BOX_IMAGES_FILE } from "../server/box-image-store";
-import { languagesContainerfile } from "../server/box-languages";
+import { adminNames, languagesContainerfile } from "../server/box-languages";
 import { Boxes } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
 import { hostProfile } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
+import { OWN_LIST_CACHE_MS } from "../server/own-files";
 
-import { LANGUAGES_BUILD_FAILED, LANGUAGES_UNREAD, type BoxAction } from "../shared/box-actions";
+import { LANGUAGES_BUILD_FAILED, LANGUAGES_UNREAD, OWN_RULES_INVALID, type BoxAction } from "../shared/box-actions";
 import type { BoxLanguage } from "../shared/box-languages";
 import { NO_BOX } from "../shared/box-record";
 import { agreeToBuilds, fixtureImageId, nodeFolder, notes, NO_UNIT, podmanFolder } from "./box-fixtures";
@@ -42,7 +43,7 @@ type Choice = readonly BoxLanguage[] | null | Promise<readonly BoxLanguage[] | n
  */
 function host(
   languages: Choice | undefined,
-  { containerfile, boxMode = false }: { containerfile?: string; boxMode?: boolean } = {},
+  { containerfile, claude, boxMode = false }: { containerfile?: string; claude?: unknown; boxMode?: boolean } = {},
 ) {
   const root = tempDir("av-languages-");
   const [run, etc, dataDir, code] = ["run", "etc", "data", "code"].map((name) => join(root, name)) as [
@@ -57,12 +58,16 @@ function host(
   says("podman-images", `${BOX_IMAGE}\n`);
   says("podman-ps.json", "live");
   if (containerfile !== undefined) writeFileSync(join(etc, "Containerfile"), containerfile, { mode: 0o644 });
+  const settings = join(etc, "managed-settings.json");
+  const saysAdmin = (text: string) => writeFileSync(settings, text, { mode: 0o644 });
+  if (claude !== undefined) saysAdmin(JSON.stringify(claude));
   const daemonEnv: NodeJS.ProcessEnv = {
     PATH: `${podmanFolder()}:${nodeFolder()}`,
     XDG_RUNTIME_DIR: run,
     HOME: boxMode ? join(root, "paseo") : join(root, "home"),
     PASEO_HOME: join(root, "paseo"),
     ...(containerfile === undefined ? {} : { AGENTBOX_BOX_CONTAINERFILE: join(etc, "Containerfile") }),
+    ...(claude === undefined ? {} : { AGENTBOX_BOX_CLAUDE_SETTINGS: settings }),
     ...(boxMode
       ? {
           AGENTBOX_BOX_HOMES: join(root, "box-homes"),
@@ -97,6 +102,7 @@ function host(
       ...(languages === undefined ? {} : { languages: async () => (h.read() ?? h.choice!) as Awaited<Choice> }),
       log: (line) => logs.push(line),
       cgroup: async () => NO_UNIT,
+      now: () => time.clock.wall().getTime(),
     });
     return { boxes, time, lifetime };
   };
@@ -109,6 +115,13 @@ function host(
     dataDir,
     logs,
     says,
+    settings,
+    /** Writes the admin's Claude settings, and lets the time pass for which box mode keeps them for the list. */
+    admin(text: string | null) {
+      if (text === null) rmSync(settings);
+      else saysAdmin(text);
+      p.time.advance(OWN_LIST_CACHE_MS);
+    },
     get boxes() {
       return p.boxes;
     },
@@ -120,8 +133,9 @@ function host(
       p.lifetime.begin();
       p = start();
     },
+    folder: (name: string) => join(code, name),
     act(action: BoxAction, name: string) {
-      const rootPath = join(code, name);
+      const rootPath = w.folder(name);
       mkdirSync(rootPath, { recursive: true });
       projects.push({ id: `prj_${name}`, rootPath });
       const more = action === "new" ? { project: `prj_${name}` } : {};
@@ -558,4 +572,104 @@ test("B53 B246: a read of the choice that hangs holds no list up: that goes by t
   w.h.choice = ["rust"];
   before(["go"]);
   assert.deepEqual(await w.current(), { web: false });
+});
+
+const GOPLS = "gopls-lsp@claude-plugins-official";
+/** Podman's runs that read the file `path` for the plugin (box mode). */
+const readsOf = (runs: string[][], path: string) =>
+  runs.filter((argv) => argv.includes("--rm") && argv.includes(`--volume=${path}:${path}:ro`)).length;
+
+test("B53: the admin's own Claude settings win: a plugin they turn off is not turned on by the build, another key there makes the boxes out of date, and another change of the file does not, in and out of box mode", async () => {
+  for (const boxMode of [false, true]) {
+    const claude = { enabledPlugins: { [GOPLS]: false } };
+    const w = host(["go", "python"], { claude, boxMode });
+    assert.deepEqual(await w.job("new", "web"), ["done", null], w.logs.join("\n"));
+    const text = languagesContainerfile(["go", "python"], adminNames(JSON.stringify(claude)));
+    assert.ok(!text.includes(GOPLS) && text.includes("pyright-lsp@"));
+    assert.equal(readFileSync(join(w.dataDir, "box-image", "languages", "Containerfile"), "utf8"), text);
+    assert.equal(await w.from("web"), w.id(named(["go"], text)));
+    assert.deepEqual(await w.current(), { web: true });
+    w.admin(JSON.stringify({ ...claude, permissions: { deny: ["Bash(curl:*)"] } }));
+    assert.deepEqual(await w.current(), { web: true }, "nothing the build reads was changed");
+    w.admin(JSON.stringify({ enabledPlugins: { [GOPLS]: false, "lsp-enforcement-kit@somewhere": true } }));
+    assert.deepEqual(await w.current(), { web: false });
+    await w.current();
+  }
+});
+
+test("B53: while the admin's Claude settings can't be read, no box is out of date, no image goes, a box that is there starts, nothing is built outside box mode, and an Update All is not ended by it, in and out of box mode", async () => {
+  for (const boxMode of [false, true]) {
+    const w = host(["go"], { claude: {}, boxMode });
+    await w.job("new", "web");
+    await w.boxes.goOnUpdating();
+    w.admin(null);
+    w.runs();
+    w.logs.length = 0;
+    assert.deepEqual(await w.current(), { web: true }, `box mode ${boxMode}`);
+    assert.equal(w.logs.length, 1, w.logs.join("\n"));
+    assert.match(
+      w.logs[0]!,
+      /^box list: the box image could not be read \(Claude's managed settings .*managed-settings\.json /,
+    );
+    assert.equal(w.boxes.image.missed(BOX_IMAGE), null);
+    const start = await w.boxes.prepareStart("test", {
+      box: "web",
+      folder: w.folder("web"),
+      projectId: "prj_web",
+      cwd: w.folder("web"),
+      workdir: w.folder("web"),
+      projects: async () => [],
+      forFile: false,
+    });
+    assert.equal(start.ok, true);
+    w.boxes.image.tidy();
+    await w.boxes.settled();
+    assert.ok(w.there(w.id(named(["go"]))));
+    // A box is never made without the admin's rules, as without a language; that is each box's own end.
+    assert.deepEqual(await w.boxes.update(all), { ok: true });
+    await w.boxes.settled();
+    const { run, failures } = (await w.boxes.answer()).updates!;
+    assert.deepEqual([run?.phase, run?.failed, failures[0]?.reason], ["done", 1, OWN_RULES_INVALID], w.logs.join("\n"));
+    assert.deepEqual(w.built(), boxMode ? [BOX_IMAGE] : [], "only box mode reads the file in the plugin's image");
+    assert.equal((await w.build())[0], "failed");
+    assert.deepEqual(w.built(), boxMode ? [BOX_IMAGE] : []);
+    w.admin("{}");
+    assert.deepEqual(await w.job("renew", "web"), ["done", null], w.logs.join("\n"));
+  }
+});
+
+test("B53: Claude settings of the admin's that are no JSON object build no languages: the build says that the rules are not usable, the log names the file, and the boxes are out of date, as with an own Containerfile", async () => {
+  for (const boxMode of [false, true]) {
+    const w = host(["go"], { claude: {}, boxMode });
+    await w.job("new", "web");
+    w.admin('["secret-marker"]');
+    w.runs();
+    assert.deepEqual(await w.current(), { web: false });
+    assert.deepEqual(await w.build(), ["failed", OWN_RULES_INVALID]);
+    assert.deepEqual(w.built(), boxMode ? [BOX_IMAGE] : []);
+    const line = w.logs.find((said) => said.startsWith("box image: build: failed")) ?? "";
+    assert.ok(line.includes(w.settings) && line.includes("is not a JSON object"), line);
+    assert.deepEqual(await w.job("renew", "web"), ["failed", OWN_RULES_INVALID]);
+    assert.ok(!w.logs.join("\n").includes("secret-marker"));
+  }
+});
+
+test("B53: without a language the admin's Claude settings are read for no image, and with one the box list reads them in box mode at most every 30 seconds", async () => {
+  const none = host([], { claude: {}, boxMode: true });
+  assert.deepEqual(await none.build(), ["done", null], none.logs.join("\n"));
+  await none.current();
+  assert.equal(readsOf(none.runs(), none.settings), 0);
+  const w = host(["go"], { claude: {}, boxMode: true });
+  assert.deepEqual(await w.build(), ["done", null], w.logs.join("\n"));
+  await w.current();
+  w.time.advance(OWN_LIST_CACHE_MS);
+  w.runs();
+  await w.boxes.image.currentId();
+  await w.boxes.image.read();
+  w.time.advance(OWN_LIST_CACHE_MS - 1);
+  await w.boxes.image.currentId();
+  assert.equal(readsOf(w.runs(), w.settings), 1);
+  w.time.advance(1);
+  await w.boxes.image.currentId();
+  assert.equal(readsOf(w.runs(), w.settings), 1);
 });

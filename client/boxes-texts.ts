@@ -4,6 +4,7 @@ import {
   LANGUAGES_UNREAD,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
+  OWN_RULES_INVALID,
   STOPPED_WITH_PLUGIN,
   type BoxJobAction,
   type BoxActionAnswer,
@@ -149,6 +150,7 @@ export const BOX_TEXTS = {
       [OWN_CONTAINERFILE_INVALID]: "This computer's own Containerfile can't be used. The daemon log says why.",
       [OWN_BUILD_FAILED]: "This computer's own additions couldn't be built. The daemon log says why.",
       [LANGUAGES_BUILD_FAILED]: "The last build failed at the languages. The daemon log says why.",
+      [OWN_RULES_INVALID]: "This computer's rules for Claude can't be used. The daemon log says why.",
       [LANGUAGES_UNREAD]: "The boxes' settings can't be read, so nothing was built. Reload them.",
     } satisfies Record<ImageJobFailure, string>,
     /** Said after the line's hint when this computer adds its own Containerfile to the image. */

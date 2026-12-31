@@ -25,8 +25,7 @@ never no boxes and never a broken Podman; the automatic snapshots get null for i
 An answer Podman did not give in time has a value of its own in the setup checklist (`late`, `server/setup-facts.ts`),
 never that of a missing image or an incomplete setup; it closes starts all the same (LW2).
 What decides the image and could not be read, an own Containerfile or the chosen languages, has one too in the box list
-(`TARGET_UNREAD`, `server/box-image.ts`),
-so no box is called out of date for it (B28).
+(`TARGET_UNREAD`, `server/box-image.ts`), so no box is called out of date for it (B28).
 
 A queue file that is there and cannot be read is `unreadable`, never an empty queue (`server/queue/store.ts`, Q1), and
 a question about room that has no answer is `unknown`, which starts nothing (`noRoom` in `server/queue/rules.ts`, Q5).

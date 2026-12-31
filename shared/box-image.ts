@@ -5,6 +5,7 @@ import {
   LANGUAGES_UNREAD,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
+  OWN_RULES_INVALID,
   STOPPED_WITH_PLUGIN,
 } from "./box-actions";
 
@@ -32,6 +33,7 @@ export const IMAGE_JOB_FAILURES = [
   OWN_BUILD_FAILED,
   LANGUAGES_BUILD_FAILED,
   LANGUAGES_UNREAD,
+  OWN_RULES_INVALID,
 ] as const;
 export type ImageJobFailure = (typeof IMAGE_JOB_FAILURES)[number];
 

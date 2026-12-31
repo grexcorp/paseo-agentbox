@@ -24,6 +24,7 @@ import {
   LANGUAGES_UNREAD,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
+  OWN_RULES_INVALID,
   PREVIEW_PORT_TAKEN,
   STOPPED_WITH_PLUGIN,
   type HomeChoice,
@@ -490,6 +491,7 @@ const BUILD_FAILURES: Record<ImageJobFailure | typeof BUILD_NOT_ALLOWED, RunFail
   [OWN_BUILD_FAILED]: "ownBuildFailed",
   [LANGUAGES_BUILD_FAILED]: "languagesBuildFailed",
   [LANGUAGES_UNREAD]: "languagesUnread",
+  [OWN_RULES_INVALID]: "ownRules",
 };
 
 /**

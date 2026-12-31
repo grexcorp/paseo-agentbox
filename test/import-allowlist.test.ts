@@ -1811,6 +1811,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "OTHER_PROJECTS_DATA",
       "OWN_BUILD_FAILED",
       "OWN_CONTAINERFILE_INVALID",
+      "OWN_RULES_INVALID",
       "PODMAN_STEP_REFUSED",
       "PREVIEW_PORT_TAKEN",
       "SHARED_HISTORY_NAME",

@@ -7,6 +7,7 @@ import {
   LANGUAGES_UNREAD,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
+  OWN_RULES_INVALID,
   STOPPED_WITH_PLUGIN,
   type BoxActionAnswer,
 } from "../shared/box-actions";
@@ -15,14 +16,14 @@ import { inOrder, type BoxLanguage } from "../shared/box-languages";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import { ProgramAnswer, type BoxCommand, type RunFailure, type RunLimits, type RunResult } from "./box-command";
 import { BoxImageStore, type ReadFailed } from "./box-image-store";
-import { languagesContainerfile } from "./box-languages";
+import { adminNames, languagesContainerfile } from "./box-languages";
 import { BoxWork } from "./box-work";
 import { BuildConsent } from "./build-consent";
 import type { DataFolder } from "./data-dir";
 import type { Deadline } from "./deadline";
 import { logLine, outside, type LogText } from "./log-text";
 import { TOOL_PACKAGES, type NewestTools } from "./newest-tools";
-import type { OwnFiles } from "./own-files";
+import type { OwnFile, OwnFiles } from "./own-files";
 import { buildExit, podmanExit } from "./podman-exit";
 import { podmanBuildArgv, podmanImageExistsArgv, podmanOwnBuildArgv, podmanReadyArgv } from "./podman-boxes";
 import { wallMs } from "./time";
@@ -209,6 +210,14 @@ interface BuildEnd {
   detail: LogText;
 }
 
+/** The latest build: its job, when it has ended, and once it has, the image it made boxes start from or what was unread. */
+interface LatestBuild {
+  job: ImageJob;
+  done: Promise<void>;
+  image: string | null;
+  unread: NoTarget | null;
+}
+
 const READY: BuildEnd = { failure: null, detail: outside("") };
 
 /**
@@ -226,8 +235,7 @@ export type FreshImage =
  * runner's reason, or the exit code with the step and, for the plugin's own image, Podman's reason (`buildExit`).
  */
 export class BoxImage {
-  /** The latest build; `image` is the one it made boxes start from, once it is done. */
-  private latest: { job: ImageJob; done: Promise<void>; image: string | null } | null = null;
+  private latest: LatestBuild | null = null;
   private readonly now: () => number;
   /** Whether the user agreed that the image is built here; box mode's setup, whose dialog says it too, gives it. */
   readonly consent: BuildConsent;
@@ -304,8 +312,9 @@ export class BoxImage {
   /**
    * The image boxes start from now: this plugin version's (`BOX_IMAGE`), with the languages chosen now the one with them
    * on it (`languagesImageName`), and with an own Containerfile the own image of its text as read now on that
-   * (`ownImageName`). For the box list (`forList`) the files are read at most as often as `OwnFiles.list` does, and the
-   * choice by `listChoice`; else both are read now, for as long as `left` lasts. Never throws.
+   * (`ownImageName`). The languages leave to the admin what their own Claude settings name (`adminNames`). For the box
+   * list (`forList`) the files are read at most as often as `OwnFiles.list` does, and the choice by `listChoice`; else
+   * all are read now, for as long as `left` lasts. Never throws.
    */
   async target(forList = false, left?: Deadline): Promise<ImageTarget> {
     return this.targetOf(await (forList ? this.listChoice() : this.choice(left)), forList, left);
@@ -319,6 +328,17 @@ export class BoxImage {
     const chosen = await (left === undefined ? read : left.wait(read, { resolve: null }));
     if (chosen !== null) return { ok: true, languages: inOrder(chosen) };
     return command.stopping ? { ...UNREAD, failure: STOPPED_WITH_PLUGIN } : UNREAD;
+  }
+
+  /**
+   * `choice` for a build, or what else already says that it can't make the languages' image: the admin's Claude settings,
+   * but not in box mode, where the image the build makes first reads them. Never throws.
+   */
+  private async choiceToBuild(left: Deadline): Promise<Choice> {
+    const choice = await this.choice(left);
+    if (!choice.ok || choice.languages.length === 0 || this.options.own?.readInImage !== false) return choice;
+    const target = await this.targetOf(choice, false, left);
+    return target.ok || target.of === "containerfile" ? choice : target;
   }
 
   /**
@@ -346,19 +366,28 @@ export class BoxImage {
     this.listed = { languages: null };
   }
 
-  /** `target` with the languages of `choice`; an own Containerfile that can't be used comes first, as without languages. */
+  /**
+   * `target` with the languages of `choice`; an own Containerfile that can't be used comes first, as without languages.
+   * Without a language nothing else of the host's is read.
+   */
   private async targetOf(choice: Choice, forList: boolean, left?: Deadline): Promise<ImageTarget> {
     const { own } = this.options;
-    const read =
-      own === undefined || !own.named("containerfile")
-        ? null
-        : await (forList ? own.list("containerfile") : own.read("containerfile", left));
+    const file = (name: OwnFile) =>
+      own === undefined || !own.named(name) ? null : forList ? own.list(name) : own.read(name, left);
+    const withLanguages = choice.ok && choice.languages.length > 0;
+    // Side by side: in box mode a helper container reads each, and the box list waits no longer for two than for one.
+    const [read, admin] = await Promise.all([file("containerfile"), withLanguages ? file("claudeSettings") : null]);
     if (read?.ok === false) {
       const failure = read.run === null ? OWN_CONTAINERFILE_INVALID : FAILURES[read.run.kind];
       const detail = logLine`own Containerfile ${outside(read.path)} ${read.detail}`;
       return { ok: false, of: "containerfile", failure, detail, unread: read.unread };
     }
     if (!choice.ok) return choice;
+    if (admin?.ok === false) {
+      const failure = admin.run === null ? OWN_RULES_INVALID : FAILURES[admin.run.kind];
+      const detail = logLine`Claude's managed settings ${outside(admin.path)} ${admin.detail}`;
+      return { ok: false, of: "languages", failure, detail, unread: admin.unread };
+    }
     const { languages } = choice;
     const layers: ImageLayer[] = [];
     let base = BOX_IMAGE;
@@ -367,7 +396,7 @@ export class BoxImage {
       base = image;
     };
     if (languages.length > 0) {
-      const text = languagesContainerfile(languages);
+      const text = languagesContainerfile(languages, admin === null ? undefined : adminNames(admin.text));
       add("languages", languagesImageName(text), text);
     }
     if (read !== null) add("own", ownImageName(read.text, base), read.text);
@@ -565,9 +594,9 @@ export class BoxImage {
 
   /**
    * Whether a build could make the image boxes start from: no own Containerfile, or one that is usable (trouble with the
-   * languages closes no start, and the build itself says what is wrong with them); also one that
-   * only the plugin's image can read (box mode) while that is not built yet, as the build makes that image first and
-   * then reads it (B150). `late` when that is not known only because Podman did not answer in time (B238). Never throws.
+   * languages closes no start, and the build itself says what is wrong with them); also one that only the plugin's image
+   * can read (box mode) while that is not built yet, as the build makes that image first and then reads it (B150).
+   * `late` when that is not known only because Podman did not answer in time (B238). Never throws.
    */
   async buildable(): Promise<boolean | "late"> {
     const target = await this.target(true);
@@ -613,17 +642,18 @@ export class BoxImage {
 
   /**
    * The image built anew for *Set Up Again* (B30) or a new box, as the image line's job: a build under way is joined,
-   * never a second one started beside it; else, once the user agreed to builds on this host (B38), one starts with at most `timeoutMs` (and never more than a build's own limit). Null
-   * once it is done, else its fixed reason. While the chosen languages can't be read none starts and no job says so: the
-   * box gets the image of the last finished build (`standIn`). Never throws.
+   * never a second one started beside it; else, once the user agreed to builds on this host (B38), one starts with at
+   * most `timeoutMs` (and never more than a build's own limit). The image it made, else its fixed reason. While what
+   * decides the languages' image can't be read, the box gets the image of the last finished build (`standIn`). Never
+   * throws.
    */
   async fresh(timeoutMs: number): Promise<FreshImage> {
     const { command } = this.options;
     const underWay = () => (this.latest?.job.state === "running" ? this.latest : null);
     const left = command.deadline(timeoutMs);
     try {
-      const choice = underWay() === null ? await this.choice(left) : null;
-      if (choice?.ok === false && underWay() === null) {
+      const choice = underWay() === null ? await this.choiceToBuild(left) : null;
+      if (choice?.ok === false && choice.unread && underWay() === null) {
         const image = await this.madeReady(choice, left);
         if (image !== null) return image;
       }
@@ -632,16 +662,18 @@ export class BoxImage {
       if (!agreed && underWay() === null)
         return { ok: false, failure: command.stopping ? STOPPED_WITH_PLUGIN : BUILD_NOT_ALLOWED };
       const running = underWay();
-      if (running !== null) {
-        const joined = await this.joined(running);
-        // The dialog's build could not read the choice: that is no build that failed.
-        if (joined.ok || joined.failure !== LANGUAGES_UNREAD) return joined;
-        return (await this.madeReady(UNREAD, left)) ?? { ...joined, unread: true };
-      }
-      if (choice?.ok === false) return { ok: false, failure: choice.failure, unread: true };
+      if (running === null && choice?.ok === false && choice.unread)
+        return { ok: false, failure: choice.failure, unread: true };
       // What the wait for the choice left; the build takes the choice that was read.
       const ms = Math.min(Math.ceil(left.left()), this.options.timeoutMs ?? IMAGE_BUILD_TIMEOUT_MS);
-      return await this.joined(this.begin(ms, undefined, choice ?? undefined));
+      const latest = running ?? this.begin(ms, undefined, choice ?? undefined);
+      await latest.done;
+      const { reason } = latest.job;
+      // The dialog's build, or one in box mode, found that it can't be read: that is no build that failed.
+      if (reason !== null && latest.unread !== null)
+        return (await this.madeReady(latest.unread, left)) ?? { ok: false, failure: reason, unread: true };
+      if (reason !== null) return { ok: false, failure: reason };
+      return latest.image === null ? { ok: false, failure: "could not start" } : { ok: true, image: latest.image };
     } finally {
       left.release();
     }
@@ -655,22 +687,11 @@ export class BoxImage {
     return failure === null ? { ok: true, image } : { ok: false, failure };
   }
 
-  /** How the build `latest` ends, for a box that waits for it. */
-  private async joined(latest: NonNullable<BoxImage["latest"]>): Promise<FreshImage> {
-    await latest.done;
-    if (latest.job.reason !== null) return { ok: false, failure: latest.job.reason };
-    return latest.image === null ? { ok: false, failure: "could not start" } : { ok: true, image: latest.image };
-  }
-
   /**
    * Starts a build of at most `timeoutMs` as the latest job, once `noted` is over, with the languages of `choice`, or as
    * it reads them; the job and when it has ended.
    */
-  private begin(
-    timeoutMs: number,
-    noted: Promise<void> = Promise.resolve(),
-    choice?: Choice,
-  ): { job: ImageJob; done: Promise<void>; image: string | null } {
+  private begin(timeoutMs: number, noted: Promise<void> = Promise.resolve(), choice?: Choice): LatestBuild {
     const job: ImageJob = {
       state: "running",
       reason: null,
@@ -679,8 +700,9 @@ export class BoxImage {
     };
     const done = noted
       .then(() => this.run(timeoutMs, choice))
-      .then(({ failure, detail, image }) => {
+      .then(({ failure, detail, image, unread }) => {
         latest.image = image;
+        latest.unread = unread ?? null;
         this.options.own?.forgetList();
         Object.assign(job, {
           state: failure === null ? "done" : "failed",
@@ -692,7 +714,7 @@ export class BoxImage {
         );
         this.tidy();
       });
-    const latest: { job: ImageJob; done: Promise<void>; image: string | null } = { job, done, image: null };
+    const latest: LatestBuild = { job, done, image: null, unread: null };
     this.latest = latest;
     return latest;
   }
@@ -708,11 +730,20 @@ export class BoxImage {
    * and last the first container of the image boxes start from (`ready`), all within `timeoutMs`; how it ended, and the
    * image boxes start from once it is done. Without the languages, read here unless `known`, nothing is built. Never throws.
    */
-  private async run(timeoutMs: number, known?: Choice): Promise<BuildEnd & { image: string | null }> {
+  private async run(
+    timeoutMs: number,
+    known?: Choice,
+  ): Promise<BuildEnd & Pick<LatestBuild, "image"> & Partial<Pick<LatestBuild, "unread">>> {
     const left = this.options.command.deadline(timeoutMs);
     try {
-      const choice = known ?? (await this.choice(left));
-      if (!choice.ok) return { failure: choice.failure, detail: choice.detail, image: null };
+      const choice = known ?? (await this.choiceToBuild(left));
+      const without = (target: NoTarget) => ({
+        failure: target.failure,
+        detail: target.detail,
+        image: null,
+        unread: target.of === "languages" && target.unread ? target : null,
+      });
+      if (!choice.ok) return without(choice);
       // Before the plugin's image is there without them.
       if (choice.languages.length > 0) await this.store.beginsWithLanguages();
       // The images there now, before this build takes their names.
@@ -728,7 +759,7 @@ export class BoxImage {
       this.options.own?.forgetList();
       let noted = await noteBuilt(BOX_IMAGE);
       const target = await this.targetOf(choice, false, left);
-      if (!target.ok) return { failure: target.failure, detail: target.detail, image: null };
+      if (!target.ok) return without(target);
       for (const layer of target.layers) {
         const built = await this.build1(layer, left);
         if (built.failure !== null) return { ...built, image: null };
@@ -815,7 +846,7 @@ const FAILURES: Record<RunFailure, ImageJobFailure> = {
   ownBuildFailed: OWN_BUILD_FAILED,
   languagesBuildFailed: LANGUAGES_BUILD_FAILED,
   languagesUnread: LANGUAGES_UNREAD,
-  ownRules: "could not start",
+  ownRules: OWN_RULES_INVALID,
   // A build starts no box: pasta never runs in it.
   pastaTooOld: "could not start",
   noSystemdRun: "could not start",
