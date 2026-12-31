@@ -30,7 +30,7 @@ import type { BoxMemoryView } from "../shared/box-memory";
 import { MORE_PREVIEW_PORTS } from "../shared/box-record";
 import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateFailure, BoxUpdateInput, BoxUpdatesView } from "../shared/box-updates";
-import { BOX_NAME_PATTERN, boxNameOf, previewsOf, safePreview, type Box } from "../shared/boxes";
+import { BOX_NAME_PATTERN, boxNameOf, previewAddress, previewsOf, safePreview, type Box } from "../shared/boxes";
 import type { ClaudeStatus } from "../shared/claude-rpc";
 import type { PreviewBase } from "../shared/preview-base";
 import type { ClaudeSettings } from "../shared/claude-settings";
@@ -416,10 +416,11 @@ function knownFailure(
       return BOX_TEXTS.boxThere(called(name), name === NO_BOX, inPlace);
     case PREVIEW_PORT_TAKEN:
       return BOX_TEXTS.portTaken(
-        BOX_TEXTS.verbs[action],
+        action,
         called(name),
         port ?? null,
         port !== undefined && port <= MORE_PREVIEW_PORTS.last,
+        inPlace,
       );
     case SHARED_HISTORY_NAME:
       return BOX_TEXTS.sharedHistoryName(called(name));
@@ -464,9 +465,13 @@ interface SetUpAgain {
   caMissing: ReadonlySet<string>;
 }
 
-/** `inPlace`: the box has no project, so its row opens in the list; a project's opens the project's sheet. */
+/**
+ * `inPlace`: the box has no project, so its row opens in the list; a project's opens the project's sheet. `base`: of the
+ * preview addresses.
+ */
 function activityOf(
   name: string,
+  base: PreviewBase,
   read: BoxesRead,
   tab: TabState,
   { attachmentsOld, caMissing }: SetUpAgain,
@@ -499,6 +504,13 @@ function activityOf(
       notices.push({ key, tone: "danger", text });
       if (known === null) error ??= job.reason;
     }
+    const address = job.moved === undefined ? null : previewAddress(base, job.moved.to);
+    if (job.moved !== undefined && address !== null)
+      notices.push({
+        key: `${key}:moved`,
+        tone: "warning",
+        text: BOX_TEXTS.portMoved(called(name), address, job.moved.from),
+      });
   }
   const update = box === null ? null : read.update(box);
   if (update?.kind === "failed") notices.push(updateFailed(name, update.failure, inPlace));
@@ -1176,7 +1188,7 @@ export function boxesView(
     const project = projects[index]!;
     const base = projectBase(project);
     if (name === null) return told(plainRow(base, { text: hint }), project.id);
-    const activity = activityOf(name, read, tab, again, box, false);
+    const activity = activityOf(name, list.previewBase, read, tab, again, box, false);
     const row = boxRow(
       base,
       hint,
@@ -1199,7 +1211,7 @@ export function boxesView(
       box.name === NO_BOX ? BOX_TEXTS.sharedHint : BOX_TEXTS.noProject,
       box.name,
       box,
-      activityOf(box.name, read, tab, again, box, true),
+      activityOf(box.name, list.previewBase, read, tab, again, box, true),
       list.previewBase,
       null,
       false,
@@ -1215,7 +1227,7 @@ export function boxesView(
   const known = [...read.jobs.keys(), ...tab.pending.keys(), ...tab.refusals.keys()];
   for (const name of new Set(known)) {
     if (shown.has(name) || !BOX_NAME_PATTERN.test(name)) continue;
-    const activity = activityOf(name, read, tab, again, null, true);
+    const activity = activityOf(name, list.previewBase, read, tab, again, null, true);
     if (activity.busy === null && activity.notices.length === 0) continue;
     others.push(boxRow(boxBase(name), null, name, null, activity, list.previewBase));
   }

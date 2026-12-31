@@ -24,6 +24,6 @@ const boxes = new BuiltInBoxes({ command, data, image, daemonEnv, profile, caFil
 const projects = project === undefined ? [] : [{ id: "prj", rootPath: project }];
 // A child process alone may not keep Node running.
 const awake = setInterval(() => undefined, 1000);
-const outcome = await boxes.create(name, project === undefined ? null : "prj", async () => projects, 120_000, choice);
+const outcome = await boxes.create(name, project === undefined ? null : "prj", async () => projects, 120_000, { choice });
 clearInterval(awake);
 process.stdout.write(`${JSON.stringify({ outcome, logs })}\n`, () => process.exit(0));

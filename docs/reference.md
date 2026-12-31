@@ -522,7 +522,8 @@ instead, never a clear.
   box halfway. A job's `state` is
   `running`, `done`, `inUse`, `refused` or `failed`; its `reason` (one of `BOX_JOB_FAILURES` in `shared/box-actions.ts`,
   such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
-  Podman refused. `updates` is what waits for an update, the last *Update All*, the boxes that can't be updated and each
+  Podman refused. `port` is the preview port another program holds, and `moved` the box's old and new one (`{ from, to }`) where
+  *Create Box* or *Set Up Again* had to give it another. `updates` is what waits for an update, the last *Update All*, the boxes that can't be updated and each
   box's failed update (every field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them; `weekly`, null likewise, is when
   the weekly update ran last, what became of it, and when it runs next while it is on. `idleStopped` names the boxes that
   stand still since they were stopped as idle, each with when and after how many hours; a restart of the plugin forgets them.

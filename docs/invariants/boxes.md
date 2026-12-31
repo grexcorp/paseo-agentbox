@@ -503,9 +503,13 @@ name, *Restart* the one and then the other (B47); Podman's exit 0 is `done`, any
 is searched for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
 fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
 (the job and the log line with the port, one of the box's own: the one Podman names, else its first).
-That last one ends the *Create Box* job of a box that never ran (`made` false in its record) only after `PORT_TRIES` ports: each refused
-try's container goes, a log line names both ports, and the next port no box has is tried, as nobody knows that box's address yet
-(B231). A refused try whose container could not be removed is the last one. After any other refusal than the taken name the
+That last one ends a *Create Box* or *Set Up Again* that someone pressed, and any creation of a box that never ran (`made` false in its
+record), only after `PORT_TRIES` ports (B231, B314): each refused try's container goes, a log line names both ports, and the next
+port no box has is tried. With the first port the further ones change too, as they follow from it (`previewPorts`), so a box never
+has ports of two slots; a box of the older range gets a place in the new one. A refused try whose container could not be removed is
+the last one. A box that ran once and got another port has both in its job (`moved`), and the tab says the new address; where no
+place is free its record keeps the old port, and the job names what is taken there. An update (B40), *Start*, *Restart* and a start in a missing box never change the port of a box that ran, as nobody pressed for another address: they end `failed` with that reason and the port, also when Podman's `start` says so, and the
+tab points to *Set Up Again…*, or *Create Box*. After any other refusal than the taken name the
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID and removed by its id, so no container
 of another creation ever goes (B168). The UUID is one creation's own; only the tries after one that was cut off go on
 with its UUID (B33). A job that ends `refused`
@@ -527,7 +531,16 @@ without a log line and an action fails as *could not start*.
   box's own record, and nothing Podman printed reaches job or log"
 - "B231 B27: Create Box makes a new box with the next preview port while another program holds one of its own, also a
   further one, and leaves nothing of the refused tries"
-- "B231 B27: a box that never ran gets the next preview port also at a later Create Box; one that ran keeps its own"
+- "B231 B27: a box that never ran gets the next preview port also at a later Create Box, and nobody is told"
+- "B314 B27: Create Box and Set Up Again move a box whose preview port is taken to the next free place with all its ports,
+  say the new address and keep home and chats; a free port stays", "B314: a box of the older range moves whole to the new
+  one, and never to a place another box has or had before its swap", "B314: an update, a Start and a start that makes a
+  missing box leave a box that ran its preview port, name the taken one and leave the box as it was", "B314 B30: a Set Up
+  Again that finds no free place, or is cut off on its way to one, leaves the box its old port"
+  (`test/built-in-boxes.test.ts`)
+- "B314: a start and an update that find the preview port taken name it and point to Set Up Again, and Create Box to
+  another press", "B314: a box that got another preview port says its new address and the old port until closed, also when
+  a later step failed" (`test/boxes.view.test.ts`)
 - "B231 B27: a refused try whose container can't be removed is the last one, and the job names the port"
 - "B231 B27: Create Box gives up after ten preview ports other programs hold, naming the last, and the next try works
   once that is free"
@@ -706,8 +719,9 @@ limit of its own; the steps after it get what was left of the creation's limit w
 most both (`BUILT_IN_NEW_TIMEOUT_MS`). Then a
 preview port (the
 box's own from its record `boxes/<name>/box.json`, one of `PREVIEW_PORTS` or, from an earlier version, of `OLDER_PREVIEW_PORTS`;
-else the lowest of `PREVIEW_PORTS` whose place in its range, its slot, no record's port has in its own range; a record whose port lies
-outside both ranges counts as none; a box that ran once keeps its port also while another program holds it), the home
+else the lowest of `PREVIEW_PORTS` whose place in its range, its slot, no record's port has in its own range, nor the port
+an unfinished swap's note gives back; a record whose port lies outside both ranges counts as none; while another program holds
+it, B27 says who gets another one), the home
 `boxes/<name>/home`, the Git identity (the name and e-mail chosen in the plugin's settings, `gitIdentityOf`, each else `user.name` or `user.email`
 from `git config --global --get`, which is never written, and nothing else; while the settings can't be read the
 computer's, with a log line; quoted and escaped, into the new home's `.gitconfig`, written beside it and renamed; a missing one gets no entry and a log line; a home an earlier
@@ -844,8 +858,8 @@ there, as above); *Set Up Again* runs it from the own image its build made.
 
 **Test:**
 
-- "B231 B29: a box keeps its preview port at Create Box, Set Up Again and an update, also one of the older range and
-  while another program holds it, and no new box gets a port that goes with it"
+- "B231 B29: a box keeps its preview port at Create Box, Set Up Again and an update, also one of the older range, and no
+  new box gets a port that goes with it"
 - "B29: outside box mode no box can list Paseo's uploads: group and others lose the list when a box is made and before
   each start, and nothing else changes", "B29: outside box mode a box made before the first file was attached mounts the
   uploads folder too; a link in its place is neither followed nor changed nor mounted", "B29: outside box mode a start
@@ -1079,9 +1093,9 @@ built-in mode only, that the image is built anew first and about how long that t
 **The swap** keeps the old container until the new one runs; both have the same ports and home, so they never run at
 once. In this order: `ps --all --filter label=paseo-agentbox.box=<name> --format json` for whether the box has a
 container and whether it runs (a paused one counts as running, and `unpause` comes before the look and its `stop`); B32's look at what runs in it; the note `<data folder>/boxes/<box>/swap.json` (`server/box-swap.ts`: that, the record's
-`worktrees` and, in box mode, once a home is copied, its place and the copy's inode); B33's mark of a creation under way; the record; `stop
+port and `worktrees` and, in box mode, once a home is copied, its place and the copy's inode); B33's mark of a creation under way; the record; `stop
 paseo-agentbox-<name>`; the copy of a home from outside box mode (B29); `rename paseo-agentbox-<name>
-paseo-agentbox-<name>.old`, a name no box can have; the same `run` as B29's, with the port and project folder of the
+paseo-agentbox-<name>.old`, a name no box can have; the same `run` as B29's, with the port (B27 says when it changes, and the record with it) and project folder of the
 record and the same home. Once that ends 0 the note says that nothing is to be undone any more, or goes where it can't be
 written; without a note the mark goes at once; when neither works the job fails, and the mark keeps every start out. So what a session wrote is never taken
 for the swap's own. Then `rm --force --ignore paseo-agentbox-<name>.old`, the steps above, a `stop` with a limit of its
@@ -1090,7 +1104,7 @@ for the next job or start of the plugin. A box without a container (deleted with
 `stop`, `rename` or `rm`.
 
 A swap that fails, whatever the step, ends the job with that step's reason after this, within a limit of its own (60 s):
-where the new container runs all the same it stays, which the note says before the old one is removed; else it is removed, the record's `worktrees` and the home are as
+where the new container runs all the same it stays, which the note says before the old one is removed; else it is removed, the record's port and `worktrees` and the home are as
 before the swap, the old container gets its name back and is started when it ran before; last the copy of the home goes,
 only the very folder the note names by its inode (the old home was never touched). One that does not start then is a stopped box, with a log line. Where no old container is there, or
 Podman does not give it its name back, the box is marked missing, its home and project folder as they are; in the second
@@ -1182,7 +1196,7 @@ the note of a run (B33) ends as done: only what ended an earlier cut was cut off
 - "B30: a Set Up Again that fails without an old container leaves the box marked missing, the shared box too; one cut off
   once its new container runs does not" (`test/built-in-boxes.test.ts`)
 - "B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one
-  runs again; a stopped box stays stopped, one in which a program started by hand runs stays as it is" (`test/box-mode/set-up-again.test.ts`)
+  runs again at an update, and a press gives the box the next free ports; a stopped box stays stopped, one in which a program started by hand runs stays as it is" (`test/box-mode/set-up-again.test.ts`)
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
   project folder with nothing run" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in
@@ -1554,7 +1568,8 @@ the weekly update is on, whose own dialog says so (B41).
 How many previews a box gets is one number for the host (`shared/box-settings.ts`, 1 to `PREVIEWS_MAX`, by default 1), checked by
 the daemon as it reads it for each `podman run` of a box, *Create Box*, *Set Up Again*, a missing box's start and the
 shared box alike; one it cannot read counts as 1, with a log line, and `podmanRunArgv` refuses any other.
-A further port another program holds at *Set Up Again* leaves the box as it was, with its number of before (B30).
+A further port another program holds counts as the first one does (B27): *Set Up Again* moves the box with all its ports, and an
+update leaves it as it was, with its number of before (B30).
 The box's ports are `previewPorts` of its record's port: that port, then the first of the four of `MORE_PREVIEW_PORTS` that
 follow from its slot alone (B29). No two boxes share one, the record keeps only the first, and a number that goes down and up
 gives the same ones back.

@@ -83,6 +83,7 @@ import {
   PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
   WORKTREES_IN_PROJECT,
+  type BoxAction,
   type BoxJob,
 } from "../shared/box-actions";
 import { PROJECT_OWNERS, type ProjectOwner } from "../shared/project-owner";
@@ -808,6 +809,53 @@ test("B197: a further preview port that is taken names the other way out, a lowe
     `${start} 27101. Stop that one or set fewer preview addresses in the Boxes tab, then try again.`,
   ]);
   assert.deepEqual(says(47100), [`${start} 47100. Stop that one, then try again.`]);
+});
+
+test("B314: a start and an update that find the preview port taken name it and point to Set Up Again, and Create Box to another press", () => {
+  const says = (action: BoxAction, of = "web-shop", port = 27501) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop"), box("no-project")], {
+        jobs: [job(of, { action, state: "failed", reason: PREVIEW_PORT_TAKEN, port })],
+      }),
+    );
+  const text = (view: BoxesView) => [...view.projects, ...view.others].flatMap((r) => r.notices.map((n) => n.text));
+  const why = (verb: string, name = "web-shop") =>
+    `Couldn't ${verb} “${name}”: another program or box uses its preview port 27501.`;
+  const again =
+    "Stop that one, then try again, or choose Set Up Again… under the project's More to give the box another port.";
+  assert.deepEqual(text(says("start")), [`${why("start")} ${again}`]);
+  assert.deepEqual(text(says("restart")), [`${why("restart")} ${again}`]);
+  assert.deepEqual(text(says("start", "no-project")), [
+    `${why("start", "no-project")} Stop that one, then try again, or open its row and choose Set Up Again… to give the box another port.`,
+  ]);
+  assert.deepEqual(text(says("new")), [
+    `${why("create")} Stop that one, then try again, or choose Create Box to give the box another port.`,
+  ]);
+});
+
+test("B314: a box that got another preview port says its new address and the old port until closed, also when a later step failed", () => {
+  const base = previewBase("http://server-a.example.com")!;
+  const moved = { from: 27500, to: 27502 };
+  const at = (more: Partial<BoxJob>, state = NO_TAB_STATE) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop")], { previewBase: base, jobs: [job("web-shop", { moved, ...more })] }),
+      state,
+    ).projects[0]!.notices;
+  const says =
+    "“web-shop” has a new preview address: http://server-a.example.com:27502/. Another program or box uses its old port 27500, so change bookmarks and forwards that name it.";
+  for (const action of ["new", "renew"] as const) {
+    const done = at({ action, state: "done" });
+    assert.deepEqual(
+      done.map((n) => [n.tone, n.text]),
+      [["warning", says]],
+    );
+    assert.deepEqual(at({ action, state: "done" }, tab({ dismissed: new Set([done[0]!.key]) })), []);
+  }
+  const failed = at({ action: "renew", state: "failed", reason: "build failed" });
+  assert.deepEqual([failed.length, failed.at(-1)!.text], [2, says]);
+  assert.deepEqual(at({ action: "renew", state: "running" }), []);
 });
 
 test("B9 B91: with a preview base the answer names, a built-in box's preview shows and opens only at that base", () => {
@@ -1987,7 +2035,7 @@ test("B40: a box's failed update stays in its row's line, says why under it unti
   assert.deepEqual([r.line.look, r.button?.label], ["Update failed", "Update…"]);
   assert.deepEqual(
     r.notices.map((n) => n.text),
-    [BOX_TEXTS.portTaken("update", "web-shop", 8101, true)],
+    [BOX_TEXTS.portTaken("update", "web-shop", 8101, true, false)],
   );
   assert.deepEqual(fact(r, "Update"), [`Failed ${dayClock(Date.parse(ENDED))}: ${PREVIEW_PORT_TAKEN}`]);
   const closed = row(boxesView(PROJECTS, list, tab({ dismissed: new Set([r.notices[0]!.key]) })), "Web shop");
@@ -3789,7 +3837,7 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
     assert.ok(saidBy(own!).includes(part), part);
   }
   assert.deepEqual(own?.facts.slice(1), [
-    { label: "Stays", value: "Your files, your chats and the preview address" },
+    { label: "Stays", value: "Your files, your chats and the preview address, unless another program took its port" },
     { label: "Goes", value: "Programs you installed in the box" },
   ]);
 

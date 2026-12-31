@@ -28,6 +28,7 @@ import {
   CREATE_IMAGE_FAILED,
   CREATE_NOT_ALLOWED,
   CREATE_MISSING,
+  createPortTaken,
   CREATE_PASTA_TOO_OLD,
   NO_NETWORK_FILE,
   CREATING_FILE,
@@ -1597,6 +1598,45 @@ test("OS7: a creation that fails while starters wait refuses both: the one sente
   }
   assert.deepEqual(b.runs(), []);
   assert.deepEqual(sessions(b), []);
+});
+
+test("B314 OS3: a box whose preview port another program holds starts nothing; the sentence names that port, one of the boxes', and says where the box gets another one", () => {
+  const words = (port: number | string) =>
+    `Error: pasta failed with exit code 1:\nFailed to bind port ${port} (Address already in use) for option (-t 127.0.0.1/${port})\nSECRET-77`;
+  const [first, further, older] = [27500, MORE_PREVIEW_PORTS.first + 1, OLDER_PREVIEW_PORTS.first];
+  for (const [said, port] of [
+    [words(first), first],
+    [words(further), further],
+    [words(older), older],
+    // Named without its number, or with one no box has: the box's first one.
+    ["Error: address already in use", 27503],
+    [words(8080), 27503],
+  ] as const) {
+    const b = box();
+    mkdirSync(b.state, { recursive: true });
+    writeFileSync(join(b.state, RECORD_FILE), JSON.stringify({ port: 27503, project: b.work, worktrees: null }));
+    writeFileSync(join(b.dir, "podman-start-error"), said);
+    const out = run(b, argv(b, ["true"]));
+    assert.equal(out.status, 1);
+    assert.equal(out.stderr, `Agentbox: ${OWN_STARTER_SENTENCES.portInUse.replace("<port>", String(port))}\n`);
+    assert.deepEqual(sessions(b), []);
+    assert.ok(!readdirSync(b.state).some((file) => file.startsWith("start-errors")), "nothing Podman said is kept");
+  }
+  assert.match(OWN_STARTER_SENTENCES.portInUse, /Boxes tab and choose Set Up Again…/);
+  // Any other error of Podman's is the sentence as before.
+  const b = box();
+  writeFileSync(join(b.dir, "podman-start-error"), "Error: no space left on device");
+  assert.equal(run(b, argv(b, ["true"])).stderr, `Agentbox: ${OWN_STARTER_SENTENCES.start}\n`);
+});
+
+test("B314: a creation for a start that left the box its taken preview port refuses the start with the sentence that names it", async () => {
+  const b = box();
+  creating(b, createPortTaken(27500));
+  const out = run(b, argv(b, ["true"]));
+  assert.deepEqual([out.status, out.stderr], [1, `Agentbox: ${OWN_STARTER_SENTENCES.madePortTaken.replace("<port>", "27500")}\n`]);
+  assert.match(OWN_STARTER_SENTENCES.madePortTaken, /choose Create Box/);
+  assert.equal(await creationMark(b.state), "missing", "the next start tries again");
+  assert.deepEqual(b.runs(), []);
 });
 
 test("B150: a creation whose image build failed refuses the start with the sentence that says so and where to build it", async () => {

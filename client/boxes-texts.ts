@@ -45,10 +45,24 @@ const TRY_OR_LOOK = "Try again, or open its row to see why.";
  * Where *Set Up Again…* stands: in the row a box without a project opens in the list (`inPlace`), and for a project's box
  * in the row More of the project's sheet, which the same notice stands in.
  */
-const setUpToFix = (inPlace: boolean) =>
-  inPlace
-    ? "Open its row and choose Set Up Again… to fix this."
-    : "Choose Set Up Again… under the project's More to fix this.";
+const setUpAgainWhere = (inPlace: boolean) =>
+  inPlace ? "open its row and choose Set Up Again…" : "choose Set Up Again… under the project's More";
+const setUpToFix = (inPlace: boolean) => {
+  const how = setUpAgainWhere(inPlace);
+  return `${how.charAt(0).toUpperCase()}${how.slice(1)} to fix this.`;
+};
+
+/** What a job does, in a sentence that says it failed. */
+const VERBS = {
+  new: "create",
+  renew: "set up",
+  stop: "stop",
+  start: "start",
+  restart: "restart",
+  rm: "delete",
+  takeBack: "take back",
+  update: "update",
+} satisfies Record<BoxJobAction, string>;
 
 /** What an image build downloads: the build dialog and Update All's say it alike. */
 const LOADS = {
@@ -191,16 +205,7 @@ export const BOX_TEXTS = {
     update: "Updating…",
   } satisfies Record<BoxJobAction, string>,
   /** The verb of an action in "Couldn't VERB". */
-  verbs: {
-    new: "create",
-    renew: "set up",
-    stop: "stop",
-    start: "start",
-    restart: "restart",
-    rm: "delete",
-    takeBack: "take back",
-    update: "update",
-  } satisfies Record<BoxJobAction, string>,
+  verbs: VERBS,
 
   start: "Start",
   stop: "Stop",
@@ -507,7 +512,7 @@ export const BOX_TEXTS = {
   /** What else it means, one line each under `setUpWhat`. */
   setUpFacts: [
     { label: "Takes", value: BUILD_TAKES },
-    { label: "Stays", value: "Your files, your chats and the preview address" },
+    { label: "Stays", value: "Your files, your chats and the preview address, unless another program took its port" },
     GOES,
   ],
 
@@ -543,9 +548,19 @@ export const BOX_TEXTS = {
     shared
       ? `Couldn't create ${quoted(name)}: it is there already from before. ${setUpToFix(inPlace)}`
       : `Couldn't create ${quoted(name)}: a box of this name is there already. If no chat starts in it, ${inPlace ? "open its row, choose Delete Box…" : "choose Delete Box… under the project's More"} and keep its chats, then choose Create Box.`,
-  /** A preview port of the box is taken on the host; `further`: one it has only with more than one preview address. */
-  portTaken: (verb: string, name: string, port: number | null, further: boolean) =>
-    `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one${further ? " or set fewer preview addresses in the Boxes tab" : ""}, then try again.`,
+  /**
+   * A preview port of the box is taken on the host; `further`: one it has only with more than one preview address. Only
+   * Create Box and Set Up Again give it another one, and where they failed they found none (B314).
+   */
+  portTaken: (action: BoxJobAction, name: string, port: number | null, further: boolean, inPlace: boolean) => {
+    const why = `Couldn't ${VERBS[action]} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}.`;
+    const stop = `Stop that one${further ? " or set fewer preview addresses in the Boxes tab" : ""}, then try again`;
+    if (action === "renew") return `${why} ${stop}.`;
+    return `${why} ${stop}, or ${action === "new" ? "choose Create Box" : setUpAgainWhere(inPlace)} to give the box another port.`;
+  },
+  /** *Create Box* or *Set Up Again* gave the box another preview port, as the old one was taken (B314). */
+  portMoved: (name: string, address: string, from: number) =>
+    `${quoted(name)} has a new preview address: ${address}. Another program or box uses its old port ${from}, so change bookmarks and forwards that name it.`,
   /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */
   sharedHistoryName: (name: string) =>
     `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,

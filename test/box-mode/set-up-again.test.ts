@@ -1,6 +1,6 @@
 // Invariants B30 and B47 with a real rootless Podman: *Set Up Again* (`BuiltInBoxes.renew`) stops the old container and
 // puts it aside, starts the new one on the same ports and home and only then removes the old one; a new one that does not
-// start, as another program holds one of its preview ports, brings the old one back. A forced *Restart* lets the programs
+// start, as another program holds one of its preview ports, brings the old one back at an update and moves on at a press. A forced *Restart* lets the programs
 // in the box end by themselves first. A box made so opens a file attached in Paseo only by its path (B29). The image is a stand-in for the plugin's. The renames and the list of a box's
 // containers are also run over Podman's socket, as in box mode. Fails, never skips, without Podman. Not part of
 // `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
@@ -52,7 +52,7 @@ after(() => {
 const inspect = (name: string) => sh("podman", ["inspect", "--format", "{{.Id}} {{.State.Status}}", name]).trim();
 const gone = (name: string) => spawnSync("podman", ["container", "exists", name]).status === 1;
 
-test("B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one runs again; a stopped box stays stopped, one in which a program started by hand runs stays as it is", async () => {
+test("B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one runs again at an update, and a press gives the box the next free ports; a stopped box stays stopped, one in which a program started by hand runs stays as it is", async () => {
   const { boxes, state, port, said, now } = await madeBox(base, NAME, IMAGE);
   const first = inspect(containerName(NAME));
   assert.match(first, / running$/);
@@ -65,17 +65,29 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
     taken.once("error", fail);
     taken.listen(previewPorts(port, 2)[1], "127.0.0.1", done);
   });
-  const refused = await boxes.renew(NAME, LIMIT_MS);
-  await new Promise((done) => taken.close(done));
+  const refused = await boxes.renew(NAME, LIMIT_MS, "there", false);
   assert.equal(refused.kind === "failed" && refused.failure, "portTaken", `${JSON.stringify(refused)}\n${said()}`);
   assert.equal(inspect(containerName(NAME)), first, "the old container runs again");
   assert.ok(gone(asideName(NAME)));
   assert.equal(readFileSync(join(state, "box.json"), "utf8"), record);
   assert.ok(!readdirSync(state).some((file) => ["creating", "swap.json"].includes(file)));
 
-  // The way there.
+  // The way there: all its ports move (B314). Stopped, its port is another program's, which *Start* names.
   const renewed = await boxes.renew(NAME, LIMIT_MS);
+  await new Promise((done) => taken.close(done));
   assert.equal(renewed.kind, "done", `${JSON.stringify(renewed)}\n${said()}`);
+  assert.equal(renewed.moved?.from, port);
+  const at = renewed.moved!.to;
+  assert.equal((await boxes.setState("stop", NAME, LIMIT_MS)).kind, "done", said());
+  const other = createServer();
+  await new Promise<void>((done, fail) => {
+    other.once("error", fail);
+    other.listen(at, "127.0.0.1", done);
+  });
+  const start = await boxes.setState("start", NAME, LIMIT_MS);
+  await new Promise((done) => other.close(done));
+  assert.deepEqual(start.kind === "failed" && [start.failure, start.port], ["portTaken", at], JSON.stringify(start));
+  assert.equal((await boxes.setState("start", NAME, LIMIT_MS)).kind, "done", said());
   const second = inspect(containerName(NAME));
   assert.match(second, / running$/);
   assert.notEqual(second, first);

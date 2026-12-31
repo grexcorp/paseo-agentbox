@@ -26,6 +26,7 @@ import {
   STOPPED_WITH_PLUGIN,
   type HomeChoice,
   type PodmanStep,
+  type PortMove,
 } from "../shared/box-actions";
 import { IMAGE_BUILD_TIMEOUT_MS, type ImageJobFailure } from "../shared/box-image";
 import { DEFAULT_BOX_MEMORY, type BoxMemory } from "../shared/box-memory";
@@ -35,6 +36,7 @@ import {
   parseBoxRecord,
   previewPorts,
   previewSlot,
+  PREVIEWS_MAX,
   RECORD_FILE,
   type BoxRecord,
 } from "../shared/box-record";
@@ -357,9 +359,10 @@ type HistoryMissing = "too long" | "taken" | "another box's";
  * otherwise (the step of Podman that ended with another exit code, and that code and why for the log), or failed with a
  * fixed kind and a reason for the log (`build`: its image build failed, whatever the kind). `found`: a creation that made
  * nothing, as the box was there already or came back with the end of what was cut off. `deleted`: a deletion that was to
- * take the project back too, whose box is gone and whose files are not all back.
+ * take the project back too, whose box is gone and whose files are not all back. `moved`: the box has another preview port
+ * since (B314), however the steps after its run ended.
  */
-export type BoxOutcome =
+export type BoxOutcome = { moved?: PortMove } & (
   | { kind: "done"; found?: true }
   | { kind: "inUse" }
   | { kind: "refused"; step: PodmanStep; why: LogText; deleted?: true }
@@ -371,7 +374,8 @@ export type BoxOutcome =
       port?: number;
       stays?: true;
       deleted?: true;
-    };
+    }
+);
 /** A failed action's outcome. */
 export type Failed = Extract<BoxOutcome, { kind: "failed" }>;
 
@@ -500,8 +504,21 @@ interface BoxPlace {
   port: number;
   worktrees: string | null;
 }
-/** How many preview ports a new box tries while other programs hold them. */
+/** What *Create Box* or a start asked of a creation (`BuiltInBoxes.create`). */
+interface Creation {
+  choice: HomeChoice | null;
+  gives: () => void;
+  keepsPort: boolean;
+}
+/** How many preview ports a box tries while other programs hold them. */
 const PORT_TRIES = 10;
+/** A box's run or start that another program's hold on its preview port `port` ended. */
+const portTaken = (port: number): Failed => ({
+  kind: "failed",
+  failure: "portTaken",
+  reason: logLine`${outside(PREVIEW_PORT_TAKEN)}: ${outside(port)}`,
+  port,
+});
 /** Whether a box's run ended as another program holds one of its preview ports. */
 const portIsTaken = (ran: BoxOutcome | null): ran is Failed => ran?.kind === "failed" && ran.failure === "portTaken";
 /** Whether no container of the box with this record ever ran, so nobody knows its preview address yet. */
@@ -1008,21 +1025,20 @@ export class BuiltInBoxes {
    * gives to a project (`keptHome`); with `projectId` null the
    * neutral box (`NO_BOX`, no other name), without a project folder: only its home, which is its working folder. Ends
    * 0 when the box runs set up, 1 when Podman refused a step, `noProjectFolder` when the project is not there or its
-   * folder is not one a box takes. Calls `gives` once it is about to give the project's files to the box (B52). Never
-   * throws.
+   * folder is not one a box takes. Calls `gives` once it is about to give the project's files to the box (B52). With
+   * `keepsPort` a box that ran before keeps its preview port also while it is taken (B314). Never throws.
    */
   async create(
     name: string,
     projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
     timeoutMs: number,
-    choice: HomeChoice | null = null,
-    gives: () => void = () => undefined,
+    { choice = null, gives = () => undefined, keepsPort = false }: Partial<Creation> = {},
   ): Promise<BoxOutcome> {
     const lease = await this.options.image.work.begin();
     const deadline = this.options.command.deadline(timeoutMs);
     try {
-      return await this.make(name, projectId, projects, deadline, choice, lease, gives);
+      return await this.make(name, projectId, projects, deadline, lease, { choice, gives, keepsPort });
     } catch (error) {
       return { kind: "failed", failure: "cannotStart", reason: logLine`box new: ${outside(errorCode(error))}` };
     } finally {
@@ -1036,11 +1052,11 @@ export class BuiltInBoxes {
     projectId: string | null,
     projects: () => Promise<readonly ProjectFolder[]>,
     left: Deadline,
-    choice: HomeChoice | null,
     lease: BoxLease,
-    gives: () => void,
+    asked: Creation,
   ): Promise<BoxOutcome> {
     const { data } = this.options;
+    const { choice } = asked;
     const homesProblem = await this.boxHomesProblem();
     if (homesProblem !== null) return homesProblem;
     let project: string | null = null;
@@ -1101,7 +1117,7 @@ export class BuiltInBoxes {
     if ("kind" in chosen) return chosen;
     const rest = this.options.command.deadline(chosen.left);
     try {
-      return await this.makeBox(name, project, ownedByDaemon, own, choice, seccomp, chosen.image, rest, gives);
+      return await this.makeBox(name, project, ownedByDaemon, own, seccomp, chosen.image, rest, asked);
     } finally {
       rest.release();
     }
@@ -1420,11 +1436,10 @@ export class BuiltInBoxes {
     project: string | null,
     ownedByDaemon: boolean,
     own: ProjectBox,
-    choice: HomeChoice | null,
     seccomp: SeccompProfilePath,
     image: string,
     left: Deadline,
-    givesFiles: () => void,
+    { choice, gives: givesFiles, keepsPort }: Creation,
   ): Promise<BoxOutcome> {
     const { data } = this.options;
     // The agent rules before anything is made: a box never starts without those the daemon names.
@@ -1532,22 +1547,8 @@ export class BuiltInBoxes {
         id,
       );
     };
-    let at: BoxPlace = place;
-    let ran = await run(at);
-    // Another program may hold the port of a new box, whose address nobody knows yet: the next one does as well. A box
-    // that ran once keeps its port, as bookmarks and forwarders name it. A refused try whose container stays is the last:
-    // the next would meet its name.
-    const taken: number[] = [];
-    while (neverMade(own.record) && portIsTaken(ran) && !ran.stays && taken.length < PORT_TRIES - 1) {
-      taken.push(at.port);
-      const next = await this.port(own, found, taken);
-      if ("kind" in next) break;
-      this.options.log(
-        logLine`box ${outside(name)}: another program holds its preview port ${outside(ran.port ?? at.port)}, so it gets ${outside(next.port)}`,
-      );
-      at = next;
-      ran = await run(at);
-    }
+    // Bookmarks and forwarders name the port of a box that ran: only someone's press changes it (B314).
+    const { ran, moved } = await this.onFreePort(own, found, place, neverMade(own.record) || !keepsPort, run);
     if (ran !== null) return ran;
     await this.pruneRules(name, rules.copy, left);
     await this.writeAttachments(name, paseo.ids);
@@ -1555,12 +1556,48 @@ export class BuiltInBoxes {
     await this.boxRan(name);
 
     // The neutral box keeps no history of a project folder: Paseo has none to read for it.
-    if (project === null) return done();
+    if (project === null) return { ...done(), ...moved };
     const rest = await this.historyRights(name, project, left);
-    if (rest !== null) return rest;
+    if (rest !== null) return { ...rest, ...moved };
     await this.renewHistoryLinks(name);
     await this.placeHistoryLink(name, project, this.projectLinkSaid("new", name));
-    return done();
+    return { ...done(), ...moved };
+  }
+
+  /**
+   * `run`s the box of `own` at its `place`, and where `moves` at the next place no box has (`port`) while another program
+   * holds one of its ports, `PORT_TRIES` places at most: with the first port the further ones change too, as they follow
+   * from it (`previewPorts`). How the last run ended, and where people know another address of the box, its old and new
+   * port. Without a free place such a box keeps its old port, and the outcome names what is taken there. A refused try
+   * whose container stays is the last: the next would meet its name.
+   */
+  private async onFreePort(
+    own: ProjectBox,
+    found: string | null,
+    place: BoxPlace,
+    moves: boolean,
+    run: (at: BoxPlace) => Promise<BoxOutcome | null>,
+  ): Promise<{ ran: BoxOutcome | null; moved: { moved?: PortMove } }> {
+    let at = place;
+    const first = await run(at);
+    let ran = first;
+    const taken: number[] = [];
+    while (moves && portIsTaken(ran) && !ran.stays && taken.length < PORT_TRIES - 1) {
+      taken.push(at.port);
+      const next = await this.port(own, found, taken);
+      if ("kind" in next) break;
+      this.options.log(
+        logLine`box ${outside(own.name)}: another program holds its preview port ${outside(ran.port ?? at.port)}, so it gets ${outside(next.port)}`,
+      );
+      at = next;
+      ran = await run(at);
+    }
+    const { record } = own;
+    if (record === null || neverMade(record) || record.port === at.port) return { ran, moved: {} };
+    if (ran === null) return { ran, moved: { moved: { from: record.port, to: at.port } } };
+    if (portIsTaken(ran) && ran.stays) return { ran, moved: {} };
+    await this.writeRecord(own.name, { ...((await this.record(own.name)) ?? record), port: record.port });
+    return { ran: portIsTaken(ran) ? first : ran, moved: {} };
   }
 
   /**
@@ -1607,7 +1644,7 @@ export class BuiltInBoxes {
 
   /**
    * Sets the box `name` up again (B30): the image `from` says, by default built anew (`BoxImage.fresh`), then the box's container replaced by
-   * one of the same port, project folder, home and mounts, from the new image, and the Git identity (chosen, else the
+   * one of the same port (the next free one where that is taken, but for an update: B314), project folder, home and mounts, from the new image, and the Git identity (chosen, else the
    * daemon user's) read again and written inside the box. Paseo's worktrees folder is taken as it is now (`worktreesFolder`), and the
    * record names it. Then what a creation that failed after its box ran left undone: the rights step, inside the box,
    * while its mark is there (`RIGHTS_FILE`), and a missing history link, as creation makes them. Owners, the rest of
@@ -1708,7 +1745,7 @@ export class BuiltInBoxes {
     const thaw: Thaw = { goesOn: false };
     const swap = async () => {
       try {
-        return await this.swapContainer(name, { record, home, old, seccomp, image, makes }, thaw, left);
+        return await this.swapContainer(name, { record, own, home, old, seccomp, image, makes }, thaw, left);
       } finally {
         if (thaw.goesOn) await this.pauseAgain(name);
       }
@@ -1724,6 +1761,7 @@ export class BuiltInBoxes {
     name: string,
     from: {
       record: BoxRecord;
+      own: ProjectBox | NotThisProject;
       home: string;
       old: string | null;
       seccomp: SeccompProfilePath;
@@ -1734,7 +1772,7 @@ export class BuiltInBoxes {
     left: Deadline,
   ): Promise<BoxOutcome> {
     const { command, data, log } = this.options;
-    const { record, home, old, seccomp, image } = from;
+    const { record, own, home, old, seccomp, image } = from;
     const { port, project } = record;
     // The copies of the CA and of the agent rules before the box is touched: one that fails leaves the box as it was.
     const caSource = await this.caSource();
@@ -1763,15 +1801,16 @@ export class BuiltInBoxes {
     if (used !== null) return used;
     if (now.box !== null && now.aside !== null) {
       // A leftover beside the box: it has the name the old container needs now. Another project's stays, and so the box.
-      const own = await this.ownAside(name, await this.swap(name), left);
-      if (typeof own !== "boolean") return own;
-      if (!own) return asideTaken(name);
+      const mine = await this.ownAside(name, await this.swap(name), left);
+      if (typeof mine !== "boolean") return mine;
+      if (!mine) return asideTaken(name);
       const rest = await this.step("rm", podmanRmArgv(name, "aside"), left);
       if (rest !== null) return rest;
     }
     const swap: BoxSwap = {
       there: now.box !== null,
       running: now.box === "running" || now.box === "paused",
+      port,
       worktrees: record.worktrees,
       home: null,
       done: false,
@@ -1781,26 +1820,34 @@ export class BuiltInBoxes {
     this.swapping.add(name);
     await this.writeSwap(name, swap);
     let paseo: Awaited<ReturnType<BuiltInBoxes["paseoMounts"]>> | null = null;
+    let moved: { moved?: PortMove } = {};
     const failed = await this.swapIn(name, record, swap, thaw, found, old, left, async (worktrees) => {
       paseo = await this.paseoMounts();
       const readOnly = [...paseo.mounts, ...ca, ...rules.mounts];
-      const run = await this.runStep(
-        {
-          name,
-          project,
-          worktrees,
-          home,
-          readOnly,
-          port,
-          ...chosen,
-          preview: rules.preview,
-          previewBase: this.previewBase(),
-          seccomp,
-          image,
-        },
-        left,
-      );
-      if (run !== null) return run;
+      const run = (at: BoxPlace) =>
+        this.runStep(
+          {
+            name,
+            project,
+            home,
+            readOnly,
+            ...at,
+            ...chosen,
+            preview: rules.preview,
+            previewBase: this.previewBase(),
+            seccomp,
+            image,
+          },
+          left,
+        );
+      const place = { port, worktrees };
+      // Nobody presses for this one box at an update, which may also come days after the click: it keeps its port (B314).
+      const ended =
+        "notThis" in own
+          ? { ran: await run(place), moved: {} }
+          : await this.onFreePort(own, found, place, from.makes, run);
+      if (ended.ran !== null) return ended.ran;
+      moved = ended.moved;
       const kept = await this.keepNow(name, swap);
       // Without a note nothing would end the mark after a cut: the box is one to start from here on.
       if (kept === null && (await this.swap(name)) === null) await this.boxRan(name);
@@ -1843,13 +1890,13 @@ export class BuiltInBoxes {
       // Not once the plugin stops: its next start does it from the note, and no session comes in before.
       if (stopped !== null && command.stopping) {
         if ((await this.swap(name)) !== null) await markMissing(state);
-        return stopped;
+        return { ...stopped, ...moved };
       }
     }
     // Only now, so a daemon that ended in one of these steps leaves the rest of them to `settle`.
     await this.boxRan(name);
     if (rm === null) await data.remove(this.swapPath(name)).catch(() => undefined);
-    return rest.kind === "done" ? (stopped ?? rest) : rest;
+    return { ...(rest.kind === "done" ? (stopped ?? rest) : rest), ...moved };
   }
 
   /**
@@ -2207,8 +2254,11 @@ export class BuiltInBoxes {
       if (there?.isDirectory() && there.ino === swap.home.inode) await data.moveFolder(swap.home.path, copy);
     }
     const record = await this.record(name);
-    if (record !== null && swap.worktrees !== undefined && record.worktrees !== swap.worktrees)
-      await this.writeRecord(name, { ...record, worktrees: swap.worktrees });
+    if (record !== null) {
+      const { port = record.port, worktrees = record.worktrees } = swap;
+      if (port !== record.port || worktrees !== record.worktrees)
+        await this.writeRecord(name, { ...record, port, worktrees });
+    }
     if (aside !== null) {
       const back = await this.step("bringBack", podmanRenameArgv(name, "back"), left);
       if (back !== null) return back;
@@ -2747,13 +2797,7 @@ export class BuiltInBoxes {
       return { kind: "failed", failure: why, reason: logLine`pasta is too old for the box's network` };
     if (why === "portTaken") {
       const port = takenPort(result.stderr, previewPorts(setup.port, setup.previews));
-      return {
-        kind: "failed",
-        failure: why,
-        reason: logLine`${outside(PREVIEW_PORT_TAKEN)}: ${outside(port)}`,
-        port,
-        ...(gone ? {} : { stays: true as const }),
-      };
+      return { ...portTaken(port), ...(gone ? {} : { stays: true as const }) };
     }
     return refused("run", result);
   }
@@ -2825,10 +2869,20 @@ export class BuiltInBoxes {
     }
   }
 
-  /** The one start of a container that is there already: none of a box `worktreesInProject` names. Null once it runs. */
+  /**
+   * The one start of a container that is there already: none of a box `worktreesInProject` names. Its port never changes, so
+   * a taken one is named (B314). Null once it runs.
+   */
   private async startContainer(name: string, left: Deadline): Promise<BoxOutcome | null> {
-    if (worktreesInProject(await this.record(name))) return oldWorktrees;
-    return this.step("start", podmanStateArgv("start", name), left);
+    const record = await this.record(name);
+    if (worktreesInProject(record)) return oldWorktrees;
+    const ended = await this.exit(podmanStateArgv("start", name), left);
+    if ("kind" in ended) return ended;
+    if (ended.code === 0) return null;
+    // As many as a box can have: the container may be older than the number set now.
+    return record !== null && runRefusal(ended.stderr) === "portTaken"
+      ? portTaken(takenPort(ended.stderr, previewPorts(record.port, PREVIEWS_MAX)))
+      : refused("start", ended);
   }
 
   /**
@@ -2911,8 +2965,11 @@ export class BuiltInBoxes {
       const used = new Set(taken.map(previewSlot));
       for (const other of await readdir(boxesFolder(this.options.data)).catch(() => [] as string[])) {
         if (other === name) continue;
+        // The note on both sides of the record, as `othersFolders` reads it: a swap may give the box its old port back.
+        const before = await this.swap(other);
         const record = await this.record(other);
-        if (record !== null) used.add(previewSlot(record.port));
+        const old = [before, await this.swap(other)].flatMap((swap) => (swap?.done === false ? (swap.port ?? []) : []));
+        for (const p of [...(record === null ? [] : [record.port]), ...old]) used.add(previewSlot(p));
       }
       let port: number | null = own !== null && !used.has(previewSlot(own.port)) ? own.port : null;
       for (let p = PREVIEW_PORTS.first; port === null && p <= PREVIEW_PORTS.last; p++)

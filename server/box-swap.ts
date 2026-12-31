@@ -1,3 +1,5 @@
+import { isFirstPreviewPort } from "../shared/box-record";
+
 /*
  * The note of a *Set Up Again* that swaps the box's container (B30), or of a *Delete Box* that removes it (B33): written
  * into the box's state folder before the old container is touched, gone once that has ended either way. With it the next
@@ -13,6 +15,8 @@ export interface BoxSwap {
   there: boolean;
   /** Whether that container ran. */
   running: boolean;
+  /** The first preview port the box's record named, which the swap may change (B314); undefined in an earlier version's note. */
+  port?: number | undefined;
   /** The worktrees folder the box's record named; undefined where the note cannot be read: the record stays as it is. */
   worktrees: string | null | undefined;
   /**
@@ -56,9 +60,10 @@ export function parseBoxSwap(text: string): BoxSwap {
     return UNREAD;
   }
   if (typeof raw !== "object" || raw === null) return UNREAD;
-  const { there, running, worktrees, home, done } = raw;
+  const { there, running, port, worktrees, home, done } = raw;
   if (typeof there !== "boolean" || typeof running !== "boolean" || typeof done !== "boolean") return UNREAD;
+  if (port !== undefined && (typeof port !== "number" || !isFirstPreviewPort(port))) return UNREAD;
   if (worktrees !== undefined && worktrees !== null && typeof worktrees !== "string") return UNREAD;
   if (home !== null && (typeof home?.path !== "string" || typeof home.inode !== "number")) return UNREAD;
-  return { there, running, worktrees, home, done, deletes: raw.deletes === true };
+  return { there, running, port, worktrees, home, done, deletes: raw.deletes === true };
 }

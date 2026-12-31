@@ -49,6 +49,13 @@ export const CREATE_IMAGE_FAILED = "missing: image build failed";
 /** A creation that built no image as the user never agreed to that (B38): told apart as `CREATE_IMAGE_FAILED` is. */
 export const CREATE_NOT_ALLOWED = "missing: image build not allowed yet";
 /**
+ * A creation for a start whose box ran before and keeps its preview port, which another program holds (B314): told apart as
+ * `CREATE_IMAGE_FAILED` is, with that port.
+ */
+export const createPortTaken = (port: number) => `${CREATE_MISSING}: preview port ${port} taken` as const;
+/** That mark in the text of the file, with the port. */
+export const CREATE_PORT_TAKEN = /^missing: preview port (\d{1,5}) taken$/;
+/**
  * The note of a creation's own `podman run` in a box's state folder: that run's id (`RUN_LABEL`, server/podman-boxes.ts),
  * written before it, gone after the box's creation mark. A creation cut off in between, by the plugin's stop, the daemon's
  * end or the job's limit, leaves it with the container Podman may have made: the next one removes that one first.
@@ -56,7 +63,11 @@ export const CREATE_NOT_ALLOWED = "missing: image build not allowed yet";
 export const RUN_FILE = "run";
 /** The marks of a box that is missing, each with its own sentence of the own starter. */
 export type MissingMark =
-  typeof CREATE_MISSING | typeof CREATE_PASTA_TOO_OLD | typeof CREATE_IMAGE_FAILED | typeof CREATE_NOT_ALLOWED;
+  | typeof CREATE_MISSING
+  | typeof CREATE_PASTA_TOO_OLD
+  | typeof CREATE_IMAGE_FAILED
+  | typeof CREATE_NOT_ALLOWED
+  | ReturnType<typeof createPortTaken>;
 
 /**
  * The mark of a box that runs without a network (B154), in its state folder: the own starter writes it as it refuses
