@@ -67,11 +67,13 @@ const OWN_IMAGE_REPOSITORY = "localhost/paseo-agentbox-box-own";
 export const BOX_IMAGE_REPOSITORIES: readonly string[] = [BOX_IMAGE_REPOSITORY, OWN_IMAGE_REPOSITORY];
 
 /**
- * The own image of the Containerfile text `text` on this plugin version's image: the plugin version and the first 12
- * characters of the text's sha256 in its tag, so a box's image name says whether it is up to date. Pure.
+ * The own image of the Containerfile text `text` on the image `base`: the plugin version and the first 12 characters of
+ * the text's sha256 in its tag, so a box's image name says whether it is up to date. On another base than this plugin
+ * version's image the hash is over the base's name too, as the same text makes another image there. Pure.
  */
-export function ownImageName(text: string): string {
-  const hash = createHash("sha256").update(text, "utf8").digest("hex").slice(0, 12);
+export function ownImageName(text: string, base: string = BOX_IMAGE): string {
+  const content = base === BOX_IMAGE ? text : `${base}\0${text}`;
+  const hash = createHash("sha256").update(content, "utf8").digest("hex").slice(0, 12);
   return `${OWN_IMAGE_REPOSITORY}:${imageTag(PLUGIN_VERSION).slice(0, 115)}-${hash}`;
 }
 
@@ -91,16 +93,23 @@ const BUILD_OUTPUT_BYTES = 64 * 1024;
 
 /** The folder in the plugin's data folder the build writes the Containerfile into and builds from. */
 export const IMAGE_FOLDER = "box-image";
-/** The folder in that one the own build writes its copy of the own Containerfile into and builds from. */
-export const OWN_IMAGE_FOLDER = "own";
 /** The Containerfile's name in each of these folders. */
 export const OWN_CONTAINERFILE_NAME = "Containerfile";
 const CONTAINERFILE_NAME = OWN_CONTAINERFILE_NAME;
 
+/** An image built on the plugin's: `image` from the Containerfile `text` on the image `base`. */
+export interface ImageLayer {
+  /** What it is; also the folder in `IMAGE_FOLDER` its build writes the Containerfile into and builds from. */
+  kind: "own";
+  image: string;
+  base: string;
+  text: string;
+}
+
 /** The image boxes start from now, or why it cannot be told. */
 export type ImageTarget =
-  /** `own` the own Containerfile's text the own image is built from, null for none. */
-  | { ok: true; image: string; own: string | null }
+  /** `layers` the images built on `BOX_IMAGE`, each on the one before; `image` is the last one's, or `BOX_IMAGE`. */
+  | { ok: true; image: string; layers: readonly ImageLayer[] }
   /** `unread`: the own Containerfile could not be read just now; else it was, or its path is refused: not usable. */
   | { ok: false; failure: ImageJobFailure; detail: LogText; unread: boolean };
 
@@ -118,7 +127,7 @@ export interface BoxImageOptions {
   /** The plugin's data folder: the build's folder lives in it. */
   data: DataFolder;
   /** The host's own files; without, no own Containerfile is built. */
-  own?: Pick<OwnFiles, "read" | "listContainerfile" | "named" | "forgetList" | "readInImage">;
+  own?: Pick<OwnFiles, "read" | "list" | "named" | "forgetList" | "readInImage">;
   /** Whether npm has newer tools than at a build (B42); without, npm is never asked. */
   tools?: Pick<NewestTools, "forBuild" | "newerThan"> | undefined;
   log: (text: LogText) => void;
@@ -204,20 +213,22 @@ export class BoxImage {
 
   /**
    * The image boxes start from now: this plugin version's (`BOX_IMAGE`), or with an own Containerfile the own image of
-   * its text as read now (`ownImageName`); for the box list (`forList`) read at most as often as `listContainerfile`
+   * its text as read now (`ownImageName`); for the box list (`forList`) read at most as often as `OwnFiles.list`
    * does. Never throws.
    */
   async target(forList = false, left?: Deadline): Promise<ImageTarget> {
     const { own } = this.options;
-    if (own === undefined || !own.named("containerfile")) return { ok: true, image: BOX_IMAGE, own: null };
-    const read = await (forList ? own.listContainerfile() : own.read("containerfile", left));
-    if (read === null) return { ok: true, image: BOX_IMAGE, own: null };
+    const plain = { ok: true, image: BOX_IMAGE, layers: [] } as const;
+    if (own === undefined || !own.named("containerfile")) return plain;
+    const read = await (forList ? own.list("containerfile") : own.read("containerfile", left));
+    if (read === null) return plain;
     if (!read.ok) {
       const failure = read.run === null ? OWN_CONTAINERFILE_INVALID : FAILURES[read.run.kind];
       const detail = logLine`own Containerfile ${outside(read.path)} ${read.detail}`;
       return { ok: false, failure, detail, unread: read.unread };
     }
-    return { ok: true, image: ownImageName(read.text), own: read.text };
+    const image = ownImageName(read.text);
+    return { ok: true, image, layers: [{ kind: "own", image, base: BOX_IMAGE, text: read.text }] };
   }
 
   /** The name of the image boxes start from now, for the box list, or null when it cannot be told. Never throws. */
@@ -362,7 +373,7 @@ export class BoxImage {
           }
           const target = await this.target(true);
           // Without the own Containerfile's text it is not known which own image boxes start from now.
-          if (target.ok) await this.store.tidy([BOX_IMAGE, target.image]);
+          if (target.ok) await this.store.tidy([BOX_IMAGE, ...target.layers.map(({ image }) => image)]);
         },
         () => Promise.resolve(),
       ),
@@ -472,7 +483,7 @@ export class BoxImage {
   }
 
   /**
-   * Writes the Containerfile and runs the build, then, with an own Containerfile, its build on the image just made,
+   * Writes the Containerfile and runs the build, then the build of each layer on the image just made (`ImageLayer`),
    * and last the first container of the image boxes start from (`ready`), all within `timeoutMs`; how it ended, and the image boxes start from once it is done. Never throws.
    */
   private async run(timeoutMs: number): Promise<BuildEnd & { image: string | null }> {
@@ -485,18 +496,17 @@ export class BoxImage {
       // Without a version there is nothing to compare the image with, so nothing is noted.
       const noteBuilt = async (image: string) =>
         Object.keys(newest).length === 0 || (await this.store.built(image, newest, left));
-      const plugin = await this.build1(join(this.options.data.dir, IMAGE_FOLDER), CONTAINERFILE, left, null);
+      const plugin = await this.build1(null, left);
       if (plugin.failure !== null) return { ...plugin, image: null };
       // In box mode the image just made is the one the box list reads the own Containerfile with.
       this.options.own?.forgetList();
       let noted = await noteBuilt(BOX_IMAGE);
       const target = await this.target(false, left);
       if (!target.ok) return { failure: target.failure, detail: target.detail, image: null };
-      if (target.own !== null) {
-        const folder = join(this.options.data.dir, IMAGE_FOLDER, OWN_IMAGE_FOLDER);
-        const built = await this.build1(folder, target.own, left, target.image);
+      for (const layer of target.layers) {
+        const built = await this.build1(layer, left);
         if (built.failure !== null) return { ...built, image: null };
-        noted = await noteBuilt(target.image);
+        noted = await noteBuilt(layer.image);
       }
       const ready = await this.prepare(target.image, left);
       // Once more where Podman did not say before which image it is.
@@ -509,12 +519,14 @@ export class BoxImage {
   }
 
   /**
-   * Writes `text` as the Containerfile into `folder` and builds it: the plugin's image for `own` null, else the own
-   * image `own` on it. Never throws.
+   * Writes the Containerfile of `layer` into its folder and builds it on its base; for null the plugin's own image.
+   * Never throws.
    */
-  private async build1(folder: string, text: string, left: Deadline, own: string | null): Promise<BuildEnd> {
+  private async build1(layer: ImageLayer | null, left: Deadline): Promise<BuildEnd> {
     const { command, data } = this.options;
-    const failed = own === null ? BUILD_FAILED : OWN_BUILD_FAILED;
+    const failed = layer === null ? BUILD_FAILED : OWN_BUILD_FAILED;
+    const folder = join(data.dir, IMAGE_FOLDER, ...(layer === null ? [] : [layer.kind]));
+    const text = layer === null ? CONTAINERFILE : layer.text;
     // An absolute folder, so the last argument can never read as an option.
     if (!isAbsolute(folder)) return { failure: "could not start", detail: outside("the data folder is not absolute") };
     const file = join(folder, CONTAINERFILE_NAME);
@@ -525,20 +537,20 @@ export class BoxImage {
       return { failure: "could not start", detail: logLine`cannot write the Containerfile (${outside(code)})` };
     }
     if (left.passed) return { failure: "timed out", detail: logLine`timeout` };
-    // The plugin's build first, with the whole limit the deadline started with; the own build with what is left.
-    const timeoutMs = own === null ? left.ms : left.limit(left.ms);
+    // The plugin's build first, with the whole limit the deadline started with; each layer's with what is left.
+    const timeoutMs = layer === null ? left.ms : left.limit(left.ms);
     const limits = { timeoutMs, maxBytes: BUILD_OUTPUT_BYTES, whenOver: "tail", stderr: true } as const;
     const result = await command.podman(
-      own === null ? podmanBuildArgv(folder) : podmanOwnBuildArgv(folder, own),
+      layer === null ? podmanBuildArgv(folder) : podmanOwnBuildArgv(folder, layer.image, layer.base),
       limits,
     );
-    const detail = (text: LogText) => (own === null ? text : logLine`own image: ${text}`);
+    const detail = (text: LogText) => (layer === null ? text : logLine`own image: ${text}`);
     if (!result.ok) {
       // The build's output is cut, never over: a run that still says so failed as a build.
       const failure = result.kind === "tooMuchOutput" ? failed : FAILURES[result.kind];
       return { failure, detail: detail(result.reason) };
     }
-    if (result.code !== 0) return { failure: failed, detail: detail(buildExit(result, { printed: own === null })) };
+    if (result.code !== 0) return { failure: failed, detail: detail(buildExit(result, { printed: layer === null })) };
     return { failure: null, detail: outside("") };
   }
 }

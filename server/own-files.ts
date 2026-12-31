@@ -33,7 +33,7 @@ export type { OwnFile };
 /** The largest own file read; in box mode a rules file's text goes to the helper container as one argument. */
 export const OWN_FILE_MAX_BYTES = 64 * 1024;
 
-/** How long box mode keeps the Containerfile it read for the box list, as each read starts a helper container. */
+/** How long box mode keeps an own file it read for the box list, as each read starts a helper container. */
 export const OWN_LIST_CACHE_MS = 30_000;
 /** How long the helper that reads a file in box mode may take, at most. */
 const READ_TIMEOUT_MS = 30_000;
@@ -86,7 +86,8 @@ export interface OwnFilesOptions {
 }
 
 export class OwnFiles {
-  private listed: { at: number; read: Promise<OwnRead | null> } | null = null;
+  /** The last read of each file for the box list. */
+  private readonly listed = new Map<OwnFile, { at: number; read: Promise<OwnRead | null> }>();
   private readonly now: () => number;
 
   constructor(private readonly options: OwnFilesOptions) {
@@ -104,26 +105,27 @@ export class OwnFiles {
   }
 
   /**
-   * The Containerfile for the box list, read at most every `OWN_LIST_CACHE_MS` in box mode, where each read starts a
+   * The file `file` for the box list, read at most every `OWN_LIST_CACHE_MS` in box mode, where each read starts a
    * helper container; outside box mode as `read`. A read Podman only did not end in time is not kept: the next one asks
    * anew (B238). Never throws.
    */
-  listContainerfile(): Promise<OwnRead | null> {
-    if (this.options.profile.kind === "host") return this.read("containerfile");
+  list(file: OwnFile): Promise<OwnRead | null> {
+    if (this.options.profile.kind === "host") return this.read(file);
     const now = this.now();
-    if (this.listed === null || now - this.listed.at >= OWN_LIST_CACHE_MS) {
-      const listed = { at: now, read: this.read("containerfile", undefined, LIST_READ_TIMEOUT_MS) };
-      this.listed = listed;
-      void listed.read.then((read) => {
-        if (read?.ok === false && read.run?.kind === "timeout" && this.listed === listed) this.listed = null;
-      });
-    }
-    return this.listed.read;
+    const last = this.listed.get(file);
+    if (last !== undefined && now - last.at < OWN_LIST_CACHE_MS) return last.read;
+    const listed = { at: now, read: this.read(file, undefined, LIST_READ_TIMEOUT_MS) };
+    this.listed.set(file, listed);
+    void listed.read.then((read) => {
+      if (read?.ok === false && read.run?.kind === "timeout" && this.listed.get(file) === listed)
+        this.listed.delete(file);
+    });
+    return listed.read;
   }
 
-  /** The next `listContainerfile` reads anew: an image build ended, whose image the helper container runs from. */
+  /** The next `list` of each file reads anew: an image build ended, whose image the helper container runs from. */
   forgetList(): void {
-    this.listed = null;
+    this.listed.clear();
   }
 
   /** Whether the files are read through a helper container of the plugin's image, so none can be read before it is built. */

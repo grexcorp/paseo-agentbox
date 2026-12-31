@@ -2765,7 +2765,7 @@ export class BuiltInBoxes {
     if (plugin) {
       const target = await this.options.image.target(false, left);
       if (!target.ok) return { kind: "failed", failure: BUILD_FAILURES[target.failure], reason: target.detail };
-      if (target.own === null) return this.readyImage(name, target.image, left, lease);
+      if (target.layers.length === 0) return this.readyImage(name, target.image, left, lease);
       const own = await this.imageThere(podmanImageExistsArgv(target.image), left);
       if (typeof own !== "boolean") return own;
       if (own) return this.readyImage(name, target.image, left, lease);

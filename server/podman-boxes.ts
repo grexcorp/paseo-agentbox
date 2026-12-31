@@ -877,20 +877,21 @@ export function podmanOwnReadArgv(file: string, maxBytes: number): PodmanArgv {
 }
 
 /**
- * Podman's build of the own image `image` (`ownImageName`) from the Containerfile in `folder`, on the image of this
- * plugin version (`--build-arg=BOX_IMAGE`), with the options of the plugin's own build (`podmanBuildArgv`) but for the
- * pull, which takes an image that is here as it is. Pure.
+ * Podman's build of the own image `image` (`ownImageName`) from the Containerfile in `folder`, on the image `base`
+ * (`--build-arg=BOX_IMAGE`; this plugin version's unless said), with the options of the plugin's own build
+ * (`podmanBuildArgv`) but for the pull, which takes an image that is here as it is. Pure.
  */
-export function podmanOwnBuildArgv(folder: string, image: string): PodmanArgv {
+export function podmanOwnBuildArgv(folder: string, image: string, base: string = BOX_IMAGE): PodmanArgv {
   if (!mountable(folder)) throw new Error("not a mountable path");
   if (image === BOX_IMAGE || !boxImageName(image)) throw new Error("not an own image");
-  // `--pull=missing`: the base is the plugin's image, which lies only here; no registry is asked for it.
+  if (base === image || !boxImageName(base)) throw new Error("not a base");
+  // `--pull=missing`: the base is an image of the plugin's, which lies only here; no registry is asked for it.
   return podman([
     "build",
     "--no-cache",
     "--pull=missing",
     `--file=${posix.join(folder, OWN_CONTAINERFILE_NAME)}`,
-    `--build-arg=BOX_IMAGE=${BOX_IMAGE}`,
+    `--build-arg=BOX_IMAGE=${base}`,
     `--tag=${image}`,
     folder,
   ]);
