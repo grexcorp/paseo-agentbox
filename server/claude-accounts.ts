@@ -470,11 +470,12 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     // Nothing is known of a new address's accounts, or of an account just listed: neither what to show nor where to move
     // an agent to. The checks at a start are `beginChecks`'s.
     const unasked =
-      before !== null &&
-      settings.accounts.some(({ name }) => probeUrl(gatewayUrl, name) && !store.history(name).length);
-    if ((moved || unasked) && (settings.probe || settings.autoSwitch))
+      before === null
+        ? []
+        : settings.accounts.filter(({ name }) => probeUrl(gatewayUrl, name) && !store.history(name).length);
+    if ((moved || unasked.length > 0) && (settings.probe || settings.autoSwitch))
       void (round ?? Promise.resolve()).then(() => {
-        if (!lifetime.begun) void runRound();
+        if (!lifetime.begun) void (moved ? runRound() : checkEach(unasked));
       });
     return true;
   }
@@ -631,26 +632,31 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   const roundAge = (account: string, model: string | null, maxAgeMs: number) =>
     limitEnded(limitHistory(account, model), now()) ? 0 : maxAgeMs;
 
-  /** One round: every account, one after another, unless its last check is recent. */
+  /** Checks `accounts` one after another, each also with the models in use, unless its last check is recent. */
+  async function checkEach(accounts: ClaudeSettings["accounts"], maxAgeMs = CHECK_EVERY_MS - MINUTE): Promise<void> {
+    for (const account of accounts) {
+      for (const model of [null, ...modelsInUse()]) {
+        if (lifetime.begun) break;
+        // A limit that ended since the last check: its numbers are from before the reset.
+        await check(account.name, roundAge(account.name, model, maxAgeMs), model).catch((error: unknown) =>
+          log(
+            model
+              ? logLine`could not check Claude account ${outside(account.name)} with ${outside(model)}: ${failure(error)}`
+              : logLine`could not check Claude account ${outside(account.name)}: ${failure(error)}`,
+          ),
+        );
+      }
+    }
+  }
+
+  /** One round: every account (`checkEach`). */
   function runRound(maxAgeMs = CHECK_EVERY_MS - MINUTE): Promise<void> {
     if (!round) {
       round = (async () => {
         await ready;
         await store.pruneOverrides(now());
         // Every account, also one at its limit: it may have been reset early, and a refusal costs nothing.
-        for (const account of settings.accounts) {
-          for (const model of [null, ...modelsInUse()]) {
-            if (lifetime.begun) break;
-            // A limit that ended since the last check: its numbers are from before the reset.
-            await check(account.name, roundAge(account.name, model, maxAgeMs), model).catch((error: unknown) =>
-              log(
-                model
-                  ? logLine`could not check Claude account ${outside(account.name)} with ${outside(model)}: ${failure(error)}`
-                  : logLine`could not check Claude account ${outside(account.name)}: ${failure(error)}`,
-              ),
-            );
-          }
-        }
+        await checkEach(settings.accounts, maxAgeMs);
       })().finally(() => (round = null));
     }
     return round;

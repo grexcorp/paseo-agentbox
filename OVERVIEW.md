@@ -25,8 +25,9 @@ The boxes work alone. Everything else is optional and can be added later.
 
 The boxes are containers of rootless [Podman](https://podman.io): neither Podman nor a box has root rights on your
 computer. While the plugin runs, it puts each start of an agent, terminal or setup command into the project's box, and
-refuses it when that is not possible. While the plugin is turned off, Paseo starts agents on your computer as before. In
-box mode terminals, the setup commands of worktrees and port scripts are refused then.
+refuses it when that is not possible. While the plugin is turned off, Paseo starts agents on your computer as before.
+Not so in box mode: an agent then starts at most in a shared box without your projects, and terminals, the setup
+commands of worktrees and port scripts are refused.
 
 With Agent Vault connected, each start gets the proxy's address and a session for exactly the services of its project.
 Sessions are renewed while they are in use, and revoked when you take away a service they hold.

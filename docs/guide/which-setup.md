@@ -74,9 +74,9 @@ configuration, no longer runs as you, and the boxes do not reach the network add
 
 **What you set up:** *Box mode* in the *Boxes* tab leads you through five steps. You choose the folders for your
 projects, the worktrees and the boxes' homes, give them to the boxes, and start the setup; the last step turns on the
-network guard with `sudo`. Where a step copies a command, run it in a terminal on that computer, as the user Paseo runs
-as, not in one of Paseo's terminals ([Box mode: set up from the app](../setup.md#box-mode-set-up-from-the-app)). Paseo
-restarts twice.
+network guard with `sudo`. Where a step copies a command, run it in a terminal on that computer, as the user Paseo ran
+as before box mode, not in one of Paseo's terminals ([Box mode: set up from the
+app](../setup.md#box-mode-set-up-from-the-app)). Paseo restarts twice.
 
 **What it costs:**
 

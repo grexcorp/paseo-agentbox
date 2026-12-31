@@ -4,19 +4,22 @@
 
 What has changed since 1.1.0-rc.2 (below, with what else comes with 1.1.0). It needs **Paseo 0.23.0 or later** too.
 
-**Boxes stop by themselves now:** a box in which nothing has run for 24 hours is stopped, and the next agent or terminal
-starts it again. Its files, chats and preview addresses stay. *Stop idle boxes* at the end of the *Boxes* tab sets other
-hours or *Off*, *Keep Running* leaves one box out. Where the settings of the boxes were saved before, what they say holds.
+**Boxes stop by themselves now:** a box without an agent, a terminal or a service for 24 hours is stopped, with whatever
+still runs in it, such as a server left in the background, and the next agent or terminal starts it again. Its files,
+chats and preview addresses stay. *Stop idle boxes* at the end of the *Boxes* tab sets other hours or *Off*, *Keep
+Running* leaves one box out. If you changed any setting of the boxes since 1.0.2, *Stop idle boxes* stays as it was:
+*Off*, unless you chose hours.
 
 ### New
 
 - **Box mode is set up from the app.** *Box mode* at the end of the *Boxes* tab leads through it in five steps, shows what
   each one found on your computer, copies the commands with your folders in them, and leads back the same way
   ([Setup](docs/setup.md#box-mode-set-up-from-the-app)).
-- **A setup that says what to do next.** What keeps agents from starting comes first, and a refused start names that step.
-  *Turn Off…* turns off Paseo's agent tools, *Enter Name…* takes the name for commits, the command that installs Podman can
-  be copied, *Messages* offers a port and makes its secret, and the form for Agent Vault says where Infisical has each
-  value. An address of Infisical, pasted, fills in the URL and the project ID. *Not Needed* puts Agent Vault away.
+- **A setup that says what to do next.** What keeps agents from starting comes first, and a refused start names that
+  step where only one is left. *Turn Off…* turns off Paseo's agent tools, *Enter Name…* takes the name for commits, the
+  command that installs Podman can be copied, *Messages* offers a port and makes its secret, and the form for Agent
+  Vault says where Infisical has each value. An address of Infisical, pasted, fills in the URL and the project ID. *Not
+  Needed* puts Agent Vault away.
 - **Sign in and take back.** A new box shows how to sign in to Claude Code and Codex. *Create Box…* says that the project's
   files will belong to the box, and *Take Project Back…* makes them yours again
   ([Setup](docs/setup.md#take-a-project-back)).
@@ -30,10 +33,10 @@ hours or *Off*, *Keep Running* leaves one box out. Where the settings of the box
 
 ### Better
 
-- **A proxy or gateway at `localhost` is refused,** as no box reaches it: the form says so at the field. **If yours stands
-  there, services stop working until you enter an address the boxes reach**
-  ([Setup](docs/setup.md#in-infisical-and-paseo)). A start then goes on without services, or is refused if you chose
-  *Refuse the start*.
+- **A proxy or gateway at `localhost` is refused,** as no box reaches it: the form says so at the field. **If your proxy
+  stands there, services stop working, and if your gateway does, the Claude accounts and the queue, until you enter an
+  address the boxes reach** ([Setup](docs/setup.md#in-infisical-and-paseo)). Without the proxy a start goes on without
+  services, or is refused if you chose *Refuse the start*.
 - **With several hosts,** each is one row at first and opens with a press. Paseo's search finds every tab.
 - **A Claude account is checked as soon as you list it,** not up to 10 minutes later.
 - **The docs were read through** for what was missing, wrong or hard to follow.

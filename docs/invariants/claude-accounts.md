@@ -8,16 +8,17 @@ request against a stand-in gateway (a local HTTP server). See [Claude accounts](
 ### C1
 
 A check goes only to the gateway address of the settings, follows no redirect and carries a placeholder token; a reading
-holds numbers and an error kind, never text of the answer, a request ID or a token, also on disk.
-A check counts only for the address it ran for: an answer that comes once the account is gone or has another address is
-dropped, and the other address is checked instead, unless someone did meanwhile. The checks kept are of one address
-(`keepGateway` in `server/claude-store.ts`): with another one, set also while the plugin did not run, they are dropped
-in the same run of code. Without an address they stay, and so do those of a version that did not note theirs.
-A failed turn whose checks a change of the address dropped is judged by new ones, and an account without any check gets
-one before the agent is moved or all are called full. The address is noted on disk with the time it was set, before any
-check made there: so a start can tell the checks of another address on disk, also after a full disk or an end in between, and drops them.
-While the timed checks or automatic switching are on, an account without any check is checked as soon as a change of the
-settings leaves it with an address: not only at the next round.
+holds numbers and an error kind, never text of the answer, a request ID or a token, also on disk. A check counts only
+for the address it ran for: an answer that comes once the account is gone or has another address is dropped, and the
+other address is checked instead, unless someone did meanwhile. The checks kept are of one address (`keepGateway` in
+`server/claude-store.ts`): with another one, set also while the plugin did not run, they are dropped in the same run of
+code. Without an address they stay, and so do those of a version that did not note theirs. A failed turn whose checks a
+change of the address dropped is judged by new ones, and an account without any check gets one before the agent is moved
+or all are called full. The address is noted on disk with the time it was set, before any check made there: so a start
+can tell the checks of another address on disk, also after a full disk or an end in between, and drops them. While the
+timed checks or automatic switching are on, an account without any check is checked as soon as a change of the settings
+leaves it with an address, not only at the next round (the first settings applied after a start count as the start), and
+only such accounts are.
 
 **Test:**
 
