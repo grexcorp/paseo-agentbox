@@ -857,7 +857,7 @@ export function panelRows(
       ],
     });
   }
-  // Terminals alone get no row: nothing here can reopen them, and whether they are still open is not known.
+  // Terminals alone get no row: nothing here can reopen them, and they keep the access they have.
   if (read.behind && read.behind.agents > 0) {
     const { agents, terminals, services } = read.behind;
     const one = services.length === 1;

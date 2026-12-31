@@ -2,7 +2,7 @@ import type { Registration } from "./lifetime";
 import type { PaseoCalls } from "./stop";
 
 /*
- * Which of the terminals that got a session are still open (invariant S14), for the count of those to open again. Paseo
+ * Which of the terminals that got a session are still open (invariant S17), for the count of those to open again. Paseo
  * tells a plugin of a terminal only before it starts, without an ID, and its list names terminals by ID, without their
  * variables. So a terminal is told by what its workspace's list has more than before it started. Where that leaves two
  * possible, they are counted together: the count may be too high until those are closed too, never too low.
