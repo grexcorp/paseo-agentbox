@@ -305,8 +305,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   - **When the build fails at them**, the setup says so, the boxes stay as they are, and the daemon log names the step and
     why.
   - **While the boxes' settings can't be read**, nothing is built, no box shows *Update available* and no old image goes. A
-    new box and *Set Up Again* then take the image of the last finished build; where there is none, they fail with *chosen
-    languages not read*. *Build Image…* builds again once you reload or reset the settings at the end of the tab.
+    new box and *Set Up Again* then take the image of the languages chosen last, or while that is not built the one of the
+    last finished build; where there is none, they fail with *chosen languages not read*. *Build Image…* builds again once you reload or reset the settings at the end of the tab.
   - With an own Containerfile, or Claude's settings of the host's admin: [below](#built-in-boxes-own-containerfile-and-agent-rules).
 - **Old box images go by themselves** after a build, a *Set Up Again* and a *Delete*, also those of earlier plugin versions,
   once no container uses them. The present one stays, and so does every image that is not the plugin's or that you gave a name of your

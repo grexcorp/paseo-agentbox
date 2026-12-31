@@ -58,6 +58,8 @@ const noteSchema = z.object({
   images: z.array(notedSchema.extend({ id: idSchema })),
   /** What `last` answers; left out for undefined. */
   last: z.string().refine(pluginName).nullable().optional(),
+  /** What `lastChosen` answers; left out for undefined. */
+  chosen: z.string().refine(pluginName).optional(),
 });
 
 /** Gets why Podman gave no list, and whether it was that its time ran out. */
@@ -75,6 +77,10 @@ export class BoxImageStore {
   private noted: Promise<Map<string, Noted>> | null = null;
   /** What `last` answers, once the note is read. */
   private finishedLast: string | null | undefined;
+  /** What `lastChosen` answers, once the note is read. */
+  private chosen: string | undefined;
+  /** The latest write of the note: the next one waits for it, so an older state never lands after a newer one. */
+  private saved: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: BoxImageStoreOptions) {}
 
@@ -104,7 +110,7 @@ export class BoxImageStore {
   }
 
   /**
-   * The name of the image boxes start from by the last build that finished, or by the last box made since: what a box
+   * The name of the image boxes start from by the last build that finished, or while none did by a box made: what a box
    * gets while the chosen languages can't be read (`BoxImage.standIn`). Undefined when none was noted and no build with
    * languages ever began, null when one began and none has finished, or the note can't be read. Never throws.
    */
@@ -113,12 +119,34 @@ export class BoxImageStore {
     return this.finishedLast;
   }
 
-  /** Notes `name` as `last`: boxes start from it at once. Never throws. */
+  /**
+   * The name of the image of the languages last read as chosen, whether or not it is there: it goes before `last`, which
+   * a build for another choice made since. Undefined for none. Never throws.
+   */
+  async lastChosen(): Promise<string | undefined> {
+    await this.known();
+    return this.chosen;
+  }
+
+  /** Notes `name` as `lastChosen`; not on a host without a `last`, which has only the one image. Never throws. */
+  async chose(name: string): Promise<void> {
+    const known = await this.known();
+    if (this.finishedLast === undefined || this.chosen === name) return;
+    this.chosen = name;
+    await this.save(known);
+  }
+
+  /** Notes `name` as `last`, and as `lastChosen`: boxes start from it at once. Never throws. */
   async finished(name: string): Promise<void> {
     const known = await this.known();
-    if (this.finishedLast === name) return;
-    this.finishedLast = name;
+    if (this.finishedLast === name && this.chosen === name) return;
+    this.finishedLast = this.chosen = name;
     await this.save(known);
+  }
+
+  /** Notes that a box was made from `name`: as `finished`, but only while no build has. Never throws. */
+  async madeFrom(name: string): Promise<void> {
+    if (((await this.last()) ?? null) === null) await this.finished(name);
   }
 
   /** Notes that a build with languages begins: from now on the plugin's image alone may lack them. Never throws. */
@@ -254,8 +282,9 @@ export class BoxImageStore {
   private known(): Promise<Map<string, Noted>> {
     return (this.noted ??= readFile(this.path, "utf8")
       .then((text) => {
-        const { images, last } = noteSchema.parse(JSON.parse(text));
+        const { images, last, chosen } = noteSchema.parse(JSON.parse(text));
         this.finishedLast = last;
+        this.chosen = chosen;
         return new Map(images.map(({ id, ...noted }) => [id, noted]));
       })
       .catch((error: unknown) => {
@@ -266,10 +295,18 @@ export class BoxImageStore {
   }
 
   /** Writes the note; when that fails, what this plugin knows still holds until it ends. */
-  private async save(known: ReadonlyMap<string, Noted>): Promise<void> {
+  private save(known: ReadonlyMap<string, Noted>): Promise<void> {
+    return (this.saved = this.saved.then(() => this.write(known)));
+  }
+
+  private async write(known: ReadonlyMap<string, Noted>): Promise<void> {
     const images = [...known].map(([id, noted]) => ({ id, ...noted }));
-    const last = this.finishedLast;
-    const note = { images, ...(last === undefined ? {} : { last }) } satisfies z.output<typeof noteSchema>;
+    const { finishedLast: last, chosen } = this;
+    const note = {
+      images,
+      ...(last === undefined ? {} : { last }),
+      ...(chosen === undefined ? {} : { chosen }),
+    } satisfies z.output<typeof noteSchema>;
     try {
       await this.options.data.write(this.path, `${JSON.stringify(note)}\n`, 0o600);
     } catch (error) {
