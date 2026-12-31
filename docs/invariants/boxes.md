@@ -177,9 +177,13 @@ known, with no button and no box data, and a red step of the setup says why, als
 read or can't be: that Podman didn't answer, or, when the app's own call failed, only that the boxes couldn't be read.
 The setup stands above the projects while something does not work, by the last answers that could be read
 (`setupLeads` in `client/setup-view.ts`), and below them before any could be, so a read that fails moves nothing.
-While the answer says that the box image is worked on (`imageWork`, B3) nothing is wrong: the tab shows the last boxes, or
-without any that they are being read, the head of its first section says when the list was read and *Working on the box
-image*, and the list is read every 2 s until an answer comes without it, also after the build is done.
+While the answer says that the box image is worked on (`imageWork`, B3) the box list counts as nothing wrong: the tab shows
+the last boxes, or without any that they are being read, the head of its first section says *Working on the box image* and
+how old the tab is (L2), and the list is read every 2 s until an answer comes without it, also after the build is done.
+The setup then asks for no build of an image Podman could not say in time is there, nor once the box list says that it is
+there, whatever the checks said before (`notMissing` in `client/setup-view.ts`). What the checks say of Podman itself
+stays: when that work holds it longer than their own time for `podman info`, the red step that it is slow to answer
+stands above the projects, and starts are refused (LW2).
 With an overview, each project shows its box or why it has none, and every box no project maps to is listed apart.
 The view finds a project's box, a row's group and a row's job through a map made once per view, never by a walk over
 the boxes, the groups or the jobs per row, so its work is linear in the projects, which Paseo does not cap
@@ -198,7 +202,8 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
   head still says that something shown could not be read, or is still being read, and the time of the oldest answer
   shown", "B319: while the box image is worked on and no list
   was read before, the boxes are being read: no row says that there is none or that it can't be known, and no step says
-  that Podman or the image is wrong"
+  that Podman or the image is wrong", "B319: while the box image is worked on the setup asks for no build of an image it is
+  not known to lack, nor once the box list says it is there; a Podman the checks found too slow stays a step"
 - "while the list loads every box is being read; a list that can't be read, or no box overview, leaves every box
   unreadable" (`test/box-state.test.ts`)
 - "a box list the app itself could not read is a red step of its own with Try Again: Podman is not blamed, and what the

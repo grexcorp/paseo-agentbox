@@ -156,18 +156,30 @@ const PODMAN_FOUND: ReadonlySet<SetupReason> = new Set([
 /**
  * The lines as the tab shows them: the Podman and image lines red while Podman did not answer the box list, those that
  * say what is wrong with Podman as they are; the image being built while the tab's own call is under way or the box list
- * shows the build before the daemon's line does.
+ * shows the build before the daemon's line does; no line of an image missing that may well be there (`notMissing`).
  */
 function linesShown(lines: readonly SetupLine[], list: Known<BoxesResult>, sent: SetupSent): SetupLine[] {
   const unread = boxListState(list) === "none";
   const building = imageJob(list, sent) === "running";
-  return lines.map((line): SetupLine => {
+  const there = !unread && !building && notMissing(list);
+  const shown = there ? lines.filter((line) => line.reason !== "imageMissing") : lines;
+  return shown.map((line): SetupLine => {
     const found = line.light === "red" && PODMAN_FOUND.has(line.reason);
     if (unread && LISTED_CHECKS.has(line.check) && !found) return { ...line, light: "red", reason: "noBoxOverview" };
     if (building && (line.reason === "imageMissing" || line.reason === "imageNotAllowed"))
       return { ...line, light: "yellow", closes: false, reason: "imageBuilding" };
     return line;
   });
+}
+
+/**
+ * Whether the box list says that the image is there, or that Podman could not say so in time for the plugin's own work on
+ * it (B319): not known is not missing.
+ */
+function notMissing(list: Known<BoxesResult>): boolean {
+  if (list.state !== "read" || list.value.image === null) return false;
+  const { present } = list.value.image;
+  return present === true || (present === null && imageWorkSince(list) !== undefined);
 }
 
 /** How the image's latest build went, from the box list; `running` also while the tab's own call is under way. */
@@ -466,8 +478,7 @@ function linesFromList(list: Known<BoxesResult>, sent: SetupSent): SetupLine[] {
   if (boxListState(list) === "none") return [{ check: "podman", closes: false, light: "red", reason: "noBoxOverview" }];
   if (list.value.image === null || list.value.image.present === true) return [];
   const building = imageJob(list, sent) === "running";
-  // Podman could not say in time whether it is there, for the plugin's own work on it: not known is not missing.
-  if (!building && list.value.image.present === null && imageWorkSince(list) !== undefined) return [];
+  if (!building && notMissing(list)) return [];
   if (!building && list.value.image.askFirst)
     return [{ check: "image", closes: true, light: "red", reason: "imageNotAllowed" }];
   const reason: SetupReason = building ? "imageBuilding" : "imageMissing";

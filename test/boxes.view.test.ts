@@ -3961,6 +3961,26 @@ test("B319: while the box image is worked on and no list was read before, the bo
   });
 });
 
+test("B319: while the box image is worked on the setup asks for no build of an image it is not known to lack, nor once the box list says it is there; a Podman the checks found too slow stays a step", () => {
+  const { kept, none } = DURING_WORK;
+  const done = { ...RUNNING, state: "done" as const };
+  const image = (present: boolean | null) => ({ image: { present, own: false, askFirst: false, job: done } });
+  const but = (line: SetupLine) => setupRead(ALL_GREEN.map((l) => (l.check === line.check ? line : l)));
+  const missing = but(setupLine("image", "yellow", "imageMissing"));
+  const steps = (checks: Known<SetupResult>, list: Known<BoxesResult>) =>
+    setupView(checks, list).steps.map((s) => s.title);
+  // The checks are read less often than the list: what they said during the work stands a while after it.
+  for (const list of [kept(image(null)), none(image(null)), kept(image(true)), answer([], image(true))])
+    assert.deepEqual(steps(missing, list), []);
+  for (const list of [kept(image(false)), answer([], image(false)), answer([], image(null))])
+    assert.deepEqual(steps(missing, list), ["Build the box image"]);
+  // Without a list for another reason the image is not fine either, whatever is known of it.
+  const alone = setupRead([setupLine("image", "yellow", "imageMissing")]);
+  assert.deepEqual(steps(alone, answer([], { available: false, ...image(true) })), ["Check Podman"]);
+  const late = but(setupLine("podman", "red", "podmanLate", true));
+  assert.deepEqual(steps(late, kept(image(null))), ["Try Podman again in a minute"]);
+});
+
 test("B28 B150: a failed build says why in plain words by its fixed reason and offers the build again", () => {
   const T = BOX_TEXTS.image;
   for (const reason of IMAGE_JOB_FAILURES) {
