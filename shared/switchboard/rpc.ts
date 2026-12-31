@@ -288,8 +288,9 @@ export const INSTRUCTIONS_NONE = ["messages-off", "no-address", "no-target", "no
 export type InstructionsNone = (typeof INSTRUCTIONS_NONE)[number];
 
 /**
- * A project's agent instructions: the text an agent opened in the project would get now, or why it gets none. The text
- * names the variables that hold the badge and the proxy, never their values.
+ * A project's agent instructions: the text an agent opened in the project would get now and, under it, what its
+ * variables would name (the projects it may message, the limits for schedules), or why it gets none. The text names the
+ * variables that hold the badge and the proxy, never their values.
  */
 export const instructionsRpc = defineRpc({
   name: "agentbox.sb.instructions",

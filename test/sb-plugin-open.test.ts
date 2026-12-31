@@ -2,7 +2,7 @@
 // run one after another, as Paseo chains one plugin's handlers in the order they were registered, so the part gets the
 // request the vault made and only adds to it. With the part doing the job and stage 2 on, an agent gets both its
 // session's variables and SWITCHBOARD_BADGE; the vault's `onFailure` (`start-without` or `block`) still decides what an Infisical failure does;
-// a failed read of the agent instructions keeps the session.
+// a failed read of the agent instructions keeps the session and the text.
 import { after, before, beforeEach, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
@@ -97,7 +97,8 @@ test("an opened agent gets both its session's variables and SWITCHBOARD_BADGE, a
   assert.equal(opened.env[BADGE], badgeOf("agent-1"), "the badge");
   // The box's instructions from the plugin's own handler first, then the part's.
   assert.equal(opened.appendSystemPrompt?.length, 2);
-  assert.ok(opened.appendSystemPrompt[1].includes("Projects: Beta."), "the instructions");
+  assert.ok(opened.appendSystemPrompt[1].includes("$SWITCHBOARD_PROJECTS"), "the instructions");
+  assert.equal(opened.env.SWITCHBOARD_PROJECTS, "Beta");
 });
 
 test("with onFailure start-without, an Infisical failure starts the agent without a session, with its badge", async (t) => {
@@ -117,9 +118,10 @@ test("with onFailure block, an Infisical failure refuses the start as before, wh
   await assert.rejects(open(), /^Error: Agentbox: /);
 });
 
-test("a failed read of the agent instructions keeps the session and the badge, without the part's text", async (t) => {
+test("a failed read of the agent instructions keeps the session, the badge and the part's text", async (t) => {
   const { h, open, badgeOf } = start(t);
   await applied(h);
+  const before = await open();
   // The start in its box reads the project list first (a failed read there starts nothing); the part's read fails.
   const list = h.paseo.projects.list.bind(h.paseo.projects);
   let reads = 0;
@@ -130,6 +132,7 @@ test("a failed read of the agent instructions keeps the session and the badge, w
   const opened = await open();
   assert.ok(opened.env.AGENT_VAULT_PROXY, "the session");
   assert.equal(opened.env[BADGE], badgeOf("agent-1"));
-  assert.equal(opened.appendSystemPrompt?.length, 1, "the box's instructions alone");
-  assert.ok(!opened.appendSystemPrompt[0].includes("Projects:"));
+  assert.equal(opened.appendSystemPrompt?.length, 2);
+  assert.deepEqual(opened.appendSystemPrompt, before.appendSystemPrompt);
+  assert.equal(opened.env.SWITCHBOARD_PROJECTS, "Beta");
 });

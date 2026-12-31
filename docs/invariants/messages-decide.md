@@ -44,15 +44,23 @@ the count is in memory only, so a restart starts it anew.
 
 ### SM3
 
-The agent instructions name only the projects of allowed rules that a message reaches (`messageTargets`, the request
-path's rule, SN1: a name Paseo lists for that project alone, and a root path), by that name where it fits on one line,
-and tell a project's agents how to reply only where a message reaches that project; they name the header variables,
-never a badge, the token or the secret. They say that an answer comes by itself after the turn: Paseo's queue holds it back
-while the sender's turn runs, so one that waits for it in its turn never sees it.
-No text while stage 2 is off, the address for agents does not count, no rule or schedule setting applies to the project,
-or the settings or Paseo cannot be read; the messages screen's RPC says which (`messages-off`, `no-address`, `no-target`
-where rules start or end there but no message reaches where they lead by a name the text can give, `nothing`), and
-refuses with a log line where the settings cannot be read, and an open whose reads fail gets no text and a log line.
+The agent instructions are one text, the same to the byte for every project it concerns: it changes only with the
+address for agents, as Paseo keeps a chat's cached prompt and the model's earlier thinking only while it is the same.
+What differs by project stands in two variables the text names.
+`SWITCHBOARD_PROJECTS` names only the projects of allowed rules that a message reaches (`messageTargets`, the request
+path's rule, SN1: a name Paseo lists for that project alone, and a root path), by that name where it fits on one line;
+`SWITCHBOARD_SCHEDULES` holds the project's limits for schedules set by agents. Each is set only where it holds something, and no
+list in them is longer than 16 KB, as Linux starts no program with a variable over 128 KB.
+The text names the header variables, never a badge, the token or the secret. It says that an answer comes by itself after
+the turn: Paseo's queue holds it back while the sender's turn runs, so one that waits for it in its turn never sees it.
+No text while stage 2 is off, the address for agents does not count, or no rule that a message travels and no schedule
+setting applies to the project; the messages screen's RPC says which (`messages-off`, `no-address`, `no-target`
+where rules start or end there but no message reaches where they lead by a name the variable can give, `nothing`), shows what the
+variables would hold under the text, and refuses with a log line where the settings cannot be read.
+A read that fails or runs late at an open takes the text from no agent and writes a log line: in its place stand the
+settings last applied and what the opens' reads last found (Paseo's project list, the workspace's project).
+*Rest window:* where nothing was found yet of the workspace since the plugin's start, an agent of a project no rule
+concerns gets the text too, without the variables, and loses it at the next open.
 
 **Test:**
 
@@ -61,8 +69,16 @@ refuses with a log line where the settings cannot be read, and an open whose rea
   left out"
 - "no text while stage 2 is off or while the address does not count"
 - "property: the text names the header variables, never a badge, the token or the secret"
-- "readInstructions reads the settings, the workspace's project and Paseo's projects: null for an invalid document or a
-  workspace without a project, and a read that fails rejects with its error, for the caller's log line"
+- "readInstructions reads the settings, the workspace's project and Paseo's projects: nothing for an invalid document or
+  a workspace without a project, and a read that fails gives its error for the caller's log line beside the text"
+- "SM3: one text to the byte for every project it concerns, whatever its routes and limits, and it names no project"
+- "SM3: a read that fails gives the same text and the variables of the last read that went through, with a log line; a
+  project without a route still gets none"
+- "SM3: without any read that went through an agent still gets the same text, unless a read says that no route or
+  schedule concerns its project"
+- "SM3: the first open after a start gets the same text while Paseo's project list can't be read, and a project no route
+  concerns none"
+- "SM3: a list in a variable never grows past what a start can carry, and says how many more there are"
 - "C-3: the messages screen is told why a project with routes gets no text: messages off, no address for agents, or no
   target it can name"
 - "the messages screen is told the settings could not be read, with a log line, rather than no text"

@@ -182,6 +182,7 @@ test("AI3: an interactive open gets the instructions after the texts it came wit
   assert.equal(out.appendSystemPrompt[0], "Follow the team guide.");
   assert.match(out.appendSystemPrompt[1], MARK);
   assert.ok(out.appendSystemPrompt[2].includes("/message"), "the Switchboard part's text");
+  assert.equal(out.env.SWITCHBOARD_PROJECTS, "Beta");
 });
 
 /** The text an open of a new agent in `h` gets, and its variables. */

@@ -11,6 +11,7 @@ import fc from "fast-check";
 import { BODY_CAP, TEXT_CAP, bodyFields, parseObject, readBody } from "../server/switchboard/body";
 import { decideDone, type DoneDecision, type DoneDecisionDeps } from "../server/switchboard/done-decision";
 import { instructionsFor, readInstructions } from "../server/switchboard/instructions";
+import { listValue } from "../server/switchboard/texts";
 import { RATE_WINDOW_MS, createRateWindow } from "../server/switchboard/rate";
 import type { PaseoProject } from "../server/switchboard/reads";
 import type { TurnAfter } from "../server/switchboard/run-decision";
@@ -327,10 +328,12 @@ const settings = (over: Record<string, unknown> = {}): Settings =>
   });
 
 test("a sending project's agent learns the projects of its allowed rules in name order, the address, the headers and the answers", () => {
-  const text = instructionsFor(settings({ pairs: [rule(ALPHA, GAMMA), rule(ALPHA, BETA)] }), ALPHA.projectId, PROJECTS);
-  assert.ok(text !== null);
+  const told = instructionsFor(settings({ pairs: [rule(ALPHA, GAMMA), rule(ALPHA, BETA)] }), ALPHA.projectId, PROJECTS);
+  assert.ok(told !== null);
+  assert.deepEqual(told.variables, { SWITCHBOARD_PROJECTS: "Beta, Gamma" });
+  const { text } = told;
   assert.ok(text.includes("POST http://127.0.0.1:8787/message"), text);
-  assert.ok(text.includes("Projects: Beta, Gamma."), text);
+  assert.ok(text.includes("$SWITCHBOARD_PROJECTS"), text);
   assert.ok(
     text.includes("The answer comes as a message in this chat after your turn: never wait or ask for it."),
     text,
@@ -339,17 +342,15 @@ test("a sending project's agent learns the projects of its allowed rules in name
   assert.ok(text.includes("X-Switchboard-Badge: $SWITCHBOARD_BADGE"), text);
   assert.ok(text.includes("$AGENT_VAULT_PROXY"), text);
   assert.match(text, /202.*400.*404.*413.*429.*503/s);
-  assert.ok(!text.includes("/reply"), "Alpha is no target of these rules");
-  assert.ok(!text.includes("/schedules"), "Alpha does not allow schedules set by agents");
 });
 
 test("a target project's agent learns how to reply and to say done; a project of no rule gets no text", () => {
   const values = settings();
   const beta = instructionsFor(values, BETA.projectId, PROJECTS);
   assert.ok(beta !== null);
-  assert.ok(beta.includes("POST http://127.0.0.1:8787/reply"), beta);
-  assert.ok(beta.includes('"done": true'), beta);
-  assert.ok(!beta.includes("/message"), beta);
+  assert.ok(beta.text.includes("POST http://127.0.0.1:8787/reply"), beta.text);
+  assert.ok(beta.text.includes('"done": true'), beta.text);
+  assert.deepEqual(beta.variables, {}, "it may message none");
   assert.equal(instructionsFor(values, DELTA.projectId, PROJECTS), null);
 });
 
@@ -364,8 +365,7 @@ test("only allowed rules count: doubled, incomplete and own-project rules with t
   });
   assert.equal(instructionsFor(values, ALPHA.projectId, PROJECTS), null);
   const own = settings({ pairs: [rule(ALPHA, ALPHA)], allowSameProject: { [ALPHA.projectId]: true } });
-  const text = instructionsFor(own, ALPHA.projectId, PROJECTS);
-  assert.ok(text?.includes("Projects: Alpha."), String(text));
+  assert.deepEqual(instructionsFor(own, ALPHA.projectId, PROJECTS)?.variables, { SWITCHBOARD_PROJECTS: "Alpha" });
 });
 
 test("a name Paseo lists twice, a name not on one line, a blank one, one over 100 characters and an unlisted project are left out", () => {
@@ -382,13 +382,8 @@ test("a name Paseo lists twice, a name not on one line, a blank one, one over 10
   ];
   const projects = [...PROJECTS, ...twins, ...odd] as unknown as PaseoProject[];
   const targets = [...twins, ...odd, { projectId: "prj_unlisted" }, BETA];
-  const text = instructionsFor(settings({ pairs: targets.map((to) => rule(ALPHA, to)) }), ALPHA.projectId, projects);
-  assert.ok(text !== null);
-  assert.ok(text.includes(`Projects: Beta, ${"E".repeat(100)}.`), text);
-  assert.ok(
-    !text.includes("Twin") && !text.includes("Lines") && !text.includes("Evil") && !text.includes("L".repeat(101)),
-    text,
-  );
+  const told = instructionsFor(settings({ pairs: targets.map((to) => rule(ALPHA, to)) }), ALPHA.projectId, projects);
+  assert.deepEqual(told?.variables, { SWITCHBOARD_PROJECTS: `Beta, ${"E".repeat(100)}` });
 
   // When no target can be named, a sending project that is no target gets no text.
   const none = instructionsFor(
@@ -397,6 +392,16 @@ test("a name Paseo lists twice, a name not on one line, a blank one, one over 10
     projects,
   );
   assert.equal(none, null);
+});
+
+test("SM3: a list in a variable never grows past what a start can carry, and says how many more there are", () => {
+  const names = Array.from({ length: 500 }, (_, i) => `${"\u{1f5c2}".repeat(30)}${i}`);
+  const value = listValue(names);
+  assert.ok(Buffer.byteLength(value) < 17 * 1024, String(Buffer.byteLength(value)));
+  const shown = value.split(", ");
+  assert.deepEqual(shown.slice(0, -1), names.slice(0, shown.length - 1));
+  assert.equal(shown.at(-1), `and ${500 - (shown.length - 1)} more`);
+  assert.equal(listValue(names.slice(0, 3)), names.slice(0, 3).join(", "));
 });
 
 test("no text while stage 2 is off or while the address does not count", () => {
@@ -411,12 +416,12 @@ test("no text while stage 2 is off or while the address does not count", () => {
   ]) {
     assert.equal(instructionsFor(settings(over), ALPHA.projectId, PROJECTS), null, JSON.stringify(over));
   }
-  const text = instructionsFor(
+  const told = instructionsFor(
     settings({ agentAddress: "https://agent-vault.example.com:8443" }),
     ALPHA.projectId,
     PROJECTS,
   );
-  assert.ok(text?.includes("POST https://agent-vault.example.com:8443/message"), String(text));
+  assert.ok(told?.text.includes("POST https://agent-vault.example.com:8443/message"), String(told?.text));
 });
 
 test("a project that allows schedules set by agents learns how to set one up, within its limits, even without a rule", () => {
@@ -435,14 +440,14 @@ test("a project that allows schedules set by agents learns how to set one up, wi
       },
     },
   });
-  const text = instructionsFor(values, DELTA.projectId, PROJECTS);
-  assert.ok(text !== null);
-  assert.ok(text.includes("POST http://127.0.0.1:8787/schedules"), text);
-  assert.ok(text.includes("at most 2 at a time"), text);
-  assert.ok(text.includes("at least 60 minutes apart"), text);
-  assert.ok(text.includes("within 7 days"), text);
-  assert.ok(text.includes("one of: claude/opus plan."), text);
-  assert.ok(!text.includes("/message") && !text.includes("/reply"), text);
+  const told = instructionsFor(values, DELTA.projectId, PROJECTS);
+  assert.ok(told !== null);
+  assert.ok(told.text.includes("POST http://127.0.0.1:8787/schedules"), told.text);
+  assert.ok(told.text.includes("only if $SWITCHBOARD_SCHEDULES is set"), told.text);
+  assert.deepEqual(told.variables, {
+    SWITCHBOARD_SCHEDULES:
+      "at most 2 at a time, runs at least 60 minutes apart, ending within 7 days, provider and mode one of: claude/opus plan",
+  });
   const off = settings({ pairs: [], agentSchedules: { [DELTA.projectId]: { enabled: false } } });
   assert.equal(instructionsFor(off, DELTA.projectId, PROJECTS), null);
 });
@@ -461,8 +466,9 @@ test("property: the text names the header variables, never a badge, the token or
             ? { [project.projectId]: { enabled: true, allowed: [{ provider: "claude/opus", mode: "plan" }] } }
             : {},
         });
-        const text = instructionsFor(values, project.projectId, PROJECTS);
-        if (text === null) return;
+        const told = instructionsFor(values, project.projectId, PROJECTS);
+        if (told === null) return;
+        const text = [told.text, ...Object.values(told.variables)].join("\n");
         assert.ok(text.includes("$SWITCHBOARD_BADGE") && text.includes("$PASEO_AGENT_ID"), text);
         assert.doesNotMatch(text, secretLike);
         assert.doesNotMatch(text, /Bearer|Authorization/i);
@@ -472,7 +478,7 @@ test("property: the text names the header variables, never a badge, the token or
   );
 });
 
-test("readInstructions reads the settings, the workspace's project and Paseo's projects: null for an invalid document or a workspace without a project, and a read that fails rejects with its error, for the caller's log line", async (t) => {
+test("readInstructions reads the settings, the workspace's project and Paseo's projects: nothing for an invalid document or a workspace without a project, and a read that fails gives its error for the caller's log line beside the text", async (t) => {
   const values = settings();
   /** The reads on a host where ws-alpha is a workspace of Alpha and Paseo lists PROJECTS, changed by `over`. */
   const readsWith = async (over: (host: Host) => void | Promise<void>) => {
@@ -496,20 +502,21 @@ test("readInstructions reads the settings, the workspace's project and Paseo's p
     return reads;
   };
   const read = async (over: (host: Host) => void | Promise<void>) =>
-    readInstructions(await readsWith(over), "ws-alpha");
-  assert.equal(await read(() => {}), instructionsFor(values, ALPHA.projectId, PROJECTS));
+    readInstructions(await readsWith(over), "ws-alpha", values, { projects: null, projectOf: new Map() });
+  const told = instructionsFor(values, ALPHA.projectId, PROJECTS);
+  assert.ok(told !== null);
+  assert.deepEqual(await read(() => {}), { told, failed: null });
   const failing = new Error("canary");
   for (const over of [
     (host: Host) => host.setSettings({ stage2Enabled: "yes" }),
     (host: Host) => void host.workspaces.delete("ws-alpha"),
   ]) {
-    assert.equal(await read(over), null);
+    assert.deepEqual(await read(over), { told: null, failed: null });
   }
   for (const call of ["settings.read", "workspace.refresh", "projects.list"] as const) {
-    await assert.rejects(
-      read((host) => void (host.fail[call] = failing)),
-      failing,
-    );
+    const { told: got, failed } = await read((host) => void (host.fail[call] = failing));
+    assert.equal(got?.text, told.text, call);
+    assert.equal(failed?.error, failing, call);
   }
 });
 

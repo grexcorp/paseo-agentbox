@@ -17,11 +17,12 @@ An agent gets `SWITCHBOARD_BADGE` (SK1) only while the settings last applied are
 listen port its own, TK4) and have stage 2 on, and the keys are open; never at a history open.
 The part's `agent.open.before` runs after the vault's and only adds: every variable and text the request holds stays,
 the session's variables included, and the part's text comes after the others.
-The one exception is its own variable: a `SWITCHBOARD_BADGE` already in the request is replaced by the agent's own badge
-(kept, a planted badge of another agent would let this one send as that agent).
+The one exception is its own variables: a `SWITCHBOARD_BADGE` already in the request is replaced by the agent's own badge
+(kept, a planted badge of another agent would let this one send as that agent), and `SWITCHBOARD_PROJECTS` and
+`SWITCHBOARD_SCHEDULES` (SM3) by what the agent's project may do, or taken out.
 A vault failure with `onFailure: "block"` still refuses the start.
-The hook answers from memory; only the instructions' reads make a start wait, for at most `instructionsMs`, and one that
-fails or runs late only leaves the text out.
+The hook answers from memory; only the instructions' reads make a start wait, for at most `instructionsMs`, and in place
+of one that fails or runs late stands what was last read (SM3).
 The badge is decided again after those reads, on the settings applied by then: Turn Off or the stop while they ran
 leaves the start as it is.
 *Rest window:* a document saved but not applied yet when that check runs is not seen.
@@ -37,10 +38,12 @@ leaves the start as it is.
 - "the hook answers without waiting, even while settings reads and Paseo calls never settle"
 - "with the private folder refused, no agent gets a badge even with stage 2 on"
 - "other plugins' texts stay, in their order, before the part's"
-- "reads that hang end at the instructions' time limit: the agent opens with its badge and without a text"
+- "SM3: variables of the text already in the request are replaced or taken out, also where the agent gets no text"
+- "SM3: reads that hang end at the instructions' time limit: the agent opens with its badge, the same text and what the
+  last read found"
 - "an opened agent gets both its session's variables and SWITCHBOARD_BADGE, and the instructions after them"
 - "with onFailure block, an Infisical failure refuses the start as before, whatever the part would add"
-- "a failed read of the agent instructions keeps the session and the badge, without the part's text"
+- "a failed read of the agent instructions keeps the session, the badge and the part's text"
 - "turned off while the instructions are read: the agent's start is left as it is, without a badge"
 
 ### SL2

@@ -525,7 +525,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
 - **Paseo, messages between projects** (the Switchboard part's stage 2: `server/switchboard/stage2.ts`, `listener.ts`,
   `requests.ts`, `request-decision.ts`, `writes.ts`, `threads.ts`): the part's own `agent.open.before`, registered
   after the vault's, gets the request as the vault's handler left it (Paseo chains a plugin's handlers in the order
-  added) and only adds `SWITCHBOARD_BADGE` to `env` and a text to `appendSystemPrompt`; it skips `purpose: "history"`,
+  added) and only adds its own `SWITCHBOARD_*` variables to `env` and a text to `appendSystemPrompt`; it skips `purpose: "history"`,
   reads `workspaceId`, and reads `capabilities.appendSystemPrompt` (since 0.21; `false` means the provider applies no
   appended text, absent counts as true) without returning it changed; a sender is identified by
   `agents.ref(id).refresh()` with its `archivedAt` and its placement's `projectKey`; an agent whose snapshot ID is not

@@ -39,6 +39,20 @@ const BASE = {
   pairs: [rule(ALPHA, BETA), rule(ALPHA, GAMMA)],
 };
 
+/** `BASE` with schedules set by agents on in Alpha. */
+const SCHEDULING_TOO = {
+  ...BASE,
+  agentSchedules: {
+    [ALPHA.projectId]: {
+      enabled: true,
+      cap: 2,
+      minIntervalMinutes: 60,
+      maxExpiryDays: 14,
+      allowed: [{ provider: "claude/opus", mode: "plan" }],
+    },
+  },
+};
+
 /**
  * Stage 2 on with `settings` and a free port, the four projects listed, and one workspace per project (`ws-<name>`).
  * Returns the settings as applied (`base`) and their port.
@@ -61,7 +75,7 @@ async function ready(
     });
   }
   await waitFor(
-    async () => (await host.open(openRequest("probe"))).env[BADGE_VARIABLE] !== undefined,
+    async () => (await host.open(openRequest("probe", { workspaceId: null }))).env[BADGE_VARIABLE] !== undefined,
     "stage 2 applied",
   );
   /** Opens agent `agentId` in project `p`'s workspace; resolves to the request as the hooks left it. */
@@ -78,23 +92,30 @@ const textOf = (opened: Record<string, any>): string | null => {
   return ours[0] ?? null;
 };
 
-test("an agent in a sending project gets the text with the projects it may message, and its badge", async (t) => {
+/** The variables of an open the part's text points to, undefined where it set none. */
+const PROJECTS_VARIABLE = "SWITCHBOARD_PROJECTS";
+const SCHEDULES_VARIABLE = "SWITCHBOARD_SCHEDULES";
+const projectsOf = (opened: Record<string, any>): unknown => opened.env[PROJECTS_VARIABLE];
+const schedulesOf = (opened: Record<string, any>): unknown => opened.env[SCHEDULES_VARIABLE];
+
+test("an agent in a sending project gets the text, the projects it may message in a variable, and its badge", async (t) => {
   const { host, open, port } = await ready(t);
   const opened = await open("agent-1", ALPHA);
   const text = textOf(opened);
   assert.ok(text !== null, "a text for Alpha");
   assert.ok(text.includes(`POST http://127.0.0.1:${port}/message`), text);
-  assert.ok(text.includes("Projects: Beta, Gamma."), text);
+  assert.ok(text.includes("$SWITCHBOARD_PROJECTS") && !text.includes("Beta"), text);
+  assert.equal(projectsOf(opened), "Beta, Gamma");
+  assert.equal(schedulesOf(opened), undefined);
   assert.equal(opened.env[BADGE_VARIABLE], badgeOf(host, "agent-1"));
 });
 
 test("an agent in a target project learns how to reply", async (t) => {
   const { open, port } = await ready(t);
-  const text = textOf(await open("agent-2", BETA));
-  assert.ok(
-    text !== null && text.includes(`POST http://127.0.0.1:${port}/reply`) && !text.includes("/message"),
-    String(text),
-  );
+  const opened = await open("agent-2", BETA);
+  const text = textOf(opened);
+  assert.ok(text !== null && text.includes(`POST http://127.0.0.1:${port}/reply`), String(text));
+  assert.equal(projectsOf(opened), undefined, "it may message none");
 });
 
 test("an agent in a project without an allowed pair rule gets no text, only its badge", async (t) => {
@@ -158,15 +179,16 @@ test("with stage 2 on but no pair rules, the hook reads nothing and answers with
   host.release("settings.read");
 });
 
-test("reads that hang end at the instructions' time limit: the agent opens with its badge and without a text", async (t) => {
+test("SM3: reads that hang end at the instructions' time limit: the agent opens with its badge, the same text and what the last read found", async (t) => {
   const { host, open } = await ready(t, BASE, { instructionsMs: 50 });
+  const before = await open("agent-1", ALPHA);
   for (const what of ["workspace.refresh", "projects.list", "settings.read"] as const) {
     // A held settings read settles on `release` below; the other reads never settle.
     const held = what === "settings.read" ? host.late : host.hang;
     held[what] = true;
     const opened = await open("agent-1", ALPHA);
     assert.equal(opened.env[BADGE_VARIABLE], badgeOf(host, "agent-1"), what);
-    assert.equal(textOf(opened), null, what);
+    assert.deepEqual(opened, before, what);
     held[what] = false;
   }
   host.release("settings.read");
@@ -186,14 +208,96 @@ test("turned off while the instructions are read: the agent's start is left as i
   assert.deepEqual(opened.env, openRequest("agent-1").env);
 });
 
-test("reads that fail, or a workspace Paseo does not know, give no text and never fail the open", async (t) => {
-  const { host, open } = await ready(t);
+/** The reads an agent's open makes for the instructions. */
+const READS = ["settings.read", "workspace.refresh", "projects.list"] as const;
+
+test("SM3: a read that fails gives the same text and the variables of the last read that went through, with a log line; a project without a route still gets none", async (t) => {
+  const { host, open } = await ready(t, SCHEDULING_TOO);
+  const first = new Map<FakeProject, Record<string, any>>();
+  for (const p of [ALPHA, BETA, GAMMA, DELTA]) first.set(p, await open("agent-1", p));
+  assert.equal(projectsOf(first.get(ALPHA)!), "Beta, Gamma");
+  assert.ok(schedulesOf(first.get(ALPHA)!));
+  assert.equal(textOf(first.get(DELTA)!), null);
+  for (const failing of [...READS.map((read) => [read]), READS]) {
+    for (const read of failing) host.fail[read] = true;
+    const logged = host.logs.length;
+    for (const [p, before] of first)
+      assert.deepEqual(await open("agent-1", p), before, `${failing.join(", ")} at ${p.name}`);
+    assert.equal(host.logs.slice(logged).filter((line) => line.includes("agent-1")).length, first.size);
+    for (const read of failing) host.fail[read] = false;
+  }
+});
+
+test("SM3: without any read that went through an agent still gets the same text, unless a read says that no route or schedule concerns its project", async (t) => {
+  const { host, open } = await ready(t, SCHEDULING_TOO);
+  const text = textOf(await open("agent-1", ALPHA));
+  assert.ok(text !== null);
+  /** An open of a new workspace of `p`, so nothing is known of it. */
+  const fresh = (id: string, p: FakeProject) => {
+    host.workspaces.set(id, { ...host.workspaces.get(`ws-${p.name}`)!, id });
+    return open("agent-2", p, { workspaceId: id });
+  };
   host.fail["workspace.refresh"] = true;
-  assert.equal(textOf(await open("agent-1", ALPHA)), null);
+  const unknown = await fresh("ws-new-1", ALPHA);
+  assert.equal(textOf(unknown), text);
+  assert.equal(projectsOf(unknown), undefined, "whose names, nobody knows");
+  assert.equal(schedulesOf(unknown), undefined);
+  assert.equal(unknown.env[BADGE_VARIABLE], badgeOf(host, "agent-2"));
   host.fail["workspace.refresh"] = false;
+  host.fail["settings.read"] = true;
+  const limits = await fresh("ws-new-2", ALPHA);
+  assert.equal(textOf(limits), text);
+  assert.equal(projectsOf(limits), "Beta, Gamma", "by the settings applied");
+  assert.equal(textOf(await fresh("ws-new-3", DELTA)), null);
+});
+
+test("SM3: the first open after a start gets the same text while Paseo's project list can't be read, and a project no route concerns none", async (t) => {
+  // No read of an open went through before: `ready` opens agents without a workspace only, which read nothing.
+  const { host, open } = await ready(t, SCHEDULING_TOO);
   host.fail["projects.list"] = true;
-  assert.equal(textOf(await open("agent-1", ALPHA)), null);
+  const opened = await open("agent-1", ALPHA);
+  assert.equal(projectsOf(opened), undefined, "whose names, nobody knows");
+  assert.ok(schedulesOf(opened), "the limits come from the settings");
+  assert.equal(textOf(await open("agent-2", DELTA)), null);
   host.fail["projects.list"] = false;
+  const later = await open("agent-1", ALPHA);
+  assert.equal(textOf(later), textOf(opened));
+  assert.ok(textOf(later) !== null);
+  assert.equal(projectsOf(later), "Beta, Gamma");
+});
+
+test("SM3: one text to the byte for every project it concerns, whatever its routes and limits, and it names no project", async (t) => {
+  const { host, open, base } = await ready(t, SCHEDULING_TOO);
+  const texts = [textOf(await open("agent-1", ALPHA)), textOf(await open("agent-2", BETA))];
+  await host.setSettings({ ...base, pairs: [rule(ALPHA, BETA)] });
+  texts.push(textOf(await open("agent-1", ALPHA)));
+  await host.setSettings({ ...base, agentSchedules: {} });
+  texts.push(textOf(await open("agent-1", ALPHA)));
+  await host.setSettings({ ...base, pairs: [] });
+  texts.push(textOf(await open("agent-1", ALPHA)));
+  assert.ok(texts[0] !== null);
+  for (const text of texts) assert.deepEqual(Buffer.from(text ?? ""), Buffer.from(texts[0]!));
+  assert.doesNotMatch(texts[0]!, /Alpha|Beta|Gamma|claude/);
+});
+
+test("SM3: variables of the text already in the request are replaced or taken out, also where the agent gets no text", async (t) => {
+  const { open } = await ready(t, SCHEDULING_TOO);
+  const planted = { [PROJECTS_VARIABLE]: "Planted", [SCHEDULES_VARIABLE]: "planted", OTHER: "1" };
+  const alpha = await open("agent-1", ALPHA, { env: planted });
+  assert.equal(projectsOf(alpha), "Beta, Gamma");
+  assert.doesNotMatch(String(schedulesOf(alpha)), /planted/);
+  for (const opened of [
+    await open("agent-2", BETA, { env: planted }),
+    await open("agent-4", DELTA, { env: planted }),
+  ]) {
+    assert.equal(projectsOf(opened), undefined);
+    assert.equal(schedulesOf(opened), undefined);
+    assert.equal(opened.env.OTHER, "1");
+  }
+});
+
+test("a workspace Paseo does not know gives no text and never fails the open", async (t) => {
+  const { host, open } = await ready(t);
   const unknown = await open("agent-1", ALPHA, { workspaceId: "ws-gone" });
   assert.equal(textOf(unknown), null);
   assert.equal(unknown.env[BADGE_VARIABLE], badgeOf(host, "agent-1"));
@@ -207,12 +311,12 @@ test("the text never holds the badge, the secret or the service token; a pair ch
     assert.ok(!text.includes(secret));
   }
   await host.setSettings({ ...base, pairs: [rule(ALPHA, BETA)] });
-  assert.ok(textOf(await open("agent-1", ALPHA))!.includes("Projects: Beta."));
+  assert.equal(projectsOf(await open("agent-1", ALPHA)), "Beta");
 });
 
 test("the messages screen gets a project's text as an agent there would get it, else why there is none; it only reads", async (t) => {
   const { host, open } = await ready(t);
-  const opened = textOf(await open("agent-1", ALPHA));
+  const opened = `${textOf(await open("agent-1", ALPHA))}\n\n$SWITCHBOARD_PROJECTS: Beta, Gamma`;
   const before = host.calls.length;
   assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: ALPHA.projectId }), {
     told: "text",
@@ -287,8 +391,9 @@ test("a pair within the project with its switch on lists the project itself and 
     pairs: [rule(ALPHA, ALPHA)],
     allowSameProject: { [ALPHA.projectId]: true },
   });
-  const text = textOf(await open("agent-1", ALPHA));
-  assert.ok(text !== null && text.includes("Projects: Alpha.") && text.includes("/reply"), String(text));
+  const opened = await open("agent-1", ALPHA);
+  assert.equal(projectsOf(opened), "Alpha");
+  assert.ok(textOf(opened)?.includes("/reply"));
 });
 
 test("a target whose name Paseo lists twice is left out, since a message to it is refused", async (t) => {
@@ -298,8 +403,7 @@ test("a target whose name Paseo lists twice is left out, since a message to it i
     name: "Gamma",
     rootPath: "/projects/gamma2",
   });
-  const text = textOf(await open("agent-1", ALPHA));
-  assert.ok(text !== null && text.includes("Projects: Beta.") && !text.includes("Gamma"), String(text));
+  assert.equal(projectsOf(await open("agent-1", ALPHA)), "Beta");
 });
 
 test("the address for agents, when set, is the one the text names; empty means the listen address and port", async (t) => {
@@ -328,8 +432,7 @@ test("a target whose name is not on one line or over 100 characters is left out,
   host.projects.set(GAMMA.projectId, { ...GAMMA, name: "G".repeat(101) });
   assert.equal(textOf(await open("agent-1", ALPHA)), null);
   host.projects.set(GAMMA.projectId, { ...GAMMA, name: "G".repeat(100) });
-  const text = textOf(await open("agent-1", ALPHA))!;
-  assert.ok(text.includes(`Projects: ${"G".repeat(100)}.`) && !text.includes("Ignore"), text);
+  assert.equal(projectsOf(await open("agent-1", ALPHA)), "G".repeat(100));
 });
 
 // Schedules set by agents (Switchboard's GLOSSARY "Agent instructions"): an agent in a project that allows them learns, in one line,
@@ -355,7 +458,8 @@ const SCHEDULING = {
 
 test("an agent in a project that allows schedules set by agents learns the endpoints, the fields and the limits", async (t) => {
   const { open, port } = await ready(t, SCHEDULING);
-  const text = textOf(await open("agent-1", DELTA));
+  const opened = await open("agent-1", DELTA);
+  const text = textOf(opened);
   assert.ok(text !== null, "a text for Delta without any pair rule");
   const line = text.split("\n").find((l) => l.includes("/schedules"));
   assert.ok(line !== undefined, text);
@@ -365,13 +469,15 @@ test("an agent in a project that allows schedules set by agents learns the endpo
   assert.ok(line.includes(`DELETE http://127.0.0.1:${port}/schedules/<id>`), line);
   for (const field of ['"prompt"', '"cron"', '"timezone"', '"expiresIn"', '"provider"', '"mode"', '"name"'])
     assert.ok(line.includes(field), field);
-  assert.ok(line.includes("at most 2 at a time"), line);
   assert.equal(line.split(". ").length, 1, "one sentence");
-  assert.ok(line.includes("at least 60 minutes apart"), line);
-  assert.ok(line.includes("within 14 days"), line);
-  assert.ok(line.includes("claude/opus plan, codex/gpt-5 auto"), line);
+  assert.ok(line.includes("only if $SWITCHBOARD_SCHEDULES is set"), line);
+  const limits = String(schedulesOf(opened));
+  assert.ok(limits.includes("at most 2 at a time"), limits);
+  assert.ok(limits.includes("at least 60 minutes apart"), limits);
+  assert.ok(limits.includes("within 14 days"), limits);
+  assert.ok(limits.includes("claude/opus plan, codex/gpt-5 auto"), limits);
   assert.ok(text.includes("X-Switchboard-Badge: $SWITCHBOARD_BADGE"), text);
-  assert.ok(!text.includes("/message") && !text.includes("/reply"), text);
+  assert.equal(projectsOf(opened), undefined);
   assert.equal(textOf(await open("agent-2", GAMMA)), null, "Gamma's switch is off");
 });
 
@@ -380,16 +486,14 @@ test("a project that allows schedules set by agents but approves no provider and
     ...SCHEDULING,
     agentSchedules: { [DELTA.projectId]: { ...SCHEDULING.agentSchedules[DELTA.projectId], allowed: [] } },
   });
-  const text = textOf(await open("agent-1", DELTA));
-  assert.ok(text?.includes("none approved yet"), text ?? "no text");
+  assert.match(String(schedulesOf(await open("agent-1", DELTA))), /none approved yet/);
 });
 
-test("the messages screen shows the schedules line too", async (t) => {
+test("the messages screen shows the project's limits for schedules too", async (t) => {
   const { host, open } = await ready(t, SCHEDULING);
-  const opened = textOf(await open("agent-1", DELTA));
-  assert.ok(opened?.includes("/schedules"), opened ?? "no text");
+  const opened = await open("agent-1", DELTA);
   assert.deepEqual(await host.rpc(instructionsRpc.name, { projectId: DELTA.projectId }), {
     told: "text",
-    text: opened,
+    text: `${textOf(opened)}\n\n$SWITCHBOARD_SCHEDULES: ${schedulesOf(opened)}`,
   });
 });
