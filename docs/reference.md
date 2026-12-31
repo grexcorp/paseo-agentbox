@@ -464,6 +464,10 @@ boxes get isn't known: the app can't tell whether only its own read failed or th
 by box name; a deleted box's stays for the next box of its name), or takes it back to the one for all. Both hold for running
 boxes too, without a restart ([Setup](setup.md#built-in-boxes)).
 
+*Languages* (`languages` in the same document: none, unless set) are the languages whose tools and language servers the
+boxes get: `typescript`, `python`, `go`, `rust` and `csharp`, each once. The document takes no other name, and no version,
+address or path.
+
 *Git name and e-mail* (`gitName` and `gitEmail` in the same document, both empty unless set) are the author of commits in the
 boxes, instead of this computer's own Git `user.name` and `user.email`. They hold for new boxes, and for others after *Set
 Up Again…* ([Setup](setup.md#built-in-boxes)). Commits made in Paseo itself, not in a box, don't take them.

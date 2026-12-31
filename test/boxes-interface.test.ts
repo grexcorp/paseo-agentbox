@@ -2138,6 +2138,7 @@ test("B41: a settings document from before the weekly update is valid and has it
     idleHours: 24,
     keepRunning: {},
     fileLimitMb: 100,
+    languages: [],
     gitName: "",
     gitEmail: "",
   });

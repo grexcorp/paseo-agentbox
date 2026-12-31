@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fc from "fast-check";
 import { adminNames, languagesContainerfile, PINS } from "../server/box-languages";
 import { BOX_LANGUAGES, inOrder, KIT_HOST, LANGUAGES, type BoxLanguage } from "../shared/box-languages";
+import { boxSettingsSchema, DEFAULT_BOX_SETTINGS } from "../shared/box-settings";
 import { propertyOptions } from "./property";
 
 /*
@@ -230,4 +231,27 @@ test("B53: whatever the admin's settings say, the Containerfile has only the plu
     }),
     OPTIONS,
   );
+});
+
+test("B53: the setting takes the five names, each once, and nothing else: no version, path or address; a document from before it has no language", () => {
+  const taken = (languages: unknown) => boxSettingsSchema.safeParse({ languages }).success;
+  assert.deepEqual(boxSettingsSchema.parse({ languages: ["go"] }).languages, ["go"]);
+  assert.ok(taken([]) && taken([...BOX_LANGUAGES].reverse()));
+  for (const bad of [
+    ["go@1.2"],
+    ["../x"],
+    ["GO"],
+    ["https://example.com/go"],
+    ["go", "go"],
+    [""],
+    [null],
+    "go",
+    null,
+    { go: true },
+  ])
+    assert.equal(taken(bad), false, JSON.stringify(bad));
+  assert.equal(taken([...BOX_LANGUAGES, "java"]), false);
+  assert.equal(taken([...BOX_LANGUAGES, "go"]), false);
+  assert.deepEqual(boxSettingsSchema.parse({ previews: 2 }).languages, []);
+  assert.deepEqual(DEFAULT_BOX_SETTINGS.languages, []);
 });

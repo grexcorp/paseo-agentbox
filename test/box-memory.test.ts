@@ -174,6 +174,7 @@ test("B246: a limit is one of the fixed ones, for all boxes or for one; a docume
     idleHours: 24,
     keepRunning: {},
     fileLimitMb: 100,
+    languages: [],
     gitName: "",
     gitEmail: "",
   });

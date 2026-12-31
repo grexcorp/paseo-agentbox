@@ -1,10 +1,12 @@
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
 import { DEFAULT_IDLE_HOURS, idleHoursSchema, keepRunningSchema } from "./box-idle";
+import { BOX_LANGUAGES } from "./box-languages";
 import { boxMemorySchema, DEFAULT_BOX_MEMORY, ownMemorySchema } from "./box-memory";
 import { PREVIEWS_MAX } from "./box-record";
 import { DEFAULT_FILE_LIMIT_MB, fileLimitSchema } from "./box-files";
 import { SNAPSHOT_LIMITS_GB } from "./box-snapshots";
+import { cappedArray } from "./capped";
 import { gitProblem, type GitKey } from "./git-identity";
 
 /*
@@ -18,6 +20,11 @@ import { gitProblem, type GitKey } from "./git-identity";
 /** A Git value as the form saves it: none, or one it takes. */
 const gitSchema = (key: GitKey) =>
   z.string().refine((value) => value === "" || (gitProblem(key, value) === null && value === value.trim()));
+
+/** Languages by their fixed names, each once: never a version, an address or a path, as every connected app may write it. */
+const languagesSchema = cappedArray(z.enum(BOX_LANGUAGES), BOX_LANGUAGES.length).refine(
+  (languages) => new Set(languages).size === languages.length,
+);
 
 export const boxSettingsSchema = z.object({
   /** How many preview addresses a box gets (`previewPorts` in shared/box-record.ts). */
@@ -35,6 +42,8 @@ export const boxSettingsSchema = z.object({
   keepRunning: keepRunningSchema.default({}),
   /** The largest file the Files screen uploads or downloads, in MB; not in a document from before it. */
   fileLimitMb: fileLimitSchema.default(DEFAULT_FILE_LIMIT_MB),
+  /** The languages whose tools and language servers the box image gets; not in a document from before them. */
+  languages: languagesSchema.default([]),
   /** The Git name and e-mail of commits in the boxes; empty for the daemon user's own (`shared/git-identity.ts`). */
   gitName: gitSchema("name").default(""),
   gitEmail: gitSchema("email").default(""),
