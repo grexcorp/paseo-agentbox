@@ -99,12 +99,13 @@ test("B53: the dialog names every host the ticked languages load from and no oth
     );
     const loads = languageLoads(picked);
     assert.deepEqual(loads, [facts[1]]);
-    const [fromBuild, inBox] = loads[0]!.value.split(";");
+    const named = loads[0]!.value.split(/[ ,]+/);
     for (const host of hosts) {
       const loaded = host === KIT_HOST || picked.some((one) => LANGUAGES[one].hosts.includes(host));
-      assert.equal(fromBuild!.split(/[ ,]+/).includes(host), loaded, `${picked.join()}: ${host}`);
+      assert.equal(named.filter((one) => one === host).length, loaded ? 1 : 0, `${picked.join()}: ${host}`);
     }
-    assert.ok(inBox!.includes(KIT_HOST));
+    // All of it at the build: Claude gets its plugins from the image.
+    assert.doesNotMatch(loads[0]!.value, /in a box|Claude/);
   }
   const disk = (picked: BoxLanguage[]) => languageFacts(picked)[0]!.value;
   assert.equal(disk(["python", "go"]), "About 710 MB, once for all boxes");

@@ -399,9 +399,9 @@ export const BOX_TEXTS = {
     ],
     /** Once something is ticked. */
     disk: (size: string) => ({ label: "More disk space", value: `About ${size}, once for all boxes` }),
-    loads: (hosts: string, inBox: string) => ({
+    loads: (hosts: string) => ({
       label: "More downloads",
-      value: `With every new image, by Podman from ${hosts}; in a box, Claude loads its language plugins from ${inBox}`,
+      value: `With every new image, by Podman from ${hosts}`,
     }),
     /** While the settings, and with them the chosen languages, aren't read. */
     loadsUnread: {

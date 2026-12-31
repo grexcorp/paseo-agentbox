@@ -78,14 +78,14 @@ export const rowsOfLanguages = (): Array<{ key: BoxLanguage; title: string; line
   }));
 
 /**
- * What the languages load at each build and in the box, for every dialog that says what the box image loads (B38); null
+ * What the languages load at each build, for every dialog that says what the box image loads (B38); null
  * while the chosen ones aren't read, which is said and never taken for none.
  */
 export function languageLoads(languages: readonly BoxLanguage[] | null): Told[] {
   if (languages === null) return [BOX_TEXTS.languages.loadsUnread];
   if (languages.length === 0) return [];
   const hosts = new Set([...languages.flatMap((one) => LANGUAGES[one].hosts), KIT_HOST]);
-  return [BOX_TEXTS.languages.loads([...hosts].join(", "), KIT_HOST)];
+  return [BOX_TEXTS.languages.loads([...hosts].join(", "))];
 }
 
 /** What the ticked languages mean: nothing while none is. */

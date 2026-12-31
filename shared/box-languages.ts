@@ -27,7 +27,7 @@ export const LANGUAGES: Readonly<Record<BoxLanguage, LanguageFacts>> = Object.fr
   csharp: { label: "C#", layerMb: 654, hosts: [DEBIAN, "builds.dotnet.microsoft.com", "api.nuget.org"] },
 });
 
-/** The host the LSP Enforcement Kit comes from at the build, and Claude's official plugins in the box. */
+/** The host the LSP Enforcement Kit comes from at the build. */
 export const KIT_HOST = "github.com";
 
 /** The languages of `list` in the fixed order, each once. Pure. */
