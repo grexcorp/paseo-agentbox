@@ -549,7 +549,7 @@ in a box gets none of these rights: the daemon's socket is not in the box, Paseo
 not reach the host's loopback. The host's other addresses are closed to it only by box mode's network guard, so without
 the guard keep the daemon on loopback or a socket ([Recommended hardening](hardening.md#simple-host-address)). This is a
 boundary of Paseo, not a check of the plugin; the upstream watch checks it again when Paseo changes its reserved labels
-or how `callerAgentId` is set (invariants SR1 to SR11).
+or how `callerAgentId` is set (invariants SR1 to SR12).
 
 A run's answer is the agent's own text, which nothing else bounds. The part reads no more than its first
 `ANSWER_MAX` code units and reads the answer protocol at a cost linear in it, so a long answer cannot hold the daemon

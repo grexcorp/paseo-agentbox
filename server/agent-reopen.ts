@@ -60,13 +60,17 @@ export function busy(agent: AgentSnapshot): boolean {
  * process's: as `isDaemonBackgroundWorkItem` of Paseo 0.23.0 tells them. These outlive the process, and don't keep Paseo
  * from opening the chat anew.
  */
-const isDaemons = ({ id }: { id: string }): boolean => id.startsWith("heartbeat:") || id.startsWith("daemon:");
+export const isDaemons = ({ id }: { id: string }): boolean => id.startsWith("heartbeat:") || id.startsWith("daemon:");
 
 /**
  * The states of a workspace in which something may run in it that no agent's snapshot names: a chat's subagent makes it
  * `running`, which the two others can hide.
  */
 const MAY_RUN = new Set(["running", "needs_input", "failed"]);
+
+/** Whether nothing runs in `workspace` that no agent's snapshot names; one Paseo doesn't know may hold anything. */
+export const workspaceRests = (workspace: { status: string } | null): boolean =>
+  workspace !== null && !MAY_RUN.has(workspace.status);
 
 /** What a change of an agent's Claude account goes by (`AgentReopener.changeAccount`). */
 export interface AccountChange {
@@ -314,8 +318,7 @@ export class AgentReopener {
       if (busy(read.agent)) return false;
       const { workspaceId } = read.agent;
       if (!workspaceId) return true;
-      const workspace = await lifetime.within(LOOK_MS, paseo.workspaces.ref(workspaceId).refresh(), late);
-      return workspace !== null && !MAY_RUN.has(workspace.status);
+      return workspaceRests(await lifetime.within(LOOK_MS, paseo.workspaces.ref(workspaceId).refresh(), late));
     } catch {
       return false;
     }

@@ -122,6 +122,8 @@ export interface FakeAgent {
   lifecycle?: "initializing" | "error" | "closed";
   /** What its last turn failed with; Paseo clears it as the next one begins. */
   lastError?: string;
+  /** The turn that ended last, however it ended: the snapshot names it before the hook tells of the end (`fire`). */
+  lastSettledTurnId?: string;
   /** When its last message from a user was recorded; never unless set. */
   lastUserMessageAt?: string;
   /** When Paseo created the agent; a fixed time a day before the tests' `NOW` unless set. */
@@ -486,6 +488,7 @@ export function createHost() {
       updatedAt: updatedAt(a),
       ...(a.lastError === undefined ? {} : { lastError: a.lastError }),
       lastUserMessageAt: a.lastUserMessageAt ?? null,
+      lastSettledTurnId: a.lastSettledTurnId ?? null,
       status: a.lifecycle ?? (a.running ? "running" : "idle"),
       capabilities: {},
       currentModeId: null,
@@ -1323,6 +1326,10 @@ export function createHost() {
       ),
     /** Fires a hook as Paseo does and waits until every handler finished. */
     async fire(name: string, payload: unknown): Promise<void> {
+      // As Paseo 0.23.2 (agent/agent-manager.js `finalizeStreamTurn`): a turn's end, of any kind, is on the agent first.
+      const { agent, turnId } = (payload ?? {}) as { agent?: { id?: string }; turnId?: string | null };
+      const ended = name === "agent.turn.after" ? agents.get(agent?.id ?? "") : undefined;
+      if (ended && turnId) ended.lastSettledTurnId = turnId;
       for (const handler of hooks.get(name) ?? []) await handler(structuredClone(payload), hookContext());
     },
     /**

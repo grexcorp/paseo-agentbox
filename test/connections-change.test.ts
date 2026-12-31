@@ -387,36 +387,39 @@ test("N18: Undo after changes elsewhere keeps them, and where the same part was 
     ...all,
     messages: { ...all.messages, pairs: all.messages.pairs.map((r) => JSON.stringify(r)).sort() },
   });
+  const holds = (docs: Docs, c: Connection, to: boolean, d: Connection, then: boolean) => {
+    const first = deciding(hostOf(docs)).decide(c, to);
+    if (first.no !== null) return;
+    const { write, undo } = tracked(first.write, c.kind === "message" ? c.to : null);
+    const after = made(docs, write).docs;
+    const second = deciding(hostOf(after)).decide(d, then);
+    const back = undo();
+    if (second.no !== null || back === null) return;
+    const changed = made(after, second.write).docs;
+    const again = made(changed, back);
+    const samePart =
+      c.kind === d.kind && c.project === d.project && (c.kind !== "message" || c.to === (d as { to: string }).to);
+    if (samePart) {
+      // Changed back exactly there, it is undone already.
+      const undone = isDeepStrictEqual(inOrder(changed), inOrder(docs));
+      if (!undone) seen.since++;
+      // The very same object: nothing is written.
+      assert.equal(again.problem, undone ? null : T.since);
+      for (const part of ["services", "account", "messages"] as const) assert.equal(again.docs[part], changed[part]);
+      return;
+    }
+    seen.kept++;
+    assert.equal(again.problem, null);
+    const alone = deciding(hostOf(docs)).decide(d, then);
+    // The other change alone gives the same, wherever its route then stands in the list.
+    if (alone.no !== null) return;
+    const only = made(docs, alone.write).docs;
+    assert.deepEqual(inOrder(again.docs), inOrder(only));
+  };
+  fc.assert(fc.property(anyDocs, anyConnection, fc.boolean(), anyConnection, fc.boolean(), holds), params);
+  // Two drawn apart may never meet at the same part, so a run of its own changes the same connection twice.
   fc.assert(
-    fc.property(anyDocs, anyConnection, fc.boolean(), anyConnection, fc.boolean(), (docs, c, to, d, then) => {
-      const first = deciding(hostOf(docs)).decide(c, to);
-      if (first.no !== null) return;
-      const { write, undo } = tracked(first.write, c.kind === "message" ? c.to : null);
-      const after = made(docs, write).docs;
-      const second = deciding(hostOf(after)).decide(d, then);
-      const back = undo();
-      if (second.no !== null || back === null) return;
-      const changed = made(after, second.write).docs;
-      const again = made(changed, back);
-      const samePart =
-        c.kind === d.kind && c.project === d.project && (c.kind !== "message" || c.to === (d as { to: string }).to);
-      if (samePart) {
-        // Changed back exactly there, it is undone already.
-        const undone = isDeepStrictEqual(inOrder(changed), inOrder(docs));
-        if (!undone) seen.since++;
-        // The very same object: nothing is written.
-        assert.equal(again.problem, undone ? null : T.since);
-        for (const part of ["services", "account", "messages"] as const) assert.equal(again.docs[part], changed[part]);
-        return;
-      }
-      seen.kept++;
-      assert.equal(again.problem, null);
-      const alone = deciding(hostOf(docs)).decide(d, then);
-      // The other change alone gives the same, wherever its route then stands in the list.
-      if (alone.no !== null) return;
-      const only = made(docs, alone.write).docs;
-      assert.deepEqual(inOrder(again.docs), inOrder(only));
-    }),
+    fc.property(anyDocs, anyConnection, fc.boolean(), fc.boolean(), (docs, c, to, then) => holds(docs, c, to, c, then)),
     params,
   );
   assert.ok(seen.kept > 0 && seen.since > 0, JSON.stringify(seen));

@@ -188,6 +188,9 @@ export const stage1Text = {
     logLine`${PREFIX} run ${outside(agentId)} of schedule ${outside(scheduleId)}: reported; ${pushResultText(push)}`,
   archived: (agentId: string, scheduleId: string, workspace: WorkspaceResult) =>
     logLine`${PREFIX} run ${outside(agentId)} of schedule ${outside(scheduleId)}: archived; ${workspaceText(workspace)}`,
+  /** A silent run is not archived yet; said once, as its wait begins. */
+  waits: (agentId: string, scheduleId: string) =>
+    logLine`${PREFIX} run ${outside(agentId)} of schedule ${outside(scheduleId)}: waits, as something still runs in its background`,
   /** A turn's end left alone, since the messages settings could not be read to learn whether the part does the job. */
   settingsUnread: (agentId: string, error: unknown) =>
     logLine`${PREFIX} the turn of agent ${outside(agentId)} is left alone, the settings could not be read: ${failureOf(error)}`,

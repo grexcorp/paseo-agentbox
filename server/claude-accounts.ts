@@ -1034,10 +1034,10 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
   const accountOf = (agentId: string, record: AgentRecord): string =>
     (record.ended ? expectedFor(agentId, record) : null) ?? record.account;
 
-  /** The account an agent would get if it opened now, without any switch: for "reopen to change". */
-  function expectedFor(agentId: string, record: AgentRecord): string | null {
+  /** The account an agent would get if it opened now, without any switch: for "reopen to change", and for one that waits. */
+  function expectedFor(agentId: string, { projectId }: Pick<AgentRecord, "projectId">): string | null {
     return accountNow({
-      standing: standingOf(settings, agentId, record.projectId),
+      standing: standingOf(settings, agentId, projectId),
       accounts: settings.accounts,
       histories: store.histories(),
       model: modelFor(agentId),
@@ -1321,20 +1321,23 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     }
   }
 
-  /**
-   * Whether this part sees to an agent whose turn failed, so that it is not left to its user yet: it `waits` for an
-   * account with room, or this part `decides` whether it goes on, or has it go on right now. Null for any other agent, and
-   * for one that waits while automatic switching is off, as nothing has it go on then (`resumeAccount`); while the
-   * settings were not read, that isn't known.
-   */
-  const seesTo = (agentId: string): "waits" | "decides" | null => {
-    if (store.waitingOf(agentId) && (settings.autoSwitch || !applied)) return "waits";
-    return deciding.has(agentId) ? "decides" : null;
-  };
-
   /** Whether an address of the gateway is set that accounts can be checked at; null while the settings were not read. */
   const gatewaySet = (): boolean | null =>
     applied ? settings.gatewayUrl !== "" && gatewayUrlProblem(settings.gatewayUrl) === null : null;
+
+  /**
+   * Whether this part sees to an agent whose turn failed, so that it is not left to its user yet: it `waits` for an
+   * account with room, or this part `decides` whether it goes on, or has it go on right now. Null for any other agent, and
+   * for one that waits while nothing would have it go on: automatic switching is off (`resumeAccount`), no account can be
+   * checked for room (`gatewaySet`), or there is none it would get (`expectedFor`). While the settings were not read, none
+   * of that is known, and it waits.
+   */
+  const seesTo = (agentId: string): "waits" | "decides" | null => {
+    const waiting = store.waitingOf(agentId);
+    const goesOn = (by: Waiting) => settings.autoSwitch && gatewaySet() === true && expectedFor(agentId, by) !== null;
+    if (waiting && (!applied || goesOn(waiting))) return "waits";
+    return deciding.has(agentId) ? "decides" : null;
+  };
 
   /**
    * After a turn that failed: checks the agent's account now. At its limit, with automatic

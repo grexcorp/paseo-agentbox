@@ -661,7 +661,8 @@ saved by then; a bundle falls apart only where one of its services is taken away
 is taken away is taken only if no more goes with it than was said and asked by: a route whose rules are others by then, or
 a service that was not named, is refused in one sentence, nothing is written, and the next press asks. Where the part
 stands as the change just made it when it is made again, it is made and nothing more is written: its save took and only
-the answer was lost, or another window did the same. Which of the two can't be told, so there is no *Undo* then.
+the answer was lost, or another window did the same. Which of the two can't be told, so *Undo* stays, back to what was
+before: a route's agent and archiving would be lost otherwise.
 
 *Undo* (`tracked` in `client/connections-undo.ts`) puts the one part the change wrote back exactly as it was on the
 document that was saved: the list as stored or that there was none, the account with its order, every rule of the route

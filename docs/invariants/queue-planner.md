@@ -75,7 +75,8 @@ Paseo's pages cut a long turn (200 entries or 512 KiB), so it is read back to it
 it, whose end is told as Paseo tells it (`continuesTurn`); a turn of more than `WATCH_LIMITS.pages` says *unclear*, never
 *interrupted*.
 A question, an archived and a deleted chat are told as such, and one the Claude accounts see to after a failed turn
-works on (`seesTo`, C17); once automatic switching is off nobody sees to it, and it needs its owner.
+works on (`seesTo`, C17); once automatic switching is off, or the gateway or every account is gone, nobody sees to it,
+and it needs its owner, who can close its entry.
 What Paseo doesn't say, or not in time, changes nothing of an entry.
 A sight is written only on the entry it was made of: an older one never puts back a newer state.
 
@@ -94,7 +95,8 @@ A sight is written only on the entry it was made of: an older one never puts bac
 - "Q18: the first turn that fails needs its owner, though the entry had begun to work, and holds none of the others",
   "Q18: a look that comes to its end late never puts a newer state of the entry back" in `test/queue-planner.test.ts`
 - "Q18: in the whole plugin a chat that waits for a Claude account needs its owner once automatic switching is off,
-  and waits again once it is on" in `test/queue.plugin.test.ts`
+  and waits again once it is on", "Q18: in the whole plugin a chat that waits for a Claude account needs its owner once the
+  gateway or every account is gone, and its entry can be closed" in `test/queue.plugin.test.ts`
 
 ### Q19
 

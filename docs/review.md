@@ -195,8 +195,9 @@ Severity:
   (other than the parsed JSON a successful run hands its caller, and Paseo's error code in its fixed
   shape) reaches a log, an error, an RPC answer or a notification.
   For the Switchboard part's stage 1: a run is archived that is not a silent run of an enabled
-  schedule (a report, a blank or look-alike answer, a run with more than one turn, a pending
-  permission, a failed or canceled turn, a background agent or subagent, a schedule not enabled or
+  schedule (a report, a blank or look-alike answer, a run with more than one turn but those it
+  began by itself as its background work ended (SR12), a run of which something still runs in its
+  background, a pending permission, a failed or canceled turn, one of its own too, a background agent or subagent, a schedule not enabled or
   only enabled by a mark that does not verify), or a workspace another open agent is in; anything is
   archived, marked or pushed while the job is not this plugin's (MT6), or a run is handled twice (also
   one Switchboard marked); a push carries anything of a run's answer beyond the count and the tags,

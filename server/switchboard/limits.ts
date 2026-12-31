@@ -60,6 +60,12 @@ export interface Limits {
   settingsRetryMs: number;
 }
 
+/**
+ * From one look at the runs that wait for their background work to end (invariant SR12) to the next. One found at rest is
+ * acted on at the look after that, so this is also how long Claude has to begin its own turn on the end of the work.
+ */
+export const BACKGROUND_LOOK_MS = 60_000;
+
 export const DEFAULT_LIMITS: Limits = {
   headersTimeoutMs: 5_000,
   requestTimeoutMs: 10_000,

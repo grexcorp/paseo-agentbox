@@ -65,13 +65,32 @@ under *Settings*.
 
 The first line that is not blank of a run's first answer (the last message of its first turn) decides:
 
-- `silent` (in any case, with whitespace around it and one full stop after it): nothing new; the run is archived.
+- `silent` (in any case, with whitespace around it and one full stop after it): nothing new; the run is archived. While
+  something of it still runs in its background, it waits for that first ([below](#a-run-that-still-does-something)).
 - Anything else is a report and stays open. A report line of the form `<n> [deadline] [reply] [info]` (a number from
   1 to 99 and up to three distinct tags) gets a push that names the count and the tags.
 
 It is read strictly, so that nothing in doubt is archived: a blank last message, `**silent**`, `silently`,
 `silent, but`, a no-break space or a look-alike letter make a report, and `07 deadline` gets the plain push. Only a
 line feed ends a line; whitespace and case are ASCII only.
+
+### A run that still does something
+
+Archiving a run ends what it left running in its background, such as a command, a subagent or a workflow. So a silent
+run is archived only once that has ended: the plugin looks every minute, and archives it at the second look in a row
+that finds it at rest. Until then it stays open, and a run that leaves a server running stays open until you end that or
+archive the run.
+
+Claude may answer the end of such work with a turn of its own. Then the answer of that turn decides: `silent` again, or
+nothing said at all, and the run is archived; anything else stays open for you, without a push, and so does a run whose
+own turn failed or was canceled. After a subagent or a workflow the run stays open in any case once Claude began such a
+turn: nothing sure tells it from one that another agent's message began. Paseo tells of subagents and workflows only by
+the state of the run's workspace, so a run also waits while another chat there works, asks something or shows an error
+you have not seen yet. That state is also all the plugin goes by where Paseo has no word of what runs in the background,
+as for some other providers and an older Claude Code. What Paseo itself does for a run (its heartbeats, a watch on a
+pull request) holds nothing back; what can't be read does, until it can be. A restart of the daemon or the plugin
+forgets that a run waits: it stays open, and you archive it yourself. A report gets its push at once, whatever still
+runs.
 
 ### The push
 
@@ -101,7 +120,9 @@ wait for their first run and those that need a look, each only while there is on
 - Runs of schedules that you did not switch on and that no agent set ([Schedules set by agents](#schedules-set-by-agents)
   are tidied up without a switch), background agents and subagents.
 - Runs that failed, were canceled, wait on a permission, are already archived or have more than one turn (for example
-  because you already replied), also while your message still waits for the first one to end.
+  because you already replied), also while your message still waits for the first one to end. Turns a silent run began by
+  itself as its [background work](#a-run-that-still-does-something) ended don't count, but for those after a subagent or a
+  workflow.
 - A schedule without the plugin's signed mark is never taken for an agent schedule ([the mark](#the-mark)).
 - Your projects' files.
 

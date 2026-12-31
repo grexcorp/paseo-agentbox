@@ -449,7 +449,8 @@ test("what another window gave right before the save is never taken without the 
   await one.cut({ kind: "message", project: "p-notes", to: "p-shop" });
   assert.equal(await one.ask()!.onConfirm(), true);
   one.ask()?.close();
-  assert.deepEqual([one.said()!.state, one.said()!.undo, one.writes()], ["saved", null, 1]);
+  assert.deepEqual([one.said()!.state, one.writes()], ["saved", 1]);
+  assert.ok(one.said()!.undo, "an answer that was lost looks the same");
 });
 
 test("what the last change did stays said, with its Undo, until the next change is made or it is closed: not when a choice opens, a question is asked and kept, or a change fails", async () => {
@@ -620,6 +621,10 @@ test("a change that was saved while its answer was lost says it is made, and is 
     assert.equal(one.writes(), 1, name);
     assert.equal(one.said()!.state, "saved", name);
     assert.equal(keptOn(`host-lost-${name}`).tab.unsaved.size, 0, name);
+    await one.undo();
+    await one.ask()?.onConfirm();
+    one.ask()?.close();
+    assert.deepEqual(one.docs(), before, name);
   }
 });
 
