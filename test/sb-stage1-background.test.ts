@@ -18,6 +18,7 @@ import {
   addRun,
   archivedAgents,
   archivedWorkspaces,
+  duringTimelineRead,
   fireTurn,
   NOW,
   runRecord,
@@ -388,6 +389,127 @@ test("an own turn that ends while the run's first decision is made decides, one 
     await looks(3);
     assert.deepEqual(archivedAgents(host), then === tidied ? ["run-1"] : [], what);
     then(host);
+  }
+});
+
+/** Lets the run take a turn of its own that says `says`, or nothing. */
+const speaks = (run: FakeAgent, turnId: string, says: string | null) =>
+  void (run.timeline as unknown[]).push(woken(turnId), ...(says === null ? [] : [answer(says, turnId)]));
+
+const NEWS = "The backup failed, please look.";
+
+/** The answers of a run's own turns, in order, and what becomes of the run. */
+const OWN_TURNS: [string, (string | null)[], typeof tidied][] = [
+  ["news, then silent", [NEWS, "silent"], left],
+  ["news, then nothing, then silent", [NEWS, null, "silent"], left],
+  ["silent, then news, then silent", ["silent", NEWS, "silent"], left],
+  ["silent, then news", ["silent", NEWS], left],
+  ["news, then nothing", [NEWS, null], left],
+  ["silent each time", ["silent", "Silent.", "silent"], tidied],
+  ["silent or nothing", ["silent", null, "silent", null], tidied],
+];
+
+test("a run stays open once any of its own turns said something else than silent, also when none was decided before the last one ended", async (t) => {
+  for (const [what, answers, then] of OWN_TURNS) {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    await ends(run);
+    run.backgroundWork = { count: 0 };
+    for (const [i, says] of answers.entries()) {
+      speaks(run, `t${i + 2}`, says);
+      host.fail["settings.read"] = i < answers.length - 1;
+      await ends(run, { turnId: `t${i + 2}` });
+    }
+    await looks(3);
+    assert.deepEqual(archivedAgents(host), then === tidied ? ["run-1"] : [], what);
+    then(host);
+  }
+});
+
+test("a run stays open once any of its own turns said something else than silent, also when they all ended within its first decision", async (t) => {
+  const plain = await started(t);
+  const calls = await fireTurn(plain.host, turnAfter(addRun(plain.host, { backgroundWork: { count: 1 } })));
+  for (const [what, answers, then] of OWN_TURNS) {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    const later: Promise<void>[] = [];
+    await fireTurn(host, turnAfter(run), (_, index) => {
+      if (index !== calls.length - 1) return;
+      run.backgroundWork = { count: 0 };
+      for (const [i, says] of answers.entries()) {
+        speaks(run, `t${i + 2}`, says);
+        later.push(ends(run, { turnId: `t${i + 2}` }));
+      }
+    });
+    await Promise.all(later);
+    await looks(3);
+    assert.deepEqual(archivedAgents(host), then === tidied ? ["run-1"] : [], what);
+    then(host);
+  }
+});
+
+test("a run waits while the turns before a silent one of its own can't be read, and is left to its owner with more of them than are read back", async (t) => {
+  const breaks: [string, (host: Host, run: FakeAgent) => void][] = [
+    ["the read fails", (host) => (host.fail["agentTimeline.refetch"] = true)],
+    ["the history was built anew", (_, run) => (run.epoch = "e2")],
+  ];
+  for (const [what, broken] of breaks) {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    await ends(run);
+    run.backgroundWork = { count: 0 };
+    speaks(run, "t2", NEWS);
+    speaks(run, "t3", "silent");
+    let broke = false;
+    duringTimelineRead(host, 2, () => {
+      broken(host, run);
+      broke = true;
+    });
+    await ends(run, { turnId: "t3" });
+    assert.ok(broke, what);
+    untouched(host);
+    host.fail["agentTimeline.refetch"] = false;
+    await looks(1);
+    left(host);
+  }
+  for (const [turns, then] of [
+    [20, tidied],
+    [21, left],
+  ] as const) {
+    const { host, ends } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    await ends(run);
+    run.backgroundWork = { count: 0 };
+    for (let i = 0; i < turns; i++) speaks(run, `t${i + 2}`, "silent");
+    await ends(run, { turnId: `t${turns + 1}` });
+    then(host);
+  }
+});
+
+test("a silent own turn that ends within the first decision is decided on next only between the decision's timeline read and the run record: before and after, the run stays open", async (t) => {
+  const endsAt = async (at: number) => {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 0 } });
+    let later: Promise<void> | undefined;
+    const calls = await fireTurn(host, turnAfter(run), (_, index) => {
+      if (index !== at) return;
+      speaks(run, "t2", "silent");
+      later = ends(run, { turnId: "t2" });
+    });
+    await later;
+    await looks(3);
+    const { outcome } = runRecord(host) as { outcome: string };
+    return { ops: calls.map((c) => c.op), became: `${outcome}, ${archivedAgents(host).length ? "archived" : "open"}` };
+  };
+  const { ops } = await endsAt(-1);
+  const [read, record, archive] = ["agentTimeline.refetch", "agent.setMetadata", "agent.archive"].map((op) =>
+    ops.findIndex((o) => o === op),
+  ) as [number, number, number];
+  assert.ok(0 < read && read < record && record < archive, ops.join(", "));
+  for (let at = 0; at < archive; at++) {
+    const { became } = await endsAt(at);
+    const expected = at <= read ? "skipped, open" : at < record ? "archived, archived" : "archived, open";
+    assert.equal(became, expected, `call ${at}, ${ops[at]}`);
   }
 });
 

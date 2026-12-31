@@ -17,7 +17,7 @@ import { pagedList } from "../paged-list";
 import { SCHEDULE_ID, scheduleListArgv, type CliFailure, type PaseoCli } from "../paseo-cli";
 import type { PaseoCalls } from "../stop";
 import type { ListedSchedule } from "./agent-schedules";
-import { ANSWER_MAX } from "./answer";
+import { ANSWER_MAX, isSilent } from "./answer";
 import type { Limits } from "./limits";
 import { agentListError } from "./texts";
 import { limitWithin, within, type PartTime } from "./within";
@@ -117,8 +117,9 @@ export interface Reads {
   firstTurn(agentId: string, turnId: string | null): Promise<FirstTurn>;
   /**
    * As `firstTurn`, for a run that waited for its background work to end after the turn `turnId`: the turns it began by
-   * itself since, each on the notice that some of that work has ended, belong to it, and the last of them that says
-   * anything has the answer. Any other turn after `turnId`, one of its own that another agent wrote into, or more of its own than `WOKEN_TURNS`, counts as more than
+   * itself since, each on the notice that some of that work has ended, belong to it. The answer is silent only when every
+   * one of them and the turn `turnId` was silent or said nothing; else it is the last that is not. Any other turn after
+   * `turnId`, one of its own that another agent wrote into, or more of its own than `WOKEN_TURNS`, counts as more than
    * one turn. Never rejects.
    */
   turnsSince(agentId: string, turnId: string | null): Promise<FirstTurn>;
@@ -327,6 +328,7 @@ export function createReads(deps: ReadsDeps): ReadsModule {
       async turnsSince(agentId, turnId) {
         const { timeline } = paseo.agents.ref(agentId);
         let cursor: TimelinePage["startCursor"] = null;
+        let silent: string | null = null;
         for (let read = 0; read <= WOKEN_TURNS; read++) {
           let page: TimelinePage;
           const from = cursor === null ? { direction: "tail" as const } : { direction: "before" as const, cursor };
@@ -341,11 +343,12 @@ export function createReads(deps: ReadsDeps): ReadsModule {
           if (page.error || (cursor !== null && (page.reset || page.staleCursor))) return { kind: "unreadable" };
           if (!wokenTurn(page)) {
             if (ofAnotherTurn(page, turnId)) return { kind: "more-than-one-turn" };
-            return { kind: "one-turn", answer: answerIn(page) };
+            return { kind: "one-turn", answer: answerIn(page) ?? silent };
           }
-          // To which Claude said nothing, whatever else it did: the turn before it still has the answer.
+          // Silent, or nothing said, whatever else Claude did: a turn before it may still have said something else.
           const answer = answerIn(page);
-          if (answer !== null) return { kind: "one-turn", answer };
+          if (answer !== null && !isSilent(answer)) return { kind: "one-turn", answer };
+          silent ??= answer;
           if (!page.hasOlder || page.startCursor === null) break;
           cursor = page.startCursor;
         }
