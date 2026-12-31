@@ -2641,7 +2641,8 @@ own Containerfile's (B28), with settings in it that switch on Claude Code's plug
   file's text gets into the Containerfile. It never writes `strictKnownMarketplaces`, as Claude Code adds up those lists. A name
   added or taken away there counts from the next image build on; a box's own file (`50-<box>.json`, B35) overrules the image's
   without one. The file is read only while a language is chosen. Not read, it holds as the choice not read does (in box mode,
-  where a container of the plugin's image reads it, once that was built); read and no JSON object, the build ends as `agent
+  where a container of the plugin's image reads it, once that was built, and a build whose own time was over by then has
+  failed); read and no JSON object, the build ends as `agent
   rules not usable` and no box is up to date.
 - **The first chat has the language servers.** `CLAUDE_CODE_SYNC_PLUGIN_INSTALL` has Claude Code install its plugins before
   the first answer, never without `CLAUDE_CODE_SYNC_PLUGIN_INSTALL_TIMEOUT_MS`: the image's 10 s, or the admin's own. An admin who
@@ -2695,7 +2696,9 @@ own Containerfile's (B28), with settings in it that switch on Claude Code's plug
   Update All goes on while the choice can't be read: the boxes get the image of the last finished build, and without
   one each box says why by itself", "B53: a box that joins the build dialog's build, which ends as the choice can't be
   read, gets the image of the last finished build", "B53 B150: a build that ended as the choice could not be read
-  holds the box none back no longer than that: its next start makes it", "B53: what a box takes while the choice can't
+  holds the box none back no longer than that: its next start makes it", "B53 B150: in box mode a build that ended as
+  the admin's Claude settings could not be read holds the box none back no longer than that, whether the dialog or
+  that box itself began it; one whose own time was over then does", "B53: what a box takes while the choice can't
   be read follows the choice read last once its old image went; a note of the builds that can't be read gives none",
   "B53 B246: a read of the choice that hangs holds no list up: that goes by the choice read last while the settings
   stay as they are, and by a read of its own after a change", "B53: the admin's own Claude settings win: a plugin they

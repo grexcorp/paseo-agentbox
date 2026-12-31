@@ -3,17 +3,26 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOX_IMAGE, CONTAINERFILE, IMAGE_CHECK_TIMEOUT_MS, ownImageName, TARGET_UNREAD } from "../server/box-image";
+import {
+  BOX_IMAGE,
+  BoxImage,
+  CONTAINERFILE,
+  IMAGE_CHECK_TIMEOUT_MS,
+  ownImageName,
+  TARGET_UNREAD,
+} from "../server/box-image";
+import { BoxCommand } from "../server/box-command";
 import { BOX_IMAGES_FILE } from "../server/box-image-store";
 import { adminNames, languagesContainerfile } from "../server/box-languages";
 import { Boxes } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
 import { hostProfile } from "../server/host-profile";
 import { Lifetime } from "../server/lifetime";
+import { outside } from "../server/log-text";
 import { OWN_LIST_CACHE_MS } from "../server/own-files";
 
 import { LANGUAGES_BUILD_FAILED, LANGUAGES_UNREAD, OWN_RULES_INVALID, type BoxAction } from "../shared/box-actions";
-import { boxImageSchema, type BoxImageLine } from "../shared/box-image";
+import { boxImageSchema, IMAGE_BUILD_TIMEOUT_MS, type BoxImageLine } from "../shared/box-image";
 import type { BoxLanguage } from "../shared/box-languages";
 import { NO_BOX } from "../shared/box-record";
 import { agreeToBuilds, fixtureImageId, nodeFolder, notes, NO_UNIT, podmanFolder } from "./box-fixtures";
@@ -114,6 +123,7 @@ function host(
     h,
     run,
     dataDir,
+    daemonEnv,
     logs,
     says,
     settings,
@@ -128,6 +138,9 @@ function host(
     },
     get time() {
       return p.time;
+    },
+    get lifetime() {
+      return p.lifetime;
     },
     /** The plugin ends and starts again. */
     restart() {
@@ -510,22 +523,25 @@ test("B53: a box that joins the build dialog's build, which ends as the choice c
   assert.deepEqual(w.built(), []);
 });
 
+/** A start without a project in `w`, once what it began has ended: true, or why it was refused. */
+async function startNone(w: ReturnType<typeof host>) {
+  const cwd = w.dataDir;
+  const prepared = await w.boxes.prepareStart("test", {
+    box: NO_BOX,
+    folder: null,
+    projectId: null,
+    cwd,
+    workdir: cwd,
+    projects: async () => [],
+    forFile: false,
+  });
+  await w.boxes.settled();
+  return prepared.ok || prepared.refusal;
+}
+
 test("B53 B150: a build that ended as the choice could not be read holds the box none back no longer than that: its next start makes it", async () => {
   const w = host(["go"]);
-  const start = async () => {
-    const cwd = w.dataDir;
-    const prepared = await w.boxes.prepareStart("test", {
-      box: NO_BOX,
-      folder: null,
-      projectId: null,
-      cwd,
-      workdir: cwd,
-      projects: async () => [],
-      forFile: false,
-    });
-    await w.boxes.settled();
-    return prepared.ok || prepared.refusal;
-  };
+  const start = () => startNone(w);
   w.h.choice = null;
   w.says("podman-images", "");
   assert.deepEqual(await w.build(), ["failed", LANGUAGES_UNREAD]);
@@ -535,6 +551,44 @@ test("B53 B150: a build that ended as the choice could not be read holds the box
   w.h.choice = ["go"];
   assert.equal(await start(), true);
   assert.equal(await w.from(NO_BOX), w.id(named(["go"])), w.logs.join("\n"));
+});
+
+test("B53 B150: in box mode a build that ended as the admin's Claude settings could not be read holds the box none back no longer than that, whether the dialog or that box itself began it; one whose own time was over then does", async () => {
+  for (const began of ["dialog", "none"]) {
+    const w = host(["go"], { claude: {}, boxMode: true });
+    w.says("podman-images", "");
+    w.admin(null);
+    if (began === "dialog") await w.build();
+    else assert.equal(await startNone(w), true);
+    assert.equal(w.boxes.image.job()?.reason, OWN_RULES_INVALID, w.logs.join("\n"));
+    w.admin("{}");
+    assert.equal(await w.boxes.neutralHeld(), false, began);
+    assert.equal(await startNone(w), true);
+    assert.equal(await w.from(NO_BOX), w.id(named(["go"])), w.logs.join("\n"));
+  }
+  // The read of the file as the last thing the build's time was enough for: the next build would take as long.
+  const w = host(["go"], { claude: {}, boxMode: true });
+  const { time, lifetime } = w;
+  const image = new BoxImage({
+    command: new BoxCommand({ daemonEnv: w.daemonEnv, profile: hostProfile(w.daemonEnv), lifetime }),
+    data: new DataFolder(w.dataDir, lifetime),
+    languages: async () => ["go"],
+    own: {
+      named: (name) => name === "claudeSettings",
+      readInImage: true,
+      list: async () => null,
+      forgetList: () => undefined,
+      read: async () => {
+        time.advance(IMAGE_BUILD_TIMEOUT_MS);
+        const run = { ok: false, kind: "timeout", reason: outside("timeout") } as const;
+        return { ok: false, path: w.settings, detail: run.reason, run, unread: true };
+      },
+    },
+    log: () => undefined,
+  });
+  assert.deepEqual(image.build(), { ok: true });
+  await image.settled();
+  assert.equal(image.failedBuild(), "timed out");
 });
 
 test("B53: what a box takes while the choice can't be read follows the choice read last once its old image went; a note of the builds that can't be read gives none", async () => {

@@ -659,6 +659,14 @@ export class BoxImage {
   }
 
   /**
+   * Why the latest build failed; null when it did not, and when it ended as what decides the languages' image could not
+   * be read: that says nothing of the next one.
+   */
+  failedBuild(): ImageJobFailure | null {
+    return this.latest === null || this.latest.unread !== null ? null : this.latest.job.reason;
+  }
+
+  /**
    * Starts the build the user confirmed in the tab's dialog, which is noted as their agreement; or says why not: the
    * stop has begun, or a build runs. Never throws.
    */
@@ -789,7 +797,8 @@ export class BoxImage {
       this.options.own?.forgetList();
       let noted = await noteBuilt(BOX_IMAGE);
       const target = await this.targetOf(choice, false, left);
-      if (!target.ok) return without(target);
+      // Not read as the build's own time was over: that is a build that took too long, not one the next read ends.
+      if (!target.ok) return { ...without(target), ...(left.passed ? { unread: null } : {}) };
       for (const layer of target.layers) {
         const built = await this.build1(layer, left);
         if (built.failure !== null) return { ...built, image: null };

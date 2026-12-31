@@ -133,7 +133,7 @@ it`. A creation under way is joined: two first starts make one job. A creation t
 start.
 Before the user agreed to the image build no box gets a creation job for an image that is missing (invariant B38).
 After that only the neutral box is held back (B150): while the last image build failed and the image is not there (one that
-ended as the chosen languages could not be read counts as none, B53), no start without
+ended as the chosen languages or the admin's Claude settings for them could not be read counts as none, B53), no start without
 a project and no upkeep tick creates `none`, so none of them builds again. Such a start throws the sentence that says the
 build failed and where to build the image (`BUILT_IN_REFUSED.imageFailed`), and the box's creation mark says it for the
 starters of the neutral start file (OS7). The image line's button, a project's box or a new start of the plugin builds

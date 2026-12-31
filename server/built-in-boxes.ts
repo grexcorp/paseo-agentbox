@@ -224,7 +224,10 @@ export interface BuiltInBoxesOptions {
    * The image line's build, which *Set Up Again* runs first or joins, and *Create Box* when the image is not there yet;
    * and the image a new box starts from.
    */
-  image: Pick<BoxImage, "fresh" | "job" | "target" | "standIn" | "recent" | "ready" | "missed" | "tidy" | "work">;
+  image: Pick<
+    BoxImage,
+    "fresh" | "failedBuild" | "target" | "standIn" | "recent" | "ready" | "missed" | "tidy" | "work"
+  >;
   /** The daemon's environment, for its user's home and Paseo's. */
   daemonEnv: NodeJS.ProcessEnv;
   /** The host profile: box mode with its folders, and the boxes' settings. */
@@ -2788,9 +2791,8 @@ export class BuiltInBoxes {
       if (typeof there !== "boolean") return there;
       if (there) return this.readyImage(name, target.image, left, lease);
     }
-    const last = this.options.image.job();
-    if (name === NO_BOX && last?.state === "failed" && last.reason !== null && last.reason !== LANGUAGES_UNREAD)
-      return buildFailed(last.reason);
+    const failed = name === NO_BOX ? this.options.image.failedBuild() : null;
+    if (failed !== null) return buildFailed(failed);
     const ms = left.left();
     const during = this.options.command.deadline(IMAGE_BUILD_TIMEOUT_MS);
     try {

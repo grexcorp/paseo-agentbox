@@ -1,5 +1,5 @@
 import type { ChosenGit } from "../shared/git-identity";
-import { LANGUAGES_UNREAD, NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
+import { NO_BOX, type BoxActionAnswer } from "../shared/box-actions";
 import type { FileLimitMb } from "../shared/box-files";
 import type { IdleChoice } from "../shared/box-idle";
 import { DEFAULT_BOX_MEMORY, memoryOf, type BoxMemoryView, type MemoryChoice } from "../shared/box-memory";
@@ -609,9 +609,7 @@ export class Boxes {
   async neutralHeld(): Promise<boolean> {
     const image = await this.image.read();
     const asks = image?.present === false && image.askFirst;
-    // One that ended as the chosen languages could not be read built nothing and says nothing of the next.
-    const job = this.image.job();
-    const failed = job?.state === "failed" && job.reason !== LANGUAGES_UNREAD && image?.present !== true;
+    const failed = this.image.failedBuild() !== null && image?.present !== true;
     // An image that is there may not be ready for boxes: each try takes minutes in which Podman answers nothing. Only the
     // one boxes start from now counts, not one of an own Containerfile that has been changed back since.
     const now = await this.image.listImage();
