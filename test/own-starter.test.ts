@@ -1623,6 +1623,7 @@ test("B314 OS3: a box whose preview port another program holds starts nothing; t
     assert.ok(!readdirSync(b.state).some((file) => file.startsWith("start-errors")), "nothing Podman said is kept");
   }
   assert.match(OWN_STARTER_SENTENCES.portInUse, /Boxes tab and choose Set Up Again…/);
+  assert.match(OWN_STARTER_SENTENCES.portInUse, /row in the Boxes tab.*for a project under More/, "where it stands");
   // Any other error of Podman's is the sentence as before.
   const b = box();
   writeFileSync(join(b.dir, "podman-start-error"), "Error: no space left on device");

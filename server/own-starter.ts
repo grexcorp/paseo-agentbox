@@ -360,7 +360,7 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
     "this project's box still mounts its worktrees folder inside the project folder, which is not safe, so nothing starts. Open the project in the Boxes tab and choose Set Up Again… under More.",
   buildNotAllowed: BUILD_IMAGE_FIRST.replace(/^Agentbox: /, ""),
   portInUse:
-    "port <port>, the box's preview port, is used by another program or box, so nothing starts. Open the Boxes tab and choose Set Up Again… to give this box another one, or stop what uses it.",
+    "port <port>, the box's preview port, is used by another program or box, so nothing starts. Open the box's row in the Boxes tab and choose Set Up Again…, for a project under More, to give the box another one, or stop what uses it.",
   madePortTaken:
     "port <port>, the box's preview port, is used by another program or box, so nothing starts. Open the Boxes tab and choose Create Box to give this box another one, or stop what uses it.",
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
