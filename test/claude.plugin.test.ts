@@ -595,7 +595,8 @@ test("C1: an account nobody checked yet is checked as soon as the settings name 
   // A change that adds none asks nobody again.
   h.setClaudeSettings({ activeAccount: "b" });
   h.setClaudeSettings({ accounts: ["a", "b", "c"].map(account) });
-  await until(() => asked().includes("c"), "the next one is checked at once");
+  const kept = async () => Object.values((await h.rpc("agentbox.claude.status", {})).histories).flat().length;
+  await until(async () => (await kept()) === 3, "the next one is checked at once");
   assert.deepEqual(asked(), ["a", "b", "c"]);
   await stop();
 
