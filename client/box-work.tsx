@@ -15,14 +15,7 @@ import {
 } from "../shared/box-groups";
 import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
-import {
-  agentToolsOffRpc,
-  boxActionRpc,
-  boxImageBuildRpc,
-  boxModeSetupRpc,
-  boxUpdateRpc,
-  type HomeWithoutRecord,
-} from "../shared/rpc";
+import { agentToolsOffRpc, boxActionRpc, boxImageBuildRpc, boxUpdateRpc, type HomeWithoutRecord } from "../shared/rpc";
 import {
   clearGroupsDialog,
   draftsOver,
@@ -79,7 +72,7 @@ import { useNav } from "./nav";
 import { SettingsSwitch } from "./paseo-rows";
 import { useSettingsUpdater } from "./settings-store";
 import { resetDocument, resetOffered, type ResetOffer } from "./settings-update";
-import { agentToolsDialog, boxModeDialog, imageBuildDialog, type SetupRequest, type SetupSent } from "./setup-view";
+import { agentToolsDialog, imageBuildDialog, type SetupRequest, type SetupSent } from "./setup-view";
 import { SPACE } from "./shapes";
 import { useTabProjects } from "./tab-projects";
 import { AttentionCard, Button, Choice, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
@@ -113,8 +106,6 @@ type BoxDialog =
       }
     >
   | { kind: "groups" }
-  /** Box mode's setup, asked before it starts (what happens, the restart, the way back). */
-  | { kind: "boxMode"; unit: string | null }
   /** Turning off Paseo's agent tools, asked first (what goes, what stays, the way back). */
   | { kind: "agentTools" }
   /** The Git name and e-mail of commits in the boxes. */
@@ -142,7 +133,6 @@ export function useBoxWork(
   const act = useRpc(boxActionRpc);
   const askUpdates = useRpc(boxUpdateRpc);
   const buildImage = useRpc(boxImageBuildRpc);
-  const setUpBoxMode = useRpc(boxModeSetupRpc);
   const turnOffAgentTools = useRpc(agentToolsOffRpc);
   /** Whether the groups are being read again, so their row says so until then. */
   const [groupsAgain, setGroupsAgain] = useState(false);
@@ -274,21 +264,6 @@ export function useBoxWork(
       ]).catch(() => undefined);
     }
     noteAsked("build", false, refusal === null ? undefined : BOX_TEXTS.image.refusals[refusal.reason]);
-  }
-  /** The one place box mode's setup is sent: only from the box mode dialog's confirm. */
-  async function sendBoxMode() {
-    const refusals = BOX_TEXTS.setup.boxMode.refusals;
-    noteAsked("boxMode", true);
-    let refusal: string | undefined;
-    try {
-      const result = await setUpBoxMode({});
-      refusal = result.ok ? undefined : refusals[result.reason];
-    } catch {
-      refusal = refusals.error;
-    }
-    // Also after a refusal or an error: the setup may have started all the same, and the checks then say so.
-    await queryClient.refetchQueries({ queryKey: SETUP_KEY }).catch(() => undefined);
-    noteAsked("boxMode", false, refusal);
   }
   /** The one place that turns off Paseo's agent tools: only from its dialog's confirm. */
   async function sendAgentToolsOff() {
@@ -461,9 +436,6 @@ export function useBoxWork(
           build={() => void sendBuild()}
         />
       ) : null}
-      {dialog?.kind === "boxMode" ? (
-        <BoxModeModal unit={dialog.unit} theme={theme} close={close} setUp={() => void sendBoxMode()} />
-      ) : null}
       {dialog?.kind === "agentTools" ? (
         <AgentToolsModal theme={theme} close={close} turnOff={() => void sendAgentToolsOff()} />
       ) : null}
@@ -483,7 +455,6 @@ export function useBoxWork(
     asked,
     dismissSetup: (of: SetupRequest) => noteAsked(of, asked[of]),
     openImage: () => setDialog({ kind: "image" }),
-    openBoxMode: (unit: string | null) => setDialog({ kind: "boxMode", unit }),
     openAgentTools: () => setDialog({ kind: "agentTools" }),
     openGitIdentity: () => setDialog({ kind: "gitIdentity" }),
     /** How often the boxes are read now, for a read that goes with them. */
@@ -628,32 +599,6 @@ function ImageModal({ theme, own, close, build }: { theme: PluginTheme; own: boo
       <DialogText text={dialog.text} theme={theme} />
       <DialogFacts facts={dialog.facts} theme={theme} />
       <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), build())} close={close} theme={theme} />
-    </Dialog>
-  );
-}
-
-/**
- * Box mode's setup, asked first: what box mode is, that Paseo restarts, the service it stops (`unit`, as the line named
- * it when the button was pressed), and how to go back (a link to the docs).
- */
-function BoxModeModal({
-  unit,
-  theme,
-  close,
-  setUp,
-}: {
-  unit: string | null;
-  theme: PluginTheme;
-  close(): void;
-  setUp(): void;
-}) {
-  const dialog = boxModeDialog(unit);
-  return (
-    <Dialog title={dialog.title} close={close}>
-      <DialogText text={dialog.text} theme={theme} />
-      <DialogFacts facts={dialog.facts} theme={theme} />
-      <ExternalLink href={dialog.back.href}>{dialog.back.label}</ExternalLink>
-      <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), setUp())} close={close} theme={theme} />
     </Dialog>
   );
 }

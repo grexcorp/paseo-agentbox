@@ -805,9 +805,9 @@ with Paseo's agent tools off behind the wrap (invariant BM26).
 ### BM29
 
 The setup checklist's line *Box mode* offers *Set Up Box Mode…* only outside box mode, with every kernel feature box
-mode needs and every value its setup needs there, and the daemon starts the setup only while the line offers it, by the
-same rule read anew (`SetupChecklist.setUpBoxMode` in `server/setup-checklist.ts` applies it). The *Boxes* tab has that
-button in the opened last row of its setup, or at a step of its own after a setup that failed. A data root or box homes'
+mode needs, every value its setup needs there, and the named folders there and no longer the user's own, and the daemon starts the setup only while the line offers it, by the
+same rule read anew (`SetupChecklist.setUpBoxMode` in `server/setup-checklist.ts` applies it). The *Box mode* screen
+has that button in its step (BM44). A data root or box homes'
 folder a box cannot mount (`mountable`) counts as missing. The setup is `box-mode/setup.sh on` from the folder Paseo loaded the plugin from, run by
 `systemd-run --user` in the fixed unit `agentbox-box-mode-setup.service`; every argument comes from the daemon's
 environment or its own process (`PASEO_HOME`, `paseo` on the `PATH`, the daemon's unit from its cgroup when that
@@ -842,7 +842,7 @@ button, also after a restart, and `on` refuses, until `off` put it back.
 Killed before its files were in LIB it had changed nothing else, and the next `on` begins anew.
 While box mode is set up on the host though the daemon runs outside it, there is no button either.
 What the setup said is text from outside: one line of at most 400 characters without control characters, shown as plain
-text in the opened step alone, never in the report.
+text in the opened step of the *Box mode* screen alone, never in the report.
 
 In box mode it is green only while box mode's network guard runs
 (its system unit's runtime folder `/run/paseo-box-net-guard` there, which systemd keeps exactly while the unit is
@@ -891,10 +891,6 @@ start reads (B105, docs/setup.md "Box mode: the network guard").
   that hangs, floods or leaves processes ends in its time with nothing left" in `test/box-mode/setup.test.ts`
 - "B175: how the last setup ended is its own reason; one that can't be put back or is there already offers no other,
   and a PATH without the folder comes first" in `test/setup-checklist.test.ts`
-- "B175: a PATH without the CLI wrapper's folder, or a setup that couldn't be put back, asks for a command to copy and
-  offers no setup; one there already, or a PATH only the daemon's unit can change, leads to the docs", "B175: what the
-  setup itself said stands in the opened step alone, never in the row, the summary or the report" in
-  `test/boxes.view.test.ts`
 - "box mode: a kernel feature missing is red, names it, and offers no button", "box mode: a value the setup lacks is
   yellow, names its variable, and offers no button", "B105: box mode without its network guard is red, unknown is red
   too, and neither offers the button" in `test/setup-checklist.test.ts`
@@ -904,9 +900,10 @@ start reads (B105, docs/setup.md "Box mode: the network guard").
   state is unknown, never otherwise" in `test/setup-checklist.test.ts`; "B105: in box mode without its network guard
   every start is refused as setup not complete, and the box mode line says it closes starts; with the guard the same
   start goes on" in `test/launch-wrap.test.ts`
-- "the setup: Set Up Box Mode is offered while the daemon offers it, in the opened last row, or as a step after a setup
-  that failed; no other line has it", "the box mode dialog names the systemd user service the setup stops and turns off, as the line
-  names it" in `test/boxes.view.test.ts`
+- "the dialog of box mode's setup says what box mode is, that it runs only Claude and Codex, that Paseo restarts, the
+  service it stops and where the way back is", "BM44: the setup itself is offered exactly while the daemon offers it,
+  and not while it runs", "BM44: what the setup itself said stands in its opened step alone"
+  in `test/box-mode-guide.test.ts`
 
 ### BM30
 
@@ -1388,3 +1385,69 @@ link put there after the look leads nowhere rests on the starter's `nosymfollow`
   `test/box-mode-git-wrapper.test.ts`
 - "box mode git: BM43 a repository a box leads into PASEO_HOME, a box home or another project commits, stashes and shows
   nothing of it" in `test/box-mode/git.test.ts`: the real daemon under a real Landlock
+
+### BM44
+
+The *Box mode* screen leads through box mode's setup and back out of it (`client/box-mode-view.ts`).
+Each reason of the check *Box mode* has one place there (`GUIDE_PLACES`, a table the type checker keeps complete): a step,
+or what stands instead of the steps. The steps before it count as done, those after it wait, and one button is the main one.
+Where the user stands is read each time from the checks and from what the daemon names (`agentbox.setup.box-mode.place`)
+and kept nowhere, so a cut, a restart or another device changes nothing. What can't be read is said, never taken for a step.
+The app runs only the setup itself, by its rule (BM29). Every other command is copied: none with `sudo`, and none that
+changes an owner, is run by the plugin.
+In box mode, where the daemon runs as the boxes' user, each command shown is a fixed text, and the daemon names nothing.
+Outside it a command holds folders and the service's name only as `box-mode/setup.sh` takes them: characters that need no
+quotes, no `.` or `..` (`plainFolder`, `SERVICE_NAME`); its maker throws for any other.
+What is typed is neither sent nor saved: the folders come from the environment of Paseo's service alone, as before.
+The home folder, one above it, a hidden folder in it and Paseo's own never get a command that gives them away, also when
+the service names them, nor does a folder of another user or behind a link. The two commands that name or give folders look
+again on the computer itself before they do anything (`CHECK`), as only there a second path to the home shows (a link, a
+bind mount).
+A folder counts as given only when `box-mode/setup.sh` would take it: by its owner in the user's namespace
+(`folderInNamespace`), not by another uid alone. One that can't be told is said, and no setup is offered.
+The command that hands over gives each file with another hard link a copy of its own first, under a name nobody could have
+known (`mktemp`), from the file's own folder and following no link, so none an agent left or puts there meanwhile leads the
+copy into another file; cut off, it goes on when it is run again.
+The way back offers only `setup.sh off` while box mode's setup is there: the guard's end removes the files `off` needs. What
+is left after it follows, each while it is there, and the service's lines only once no folder they name is the boxes' any
+more; new folders that leave out a given one get no command.
+
+**Test:**
+
+- "BM44: every reason of the box mode line has one place in the guide, with those before it done and those after it
+  waiting", "BM44: the setup itself is offered exactly while the daemon offers it, and not while it runs", "BM44: each
+  step has its command, and without what the daemon must name there is none", "BM44: folders in the service that are
+  never a box's get no command, and the step says which", "BM44: a folder of another user or behind a link gets no
+  command, and the step says which", "BM44: a project itself, or folders that leave out one the boxes have, get no
+  command", "BM44: what the setup itself said stands in its opened step
+  alone", "BM44: a computer that can't run box mode, or a Paseo it can't be set up for, gets no step but the reason,
+  with the variable it is about", "BM44: the way back offers only setup.sh off while box mode's setup is there, and
+  after it what it left", "BM44: once a command was copied its step says so until the state changes", "BM44: checks or
+  folders that can't be read are said, never taken for a step", "BM44: the form starts with the folders the service
+  names, else those the app's projects lie in, never the home itself", "BM44: the row in the Boxes tab says how far
+  the setup is", "BM44: a row's title has at most 40 characters and its quiet line at most 80, and each dialog says
+  what happens in at most two sentences"
+  in `test/box-mode-guide.test.ts`
+- "BM44: the command that names the folders makes them, tells Paseo's config and service, and starts Paseo anew; run
+  again it writes the same", "BM44: a folder that can't be made, or a config Paseo doesn't take, ends the command
+  before anything is named", "BM44: handing over gives a linked file a copy of its own first, and no link left there
+  leads the copy into another file", "BM44: neither command names or gives away the home, Paseo's own, a hidden folder or
+  a link, whatever path leads to it", "BM44: a file an agent swaps for a link while it gets its copy leads the copy
+  nowhere", "BM44: no text gets into a command but a plain path and a service's name, as
+  setup.sh takes them", "BM44: the commands shown while Paseo runs in box mode are fixed words", "BM44: the home
+  folder, one above it, a hidden one in it and Paseo's own are never given to the boxes", "BM44: several project
+  folders stay, a slash at the end is dropped, and a folder in another is no root of its own"
+  in `test/box-mode-commands.test.ts`
+- "BM44: the command gives the folders to the boxes' user and the other gives them back, each file with a copy of its
+  own where it had another link, and nothing outside changes" in `test/box-mode/hand-over.test.ts`
+- "BM44: folders that are not the boxes' user's start no setup, nor one that can't be told, and a config without a
+  worktrees folder is said", "BM44: what a folder is comes from the computer and the user's namespace, by the rule
+  setup.sh takes a data root by", "BM44: the guide's folders and service come from the daemon's environment,
+  Paseo's config and the daemon's unit, only as a command can name them, and nothing in box mode"
+  in `test/box-mode-from-app.test.ts`
+- "BM44: box mode's folders that are not the boxes' user's yet, or can't be told, are said before the PATH and offer no
+  button"
+  in `test/setup-checklist.test.ts`
+- "BM44: a step of box mode's setup in the Boxes tab leads to its guide as a whole row, with no button and nothing the
+  setup said; one that can't be set up here asks for nothing"
+  in `test/boxes.view.test.ts`

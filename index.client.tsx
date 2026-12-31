@@ -11,12 +11,15 @@ import { BoxFilesScreen } from "./client/box-files-screen";
 import { FILES_PANEL, FILES_SCREEN, FILES_TEXTS } from "./client/box-files-view";
 import { SnapshotsScreen } from "./client/snapshots-screen";
 import { SNAPSHOTS_SCREEN, SNAPSHOTS_TEXTS } from "./client/snapshots-view";
+import { BoxModeScreen } from "./client/box-mode-screen";
+import { BOX_MODE_TEXTS } from "./client/box-mode-texts";
 import { BoxesScreen } from "./client/boxes-screen";
 import { ClaudeScreen } from "./client/claude-screen";
 import { sayConnected } from "./client/connected";
 import { ConnectionsPage, ConnectionsSidebarRow } from "./client/connections-page";
 import { speakForHost } from "./client/hosts";
 import {
+  BOX_MODE_SCREEN,
   chosenTab,
   CONNECTIONS_SCREEN,
   NavProvider,
@@ -58,6 +61,7 @@ export default function contribute(client: PluginClientContext) {
     ...navOf(client, chosen),
     openThreads: () => client.openScreen({ screenId: THREADS_SCREEN }),
     openResources: () => client.openScreen({ screenId: RESOURCES_SCREEN }),
+    openBoxMode: () => client.openScreen({ screenId: BOX_MODE_SCREEN }),
     openFiles: (box) => client.openScreen({ screenId: FILES_SCREEN, params: { box } }),
     openSnapshots: (box) => client.openScreen({ screenId: SNAPSHOTS_SCREEN, params: { box } }),
   };
@@ -82,7 +86,7 @@ export default function contribute(client: PluginClientContext) {
       ),
     }),
   );
-  // What Paseo's search finds: every tab, the Connections page and the Resources screen; Threads as it comes and goes.
+  // What Paseo's search finds: every tab, the Connections page and the screens Resources and Box mode; Threads as it comes and goes.
   removers.push(...addToSearch(client, chosen));
   const threads = threadsInSearch(client);
   // The threads screen, opened from a row in the sidebar's footer and from the search.
@@ -166,6 +170,18 @@ export default function contribute(client: PluginClientContext) {
       Component: (props: PluginScreenProps) => (
         <NavProvider value={nav}>
           <ResourcesScreen {...props} />
+        </NavProvider>
+      ),
+    }),
+  );
+  // The Box mode screen, opened from the Boxes tab, the Queue tab and the search.
+  removers.push(
+    client.addScreen({
+      id: BOX_MODE_SCREEN,
+      title: BOX_MODE_TEXTS.title,
+      Component: (props: PluginScreenProps) => (
+        <NavProvider value={nav}>
+          <BoxModeScreen {...props} />
         </NavProvider>
       ),
     }),

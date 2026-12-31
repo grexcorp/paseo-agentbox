@@ -120,6 +120,7 @@ function checklistOf(
       get on() {
         return read().boxMode.on;
       },
+      place: async () => null,
       start: async (_paseo, offered) => {
         options.offered?.(offered(read().boxMode));
         return null;
@@ -514,6 +515,7 @@ const factsArb = fc.record<SetupFacts>({
         landlockRefer: fc.boolean(),
         userNamespaces: fc.boolean(),
         release: fc.constantFrom("5.4.0", "5.10.0", "6.12.22-amd64", ""),
+        seccomp: fc.option(fc.boolean(), { nil: null }),
       }),
       missing: fc.constantFrom<BoxModeMissing | null>(
         null,
@@ -522,8 +524,11 @@ const factsArb = fc.record<SetupFacts>({
         "runtimeDir",
         "systemdRun",
         "paseo",
+        "home",
+        "nft",
         "roots",
         "boxHomes",
+        "worktreesRoot",
         "ownFile",
         "previewBase",
       ),
@@ -534,6 +539,7 @@ const factsArb = fc.record<SetupFacts>({
         { nil: null },
       ),
       setUp: fc.constantFrom("done", "halfway", null),
+      folders: fc.constantFrom("others", "yours", "unknown", null),
       cliPath: fc.constantFrom<CliPathFact | null>(
         null,
         { ok: true },
@@ -817,6 +823,7 @@ const KERNEL_READY: KernelFacts = {
   landlockRefer: true,
   userNamespaces: true,
   release: "6.12.22-amd64",
+  seccomp: true,
 };
 const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeFacts => ({
   on: false,
@@ -826,6 +833,7 @@ const off = (over: Partial<Extract<BoxModeFacts, { on: false }>> = {}): BoxModeF
   unit: null,
   end: null,
   setUp: null,
+  folders: null,
   cliPath: { ok: true },
   daemonUnit: "paseo.service",
   ...over,
@@ -943,6 +951,7 @@ test("box mode: a kernel feature missing is red, names it, and offers no button"
     [{ userNamespaces: false }, "boxModeUserNamespaces"],
     [{ release: "5.4.0-150-generic" }, "boxModeNosymfollow"],
     [{ release: "" }, "boxModeNosymfollow"],
+    [{ seccomp: false }, "boxModeSeccomp"],
   ];
   for (const [kernel, reason] of cases) {
     const facts = off({ kernel: { ...KERNEL_READY, ...kernel } });
@@ -952,6 +961,27 @@ test("box mode: a kernel feature missing is red, names it, and offers no button"
   }
   assert.equal((await boxModeLine(off({ kernel: { ...KERNEL_READY, setpriv: "2.41" } }))).light, "yellow");
   assert.equal((await boxModeLine(off({ kernel: { ...KERNEL_READY, release: "5.10.0" } }))).light, "yellow");
+  // Not tried, as Paseo's config names no plugin folder: that is what the line says, not a missing feature.
+  assert.equal((await boxModeLine(off({ kernel: { ...KERNEL_READY, seccomp: null } }))).reason, "boxModeOff");
+});
+
+test("BM44: box mode's folders that are not the boxes' user's yet, or can't be told, are said before the PATH and offer no button", async () => {
+  for (const [folders, reason] of [
+    ["others", "boxModeFoldersOthers"],
+    ["unknown", "boxModeFoldersUnknown"],
+  ] as const) {
+    assert.deepEqual(await boxModeLine(off({ folders })), { light: "yellow", reason });
+    assert.ok(!(await boxModeOffered(off({ folders }))));
+  }
+  const facts = off({ folders: "yours" });
+  assert.deepEqual(await boxModeLine(facts), { light: "yellow", reason: "boxModeFoldersYours" });
+  assert.ok(!(await boxModeOffered(facts)));
+  assert.ok(!(await boxModeOffered(off({ folders: "yours", unit: "failed" }))));
+  const all = off({ folders: "yours", cliPath: { ok: false, profile: ".profile" } });
+  assert.equal((await boxModeLine(all)).reason, "boxModeFoldersYours");
+  // A setup that runs or is there took the folders: the line says that.
+  assert.equal((await boxModeLine(off({ folders: "yours", unit: "running" }))).reason, "boxModeSettingUp");
+  assert.equal((await boxModeLine(off({ folders: "yours", setUp: "done" }))).reason, "boxModeSetUpAlready");
 });
 
 test("box mode: a value the setup lacks is yellow, names its variable, and offers no button", async () => {
@@ -961,8 +991,11 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     runtimeDir: /XDG_RUNTIME_DIR/,
     systemdRun: /systemd-run/,
     paseo: /paseo isn't on the daemon's PATH/,
+    home: /A link leads to your home folder/,
+    nft: /nftables/,
     roots: new RegExp(BOX_MODE_ROOTS_VAR),
     boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
+    worktreesRoot: /names no folder for worktrees/,
     ownFile: /own file or a rules folder .* isn't an absolute path a box can mount/,
     previewBase: /preview base box mode doesn't take/,
   };
@@ -978,7 +1011,7 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
         Object.keys(vars).map(async (m) => (await boxModeLine(off({ missing: m as BoxModeMissing }))).reason),
       ),
     ).size,
-    9,
+    12,
   );
 });
 
@@ -1497,6 +1530,7 @@ test("B153: whichever of box mode's runs the program check refuses, the line say
       consent: { give: async () => undefined },
       cgroup: async () => "0::/user.slice/user-1000.slice/user@1000.service/app.slice/paseo.service\n",
       command: {
+        folderOwners: async () => assert.fail("no folder is named"),
         runHost: async (name, argv) => {
           const run = BOX_MODE_RUNS.find(([, arg]) => argv.includes(arg));
           assert.ok(run && run[0] === name, `${name} ${argv.join(" ")} is among the runs`);

@@ -32,7 +32,7 @@ export const QUEUE_TEXTS = {
 
   first: {
     title: (steps: number) => `To do first · ${count(steps, "step")} left`,
-    boxMode: { title: "Set up box mode", line: "The queue works only with it; the Boxes tab leads through it" },
+    boxMode: { title: "Set up box mode", line: "The queue works only with it" },
     setup: { title: "Finish the setup", line: "A step there keeps chats from starting; the Boxes tab shows it" },
     gateway: {
       title: "Set the Claude gateway",

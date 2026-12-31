@@ -217,7 +217,7 @@ function QueuePage({ theme, host, navigation }: PluginSurfaceProps) {
 
 type Presses = ReturnType<typeof usePresses>;
 
-/** What is to be done in another tab before the queue can start anything; each line leads there. */
+/** What is to be done elsewhere before the queue can start anything; each line leads there. */
 function First({ read, theme }: { read: QueueRead; theme: PluginTheme }) {
   const nav = useNav();
   const { steps, title } = firstSteps(read);
@@ -230,7 +230,7 @@ function First({ read, theme }: { read: QueueRead; theme: PluginTheme }) {
           lead: { tone: "danger" as const },
           title: step.title,
           line: { text: step.line },
-          go: () => nav.openTab(step.tab),
+          go: () => (step.to === "guide" ? nav.openBoxMode() : nav.openTab(step.to)),
         }))}
         lines="strong"
         theme={theme}

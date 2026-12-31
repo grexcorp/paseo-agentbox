@@ -172,7 +172,7 @@ State words stay in sentence case ("UI texts" in [CONTRIBUTING.md](../../CONTRIB
 ### L7
 
 A card's edge is the strong card line (`cardLineColor(colors, "strong")`) only in the tabs made of plugin cards alone
-(Boxes, Queue, Connections, Scheduled runs, Messages), the Files screen, the Snapshots screen, the threads screen and Resources; every plugin card elsewhere takes Paseo's border
+(Boxes, Queue, Connections, Scheduled runs, Messages), Box mode, the Files screen, the Snapshots screen, the threads screen and Resources; every plugin card elsewhere takes Paseo's border
 as the plugin draws a line (`themeLineColor`).
 That holds in a dark theme; in a light one both kinds are the strong line, also beside Paseo's pale cards (T2).
 Inside a card, between its rows and the lines of what a row opens, stands one faint line (`cardDivider`,
@@ -720,7 +720,7 @@ to a tab names the state and the tab, never a control on it (`vaultPart` in `cli
 A list is the plugin's one list (`client/list.tsx`): a `Section`, which is a head and a card, and in the card a `List` with
 one row per thing. A row is drawn from its data alone (`ListRow`), so no screen gives one a padding, a height or a place
 for its button of its own. Boxes and its setup, Queue, the Claude accounts tab, the workspace panel, Agent Vault, Messages,
-Scheduled runs, the threads screen, the Files screen, the Snapshots screen and Resources are drawn by it; a tab's rows drawn before it are moved to it when the tab is. One
+Scheduled runs, the threads screen, the Files screen, the Snapshots screen, the Box mode screen and Resources are drawn by it; a tab's rows drawn before it are moved to it when the tab is. One
 list is none of these: what the Connections page chooses from (`client/connections-picks.tsx`), lines without a card,
 each a mark and a name with its signs, pressed as a whole (L13).
 A row is built and measured as Paseo's own settings row (`ROW` in `client/shapes.ts`): the thing's mark in a slot of one
@@ -810,7 +810,7 @@ what stays, what goes) stands under them as facts (`DialogFacts`), each a label 
 above them; without one there is no line. A list of names, which may be long, is under its label everywhere and scrolls by itself (`DIALOG_NAMES`);
 commands that cover several addresses are under theirs everywhere too (B49).
 Its title ends with a question mark only where something is deleted (its button is the red one).
-The two are checked for every text of the Boxes tab and its setup, for the Overview's own and for the Claude accounts tab,
+The two are checked for every text of the Boxes tab and its setup, for the Box mode screen, for the Overview's own and for the Claude accounts tab,
 the first also for that tab's row on the Overview, for the workspace panel and for the Agent Vault tab, and a row's for
 the Resources screen and for what the Messages tab says under its switch; a tab drawn before them is moved to them when it is changed.
 
@@ -831,6 +831,8 @@ the Resources screen and for what the Messages tab says under its switch; a tab 
 - In `test/sb-messages-view.test.ts`: "every row under the switch is short enough to read at a glance: a title of at
   most 40 characters, a line of at most 80 with a full stop only between two sentences, and no text speaks of Advanced
   or of a place on the page"
+- In `test/box-mode-guide.test.ts`: "BM44: a row's title has at most 40 characters and its quiet line at most 80, and each
+  dialog says what happens in at most two sentences"
 - In `test/resources.view.test.ts`: "L27: what the Resources screen says in a row is short: a title of at most 40
   characters, a quiet line of at most 80 without a full stop"
 - In `test/overview.view.test.ts`: "L27: the overview's own texts are short: a quiet line of at most 80 characters, a next

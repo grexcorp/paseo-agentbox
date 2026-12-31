@@ -6,12 +6,14 @@ import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useServers } from "./box-ports-read";
 import { BoxSettingsSection } from "./box-settings";
 import { useBoxWork } from "./box-work";
+import { BOX_MODE_TEXTS } from "./box-mode-texts";
+import { boxModeRow } from "./box-mode-view";
 import { BOX_TEXTS } from "./boxes-texts";
 import { weeklyHint, type BoxRow, type BoxSection, type RunRow, type SaidRow } from "./boxes-view";
 import { collapsedIn, setCollapsed } from "./collapsed";
 import { BOXES_KEY, CLAUDE_STATUS_KEY, SETUP_KEY, STATUS_KEY } from "./keys";
 import { List, RowMore, Section, type HeadAction, type ListRow, type RowAction } from "./list";
-import { RESOURCES_ICON, useNav } from "./nav";
+import { BOX_MODE_ICON, RESOURCES_ICON, useNav } from "./nav";
 import { ProjectSheet, useProjectSheet } from "./project-sheet";
 import { readAgainHead, useReadAgain } from "./read-again";
 import { RESOURCES_TEXTS } from "./resources-texts";
@@ -146,7 +148,6 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       again={again}
       theme={theme}
       onBuild={work.openImage}
-      onSetUpBoxMode={() => work.openBoxMode(setup.boxModeUnit)}
       onTurnOffAgentTools={work.openAgentTools}
       onGitIdentity={work.openGitIdentity}
       onNotNeeded={() => void putVaultAway()}
@@ -185,6 +186,13 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
       <View style={{ marginBottom: SPACE.xl }}>
         <List
           rows={[
+            {
+              key: "boxMode",
+              lead: { icon: BOX_MODE_ICON },
+              title: BOX_MODE_TEXTS.title,
+              line: boxModeRow(checks.last),
+              go: nav.openBoxMode,
+            },
             {
               key: "resources",
               lead: { icon: RESOURCES_ICON },

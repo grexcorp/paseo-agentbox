@@ -1,19 +1,34 @@
-import { open, readFile, readlink, rm, stat } from "node:fs/promises";
+import { lstat, open, readFile, readlink, realpath, rm, stat } from "node:fs/promises";
 import { release } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { BOX_COMMAND_ENV, ProgramAnswer, type BoxCommand, type RunLimits } from "./box-command";
 import { daemonUnit, ownCgroup } from "./daemon-unit";
 import { logLine, outside, type LogText } from "./log-text";
 import { boxHomesRefusal, hostFilesOld, type HostProfile, type NamedPath } from "./host-profile";
-import { paseoHomeOf } from "./paseo-worktrees";
+import { boxModeWorktrees, paseoHomeOf } from "./paseo-worktrees";
 import { mountable, type BoxImage } from "./boxes";
 import { checkProgram } from "./program-check";
 import { cliFolderFirst } from "./cli-path.mjs";
 import { hostUser, readLoginPath, type HostUser } from "./login-path";
 import { NET_GUARD_PATHS, netGuardRuns, type NetGuardPaths } from "./net-guard-reader.mjs";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
+import {
+  BOX_MODE_DROP_IN,
+  dropInsOf,
+  folderOf,
+  MAX_PLACE_ROOTS,
+  plainFolder,
+  type BoxModePlace,
+  type FolderState,
+} from "../shared/box-mode-commands";
 import type { BoxModeSetupRefusal } from "../shared/rpc";
-import { BOX_MODE_LIB, BOX_MODE_PROVIDERS, BOX_MODE_SETUP_UNIT, SETUP_SAID } from "../shared/setup-checklist";
+import {
+  BOX_MODE_LIB,
+  BOX_MODE_PROVIDERS,
+  BOX_MODE_SETUP_UNIT,
+  SERVICE_NAME,
+  SETUP_SAID,
+} from "../shared/setup-checklist";
 import type {
   BoxModeFacts,
   BoxModeMissing,
@@ -94,14 +109,27 @@ export interface PlanFacts {
   unit: string | Refused | null;
   /** Whether `systemd-run` is on the daemon's PATH; `refused` when the program check refused it. */
   systemdRun: boolean | Refused;
+  /** Whether the host has `nft`, which the network guard is made with (`nftThere`). */
+  nft: boolean;
+  /** Whether a link leads to the user's home or to Paseo's own folder, which box-mode/setup.sh takes neither with. */
+  homeLinked: boolean;
+  /** Paseo's worktrees folder as box mode takes it (`boxModeWorktrees`). */
+  worktrees: Awaited<ReturnType<typeof boxModeWorktrees>>;
   /** The PATH of the host user's login shell, for setup.sh's check of it alone; none when it could not be read. */
   cliPath?: string | null;
 }
+
+/** The data roots the admin named in the daemon's unit. */
+const rootsNamed = (profile: HostProfile): string[] =>
+  (profile.settings.setup.roots ?? "").split(":").filter((root) => root !== "");
 
 /** `value` when it is an absolute path, else null. */
 function absolute(value: string | null | undefined): string | null {
   return value && isAbsolute(value) ? value : null;
 }
+
+/** Whether the setup takes `path` as a data root or the box homes' folder, by its characters and as a box mounts it. */
+const setupTakes = (path: string) => /^[A-Za-z0-9._/@+-]+$/.test(path) && mountable(path);
 
 /** The setup's own-file arguments, each with the setting of the host profile that names its path. */
 function fileArgs(profile: HostProfile): readonly (readonly [setting: NamedPath, arg: string])[] {
@@ -134,13 +162,10 @@ export function setupPlan(
   if (!absolute(env.XDG_RUNTIME_DIR)) return { ok: false, missing: "runtimeDir" };
   if (!facts.systemdRun) return { ok: false, missing: "systemdRun" };
   if (facts.paseo === null) return { ok: false, missing: "paseo" };
-  const roots = (setup.roots ?? "").split(":").filter((root) => root !== "");
-  // A root or box homes' folder a box cannot mount is missing as such: setup.sh would refuse it only later.
-  if (roots.length === 0 || !roots.every((root) => mountable(root))) return { ok: false, missing: "roots" };
-  const boxHomes = setup.boxHomes;
-  if (boxHomes === null || !mountable(boxHomes)) return { ok: false, missing: "boxHomes" };
+  if (facts.homeLinked) return { ok: false, missing: "home" };
+  if (!facts.nft) return { ok: false, missing: "nft" };
   // A value the daemon names but box mode does not take stops the setup instead of being left out: box mode would run
-  // without the admin's file or base, and nothing would say so any more.
+  // without the admin's file or base, and nothing would say so any more. Before the folders, which are given away.
   if (preview.refused) return { ok: false, missing: "previewBase", variable: preview.variable };
   const files: string[] = [];
   for (const [{ variable, path }, arg] of fileArgs(facts.profile)) {
@@ -149,6 +174,13 @@ export function setupPlan(
     if (!mountable(path)) return { ok: false, missing: "ownFile", variable };
     files.push(arg, path);
   }
+  const roots = rootsNamed(facts.profile);
+  // A root or box homes' folder the setup or a box does not take is missing as such: setup.sh would refuse it only later.
+  if (roots.length === 0 || !roots.every(setupTakes)) return { ok: false, missing: "roots" };
+  const boxHomes = setup.boxHomes;
+  if (boxHomes === null || !setupTakes(boxHomes)) return { ok: false, missing: "boxHomes" };
+  // A config that can't be read is left to setup.sh, which says so.
+  if (facts.worktrees === "none") return { ok: false, missing: "worktreesRoot" };
 
   const args = ["on", "--home", paseoHomeOf(env)];
   for (const root of roots.includes(boxHomes) ? roots : [...roots, boxHomes]) args.push("--root", root);
@@ -216,18 +248,64 @@ export interface BoxModeSetupOptions {
   daemonEnv: NodeJS.ProcessEnv;
   /** The host profile: box mode on, and what the setup takes. */
   profile: HostProfile;
-  command: Pick<BoxCommand, "runHost">;
+  command: Pick<BoxCommand, "runHost" | "folderOwners">;
   /** Notes that the user agreed to the box image's build: the setup's dialog says what that downloads (B38). */
   consent: Pick<BoxImage["consent"], "give">;
   log: (line: LogText) => void;
   /** The kernel's facts; read from the host by default. */
   kernel?: () => Promise<KernelFacts>;
+  /** What a folder is now; looked at on the host by default. */
+  folder?: (path: string) => Promise<FolderState | null>;
   /** `/proc/self/cgroup`'s text; read by default. */
   cgroup?: () => Promise<string>;
   /** Where the network guard's folder, its rules and the uid map lie; `NET_GUARD_PATHS` by default. */
   netGuardPaths?: NetGuardPaths;
   /** The host user's login shell and home folder; from the system's user list by default. */
   hostUser?: () => HostUser;
+}
+
+/** What the folder `path` is by itself; `another` for one that is not the daemon user's, which only its namespace tells. */
+async function folderHere(path: string): Promise<FolderState | "another" | null> {
+  try {
+    const found = await lstat(path);
+    // As box-mode/checks.sh has it (`folder_without_links`).
+    if (!found.isDirectory() || (await realpath(path)) !== path) return "link";
+    return found.uid === process.getuid?.() ? "yours" : "another";
+  } catch (error) {
+    return (error as NodeJS.ErrnoException | null)?.code === "ENOENT" ? "missing" : null;
+  }
+}
+
+/**
+ * Whose a folder of another user is by its `uid:gid` in the daemon user's namespace, as box-mode/setup.sh takes a data
+ * root: `overflow`, the overflow uid, stands for an owner outside the namespace. Pure.
+ */
+export function folderInNamespace(owner: string, overflow: string): FolderState | null {
+  const [uid, gid] = owner.split(":");
+  if (!/^\d+:\d+$/.test(owner)) return null;
+  if (uid === overflow) return "others";
+  if (uid === "0" || gid === "0") return "yours";
+  return "boxes";
+}
+
+const overflowUid = () =>
+  readFile("/proc/sys/kernel/overflowuid", "utf8").then(
+    (text) => text.trim(),
+    () => null,
+  );
+
+/** Whether a link leads to `path`; one that isn't there or can't be read is left to setup.sh. */
+const behindLink = (path: string) =>
+  realpath(path).then(
+    (real) => real !== folderOf(path),
+    () => false,
+  );
+
+/** Where `nft` lies: on the daemon's PATH, or where root's has it, as the guard runs with `sudo`. */
+const NFT_FOLDERS = ["/usr/sbin", "/sbin", "/usr/local/sbin", "/usr/bin", "/run/current-system/sw/bin"];
+async function nftThere({ PATH = "" }: NodeJS.ProcessEnv): Promise<boolean> {
+  const folders = [...PATH.split(":").filter(isAbsolute), ...NFT_FOLDERS];
+  return (await Promise.all(folders.map((folder) => isThere(join(folder, "nft"))))).includes(true);
 }
 
 /** Notes in the daemon log that the program check refused `program`, with its path and why; gives the fact for it. */
@@ -271,11 +349,13 @@ export class BoxModeSetup {
     if (on !== null) return { facts: on, plan: null };
     const refuse = this.refusals();
     const user = (this.options.hostUser ?? (() => hostUser(this.options.daemonEnv)))();
-    const [kernel, planFacts, unit, setUp] = await Promise.all([
-      (this.options.kernel ?? (() => this.kernel(refuse)))().catch(() => NO_KERNEL),
-      this.planFacts(paseo, refuse),
+    const pluginFolder = this.pluginFolder(paseo);
+    const [kernel, planFacts, unit, setUp, folders] = await Promise.all([
+      (this.options.kernel ?? (() => this.kernel(pluginFolder, refuse)))().catch(() => NO_KERNEL),
+      this.planFacts(pluginFolder, refuse, user.home),
       this.unitState(refuse),
       setUpBefore(setupLib(user.home)),
+      this.folderStates(),
     ]);
     const plan = setupPlan(planFacts);
     const end = unit === "failed" ? await readSetupEnd(this.resultFile()) : null;
@@ -290,6 +370,7 @@ export class BoxModeSetup {
       unit,
       end,
       setUp,
+      folders: plan.ok ? foldersNot(folders.map(({ state }) => state)) : null,
       cliPath: null,
       daemonUnit,
     } satisfies BoxModeFacts;
@@ -313,6 +394,65 @@ export class BoxModeSetup {
     return {
       fact: first.ok ? first : { ok: false, profile: login.ok ? login.profile : null },
       path: login.ok ? login.path : null,
+    };
+  }
+
+  /**
+   * What each folder the setup would take is now, the box homes' folder last. Those of another user are all looked at in
+   * one run in the namespace; when it fails none of them is told. Never throws.
+   */
+  private async folderStates(): Promise<{ path: string; state: FolderState | null }[]> {
+    const { profile, folder, command } = this.options;
+    const named = [...new Set([...rootsNamed(profile), profile.settings.setup.boxHomes ?? ""])]
+      .map(folderOf)
+      .filter(setupTakes);
+    if (folder !== undefined) return Promise.all(named.map(async (path) => ({ path, state: await folder(path) })));
+    const here = await Promise.all(named.map(async (path) => ({ path, state: await folderHere(path) })));
+    const others = here.flatMap(({ path, state }) => (state === "another" ? [path] : []));
+    const owners = new Map<string, FolderState | null>();
+    if (others.length > 0) {
+      const [found, overflow] = await Promise.all([command.folderOwners(others, SHORT_RUN), overflowUid()]);
+      if (overflow !== null) found?.forEach((owner, i) => owners.set(others[i]!, folderInNamespace(owner, overflow)));
+    }
+    return here.map(({ path, state }) => ({
+      path,
+      state: state === "another" ? (owners.get(path) ?? null) : state,
+    }));
+  }
+
+  /**
+   * What box mode's guide makes its commands of (`BoxModePlace`), only values a command can name; null in box mode,
+   * where the daemon runs as the boxes' user. What is left to take back only while no setup is noted: until then the way
+   * back is `setup.sh off`. Never throws.
+   */
+  async place(): Promise<BoxModePlace | null> {
+    if (this.on) return null;
+    const { daemonEnv, profile } = this.options;
+    const user = (this.options.hostUser ?? (() => hostUser(daemonEnv)))();
+    const lib = setupLib(user.home);
+    const [ownUnit, worktrees, setUp, guard, states] = await Promise.all([
+      this.ownUnit(this.refusals()),
+      boxModeWorktrees(daemonEnv),
+      setUpBefore(lib),
+      isThere(join(lib, "box-mode", "net-guard.sh")),
+      this.folderStates(),
+    ]);
+    const unit = ownUnit !== null && SERVICE_NAME.test(ownUnit) ? ownUnit : null;
+    const roots = rootsNamed(profile)
+      .map(plain)
+      .filter((root) => root !== null);
+    const boxHomes = plain(profile.settings.setup.boxHomes);
+    const service = unit !== null && (await isThere(join(user.home, dropInsOf(unit), BOX_MODE_DROP_IN)));
+    const back = setUp === null;
+    return {
+      unit,
+      home: plain(user.home),
+      paseoHome: plain(paseoHomeOf(daemonEnv)),
+      roots: roots.slice(0, MAX_PLACE_ROOTS),
+      boxHomes,
+      worktrees: worktrees === null || worktrees === "none" ? null : plain(worktrees.folder),
+      states: states.filter(({ path }) => plainFolder(path)).slice(0, MAX_PLACE_ROOTS + 1),
+      left: { guard: back && guard, service: back && service },
     };
   }
 
@@ -361,10 +501,10 @@ export class BoxModeSetup {
     return null;
   }
 
-  private async planFacts(paseo: PaseoCalls, refuse: Refuse): Promise<PlanFacts> {
+  private async planFacts(loadedFrom: Promise<string | null>, refuse: Refuse, home: string): Promise<PlanFacts> {
     const { daemonEnv, profile } = this.options;
-    const [pluginFolder, paseoPath, unit, systemdRun] = await Promise.all([
-      this.pluginFolder(paseo),
+    const [pluginFolder, paseoPath, unit, systemdRun, worktrees, nft, homeLinked] = await Promise.all([
+      loadedFrom,
       onPath("paseo", daemonEnv).then((paseo) =>
         paseo.read({ refused: refuse("paseo"), failed: () => null, answer: (found) => found }),
       ),
@@ -372,8 +512,11 @@ export class BoxModeSetup {
       onPath("systemd-run", daemonEnv).then((systemdRun) =>
         systemdRun.read({ refused: refuse("systemd-run"), failed: () => false, answer: () => true }),
       ),
+      boxModeWorktrees(daemonEnv),
+      nftThere(daemonEnv),
+      Promise.all([home, paseoHomeOf(daemonEnv)].map(behindLink)).then((linked) => linked.includes(true)),
     ]);
-    return { daemonEnv, profile, pluginFolder, paseo: paseoPath, unit, systemdRun };
+    return { daemonEnv, profile, pluginFolder, paseo: paseoPath, unit, systemdRun, worktrees, nft, homeLinked };
   }
 
   /** The folder Paseo loaded this plugin from (its config's `plugins`), when it holds the setup; else null. */
@@ -428,10 +571,11 @@ export class BoxModeSetup {
   }
 
   /** The kernel's facts as box-mode/checks.sh's `kernel_ready` reads them. */
-  private async kernel(refuse: Refuse): Promise<KernelFacts> {
+  private async kernel(loadedFrom: Promise<string | null>, refuse: Refuse): Promise<KernelFacts> {
     const { command } = this.options;
     const env = ["PATH"] as const;
-    const [version, refer, lsm, userns] = await Promise.all([
+    const [seccomp, version, refer, lsm, userns] = await Promise.all([
+      loadedFrom.then((folder) => (folder === null ? null : this.seccomp(folder, refuse))),
       command.runHost("setpriv", ["--version"], env, SHORT_RUN),
       command.runHost("setpriv", ["--landlock-access", "fs:refer", "true"], env, SHORT_RUN),
       readFile("/sys/kernel/security/lsm", "utf8").catch(() => ""),
@@ -451,8 +595,35 @@ export class BoxModeSetup {
       }),
       userNamespaces: /^\d+$/.test(userns.trim()) && Number(userns.trim()) > 0,
       release: release(),
+      seccomp,
     };
   }
+
+  /** Whether the git wrapper's seccomp filter of the plugin's folder loads, tried as `kernel_ready` tries it. */
+  private async seccomp(pluginFolder: string, refuse: Refuse): Promise<boolean | Refused> {
+    const machine = SECCOMP_MACHINES[process.arch];
+    if (machine === undefined) return false;
+    const filter = join(pluginFolder, "box-mode", `git-seccomp.${machine}.bpf`);
+    const argv = ["--no-new-privs", "--seccomp-filter", filter, "true"];
+    const run = await this.options.command.runHost("setpriv", argv, ["PATH"], SHORT_RUN);
+    return run.read({ refused: refuse("setpriv"), failed: () => false, answer: ({ code }) => code === 0 });
+  }
+}
+
+/** The computers box mode has a seccomp filter for, as `uname -m` names them (box-mode/git-seccomp.mjs). */
+const SECCOMP_MACHINES: Readonly<Partial<Record<string, string>>> = Object.freeze({ x64: "x86_64", arm64: "aarch64" });
+
+/** `path` as a command can name it, or null. */
+function plain(path: string | null): string | null {
+  const folder = path === null ? null : folderOf(path);
+  return folder !== null && plainFolder(folder) ? folder : null;
+}
+
+/** Why folders in these states are not all the boxes' user's (`BoxModeFacts.folders`). Pure. */
+function foldersNot(states: readonly (FolderState | null)[]): "others" | "yours" | "unknown" | null {
+  if (states.includes("others") || states.includes("link")) return "others";
+  if (states.includes("yours") || states.includes("missing")) return "yours";
+  return states.includes(null) ? "unknown" : null;
 }
 
 const NO_KERNEL: KernelFacts = Object.freeze({
@@ -461,6 +632,7 @@ const NO_KERNEL: KernelFacts = Object.freeze({
   landlockRefer: false,
   userNamespaces: false,
   release: "",
+  seccomp: null,
 });
 
 /** A process: its ID and the program it runs (`/proc/<pid>/exe`), null when that cannot be read. */

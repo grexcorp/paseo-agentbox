@@ -231,14 +231,25 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeLandlockAbi: "Can't run here: it needs Landlock ABI 2 or later (Linux 5.19).",
   boxModeUserNamespaces: "Can't run here: it needs user namespaces (user.max_user_namespaces is 0).",
   boxModeNosymfollow: `Can't run here: it needs nosymfollow mounts (Linux ${LEAST_NOSYMFOLLOW.join(".")} or later).`,
+  boxModeSeccomp: "Can't run here: box mode's seccomp filter doesn't load; it has one for x86_64 and arm64.",
   boxModeNoPlugin: "Paseo's config names no folder of this plugin with its box mode setup, so it can't start here.",
   boxModeNoUnit:
     "The plugin can't tell which systemd user service runs the daemon, so box mode setup can't start here.",
   boxModeNoRuntimeDir: "XDG_RUNTIME_DIR isn't set for the daemon, so box mode setup can't start here.",
   boxModeNoSystemdRun: "systemd-run isn't on the daemon's PATH, so box mode setup can't start here.",
   boxModeNoPaseo: "paseo isn't on the daemon's PATH, so box mode setup can't start here.",
+  boxModeHomeLinked:
+    "A link leads to your home folder or to Paseo's, which box mode's setup doesn't take, so it can't start here.",
+  boxModeNoNft: "nft isn't on this computer, which box mode's network guard needs: install the nftables package.",
   boxModeNoRoots: `Set ${BOX_MODE_ROOTS_VAR} (the data roots) in the daemon's unit to set up box mode here.`,
   boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
+  boxModeNoWorktreesRoot:
+    "Paseo's config names no folder for worktrees outside Paseo's own, so box mode setup can't start here.",
+  boxModeFoldersYours:
+    "The folders for box mode aren't there or aren't the boxes' user's yet, so box mode setup can't start here.",
+  boxModeFoldersOthers:
+    "A folder for box mode belongs to another user, or a link leads to it, so box mode setup can't start here.",
+  boxModeFoldersUnknown: "Whose the folders for box mode are couldn't be read, so box mode setup can't start here.",
   boxModeOwnFileRefused:
     "The daemon's unit names an own file or a rules folder for the boxes that isn't an absolute path a box can mount: fix it or remove it there to set up box mode here.",
   boxModePreviewBaseRefused:
@@ -248,22 +259,20 @@ export type SetupReason = keyof typeof SETUP_SENTENCES;
 
 /**
  * What a step comes with: a button that opens the docs at the step's topic, the Agent Vault tab (`connect`, where it is
- * connected), the build dialog or the box mode dialog, that copies a command to run on this computer (`copyPath`,
- * `copyOff`, `copyUpdate`; `copyPodman`, the docs where the daemon names no distribution), that opens the dialog which
+ * connected), the build dialog, that copies a command to run on this computer (`copyUpdate`; `copyPodman`, the docs where the daemon names no distribution), that opens the dialog which
  * turns off Paseo's agent tools or takes the boxes' Git name, or that reads the checks again (Infisical too, the setup's call
  * asks it anew); or no button and a row that leads to the Agent Vault tab (`look`), which says why a connection does
- * not answer.
+ * not answer, or to the screen that leads through box mode's setup (`guide`), whose button is there
+ * (`client/box-mode-view.ts`).
  */
 export type SetupStepAct =
-  | "copyPath"
-  | "copyOff"
   | "copyUpdate"
   | "copyPodman"
   | "docs"
   | "connect"
   | "look"
   | "build"
-  | "boxMode"
+  | "guide"
   | "agentTools"
   | "gitIdentity"
   | "again";
@@ -450,76 +459,83 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   boxModeNoNetGuard: {
     title: "Turn on box mode's network guard",
     why: "Boxes can reach the daemon without it",
-    act: "docs",
+    act: "guide",
   },
   boxModeNetGuardUnknown: {
     title: "Read the network guard again",
     why: "It couldn't be read, boxes may reach the daemon",
-    act: "again",
+    act: "guide",
   },
   boxModeOff: NO_STEP,
   boxModeSettingUp: {
     title: "Set up box mode",
     why: "Paseo restarts, then the app connects again",
     busy: "Setting up…",
-    act: null,
+    act: "guide",
   },
   boxModeFailed: {
     title: "Set up box mode again",
     why: "The setup didn't finish",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
-    act: "boxMode",
+    act: "guide",
   },
   boxModeSetupRefused: {
     title: "Set up box mode again",
     why: "A check failed, so nothing was changed",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     saidBy: "The setup said:",
-    act: "boxMode",
+    act: "guide",
   },
   boxModeSetupPutBack: {
     title: "Set up box mode again",
     why: "A step failed, so Paseo runs as before",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     saidBy: "The step that failed:",
-    act: "boxMode",
+    act: "guide",
   },
   boxModeSetupStuck: {
     title: "Undo box mode's setup",
-    why: "Run the command here, as it stopped halfway",
+    why: "It stopped halfway and left changes behind",
     more: `On this computer, ${BOX_MODE_SETUP_LOG}.`,
     saidBy: "The step that failed:",
-    act: "copyOff",
+    act: "guide",
   },
   boxModeSetUpAlready: {
     title: "Start Paseo in box mode",
     why: "Box mode is set up, but Paseo runs without it",
-    act: "docs",
+    act: "guide",
   },
   boxModeNoCliPath: {
     title: "Get this computer ready for box mode",
-    why: "Run the command on it, then try again",
-    more: "It adds a line to your shell's profile, so paseo in a terminal runs box mode's own command.",
-    act: "copyPath",
+    why: "paseo in a terminal has to be box mode's own",
+    more: "The command adds a line to your shell's profile. Run it on this computer, then check again.",
+    act: "guide",
   },
   boxModeNoCliPathUnit: {
     title: "Get this computer ready for box mode",
     why: "The systemd unit's PATH needs one more folder",
     more: `Your login shell's PATH couldn't be read, so the one of the unit that runs Paseo counts. Put %h/${BOX_MODE_LIB}/cli first in it.`,
-    act: "docs",
+    act: "guide",
   },
   boxModeSetpriv: NO_STEP,
   boxModeLandlock: NO_STEP,
   boxModeLandlockAbi: NO_STEP,
   boxModeUserNamespaces: NO_STEP,
   boxModeNosymfollow: NO_STEP,
+  boxModeSeccomp: NO_STEP,
   boxModeNoPlugin: NO_STEP,
   boxModeNoUnit: NO_STEP,
   boxModeNoRuntimeDir: NO_STEP,
   boxModeNoSystemdRun: NO_STEP,
   boxModeNoPaseo: NO_STEP,
+  boxModeHomeLinked: NO_STEP,
+  boxModeNoNft: NO_STEP,
   boxModeNoRoots: NO_STEP,
   boxModeNoBoxHomes: NO_STEP,
+  boxModeNoWorktreesRoot: NO_STEP,
+  boxModeFoldersYours: NO_STEP,
+  boxModeFoldersOthers: NO_STEP,
+  boxModeFoldersUnknown: NO_STEP,
   boxModeOwnFileRefused: NO_STEP,
   boxModePreviewBaseRefused: NO_STEP,
 } satisfies Record<SetupReason, SetupStep | null>);

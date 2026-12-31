@@ -101,6 +101,9 @@ const NOT_A_MODEL_REF: ReadonlyArray<{ file: string; code: string; why: string }
   },
   { file: "client/box-files-transfer.ts", code: `path.join("/")`, why: "one text for a file's path" },
   { file: "client/box-files-view.ts", code: `path.split("/")`, why: "the names of a folder's path" },
+  { file: "shared/box-mode-commands.ts", code: `path.split("/")`, why: "the names of a folder's path" },
+  { file: "shared/box-mode-commands.ts", code: "`${dropIns(unit)}/${BOX_MODE_DROP_IN}`", why: "a file's path" },
+  { file: "client/box-mode-view.ts", code: `path.lastIndexOf("/")`, why: "the folder that holds a project" },
 ];
 
 /**

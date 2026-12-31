@@ -14,6 +14,7 @@ import {
   fileRefusedSchema,
 } from "../shared/box-files";
 import { BOX_MEMORY, type BoxMemory } from "../shared/box-memory";
+import { BOX_USER_IN_NAMESPACE } from "../shared/box-mode-commands";
 import { CONTAINER_PREFIX, isFirstPreviewPort, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
 import { SNAPSHOT_REFUSALS, snapshotChangesSchema, snapshotId, snapshotSchema } from "../shared/box-snapshots";
 import { BOX_NAME_PATTERN, boxSchemaFor, MAX_BOXES, previewAddress, type Box } from "../shared/boxes";
@@ -380,8 +381,6 @@ export function podmanBuildArgv(folder: string): PodmanArgv {
 /** The box user inside the box, and the box's home there (the image's user 1000 is `node`). */
 export const BOX_USER = "1000:1000";
 export const BOX_HOME = "/home/node";
-/** The box user as the host user's rootless namespace has it (`--userns=nomap` leaves out the host user, uid 0 there). */
-export const BOX_USER_IN_NAMESPACE = "1001:1001";
 
 /**
  * The built-in boxes' network: rootless Podman's pasta, which reaches the outside (Infisical, Git, the providers), with
@@ -739,6 +738,15 @@ export function podmanOwnGroupArgv(paths: readonly string[]): PodmanArgv {
 export function podmanStillOfBoxArgv(project: string): PodmanArgv {
   if (!mountable(project)) throw new Error("not a mountable path");
   return podman(["unshare", "find", "-P", project, "-user", BOX_USER_IN_NAMESPACE.split(":")[0]!, "-print", "-quit"]);
+}
+
+/**
+ * Whose each of `folders` is as the host user's namespace shows it, a line `uid:gid` each in their order: 0 is the host
+ * user, the overflow uid an owner outside the namespace. Fails when it can't look at one. Pure.
+ */
+export function podmanOwnersArgv(folders: readonly string[]): PodmanArgv {
+  for (const folder of folders) if (!mountable(folder)) throw new Error("not a mountable path");
+  return podman(["unshare", "stat", "-c", "%u:%g", "--", ...folders]);
 }
 
 /** Removes the box home `home` the box user owns, inside the host user's namespace; `rm` follows no link. Pure. */

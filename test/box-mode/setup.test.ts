@@ -237,6 +237,9 @@ test("B175: with a real systemd the setup's refusal is read from its ended unit,
       paseo: host.paseo,
       unit,
       systemdRun: true,
+      nft: true,
+      homeLinked: false,
+      worktrees: null,
       cliPath,
     });
     assert.ok(plan.ok, JSON.stringify(plan));

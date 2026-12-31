@@ -15,6 +15,10 @@ export const CONNECTIONS_ICON = "Network";
 export const RESOURCES_SCREEN = "resources";
 export const RESOURCES_ICON = "Gauge";
 
+/** The Box mode screen's ID and Lucide icon: a screen of Paseo's main window, opened from the Boxes tab. */
+export const BOX_MODE_SCREEN = "box-mode";
+export const BOX_MODE_ICON = "ShieldCheck";
+
 /**
  * The ID of the plugin's one settings page. It holds all the tabs (`client/settings-tabs.tsx`): Paseo draws a bar of its
  * own as soon as a plugin has two such pages, one that is cut off where it does not fit. It was the first tab's before,
@@ -146,7 +150,7 @@ export const useHostOpen = (chosen: ChosenTab): boolean =>
 export const navOf = (
   client: { openSettings(id: string): void; openScreen(input: { screenId: string }): void },
   chosen: ChosenTab,
-): Omit<Nav, "openThreads" | "openResources" | "openFiles" | "openSnapshots"> => ({
+): Omit<Nav, "openThreads" | "openResources" | "openBoxMode" | "openFiles" | "openSnapshots"> => ({
   openTab: (id) => {
     if (isPage(id)) return client.openScreen({ screenId: CONNECTIONS_SCREEN });
     chosen.lead(id);
@@ -186,13 +190,15 @@ export function openPushTab({
 
 /**
  * Where a settings tab or a screen of the plugin can send the owner. Paseo gives settings screens no navigation of their
- * own, so `openTab` is the client's `openSettings` (`navOf`), and `openThreads`, `openResources`, `openFiles` and `openSnapshots` its `openScreen`,
+ * own, so `openTab` is the client's `openSettings` (`navOf`), and `openThreads`, `openResources`, `openBoxMode`, `openFiles` and `openSnapshots` its `openScreen`,
  * set at registration (`index.client.tsx`).
  */
 export interface Nav {
   openTab(id: TabId): void;
   openThreads(): void;
   openResources(): void;
+  /** The screen that leads through box mode's setup. */
+  openBoxMode(): void;
   /** The Files screen of the box of this name. */
   openFiles(box: string): void;
   /** Opens the screen of the snapshots of the box `box`. */

@@ -920,6 +920,7 @@ type LineKind = "strong" | "paseo" | "shared";
 const SCREENS: Record<string, "strong" | "paseo"> = {
   "client/boxes-screen.tsx": "strong",
   "client/queue-screen.tsx": "strong",
+  "client/box-mode-screen.tsx": "strong",
   "client/box-files-screen.tsx": "strong",
   "client/box-files-panel.tsx": "strong",
   "client/snapshots-screen.tsx": "strong",
@@ -936,7 +937,7 @@ const SCREENS: Record<string, "strong" | "paseo"> = {
 };
 /**
  * What index.client.tsx imports that is no screen: the app's word that it is connected, who speaks for the host, the
- * navigation, what Paseo's search finds, the settings page around the tabs, the shared pieces (`Page`) and the texts of the threads screen, the Files and the Snapshots screen and Resources (their titles).
+ * navigation, what Paseo's search finds, the settings page around the tabs, the shared pieces (`Page`) and the texts of the threads screen, the Files and the Snapshots screen, Box mode and Resources (their titles).
  */
 const NOT_SCREENS = new Set([
   "client/connected.ts",
@@ -949,6 +950,7 @@ const NOT_SCREENS = new Set([
   "client/search.ts",
   "client/resources-texts.ts",
   "client/box-files-view.ts",
+  "client/box-mode-texts.ts",
   "client/snapshots-view.ts",
 ]);
 

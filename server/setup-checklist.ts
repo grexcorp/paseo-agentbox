@@ -1,4 +1,5 @@
 import { AGENT_TOOLS_OFF, agentToolsConfig } from "../shared/paseo-config.mjs";
+import type { BoxModePlace } from "../shared/box-mode-commands";
 import type { AgentToolsOffRefusal, BoxModeSetupRefusal } from "../shared/rpc";
 import {
   ADMIN_GROUPS,
@@ -101,11 +102,24 @@ export interface KernelFacts {
   userNamespaces: boolean;
   /** The kernel's release (`uname -r`), for `nosymfollow`. */
   release: string;
+  /** The git wrapper's seccomp filter loads; null when it was not tried, which `setup.sh` does again anyway. */
+  seccomp: boolean | Refused | null;
 }
 
 /** The first value box mode's setup lacks on this host (`server/box-mode-setup.ts`, `setupPlan`). */
 export type BoxModeMissing =
-  "plugin" | "unit" | "runtimeDir" | "systemdRun" | "paseo" | "roots" | "boxHomes" | "ownFile" | "previewBase";
+  | "plugin"
+  | "unit"
+  | "runtimeDir"
+  | "systemdRun"
+  | "paseo"
+  | "home"
+  | "nft"
+  | "roots"
+  | "boxHomes"
+  | "worktreesRoot"
+  | "ownFile"
+  | "previewBase";
 
 /** The setup's own unit: running, failed (and not yet reset), or neither. */
 export type SetupUnitState = "running" | "failed" | null;
@@ -156,6 +170,12 @@ export type BoxModeFacts =
        * a setup stopped before its end and only `setup.sh off` puts back what it did (`halfway`); null without either.
        */
       setUp: "done" | "halfway" | null;
+      /**
+       * With nothing missing, why the setup's folders are not the boxes' user's yet, as `setup.sh` wants them: one that
+       * can't be given (`others`: another user's, or a link leads to it), one not there or still the host user's
+       * (`yours`), or one that can't be told (`unknown`); null once all are.
+       */
+      folders: "others" | "yours" | "unknown" | null;
       /** Read only when nothing else keeps the setup from being offered; null otherwise. */
       cliPath: CliPathFact | null;
       /** The daemon's systemd user unit the setup would stop and turn off (`--old-unit`), null without a plan. */
@@ -311,11 +331,20 @@ const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.fr
   runtimeDir: "boxModeNoRuntimeDir",
   systemdRun: "boxModeNoSystemdRun",
   paseo: "boxModeNoPaseo",
+  home: "boxModeHomeLinked",
+  nft: "boxModeNoNft",
   roots: "boxModeNoRoots",
   boxHomes: "boxModeNoBoxHomes",
+  worktreesRoot: "boxModeNoWorktreesRoot",
   ownFile: "boxModeOwnFileRefused",
   previewBase: "boxModePreviewBaseRefused",
 });
+
+const FOLDER_REASONS = Object.freeze({
+  others: "boxModeFoldersOthers",
+  yours: "boxModeFoldersYours",
+  unknown: "boxModeFoldersUnknown",
+} as const satisfies Record<string, SetupReason>);
 
 /** The reasons whose line names the daemon variable box mode does not take. */
 const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.ownFile, MISSING_REASONS.previewBase]);
@@ -325,7 +354,7 @@ const VARIABLE_REASONS: readonly SetupReason[] = Object.freeze([MISSING_REASONS.
  * guard, or when its state could not be read; a setup under way yellow; one that stopped halfway red, and one that is
  * there without this daemon in box mode yellow, as neither can be set up again; a program the program check refused
  * red, before anything missing, as what it would tell is not known; a kernel feature missing red, naming it; else
- * yellow, naming the first value the setup lacks, then a PATH without the CLI wrapper's folder first, then how the last
+ * yellow, naming the first value the setup lacks, then folders that are not the boxes' user's yet, then a PATH without the CLI wrapper's folder first, then how the last
  * setup ended, or that it can be set up here. Its red closes every start only for the network guard (`startLines`).
  */
 function judgeBoxMode(boxMode: BoxModeFacts): Judged {
@@ -347,6 +376,7 @@ function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (
     kernel.setpriv === "refused" ||
     kernel.landlockRefer === "refused" ||
+    kernel.seccomp === "refused" ||
     missing === "refused" ||
     boxMode.unit === "refused"
   )
@@ -356,7 +386,9 @@ function judgeBoxMode(boxMode: BoxModeFacts): Judged {
   if (!kernel.landlockRefer) return red("boxModeLandlockAbi");
   if (!kernel.userNamespaces) return red("boxModeUserNamespaces");
   if (!versionAtLeast(kernel.release, LEAST_NOSYMFOLLOW)) return red("boxModeNosymfollow");
+  if (kernel.seccomp === false) return red("boxModeSeccomp");
   if (missing !== null) return yellow(MISSING_REASONS[missing]);
+  if (boxMode.folders !== null) return yellow(FOLDER_REASONS[boxMode.folders]);
   if (cliPath?.ok === false) return yellow(cliPath.profile === null ? "boxModeNoCliPathUnit" : "boxModeNoCliPath");
   if (!failed || end?.kind === "left") return yellow("boxModeOff");
   if (end === null) return yellow("boxModeFailed");
@@ -493,7 +525,7 @@ export interface SetupFactsReader {
 export interface SetupChecklistParts {
   reader: SetupFactsReader;
   /** Whether box mode is on, and its setup, the button's one action. */
-  boxMode: Pick<BoxModeSetup, "on" | "start">;
+  boxMode: Pick<BoxModeSetup, "on" | "start" | "place">;
   /** The waits of the gate and of turning off the agent tools, and their deadlines. */
   lifetime: Pick<Lifetime, "wait" | "deadline" | "within">;
   log: (line: LogText) => void;
@@ -607,6 +639,11 @@ export class SetupChecklist {
     }
     log(logLine`${outside(hook)}: ${outside(why)}, nothing starts: ${outside(closing)}`);
     throw new RpcError(outside(sentence));
+  }
+
+  /** What box mode's guide makes its commands of (`BoxModeSetup.place`). */
+  boxModePlace(): Promise<BoxModePlace | null> {
+    return this.parts.boxMode.place();
   }
 
   /** *Set Up Box Mode…*: starts box mode's setup only while its line offers it, by the line's rule on facts read now. */

@@ -5,7 +5,7 @@ import type { Deadline } from "./deadline";
 import type { Registration, Registrar } from "./lifetime";
 import { logLine, outside, type LogText } from "./log-text";
 import { gitVariablesOf, type HostProfile, podmanVariablesOf } from "./host-profile";
-import { PODMAN, podmanOnPath, startsNetwork, type PodmanArgv } from "./podman-boxes";
+import { PODMAN, podmanOnPath, podmanOwnersArgv, startsNetwork, type PodmanArgv } from "./podman-boxes";
 import { podmanScope, type PodmanScope } from "./podman-scope";
 import { checkProgram } from "./program-check";
 import type { ProgramCheck } from "./program-check";
@@ -251,6 +251,13 @@ export class BoxCommand {
     const end = await this.start(asked.program, asked.argv, allowed, { ...limits, stderr }, { input });
     if (end.kind === "cannotStart" && end.code === "ENOENT") return notOnPath;
     return runResult(end, limits);
+  }
+
+  /** Whose each of `folders` is in the host user's namespace (`uid:gid`, `podmanOwnersArgv`); null when that can't be told. */
+  async folderOwners(folders: readonly string[], limits: RunLimits): Promise<string[] | null> {
+    const run = await this.podman(podmanOwnersArgv(folders), limits);
+    const owners = run.ok && run.code === 0 ? run.stdout.trim().split("\n") : [];
+    return owners.length === folders.length ? owners : null;
   }
 
   /**

@@ -113,24 +113,21 @@ import { boxNote, boxSays, boxShares, moreSays, noticesOf } from "../client/proj
 import {
   agentToolsDialog,
   NOTHING_SENT,
-  BOX_MODE_BACK_URL,
-  boxModeDialog,
   imageBuildDialog,
   openDocs,
   SETUP_GUIDE_URL,
   setupLeads,
   setupView,
 } from "../client/setup-view";
+import { boxModeDialog } from "../client/box-mode-view";
 import { gitEntry, gitHint } from "../client/git-identity-view";
 import type { RowLine } from "../client/list";
 import { buttonRoom } from "../client/list-room";
 import { tabTitle } from "../client/nav";
 import { boxesPart } from "../client/overview-view";
 import {
-  BOX_MODE_OFFERED,
   HARDENING_NEXT_URL,
   HARDENING_PAGE_URL,
-  PROFILE_FILES,
   PROGRAM_CHECK_ANCHOR,
   SETUP_ANCHORS,
   SETUP_CHECKS,
@@ -2542,7 +2539,7 @@ test("B9: a button of the setup opens only a page of the plugin's docs, whatever
   assert.deepEqual(opened, []);
   // Every page the setup leads to opens as it is written.
   const topics = [...Object.values(SETUP_ANCHORS), PROGRAM_CHECK_ANCHOR].map((t) => `${HARDENING_PAGE_URL}#${t}`);
-  const pages = [SETUP_GUIDE_URL, BOX_MODE_BACK_URL, HARDENING_PAGE_URL, HARDENING_NEXT_URL, ...topics];
+  const pages = [SETUP_GUIDE_URL, HARDENING_PAGE_URL, HARDENING_NEXT_URL, ...topics];
   for (const link of pages) assert.notEqual(openDocs(link, open), null, link);
   assert.deepEqual(opened, pages);
 });
@@ -3851,7 +3848,7 @@ const setupRead = (lines: SetupLine[]): Known<SetupResult> => ({ state: "read", 
 /** A box list as read: Podman answered, so the setup lines show as the daemon judged them. */
 const LISTED = answer([]);
 /** What this tab sent whose job no answer shows yet. */
-const SENT = { build: { ...NOTHING_SENT, build: true }, boxMode: { ...NOTHING_SENT, boxMode: true } };
+const SENT = { build: { ...NOTHING_SENT, build: true } };
 const SETUP_REASONS_BOX_MODE = (Object.keys(SETUP_SENTENCES) as SetupReason[]).filter((r) => r.startsWith("boxMode"));
 
 test("F23: the overview's Boxes row says Not working while the setup does, else the boxes' counts with the setup's word, or Not working while a box is", () => {
@@ -4109,7 +4106,7 @@ test("one state of the boxes on the Boxes tab: wherever a project's row says tha
 
 test("the setup while its checks are read: one row that says so, as a project's row does; not readable: one red row with Try Again; no report in either", () => {
   const T = BOX_TEXTS.setup;
-  const unread = { title: "Setup", rest: null, report: null, boxModeUnit: null, notes: [], closes: false };
+  const unread = { title: "Setup", rest: null, report: null, notes: [], closes: false };
   const reading = boxesView(PROJECTS, READING).projects[0]!.line;
   assert.deepEqual(reading, { text: "Checking…" });
   assert.deepEqual(setupView({ state: "reading" }, LISTED), {
@@ -4355,21 +4352,18 @@ test("B293: without Agent Vault the setup has one yellow step that says it is op
   assert.deepEqual([begun?.tone, begun?.opens], ["danger", null]);
 });
 
-test("why the build or box mode's setup did not start stands under its row until it is dismissed: at its step, else at the last row, which has the same button, else at the first step", () => {
-  const refused = { build: "The image is already being built.", boxMode: "That didn't work. Try again." };
+test("why the build did not start stands under its row until it is dismissed: at its step, else at the last row, which has the same button, else at the first step", () => {
+  const refused = { build: "The image is already being built." };
   const at = (lines: SetupLine[] | null) =>
     setupView(lines === null ? { state: "failed" } : setupRead(lines), LISTED, {
       ...NOTHING_SENT,
       refused,
     }).notes.map((n) => [n.of, n.at, n.text]);
-  const said = (build: string, boxMode: string) => [
-    ["build", build, refused.build],
-    ["boxMode", boxMode, refused.boxMode],
-  ];
+  const said = (at: string) => [["build", at, refused.build]];
   const image = setupLine("image", "yellow", "imageMissing");
-  assert.deepEqual(at([image, setupLine("boxMode", "yellow", "boxModeFailed")]), said("image", "boxMode"));
-  assert.deepEqual(at(ALL_GREEN), said("rest", "rest"));
-  assert.deepEqual(at(null), said("failed", "failed"));
+  assert.deepEqual(at([image, setupLine("boxMode", "yellow", "boxModeFailed")]), said("image"));
+  assert.deepEqual(at(ALL_GREEN), said("rest"));
+  assert.deepEqual(at(null), said("failed"));
   assert.deepEqual(setupView(setupRead([image]), LISTED, SENT.build).notes, []);
 });
 
@@ -4396,76 +4390,45 @@ test("the setup stands above the projects only while something does not work, an
   assert.ok(closed.report?.includes(`- ${SETUP_TITLES.wrap}: ${SETUP_CLOSES_WORD}`), closed.report!);
 });
 
-test("the setup: Set Up Box Mode is offered while the daemon offers it, in the opened last row, or as a step after a setup that failed; no other line has it", () => {
-  const B = BOX_TEXTS.setup.boxMode;
-  const button = { label: B.button, does: { kind: "boxMode" }, disabled: false };
-  const view = (reason: SetupReason, light: SetupLine["light"], sent = false) =>
-    setupView(setupRead([setupLine("boxMode", light, reason)]), LISTED, sent ? SENT.boxMode : undefined);
-  const buttons = (v: ReturnType<typeof view>) => [v.steps.map((s) => s.button), v.rest?.buttons];
-  assert.deepEqual(buttons(view("boxModeOff", "yellow")), [[], [button]]);
-  assert.deepEqual(buttons(view("boxModeFailed", "yellow")), [[button], []]);
-  // Sent, or already running: the step says so with a spinner, and there is nothing to press.
-  for (const under of [view("boxModeOff", "yellow", true), view("boxModeSettingUp", "yellow")]) {
+test("BM44: a step of box mode's setup in the Boxes tab leads to its guide as a whole row, with no button and nothing the setup said; one that can't be set up here asks for nothing", () => {
+  const line = (reason: SetupReason, more: Partial<SetupLine> = {}) => ({
+    ...setupLine("boxMode", "yellow", reason),
+    ...more,
+  });
+  const said = "Box mode setup: a sentence with /home/user/secret in it; nothing was changed.";
+  const guided = SETUP_REASONS_BOX_MODE.filter((reason) => setupStep({ check: "boxMode", reason })?.act === "guide");
+  assert.deepEqual(guided, [
+    "boxModeNoNetGuard",
+    "boxModeNetGuardUnknown",
+    "boxModeSettingUp",
+    "boxModeFailed",
+    "boxModeSetupRefused",
+    "boxModeSetupPutBack",
+    "boxModeSetupStuck",
+    "boxModeSetUpAlready",
+    "boxModeNoCliPath",
+    "boxModeNoCliPathUnit",
+  ]);
+  for (const reason of guided) {
+    const view = setupView(setupRead([line(reason, { said, profile: ".profile" })]), LISTED);
     assert.deepEqual(
-      under.steps.map((s) => [s.title, s.line.state, s.button]),
-      [["Set up box mode", { word: "Setting up…", dot: "busy" }, null]],
+      view.steps.map((step) => [step.button, step.opens]),
+      [[null, { guide: true }]],
+      reason,
     );
-    assert.deepEqual([under.title, under.rest?.buttons], ["Setup", []]);
-  }
-  for (const reason of SETUP_REASONS_BOX_MODE.filter((r) => !BOX_MODE_OFFERED.includes(r))) {
-    const offered = buttons(view(reason, "yellow")).flat();
-    assert.ok(!offered.some((b) => b !== null && b!.does.kind === "boxMode"), reason);
+    assert.equal(view.title, "Setup · 1 step left", reason);
+    assert.ok(!JSON.stringify(view).includes("secret"), reason);
+    assert.ok(view.report?.includes(SETUP_SENTENCES[reason]), reason);
   }
   // A kernel feature missing keeps only box mode away: no step, its sentence in the opened last row, no button.
-  const kernel = view("boxModeLandlock", "red");
+  const kernel = setupView(setupRead([setupLine("boxMode", "red", "boxModeLandlock")]), LISTED);
   const problem = { tone: "danger", label: "Not working" };
   assert.deepEqual(
     [kernel.steps, kernel.pill, kernel.rest?.facts, kernel.rest?.buttons],
     [[], null, [{ label: SETUP_TITLES.boxMode, value: SETUP_SENTENCES.boxModeLandlock, pill: problem }], []],
   );
-  // In box mode: fine, and the way back is one press away.
-  const back = { label: "How to Go Back", does: { kind: "docs", link: BOX_MODE_BACK_URL }, disabled: false };
-  assert.deepEqual(buttons(view("boxModeOn", "green")), [[], [back]]);
   assert.equal(SETUP_SENTENCES.boxModeOn, "Paseo runs in box mode.");
-  const others = setupView(setupRead([setupLine("image", "yellow", "imageMissing")]), LISTED, SENT.boxMode);
-  assert.deepEqual(buttons(others), [[BUILD], []], "a setup under way gives no other line its button");
-});
-
-test("after a box mode setup that failed, its opened step says where the reason stands, with the docs", () => {
-  const [step] = setupView(setupRead([setupLine("boxMode", "yellow", "boxModeFailed")]), LISTED).steps;
-  assert.deepEqual(step?.opens, {
-    more: "On this computer, journalctl --user -u agentbox-box-mode-setup.service says why.",
-    link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.boxMode}`,
-  });
-});
-
-test("B175: a PATH without the CLI wrapper's folder, or a setup that couldn't be put back, asks for a command to copy and offers no setup; one there already, or a PATH only the daemon's unit can change, leads to the docs", () => {
-  const stepOf = (reason: SetupReason, light: SetupLine["light"], more: Partial<SetupLine> = {}) => {
-    const { steps } = setupView(setupRead([{ ...setupLine("boxMode", light, reason), ...more }]), LISTED);
-    assert.equal(steps.length, 1, reason);
-    return steps[0]!;
-  };
-  const copy = (text: string) => ({ label: "Copy Command", does: { kind: "copy", text }, disabled: false });
-  for (const profile of PROFILE_FILES) {
-    const { tone, button } = stepOf("boxModeNoCliPath", "yellow", { profile });
-    assert.deepEqual(
-      [tone, button],
-      [
-        "warning",
-        copy(`(umask go-w; { echo; echo 'export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"'; } >> ~/${profile})`),
-      ],
-    );
-  }
-  const stuck = stepOf("boxModeSetupStuck", "red", { said: "start box mode" });
-  assert.deepEqual([stuck.tone, stuck.button], ["danger", copy("~/.local/lib/paseo-box/box-mode/setup.sh off")]);
-  const docs = { kind: "docs", link: `${HARDENING_PAGE_URL}#${SETUP_ANCHORS.boxMode}` };
-  for (const reason of ["boxModeSetUpAlready", "boxModeNoCliPathUnit"] as const) {
-    const { tone, button } = stepOf(reason, "yellow");
-    assert.deepEqual([tone, button], ["warning", { label: "Show How", does: docs, disabled: false }], reason);
-  }
-  const { line, opens } = stepOf("boxModeNoCliPathUnit", "yellow");
-  assert.match(line.text ?? "", /systemd unit/);
-  assert.ok(opens !== null && "more" in opens && opens.more.includes("Put %h/.local/lib/paseo-box/cli first"));
+  assert.deepEqual(setupView(setupRead([line("boxModeOff")]), LISTED).rest?.buttons, []);
 });
 
 test("B171: box mode with host files older than the plugin asks for the update command to copy, and still counts as box mode", () => {
@@ -4485,24 +4448,6 @@ test("B171: box mode with host files older than the plugin asks for the update c
   );
   const on = setupView(setupRead([setupLine("boxMode", "green", "boxModeOn")]), LISTED).rest;
   assert.deepEqual([view.rest?.stage, view.rest?.buttons], [on?.stage, on?.buttons]);
-  assert.ok(on?.buttons.some(({ label }) => label === "How to Go Back"));
-});
-
-test("B175: what the setup itself said stands in the opened step alone, never in the row, the summary or the report", () => {
-  const said = "Box mode setup: a sentence with /home/user/secret in it; nothing was changed.";
-  for (const reason of ["boxModeSetupRefused", "boxModeSetupPutBack", "boxModeSetupStuck"] as const) {
-    const view = setupView(setupRead([{ ...setupLine("boxMode", "yellow", reason), said }]), LISTED);
-    const [step] = view.steps;
-    assert.ok(step?.opens && "more" in step.opens, reason);
-    assert.equal(step.opens.said, said);
-    const { opens: _opens, ...row } = step;
-    assert.ok(!JSON.stringify([row, { ...view, steps: [] }]).includes("secret"), reason);
-    assert.ok(view.report?.includes(SETUP_SENTENCES[reason]), reason);
-    // Without its words nothing announces them.
-    const silent = setupView(setupRead([setupLine("boxMode", "yellow", reason)]), LISTED).steps[0]!.opens;
-    assert.ok(silent !== null && "more" in silent && silent.more.endsWith("says why."), reason);
-    assert.ok(step.opens.more.startsWith(`${silent.more} The s`), step.opens.more);
-  }
 });
 
 test("B106: the setup: the box mode line names the variable whose value box mode does not take, after its sentence", () => {
@@ -4520,43 +4465,10 @@ test("B106: the setup: the box mode line names the variable whose value box mode
   assert.deepEqual(rest?.buttons, []);
 });
 
-test("the box mode dialog says what box mode is, that it runs only Claude and Codex, that Paseo restarts, and links how to go back", () => {
-  const B = BOX_TEXTS.setup.boxMode;
-  const dialog = boxModeDialog("paseo.service");
-  assert.deepEqual([dialog.title, dialog.text], [B.title, B.what]);
-  assert.match(B.what, /restarts Paseo, and the app connects again/);
-  // What it means, a line each: what ends, the providers, whose folder it is then, the service, a failure, the way back.
-  assert.deepEqual(dialog.facts, [
-    B.ends,
-    B.providers,
-    B.folder,
-    B.image,
-    BOX_TEXTS.image.loads,
-    BOX_TEXTS.image.later,
-    B.stops("paseo.service"),
-    B.fails,
-    B.back,
-  ]);
-  assert.match(B.ends.value, /^Agents and terminals end/);
-  assert.match(B.providers.value, /^Only Claude and Codex; the setup turns every other one off/);
-  assert.match(B.fails.value, /everything is put back/);
-  assert.deepEqual(dialog.back, { label: "How to Go Back", href: BOX_MODE_BACK_URL });
-  assert.equal(BOX_MODE_BACK_URL, `${REPO_URL}/blob/main/docs/setup.md#box-mode-set-up-and-back`);
-  assert.equal(dialog.confirm, B.confirm);
-});
-
 test("the settings' setup guide links to the Infisical steps in docs/setup.md, a heading that is there", () => {
   assert.equal(SETUP_GUIDE_URL, `${REPO_URL}/blob/main/docs/setup.md#in-infisical-and-paseo`);
   const setup = readFileSync(join(import.meta.dirname, "..", "docs", "setup.md"), "utf8");
   assert.match(setup, /^## In Infisical and Paseo$/m);
-});
-
-test("the box mode dialog names the systemd user service the setup stops and turns off, as the line names it", () => {
-  const { facts } = boxModeDialog("pm2-u.service");
-  assert.match(facts.find((f) => f.label === "Paseo's service")?.value ?? "", /stops and turns off pm2-u\.service/);
-  // Without a name on the line, no fact names a unit.
-  const without = boxModeDialog(null).facts;
-  assert.ok(!without.some((f) => f.label === "Paseo's service") && without.length === facts.length - 1);
 });
 
 /** What a row says in its quiet line, as it is drawn: its state, what asks for a look and the rest. */

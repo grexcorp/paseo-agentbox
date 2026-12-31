@@ -471,9 +471,9 @@ test("QT3: the main button is that of the entry in the way, else of the first th
 test("QT4: what is to be done first is told in its order, and locks what the daemon refuses", () => {
   const steps = (first: QueueStatus["first"]) => {
     const { steps, title, doFirst } = firstSteps({ first });
-    return [title, steps.map((step) => `${step.title}: ${step.line} (${step.tab})`), doFirst, locked({ first })];
+    return [title, steps.map((step) => `${step.title}: ${step.line} (${step.to})`), doFirst, locked({ first })];
   };
-  const box = "Set up box mode: The queue works only with it; the Boxes tab leads through it (boxes)";
+  const box = "Set up box mode: The queue works only with it (guide)";
   const gateway =
     "Set the Claude gateway: It tells whether an account has room; it's set in the Claude accounts tab (claude)";
   assert.deepEqual(steps(["boxMode", "gateway"]), [

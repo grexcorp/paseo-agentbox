@@ -51,6 +51,25 @@ export function worktreesBase(daemonEnv: NodeJS.ProcessEnv, configText: string |
 }
 
 /**
+ * `worktrees.root` as Paseo takes it in box mode, where the daemon's HOME is Paseo's home (`box-mode/setup-config.mjs`):
+ * the folder, `none` when the config sets none or one in Paseo's home, which box mode's setup refuses, or null when the
+ * config can't be read. A folder that leads there through a link is left to the setup. Never throws.
+ */
+export async function boxModeWorktrees(daemonEnv: NodeJS.ProcessEnv): Promise<{ folder: string } | "none" | null> {
+  const paseoHome = paseoHomeOf(daemonEnv);
+  let config: ReturnType<typeof parseConfig>;
+  try {
+    const text = await paseoConfigText(daemonEnv);
+    config = text === null ? {} : parseConfig(text);
+  } catch {
+    return null;
+  }
+  if (config === null) return null;
+  const root = worktreesRoot(config, { paseoHome, home: paseoHome, resolve });
+  return root === undefined || root === paseoHome || root.startsWith(`${paseoHome}/`) ? "none" : { folder: root };
+}
+
+/**
  * The folder Paseo puts the worktrees of the project folder `project` in (links resolved already); null when Paseo's
  * `config.json` is there but cannot be read or is not an object. Never throws.
  */

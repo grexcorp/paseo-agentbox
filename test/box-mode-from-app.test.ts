@@ -14,7 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createPlugin, SETUP_READ_MS } from "../server/plugin";
 import {
   BOX_MODE_BOX_HOMES_VAR,
@@ -24,10 +24,12 @@ import {
   setupReport,
 } from "../shared/setup-checklist";
 import { BUILD_CONSENT_FILE } from "../server/build-consent";
-import { boxModeSetupRpc, setupRpc } from "../shared/rpc";
+import { boxModePlaceRpc, boxModeSetupRpc, setupRpc } from "../shared/rpc";
 import {
   BOX_MODE_RUN_MS,
+  BoxModeSetup,
   unitRunsDaemon,
+  folderInNamespace,
   PLUGIN_ID,
   setupEnd,
   setupPlan,
@@ -35,11 +37,14 @@ import {
   setupUnitState,
   type PlanFacts,
 } from "../server/box-mode-setup";
+import { BoxCommand } from "../server/box-command";
 import { daemonUnit } from "../server/daemon-unit";
+import { Lifetime } from "../server/lifetime";
 import { LOGIN_RUN_MS, pathBetween } from "../server/login-path";
 import { netGuardCovers } from "../server/net-guard-reader.mjs";
 import { PLUGIN_VERSION } from "../shared/plugin-version";
 import type { KernelFacts } from "../server/setup-checklist";
+import type { FolderState } from "../shared/box-mode-commands";
 import { BOX_HOMES_VAR, DATA_ROOTS_VAR, hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
 import { boundChecked, createHarness, openRequest } from "./harness";
 import { nodeFolder } from "./box-fixtures";
@@ -142,6 +147,9 @@ const planFacts = (over: Partial<PlanFacts> = {}): PlanFacts => ({
   paseo: "/home/u/.local/lib/node_modules/.bin/paseo",
   unit: "paseo.service",
   systemdRun: true,
+  nft: true,
+  homeLinked: false,
+  worktrees: { folder: "/srv/projects/worktrees" },
   ...over,
 });
 
@@ -257,6 +265,13 @@ test("the setup's argv: the first value missing instead, a relative path counted
   });
   assert.deepEqual(setupPlan(planFacts({ systemdRun: false })), { ok: false, missing: "systemdRun" });
   assert.deepEqual(setupPlan(planFacts({ paseo: null })), { ok: false, missing: "paseo" });
+  assert.deepEqual(setupPlan(planFacts({ nft: false })), { ok: false, missing: "nft" });
+  assert.deepEqual(setupPlan(planFacts({ homeLinked: true })), { ok: false, missing: "home" });
+  // What can't be put right here is said before any folder is given away for it.
+  assert.deepEqual(
+    setupPlan(planFacts({ daemonEnv: { ...without(BOX_MODE_ROOTS_VAR), AGENTBOX_BOX_CONTAINERFILE: "x" } })),
+    { ok: false, missing: "ownFile", variable: "AGENTBOX_BOX_CONTAINERFILE" },
+  );
   assert.deepEqual(setupPlan(planFacts({ daemonEnv: without(BOX_MODE_ROOTS_VAR) })), { ok: false, missing: "roots" });
   assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_ROOTS_VAR]: "/srv/a:srv/b" } })), {
     ok: false,
@@ -308,6 +323,7 @@ const KERNEL_READY: KernelFacts = {
   landlockRefer: true,
   userNamespaces: true,
   release: "6.12.22-amd64",
+  seccomp: true,
 };
 
 /**
@@ -342,6 +358,7 @@ function hostPrograms(): string {
     ].join("\n"),
   );
   script("paseo", "exit 0");
+  script("nft", "exit 0");
   return bin;
 }
 
@@ -350,12 +367,18 @@ interface Host {
   run: string;
   plugin: string;
   bin: string;
+  /** Whose each folder of box mode is; the boxes' user's by default, as handed over. */
+  folders: Partial<Record<string, FolderState | null>>;
   /** The host user's home folder, whose `.profile` puts the CLI wrapper's folder first in the PATH. */
   home: string;
 }
 
 /** The line that puts box mode's own paseo first, as the app's command adds it. */
 const PROFILE_LINE = 'export PATH="$HOME/.local/lib/paseo-box/cli:$PATH"\n';
+
+/** Paseo's config in `paseoHome` with `root` as its worktrees folder. */
+const worktreesAt = (paseoHome: string, root?: string) =>
+  writeFileSync(join(paseoHome, "config.json"), JSON.stringify(root === undefined ? {} : { worktrees: { root } }));
 
 /** A host where everything box mode's setup needs is there. */
 function readyHost(): Host {
@@ -368,6 +391,8 @@ function readyHost(): Host {
   const home = join(top, "home");
   mkdirSync(home, { mode: 0o700 });
   writeFileSync(join(home, ".profile"), PROFILE_LINE, { mode: 0o644 });
+  mkdirSync(join(top, "paseo-home"));
+  worktreesAt(join(top, "paseo-home"), "/srv/projects/worktrees");
   // The daemon's unit runs this process (the test's, which the plugin runs in).
   writeFileSync(join(run, "main-pid"), `${process.pid}\n`);
   const bin = hostPrograms();
@@ -376,6 +401,7 @@ function readyHost(): Host {
     plugin,
     bin,
     home,
+    folders: {},
     env: {
       PATH: `${bin}:${nodeFolder()}:/usr/bin:/bin`,
       HOME: home,
@@ -409,7 +435,13 @@ function guardOn(host: Host, uid = 1000): void {
   writeFileSync(join(host.run, "uid_map"), "         0       1000          1\n         1     100000      65536\n");
 }
 
-function start(t: TestContext, host: Host, kernel: KernelFacts = KERNEL_READY, settings: Record<string, unknown> = {}) {
+function start(
+  t: TestContext,
+  host: Host,
+  kernel: KernelFacts = KERNEL_READY,
+  settings: Record<string, unknown> = {},
+  standIn = true,
+) {
   const h = createHarness({ infisicalUrl: mock.url, ...settings });
   h.daemonConfig.value = { tools: { enabled: false }, plugins: { [PLUGIN_ID]: { path: host.plugin } } };
   const logs: string[] = [];
@@ -423,6 +455,9 @@ function start(t: TestContext, host: Host, kernel: KernelFacts = KERNEL_READY, s
     claudeProbe: async () => ({ status: 200, headers: {} }),
     boxModeKernel: async () => kernel,
     daemonCgroup: async () => V2,
+    ...(standIn
+      ? { boxModeFolder: async (path) => (path in host.folders ? (host.folders[path] ?? null) : "boxes") }
+      : {}),
     hostUser: () => ({ shell: "/bin/sh", home: host.home }),
     // The guard's folder, its rules and the namespace's uid map in the host's run folder: `guardOn` writes them.
     netGuardPaths: {
@@ -777,8 +812,162 @@ test("seam 1: Paseo's config naming no plugin folder with the setup: the line sa
   assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
 });
 
+test("BM44: folders that are not the boxes' user's start no setup, nor one that can't be told, and a config without a worktrees folder is said", async (t) => {
+  for (const [path, owner, reason] of [
+    ["/srv/projects", "yours", "boxModeFoldersYours"],
+    ["/srv/box-homes", "missing", "boxModeFoldersYours"],
+    ["/srv/projects", "link", "boxModeFoldersOthers"],
+    ["/srv/box-homes", "others", "boxModeFoldersOthers"],
+    ["/srv/box-homes", null, "boxModeFoldersUnknown"],
+    ["/srv/box-homes", "boxes", "boxModeOff"],
+  ] as const) {
+    const host = readyHost();
+    host.folders[path] = owner;
+    const { h } = start(t, host);
+    assert.equal((await boxModeLine(h))?.reason, reason, `${path} ${owner}`);
+    assert.equal((await press(h)).ok, reason === "boxModeOff");
+    assert.equal(started(host) !== null, reason === "boxModeOff");
+    if (reason !== "boxModeOff") assert.equal(logins(host), 0, "the PATH is asked for only once the folders are right");
+  }
+  for (const root of [undefined, "~/worktrees", "worktrees"]) {
+    const host = readyHost();
+    worktreesAt(host.env.PASEO_HOME!, root);
+    const { h } = start(t, host);
+    // In box mode the daemon's HOME is Paseo's home, so a root below ~ would lie in it, which setup.sh refuses.
+    assert.equal((await boxModeLine(h))?.reason, "boxModeNoWorktreesRoot", String(root));
+    assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
+  }
+  // setup.sh takes neither the home nor Paseo's own folder behind a link: said before any folder is given away.
+  const linked = readyHost();
+  symlinkSync(linked.home, `${linked.home}-link`);
+  linked.home = `${linked.home}-link`;
+  assert.equal((await boxModeLine(start(t, linked).h))?.reason, "boxModeHomeLinked");
+  const unread = readyHost();
+  writeFileSync(join(unread.env.PASEO_HOME!, "config.json"), "{");
+  assert.equal((await boxModeLine(start(t, unread).h))?.reason, "boxModeOff", "setup.sh says so itself");
+});
+
+test("BM44: what a folder is comes from the computer and the user's namespace, by the rule setup.sh takes a data root by", async (t) => {
+  assert.deepEqual(
+    ["1001:1001", "5:1001", "0:0", "0:1001", "1001:0", "65534:65534", "65534:0", "", "x:1"].map((owner) =>
+      folderInNamespace(owner, "65534"),
+    ),
+    ["boxes", "boxes", "yours", "yours", "yours", "others", "others", null, null],
+  );
+  const host = readyHost();
+  const at = (name: string) => join(dirname(host.home), name);
+  mkdirSync(at("mine"));
+  symlinkSync(at("mine"), at("linked"));
+  writeFileSync(at("file"), "");
+  // Folders of root, for whom the stand-in speaks as the namespace.
+  host.env[BOX_MODE_ROOTS_VAR] = [at("mine"), at("linked"), at("file"), at("gone"), "/usr", "/etc"].join(":");
+  host.env[BOX_MODE_BOX_HOMES_VAR] = at("mine");
+  const states = async (podman: string) => {
+    writeFileSync(join(host.bin, "podman"), `#!/bin/sh\n${podman}\n`, { mode: 0o755 });
+    const { h } = start(t, host, KERNEL_READY, {}, false);
+    const { place } = boxModePlaceRpc.output.parse(await h.rpc(boxModePlaceRpc.name, {}));
+    return place!.states.map(({ state }) => state);
+  };
+  const here = ["yours", "link", "link", "missing"];
+  const asked = '[ "$*" = "unshare stat -c %u:%g -- /usr /etc" ] || exit 1';
+  assert.deepEqual(await states(`${asked}; echo 1001:1001; echo 65534:65534`), [...here, "boxes", "others"]);
+  assert.deepEqual(await states(`${asked}; echo 1001:1001; exit 1`), [...here, null, null]);
+});
+
+test("BM44: the guide's folders and service come from the daemon's environment, Paseo's config and the daemon's unit, only as a command can name them, and nothing in box mode", async (t) => {
+  const place = async (h: ReturnType<typeof createHarness>) =>
+    boxModePlaceRpc.output.parse(await h.rpc(boxModePlaceRpc.name, {})).place;
+  const host = readyHost();
+  host.env[BOX_MODE_ROOTS_VAR] = "/srv/projects/:/srv/my code:/srv/$(id)";
+  host.folders["/srv/projects"] = "yours";
+  const { h } = start(t, host);
+  const named = {
+    unit: "paseo.service",
+    home: host.home,
+    paseoHome: host.env.PASEO_HOME,
+    roots: ["/srv/projects"],
+    boxHomes: "/srv/box-homes",
+    worktrees: "/srv/projects/worktrees",
+    states: [
+      { path: "/srv/projects", state: "yours" },
+      { path: "/srv/box-homes", state: "boxes" },
+    ],
+  };
+  assert.deepEqual(await place(h), { ...named, left: { guard: false, service: false } });
+  assert.equal(started(host), null, "it starts nothing");
+  assert.equal(logins(host), 0);
+
+  // What a finished `setup.sh off` leaves: the guard's program, the folders, the guide's file in the service.
+  const lib = join(host.home, ".local", "lib", "paseo-box");
+  mkdirSync(join(lib, "box-mode"), { recursive: true });
+  writeFileSync(join(lib, "box-mode", "net-guard.sh"), "");
+  const dropIns = join(host.home, ".config", "systemd", "user", "paseo.service.d");
+  mkdirSync(dropIns, { recursive: true });
+  writeFileSync(join(dropIns, "zz-agentbox-box-mode.conf"), "[Service]\n");
+  assert.deepEqual((await place(h))?.left, { guard: true, service: true });
+  // While a setup is noted the way back is `setup.sh off`, which needs all of it.
+  mkdirSync(join(lib, "state"));
+  writeFileSync(join(lib, "state", "setup.env"), "");
+  assert.deepEqual((await place(h))?.left, { guard: false, service: false });
+
+  // Outside a service, without any folder named, and with a config that can't be read.
+  const bare = readyHost();
+  rmSync(join(bare.run, "main-pid"));
+  delete bare.env[BOX_MODE_ROOTS_VAR];
+  delete bare.env[BOX_MODE_BOX_HOMES_VAR];
+  writeFileSync(join(bare.env.PASEO_HOME!, "config.json"), "{");
+  assert.deepEqual(await place(start(t, bare).h), {
+    unit: null,
+    home: bare.home,
+    paseoHome: bare.env.PASEO_HOME,
+    roots: [],
+    boxHomes: null,
+    worktrees: null,
+    states: [],
+    left: { guard: false, service: false },
+  });
+
+  const boxMode = readyHost();
+  Object.assign(boxMode.env, { [BOX_HOMES_VAR]: "/srv/box-homes", [DATA_ROOTS_VAR]: "/srv/projects" });
+  assert.equal(await place(start(t, boxMode).h), null);
+});
+
+test("the seccomp filter is tried from the plugin's folder as setup.sh tries it, and not at all while the folder is not known", async () => {
+  const host = readyHost();
+  const noted = join(host.run, "setpriv");
+  writeFileSync(
+    join(host.bin, "setpriv"),
+    `#!/bin/sh\necho "$*" >> "${noted}"\n[ "$1" != --no-new-privs ] || [ ! -f "${join(host.run, "no-seccomp")}" ]\n`,
+    { mode: 0o755 },
+  );
+  const setup = new BoxModeSetup({
+    daemonEnv: host.env,
+    profile: hostProfile(host.env),
+    command: new BoxCommand({ daemonEnv: host.env, profile: hostProfile(host.env), lifetime: new Lifetime() }),
+    consent: { give: async () => undefined },
+    log: () => undefined,
+    cgroup: async () => V2,
+    folder: async () => "others",
+    hostUser: () => ({ shell: "/bin/sh", home: host.home }),
+  });
+  const seccomp = async (path: string) => {
+    const paseo = { config: { get: async () => ({ config: { plugins: { [PLUGIN_ID]: { path } } } }) } };
+    const facts = await setup.facts(paseo as unknown as Parameters<BoxModeSetup["facts"]>[0], () => false);
+    return facts.on ? undefined : facts.kernel.seccomp;
+  };
+  assert.equal(await seccomp(host.plugin), true);
+  const machine = process.arch === "arm64" ? "aarch64" : "x86_64";
+  const filter = join(host.plugin, "box-mode", `git-seccomp.${machine}.bpf`);
+  assert.ok(readFileSync(noted, "utf8").includes(`--no-new-privs --seccomp-filter ${filter} true\n`));
+  writeFileSync(join(host.run, "no-seccomp"), "");
+  assert.equal(await seccomp(host.plugin), false);
+  rmSync(noted);
+  assert.equal(await seccomp(join(host.plugin, "missing")), null);
+  assert.doesNotMatch(readFileSync(noted, "utf8"), /seccomp/);
+});
+
 test("B111: a data root or box homes' folder a box cannot mount is missing as such, never in the plan", () => {
-  for (const roots of ["/srv/a,b", "/srv/../x", "/srv/a:/"]) {
+  for (const roots of ["/srv/a,b", "/srv/../x", "/srv/a:/", "/srv/my code", "/srv/a$b"]) {
     assert.deepEqual(setupPlan(planFacts({ daemonEnv: { ...FULL_ENV, [BOX_MODE_ROOTS_VAR]: roots } })), {
       ok: false,
       missing: "roots",

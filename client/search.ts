@@ -1,6 +1,15 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { threadsThereRpc } from "../shared/switchboard/rpc";
-import { navOf, RESOURCES_ICON, RESOURCES_SCREEN, SETTINGS_TABS, type ChosenTab } from "./nav";
+import { BOX_MODE_TEXTS } from "./box-mode-texts";
+import {
+  BOX_MODE_ICON,
+  BOX_MODE_SCREEN,
+  navOf,
+  RESOURCES_ICON,
+  RESOURCES_SCREEN,
+  SETTINGS_TABS,
+  type ChosenTab,
+} from "./nav";
 import { RESOURCES_TEXTS } from "./resources-texts";
 import { THREADS_ICON, THREADS_SCREEN } from "./sb-threads-place";
 import { THREADS_TEXTS } from "./sb-threads-view";
@@ -40,7 +49,15 @@ export function addToSearch(client: Pick<Client, "addCommandCenterItem">, chosen
     keywords: [PLUGIN_WORD, "memory", "processor", "usage", "monitor", "boxes"],
     onSelect: ({ openScreen }) => openScreen({ screenId: RESOURCES_SCREEN }),
   });
-  return [...tabs, resources];
+  const boxMode = client.addCommandCenterItem({
+    id: BOX_MODE_SCREEN,
+    context: "global",
+    title: BOX_MODE_TEXTS.title,
+    icon: BOX_MODE_ICON,
+    keywords: [PLUGIN_WORD, "setup", "security", "network guard", "boxes"],
+    onSelect: ({ openScreen }) => openScreen({ screenId: BOX_MODE_SCREEN }),
+  });
+  return [...tabs, resources, boxMode];
 }
 
 /** The entry *Threads*, which comes and goes. */
