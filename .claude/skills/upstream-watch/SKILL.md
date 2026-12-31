@@ -489,8 +489,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   would let such runs be tidied up. Another agent's message is a tool call named `agent_message` in the turn it reached
   (`agent-messages/envelope.ts`) and sets no `lastUserMessageAt` either: under another name such a turn counts as the
   run's own. `backgroundWork` never counts them, while the workspace's `status` is `running`
-  for as long as one runs, unless `needs_input` or `failed` stands over it, and Claude's process tells of them all the
-  same, so there is a count from then on (premise `subagents-in-workspace-state`:
+  for as long as one runs, unless `needs_input` or `failed` stands over it; a snapshot may
+  have no count at all (another provider's, or an older Claude Code's, which sends no `background_tasks_changed`; before
+  2.1.292 it has one only from the first work on), so that state is read for every silent run (premise `subagents-in-workspace-state`:
   `packages/server/src/server/workspace-directory.ts`,
   `packages/server/src/server/agent/providers/claude/background-work.ts`,
   `packages/server/src/server/agent/providers/claude/runtime-safety.ts`, as of 0.23.2; invariant SR12): a state that no

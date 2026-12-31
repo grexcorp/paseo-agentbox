@@ -194,9 +194,10 @@ for (const says of ["silent", "2 deadline"]) {
         makeIn: (part) => (part.cli.schedules.splice(0), true),
         seenBy: new Set(["schedule.ls"]),
         forbids: WRITES,
-        // After Paseo's schedule list, the decision's later reads follow: the timeline, the run, the settings and, for
-        // the workspace, the list of open agents.
-        rest: () => new Set(["agentTimeline.refetch", "agent.refresh", "settings.read", "agents.list"]),
+        // After Paseo's schedule list, the decision's later reads follow: the timeline, for a silent run the state of its
+        // workspace, the run, the settings and, for the workspace, the list of open agents.
+        rest: () =>
+          new Set(["agentTimeline.refetch", "workspace.refresh", "agent.refresh", "settings.read", "agents.list"]),
       },
     ];
     let length = 0;

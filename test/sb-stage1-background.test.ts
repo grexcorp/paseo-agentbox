@@ -142,6 +142,24 @@ test("a silent run waits while a subagent or a workflow may run on, which Paseo 
   untouched(host);
 });
 
+test("a run of Claude's without a count is asked about too, as an older Claude Code tells of none", async (t) => {
+  const { host, ends } = await started(t);
+  await ends(addRun(host));
+  tidied(host);
+  const on = await started(t);
+  const run = addRun(on.host);
+  assert.equal(run.provider, "claude");
+  assert.equal(run.backgroundWork, undefined);
+  const workspace = on.host.workspaces.get("ws-run-1")!;
+  workspace.status = "running";
+  await on.ends(run);
+  await on.looks(3);
+  untouched(on.host);
+  workspace.status = "done";
+  await on.looks(2);
+  tidied(on.host);
+});
+
 test("a run whose workspace can't be read waits, until it can be", async (t) => {
   const { host, ends, looks } = await started(t);
   const run = addRun(host, { backgroundWork: { count: 0 } });

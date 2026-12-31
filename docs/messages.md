@@ -86,9 +86,11 @@ nothing said at all, and the run is archived; anything else stays open for you, 
 own turn failed or was canceled. After a subagent or a workflow the run stays open in any case once Claude began such a
 turn: nothing sure tells it from one that another agent's message began. Paseo tells of subagents and workflows only by
 the state of the run's workspace, so a run also waits while another chat there works, asks something or shows an error
-you have not seen yet. What Paseo itself does for a run (its heartbeats, a watch on a pull request) holds nothing back;
-what can't be read does, until it can be. A restart of the daemon or the plugin forgets that a run waits: it stays open,
-and you archive it yourself. A report gets its push at once, whatever still runs.
+you have not seen yet. That state is also all the plugin goes by where Paseo has no word of what runs in the background,
+as for some other providers and an older Claude Code. What Paseo itself does for a run (its heartbeats, a watch on a
+pull request) holds nothing back; what can't be read does, until it can be. A restart of the daemon or the plugin
+forgets that a run waits: it stays open, and you archive it yourself. A report gets its push at once, whatever still
+runs.
 
 ### The push
 

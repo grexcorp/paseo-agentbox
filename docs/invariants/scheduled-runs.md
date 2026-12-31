@@ -63,8 +63,8 @@ Rest window, as Paseo has no lock on an agent or on the settings: a write does n
 of its kind: to the settings after their last read (only the write follows it; for the workspace's archive the list of
 open agents), to the run after its
 last read (the settings read follows, and for the workspace the list of open agents, which sees the run opened again),
-to the timeline or Paseo's schedule list after its read (the decision's later reads follow: the other of these, then the
-run's and the settings'), to the list of open agents after its read (only the write follows it).
+to the timeline, Paseo's schedule list or what tells of the background work after its read (the decision's later reads
+follow: the others of these, then the run's and the settings'), to the list of open agents after its read (only the write follows it).
 
 **Test:**
 
@@ -243,8 +243,10 @@ daemon's own (`isDaemons`), which goes on without the run and does not count.
 The count never holds subagents and workflows, of which only the state of the run's workspace tells (Paseo 0.23.2, premise
 `subagents-in-workspace-state`): while that is `running`, or `needs_input` or `failed`, which can hide it
 (`workspaceRests` in `server/agent-reopen.ts`), the run waits, also when another chat there is the reason.
-A count that is no number, a list and a workspace that cannot be read count as running; a snapshot of Claude's without a
-count is none, as its process tells of all of its work, subagents too, as soon as some begins.
+A count that is no number, a list and a workspace that cannot be read count as running; a snapshot without a count
+(another provider's, or an older Claude Code's, which tells of none) says nothing of the work, so the state of the
+workspace is read for it as for every other silent run, and decides alone; it is read once more when the snapshot has a
+count by then, as Claude Code before 2.1.292 gives one only once some work begins.
 The runs that wait are looked at every `BACKGROUND_LOOK_MS` (`server/switchboard/limits.ts`), one after another with their
 turns' ends, and decided as at the end of their latest turn. The second look in a row that finds one at rest acts, as
 Claude begins a turn of its own only a moment after the work has ended; the end of that turn decides at once.
@@ -272,7 +274,8 @@ A report waits for nothing: it is told at once and never archived.
   ended", "what Paseo itself does for a run holds nothing back: heartbeats and watches on a pull request", "background
   work that can't be read counts as running, until it can be read", "a run that waits is kept waiting while Paseo or
   the settings can't be read", "a silent run waits while a subagent or a workflow may run on, which Paseo tells by its
-  workspace alone, and is archived once that is over", "a run whose workspace can't be read waits, until it can be",
+  workspace alone, and is archived once that is over", "a run of Claude's without a count is asked about too, as an
+  older Claude Code tells of none", "a run whose workspace can't be read waits, until it can be",
   "a run of a schedule an agent set waits on while Paseo's schedule list can't be read", "an own turn that says
   nothing, whatever else it did, leaves the answer before it, unless another agent wrote into it", "a turn Claude
   begins as a subagent of the run ended has no notice, so the run is left to its owner, also when it is silent", "a

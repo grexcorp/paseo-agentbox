@@ -132,15 +132,14 @@ interface SlowReads {
   listed?: Listed;
   turn?: FirstTurn;
   daemons?: Read<number>;
-  rests?: Read<boolean>;
+  /** `counted`: whether the run's snapshot had a count as the workspace was read. */
+  rests?: { counted: boolean; found: Read<boolean> };
   open?: OpenAgents;
 }
 
 /** A decision, or the read it needs next to go on. */
-type Step =
-  | RunDecision
-  | { need: "settings" | "list" | "timeline" | "background" | "open-agents" }
-  | { need: "workspace"; workspaceId: string };
+type Step = RunDecision | { need: "settings" | "list" | "timeline" | "background" | "open-agents" } | WorkspaceStep;
+type WorkspaceStep = { need: "workspace"; workspaceId: string; counted: boolean };
 
 /** The reads after which the run and the settings are read again. */
 const SLOW: ReadonlySet<string> = new Set(["list", "timeline", "background", "workspace"]);
@@ -170,9 +169,9 @@ export async function decideRun(
   const reads = deps.reads(paseo);
   const slow: SlowReads = typeof stage === "string" ? {} : { turn: stage.archived.turn };
   // Each round reads the agent and, when the rows get that far, the settings. A round that had to read the schedule
-  // list, the timeline, the list of background work or the workspace is followed by another; each of those is read once, so
-  // the rounds end. The list of open agents is read only in a round that made no other slow read, and the decision follows it
-  // without another read.
+  // list, the timeline, the list of background work or the workspace is followed by another; each of those is read once,
+  // the workspace a second time at most, so the rounds end. The list of open agents is read only in a round that made no
+  // other slow read, and the decision follows it without another read.
   for (;;) {
     const now = await reads.agent(event.agent.id);
     let settings: SettingsNow | undefined;
@@ -190,7 +189,8 @@ export async function decideRun(
           ? reads.firstTurn(event.agent.id, event.turnId)
           : reads.turnsSince(event.agent.id, deps.waited.turnId));
       else if (step.need === "background") slow.daemons = await reads.daemonsWork(event.agent.id);
-      else if (step.need === "workspace") slow.rests = await reads.workspaceRests(step.workspaceId);
+      else if (step.need === "workspace")
+        slow.rests = { counted: step.counted, found: await reads.workspaceRests(step.workspaceId) };
       else if (slowRead) break;
       else slow.open = await reads.openAgents(true);
       slowRead ||= SLOW.has(step.need);
@@ -202,22 +202,23 @@ export async function decideRun(
  * Whether something of the run itself runs in its background, or the read that tells. What Paseo's daemon does for it
  * (heartbeats, watches on a pull request) goes on without it and does not count: the snapshot names the heartbeats, only
  * the list the others, so it is read once the count holds more. The count never holds subagents and workflows, of which
- * only the state of the run's workspace tells. What can't be read counts as running. A snapshot of Claude's without a count
- * is none: its process tells of all of its work, subagents too, as soon as some begins, and Paseo counts from then on.
+ * only the state of the run's workspace tells. What can't be read counts as running. A snapshot without a count (another
+ * provider's, or an older Claude Code's, which tells of none) says nothing of the work, so the workspace is asked then too,
+ * and once more when a count has come since: Claude Code before 2.1.292 has one only from the first work on.
  */
 function backgroundWork(
-  agent: { provider: string; workspaceId?: string; backgroundWork?: { count: number; heartbeatCount?: number } },
+  agent: { workspaceId?: string; backgroundWork?: { count: number; heartbeatCount?: number } },
   { daemons, rests }: SlowReads,
-): "none" | "runs" | { need: "background" } | { need: "workspace"; workspaceId: string } {
+): "none" | "runs" | { need: "background" } | WorkspaceStep {
   const { backgroundWork: work, workspaceId } = agent;
-  if (work === undefined && agent.provider === "claude") return "none";
   if (work !== undefined && !(work.count <= (work.heartbeatCount ?? 0))) {
     if (daemons === undefined) return { need: "background" };
     if (!daemons.ok || !(work.count <= daemons.value)) return "runs";
   }
   if (workspaceId === undefined) return "none";
-  if (rests === undefined) return { need: "workspace", workspaceId };
-  return rests.ok && rests.value ? "none" : "runs";
+  const counted = work !== undefined;
+  if (rests === undefined || (counted && !rests.counted)) return { need: "workspace", workspaceId, counted };
+  return rests.found.ok && rests.found.value ? "none" : "runs";
 }
 
 /** Rows 1 to 6 on the reads given, or the read the rows need next. Makes no read itself. */
