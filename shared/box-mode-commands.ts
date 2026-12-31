@@ -156,7 +156,7 @@ const CHECK = [
   "p=$1; shift; o=$(cat /proc/sys/kernel/overflowuid) || exit 1",
   'for f; do [ -d "$f" ] && [ "$(realpath -e -- "$f")" = "$f" ] || no "$f is no folder, or a link leads to it: name the folder itself"',
   'for h in "$HOME" "$p"; do d=$(realpath -- "$h") || exit 1; while :; do ! [ "$d" -ef "$f" ] || no "$f holds your home folder or the one of Paseo"; [ "$d" != / ] || break; d=$(dirname -- "$d"); done; done',
-  'd=$f; while [ "$d" != / ]; do ! [ "$d" -ef "$p" ] || no "$f lies in the folder of Paseo"; for h in "$HOME"/.[!.]* "$HOME"/..?*; do ! [ "$d" -ef "$h" ] || no "$f lies in a hidden folder of your home"; done; d=$(dirname -- "$d"); done',
+  'd=$f; while [ "$d" != / ]; do ! [ "$d" -ef "$p" ] || no "$f lies in the folder of Paseo"; for h in "$HOME"/.[!.]* "$HOME"/..?*; do ! [ "$d" -ef "$h" ] || no "$f is, or lies in, $h, a hidden name of your home"; done; d=$(dirname -- "$d"); done',
   '[ -O "$f" ] || { u=$(podman unshare stat -c %u -- "$f") && [ "$u" != "$o" ]; } || no "$f belongs to another user"',
   "done",
 ].join("; ");

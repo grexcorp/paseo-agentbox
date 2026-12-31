@@ -169,8 +169,8 @@ test("BM44: neither command names or gives away the home, Paseo's own, a hidden 
     [h.root, /holds your home/],
     [h.paseoHome, /holds your home folder or the one of Paseo/],
     [join(h.paseoHome, "worktrees"), /in the folder of Paseo/],
-    [at(".ssh"), /in a hidden folder/],
-    [at(".config", "x"), /in a hidden folder/],
+    [at(".ssh"), /, a hidden name of your home/],
+    [at(".config", "x"), /, a hidden name of your home/],
     [at("linked"), /a link leads to it/],
     [join(h.root, "way", "home"), /a link leads to it/],
   ] as const)

@@ -266,7 +266,7 @@ test("BM44: the form starts with the folders the service names, else those the a
   const view = chooseView(typed, none, projects);
   assert.deepEqual(view.wrong, { projects: null, worktrees: null, boxHomes: null });
   assert.match(view.command ?? "", /^mkdir -p \/home\/u\/code \/data\/web \/home\/u\/worktrees \/home\/u\/box-homes /);
-  assert.equal(view.facts.at(-1)?.value, "Projects outside these folders: Notes");
+  assert.equal(view.facts.at(-1)?.value, "No box for projects not inside these folders: Notes");
   const wrong = chooseView({ projects: "/home/u", worktrees: "", boxHomes: "/home/u/code/x y" }, none, projects);
   const { problems } = BOX_MODE_TEXTS.choose;
   assert.deepEqual(wrong.wrong, { projects: problems.home, worktrees: problems.missing, boxHomes: problems.path });
@@ -282,7 +282,10 @@ test("BM44: a project itself, or folders that leave out one the boxes have, get 
   // The home or the folder of all projects open as a project too: no reason to refuse what holds the others.
   for (const open of ["/home/u", "/home/u/code"]) {
     const more = [...projects, { id: "b", title: "All", rootPath: open }];
-    assert.notEqual(chooseView(typed, PLACE, more).command, null, open);
+    const view = chooseView(typed, PLACE, more);
+    assert.notEqual(view.command, null, open);
+    // It gets no box itself, as one has its project inside a data root.
+    assert.match(view.facts.at(-1)?.value ?? "", /: All$/);
   }
   const given = inState(PLACE, "yours", { "/home/u/projects": "boxes" });
   const left = chooseView(typed, given, projects);

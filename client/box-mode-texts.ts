@@ -128,8 +128,11 @@ export const BOX_MODE_TEXTS = {
       label: "Worktrees now",
       value: "They stay where they are, and no box runs in them; archive them first",
     },
-    /** The projects that lie in none of the folders. */
-    outside: (names: string) => ({ label: "Left out", value: `Projects outside these folders: ${names}` }),
+    /** The projects that lie in none of the folders, or are one. */
+    outside: (names: string) => ({
+      label: "Left out",
+      value: `No box for projects not inside these folders: ${names}`,
+    }),
     confirm: "Copy Command",
   },
   /** *Give Folders…*: the command that hands them over. */

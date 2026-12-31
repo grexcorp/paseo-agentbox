@@ -453,7 +453,9 @@ export function chooseView(typed: TypedFolders, place: BoxModePlace, projects: r
   };
   const said = { projects: wrong("projects"), worktrees: wrong("worktrees"), boxHomes: wrong("boxHomes") };
   const outside =
-    folders === null ? [] : inApp.filter(({ rootPath }) => !folders.projects.some((path) => within(rootPath, path)));
+    folders === null
+      ? []
+      : inApp.filter(({ rootPath }) => !folders.projects.some((path) => rootPath !== path && within(rootPath, path)));
   const ready = Object.values(said).every((problem) => problem === null);
   return {
     wrong: said,
