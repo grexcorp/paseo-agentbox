@@ -65,7 +65,9 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   and one that does not counts as unreadable (sessions it could not look for may stay until they expire). The settings documents' RPCs are
   Paseo's: no plugin code runs for them; `paseo.workspaces.ref(…).refresh/setMetadata/archive`;
   `paseo.agents.ref(…).refresh/reload/send/setMetadata/archive`, `.timeline.refetch` and `.backgroundWork.list`; `paseo.agents.list/create`
-  (of a create only the agent's ID is used); `paseo.projects.list`; `paseo.workspaces.list`; `paseo.providers.snapshot` (the calls in
+  (of a create only the agent's ID is used); `paseo.projects.list`; `paseo.terminals.list` of a workspace, whose terminals are
+  told apart by their IDs alone, as `terminal.create.before` names none (S17: a hook that names the ID would do without the
+  comparison; a terminal must be in the list within a minute of its start); `paseo.workspaces.list`; `paseo.providers.snapshot` (the calls in
   `PASEO_CALLS`, `server/stop.ts`; the Switchboard part's reads and their results in `server/switchboard/reads.ts`:
   the agent list's paging, sorting and filters, a timeline page's `hasOlder`, `turnId` and `error`, a placement's
   `projectKey`, the project list's root path, the provider snapshot's models and modes). What of these calls and
@@ -523,7 +525,7 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
 - **Paseo, messages between projects** (the Switchboard part's stage 2: `server/switchboard/stage2.ts`, `listener.ts`,
   `requests.ts`, `request-decision.ts`, `writes.ts`, `threads.ts`): the part's own `agent.open.before`, registered
   after the vault's, gets the request as the vault's handler left it (Paseo chains a plugin's handlers in the order
-  added) and only adds `SWITCHBOARD_BADGE` to `env` and a text to `appendSystemPrompt`; it skips `purpose: "history"`,
+  added) and only adds its own `SWITCHBOARD_*` variables to `env` and a text to `appendSystemPrompt`; it skips `purpose: "history"`,
   reads `workspaceId`, and reads `capabilities.appendSystemPrompt` (since 0.21; `false` means the provider applies no
   appended text, absent counts as true) without returning it changed; a sender is identified by
   `agents.ref(id).refresh()` with its `archivedAt` and its placement's `projectKey`; an agent whose snapshot ID is not

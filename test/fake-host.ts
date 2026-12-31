@@ -97,6 +97,13 @@ export interface TimelineEntry {
   turnMetrics?: { id: string; value: string }[];
 }
 
+export interface FakeTerminal {
+  id: string;
+  workspaceId: string;
+  cwd: string;
+  name: string;
+}
+
 export interface FakeAgent {
   id: string;
   workspaceId?: string;
@@ -361,6 +368,8 @@ export function createHost() {
   /** Projects in Paseo's list, besides those derived from workspaces. Order is creation order. */
   const projects = new Map<string, FakeProject>();
   const providers: FakeProvider[] = [];
+  const terminals = new Map<string, FakeTerminal>();
+  let terminalsMade = 0;
   /**
    * Paseo's daemon config as `config.get` answers it: only the parts a test sets (the agent tools' switches); Paseo
    * fills the rest with its defaults, which the plugin does not read.
@@ -980,6 +989,14 @@ export function createHost() {
         };
       },
     },
+    terminals: {
+      /** As Paseo 0.23.2 (terminal-session-controller.ts, packages/client/src/terminals): a workspace's by their IDs, without their variables. */
+      async list(options = {}) {
+        await take({ op: "terminals.list", id: options.workspaceId });
+        const entries = [...terminals.values()].filter(({ workspaceId }) => workspaceId === options.workspaceId);
+        return { requestId: "r", entries: structuredClone(entries) };
+      },
+    },
     providers: {
       async snapshot() {
         await take({ op: "providers.snapshot" });
@@ -1126,6 +1143,11 @@ export function createHost() {
       else current.wrap = wrap;
       changed = true;
     }
+    // The terminal starts, with an ID no hook hears of.
+    if (name === "terminal.create.before") {
+      const id = `terminal-${++terminalsMade}`;
+      terminals.set(id, { id, workspaceId: request.workspaceId, cwd: request.cwd, name: request.name ?? "Terminal" });
+    }
     return changed ? current : undefined;
   }
 
@@ -1211,6 +1233,7 @@ export function createHost() {
     failedOpens,
     projects,
     providers,
+    terminals,
     daemonConfig,
     placement: placement_,
     creating,

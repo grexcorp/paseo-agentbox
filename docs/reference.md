@@ -26,18 +26,20 @@
   wait for every launch under way. Either way, sessions those launches fetch are revoked too. When credentials are
   replaced or deleted while Infisical cannot be reached, the app says how many sessions stay valid.
 - **Running agents:** variables only apply at launch, and Infisical can't add a service to a session. After a service
-  was added, running agents and terminals keep the access they have; the next start gets the new service, and the panel
-  shows *New services* with a button that reopens the agents started before, once a session with those services is
-  there; when none can be fetched it says why and the agents run on. After a revocation or expiry, running agents and
-  terminals of the project lose access within about a minute. An agent at rest then gets another session by itself, one
-  at work as soon as its turn has ended (after a failed turn once someone has looked at the chat); the panel shows *No
-  access* until then. *Reopen Agents* there doesn't wait: it interrupts a running step. A background agent changes over
-  when Paseo ends its process after an hour without work (not with `agents.idleRuntimeCleanup` off in Paseo's config),
-  or with *Reopen Agents*. An agent that started without a session, because its project had no services then, Agent
-  Vault was not connected yet or gave none, gets one the same way once there is one for it. After *Revoke* they stay
-  without access until you press it or their process starts again; the panel shows *Restart needed*. It shows that also
-  for a chat that goes on with its old process after the plugin was loaded again ([Limits](limits.md)). Reopen terminals
-  yourself.
+  was added, running agents and terminals keep the access they have, and the next start gets the new service. One added
+  to a whole bundle in Infisical counts once the plugin has read the service list again: at a start, while the app shows
+  the list, or with *Renew Session*. After a revocation or expiry, running agents and terminals of the project lose
+  access within about a minute. In either case an agent at rest gets another session by itself, one at work as soon as
+  its turn has ended (after a failed turn once someone has looked at the chat); until then the panel shows *New
+  services* or *No access*. When no session with the added services can be fetched, the agents run on with the one they
+  have, the panel says why, and it is tried again every five minutes, or once *Renew Session* or a start got one. *Reopen Agents* there doesn't wait: it interrupts
+  a running step. A background agent changes over when Paseo ends its process after an hour without work (not with
+  `agents.idleRuntimeCleanup` off in Paseo's config), or with *Reopen Agents*. An agent that started without a session,
+  because its project had no services then, Agent Vault was not connected yet or gave none, gets one the same way once
+  there is one for it. After *Revoke* they stay without access until you press it or their process starts again; the
+  panel shows *Restart needed*. It shows that also for a chat that goes on with its old process after the plugin was
+  loaded again ([Limits](limits.md)). Reopen terminals yourself; one you closed counts no more, once Paseo's list of
+  terminals can be read.
 - **How an agent changes over:** Claude's process is ended, and Paseo starts another with your next message; the chat stays
   open. Every start of an agent's process asks the plugin for the session of that moment, also after its box was
   restarted. Chats with other providers are reloaded by Paseo. A message sent just as the process ends has to be sent
@@ -45,9 +47,11 @@
 - **A session the proxy refuses:** the plugin asks the proxy about a session before a start reuses it, and every 5 minutes
   about those in use. One that is refused, whoever ended it, is replaced. When the proxy refuses the next one too, the
   panel says to check in Infisical which Agent Vault project the proxy belongs to, and an hour later another is tried.
-- **New session on request:** *Renew* in the panel's row *Session in use* fetches a new session, and the agents change over
-  to it once they rest. The old one stays valid until it expires, as terminals and commands may still use it. To end it at
-  once, press *Revoke*.
+- <a id="new-session-on-request"></a>**New session on request:** *Renew Session* in the row *Session in use*, in the
+  panel and in [the project's sheet](#a-projects-sheet) under *Services*, reads the service list from Infisical anew and
+  fetches a new session, and the agents change over to it once they rest. When either fails, nothing changes, and the
+  panel says why; the sheet, which names no address, only that it failed. The old one stays valid until it expires, as terminals and commands may still use it. To end it at once, press *Revoke* in the
+  panel.
 - <a id="sessions-in-the-log"></a>**Sessions in the log:** the plugin log names each session by its ID, never its token.
   `fetched session <id> of project <p> for its starts (… sessionKey <key> in the proxy's log)` when it is fetched, with
   the name the proxy's log has for it; `for one Git command` for the short ones of pull, push and fetch in [box
@@ -160,7 +164,7 @@ be read, the plugin keeps the settings it applied last and reads them again ever
 start there are none yet, so agents start without a session and without an account until then. When that read was the
 one for a change of the connection or of the stored credentials, the old connection gives no more sessions: agents get
 none until the settings can be read and are valid. While the messages settings cannot be read, nothing listens and no
-agent gets a badge; the plugin reads them again every 10 seconds until it can.
+agent gets a badge, only the text it had before; the plugin reads them again every 10 seconds until it can.
 
 ## What a launch gets
 
@@ -170,7 +174,7 @@ agent gets a badge; the plugin reads them again every 10 seconds until it can.
 | `INFISICAL_AGENT_VAULT_URL` | The same, under the name Infisical's own agent skill expects |
 | `AGENT_VAULT_CA_FILE` | The proxy CA: the path set under *Proxy CA*, else the file fetched from the proxy |
 | `INFISICAL_AGENT_VAULT_SESSION_TOKEN`, `INFISICAL_AGENT_VAULT_PROXY_ADDRESS`, `INFISICAL_AGENT_VAULT_CA_FILE`, `INFISICAL_DOMAIN` | Only when the session holds an SSH service: what `infisical agent-vault connect` reads (the session token, the proxy's address for SSH, its CA, the Infisical URL) |
-| `AGENTBOX_SERVICES` | The names of the session's services, separated by commas |
+| `AGENTBOX_SERVICES` | The names of the session's services, separated by commas, SSH servers marked `(SSH)` |
 | `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n`, `GIT_CONFIG_VALUE_n` | Per Git address whose host a service in the session covers: `http.<address>.proxy`, `http.<address>.sslCAInfo` and `http.<address>.proxyAuthMethod=basic`. Numbering continues after an existing `GIT_CONFIG_COUNT`, so entries set by others stay intact. |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy`, `http_proxy`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `GIT_SSL_CAINFO` | Only with *Also set as general proxy* |
 | `NO_PROXY`, `no_proxy` | Only with *Also set as general proxy*, in a built-in box: always `127.0.0.1,localhost,::1`, the box's own servers |
@@ -430,8 +434,9 @@ same part is saved, wherever it is made. *Keep Running* and *Stop When Idle* say
   the project's account comes over the gateway. Each project's box has a home, so a login, of its own.
 - **Claude account:** which account the project's new agents get and why, with its limits, the choice of another one, and
   *Set Own Order…*. Left out while no account is set up.
-- **Services:** how many of the host's services the project gets (*2 of 5 chosen*). Opened: a switch for each service, on
-  where the next session gets it. One that shares a host with a service that is on can't be switched on and says so, one a
+- **Services:** how many of the host's services the project gets (*2 of 5 chosen*). Opened: the row *Session in use* with
+  *Renew Session*, as in the workspace's panel ([New session on request](#new-session-on-request)), then a switch for each service, on where the
+  next session gets it. One that shares a host with a service that is on can't be switched on and says so, one a
   whole bundle leaves out has *Use Instead*, and one no longer granted can only be removed. Under them stand the whole bundles,
   and *Use the defaults for new projects*. Switching off a service of a whole bundle keeps the rest of it one by one.
 - **May message:** which projects its agents may message (the first three by name, the rest counted), and how many of

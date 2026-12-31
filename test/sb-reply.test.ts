@@ -408,7 +408,7 @@ test("a reply Paseo does not confirm in time may have arrived: the answer is no 
   );
   host.release("agent.send");
   await until(() => host.completed("agent.send").length === 2, "the reply, delivered after the answer");
-  assert.match(instructionsText("http://127.0.0.1:1", ["Beta"], true, null), / 504 may have worked, do not repeat[,.]/);
+  assert.match(instructionsText("http://127.0.0.1:1"), / 504 may have worked, do not repeat[,.]/);
 });
 
 test("a reply whose connection to Paseo is lost while it is under way may have arrived: no refusal either; an error Paseo answers is one", async (t) => {

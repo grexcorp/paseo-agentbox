@@ -89,7 +89,7 @@ test("SL8: a response is built only in server/switchboard/texts.ts: an object of
 });
 
 test("SL8: the agents' instructions name 202 and every status a refusal has a body for, each once", () => {
-  const text = instructionsText("http://127.0.0.1:1", ["Beta"], true, null);
+  const text = instructionsText("http://127.0.0.1:1");
   const line = text.split("\n").find((l) => l.includes("Answers: "));
   assert.ok(line !== undefined, "the instructions have an answers line");
   const named = [...line.slice(line.indexOf("Answers: ")).matchAll(/\b(\d{3})\b/g)].map((m) => Number(m[1]));

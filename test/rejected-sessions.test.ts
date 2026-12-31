@@ -12,6 +12,7 @@ import { createPlugin, type PluginDeps } from "../server/plugin";
 import { askProxy } from "../server/proxy-session";
 import { ASK_AT_START_MS, ASK_IN_USE_MS, REFUSED_AGAIN_MS } from "../server/sessions";
 import { OLDER_LOOK_MS, REOPEN_AGAIN_MS, REOPEN_SOON_MS } from "../server/agent-reopen";
+import { TERMINALS_MS } from "../server/open-terminals";
 import { workspace, type FakeAgent } from "./fake-host";
 import {
   agentProcess,
@@ -906,6 +907,210 @@ test("S11: Renew in the panel fetches a new session; the old one goes on until i
   await stop();
 });
 
+/** Lets the round begin that a change or a turn's end asks for; from its first look on the clock stands, so none of its limits ends. */
+const roundBegins = async ({ looks, soon }: Pick<ReturnType<typeof start>, "looks" | "soon">) => {
+  const before = looks();
+  await until(() => {
+    soon();
+    return looks() > before;
+  }, "a round begins");
+};
+/** Lets the next round begin and end with as many agents reloaded, in all, as `count`. */
+const reloads = async (part: ReturnType<typeof start>, count: number) => {
+  await roundBegins(part);
+  await until(() => part.h.reloaded.length >= count, `${count} changed over`);
+};
+
+test("S11: an agent at rest gets a service added since by itself, one at work after its turn", async () => {
+  const started = start();
+  const { h, agent, open, run, stop } = started;
+  const first = token((await run("rests")).env);
+  await run("works");
+  agent("works").running = true;
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  await reloads(started, 1);
+  for (let i = 0; i < 5; i++) started.soon();
+  assert.deepEqual(h.reloaded, ["rests"], "nothing interrupts the one at work");
+  assert.equal(session(first).revokedAt, null, "which keeps its access");
+  agent("works").running = false;
+  await h.runHook("agent.turn.after", { agent: { id: "works" }, turnId: null, outcome: { kind: "completed" } });
+  await reloads(started, 2);
+  assert.deepEqual(h.reloaded, ["rests", "works"]);
+  const latest = session(token(await open("new")));
+  assert.deepEqual([...latest.services].sort(), ["git", "mail"]);
+  assert.equal(mock.sessions.length, 2, "one session for all of them");
+  await stop();
+});
+
+test("S11: an agent at rest gets by itself what a whole bundle gained in Infisical, once the list was read", async () => {
+  const started = start({ defaultServices: ["bundle:code"] });
+  const { h, open, run, stop } = started;
+  await run();
+  mock.services.push({ name: "wiki", hostPattern: "wiki.example.com", bundles: ["code"] });
+  await h.rpc("agentbox.catalog", { refresh: true });
+  await reloads(started, 1);
+  assert.deepEqual([...session(token(await open("new"))).services].sort(), ["git", "wiki"]);
+  assert.equal(mock.sessions.length, 2);
+  await stop();
+});
+
+test("S11: an agent keeps the session it has while Infisical gives none with a service added since, and it is tried again five minutes later", async () => {
+  const started = start();
+  const { h, advance, logs, looks, run, soon, stop } = started;
+  const first = token((await run()).env);
+  mock.sessionError = "not now";
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  const said = () => logs.filter((l) => l.includes("keep the session they have")).length;
+  await roundBegins(started);
+  await until(() => said() === 1, "the log says why");
+  assert.deepEqual(h.reloaded, []);
+  assert.equal(session(first).revokedAt, null);
+  assert.match((await h.rpc("agentbox.status", { projectId: "prj-a" })).lastError?.message ?? "", /not now/);
+  mock.sessionError = null;
+  const looked = looks();
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  soon();
+  assert.equal(looks(), looked, "not at every round");
+  advance(REOPEN_AGAIN_MS);
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  await reloads(started, 1);
+  await stop();
+});
+
+test("S11: a service added after Revoke in the panel gives no agent its access back", async () => {
+  const { h, run, looks, soon, stop } = start();
+  await run();
+  await h.rpc("agentbox.revoke", { projectId: "prj-a" });
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  const status = () => h.rpc("agentbox.status", { projectId: "prj-a" });
+  await until(async () => (await status()).assigned.length === 2, "the plugin knows of the change");
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  for (let i = 0; i < 5; i++) soon();
+  assert.deepEqual([looks(), h.reloaded], [0, []]);
+  assert.equal((await status()).restartNeeded?.waiting, 0);
+  await stop();
+});
+
+test("S11: Revoke in the panel while a session with a service added since is fetched leaves the project without one until a start asks", async () => {
+  const started = start();
+  const { h, logs, open, run, soon, stop } = started;
+  await run();
+  let revoked: Promise<{ revoked: number }> | null = null;
+  mock.atSession = async () => {
+    mock.atSession = null;
+    revoked = h.rpc("agentbox.revoke", { projectId: "prj-a" });
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const began = performance.now();
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  await roundBegins(started);
+  await until(() => revoked !== null, "Revoke is pressed while the session is fetched");
+  assert.equal((await revoked!).revoked, 2);
+  const took = performance.now() - began;
+  for (let i = 0; i < 5; i++) {
+    soon();
+    await waitAsLongAgain(took);
+  }
+  assert.equal(logs.filter((l) => l.includes("fetched session")).length, 2, "none for nobody");
+  assert.deepEqual(h.reloaded, []);
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).liveSessions, 0);
+  assert.ok(token(await open("new")), "a start gets one");
+  await stop();
+});
+
+test("S11: a session for an added service whose turn comes only after Revoke in the panel is not fetched", async () => {
+  const { h, logs, looks, run, soon, stop } = start();
+  await run();
+  const status = () => h.rpc("agentbox.status", { projectId: "prj-a" });
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  await until(async () => (await status()).behind !== null, "the plugin knows of the change");
+  // Renew Session holds the project's turn, Revoke waits for it, and the round's fetch for both.
+  let answer: (() => void) | null = null;
+  mock.atSession = () => {
+    mock.atSession = null;
+    return new Promise((resolve) => (answer = resolve));
+  };
+  const renewed = h.rpc("agentbox.renew", { projectId: "prj-a" });
+  await until(() => answer !== null, "Renew Session asks for a session");
+  const revoked = h.rpc("agentbox.revoke", { projectId: "prj-a" });
+  const began = performance.now();
+  soon();
+  await until(() => looks() > 0, "a round begins");
+  await waitAsLongAgain(performance.now() - began, { times: 2, atLeastMs: 30 });
+  answer!();
+  await renewed;
+  assert.equal((await revoked).revoked, 2);
+  await waitAsLongAgain(performance.now() - began);
+  assert.equal(logs.filter((l) => l.includes("fetched session")).length, 2, "none for nobody");
+  assert.equal((await status()).liveSessions, 0);
+  await stop();
+});
+
+/** Presses Renew Session after `failed` was said in the log, and lets a round begin at once. */
+async function renewedAfter(started: ReturnType<typeof start>, failed: string) {
+  const { h, logs } = started;
+  await until(() => logs.some((l) => l.includes(failed)), "the log says why");
+  mock.sessionError = null;
+  assert.deepEqual(await h.rpc("agentbox.renew", { projectId: "prj-a" }), { agents: 1 });
+  await reloads(started, 1);
+  assert.deepEqual(h.reloaded, ["a1"]);
+}
+
+test("S11: once a session with what was added is there, whoever fetched it, no agent waits for the end of the five minutes", async () => {
+  const started = start();
+  const { h, run, stop } = started;
+  await run();
+  mock.sessionError = "not now";
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  await roundBegins(started);
+  await renewedAfter(started, "keep the session they have");
+  await stop();
+});
+
+test("S11: nor does an agent without access, once there is a session for it", async () => {
+  const started = start({ defaultServices: ["git", "mail"] });
+  const { h, run, stop } = started;
+  await run();
+  mock.sessionError = "not now";
+  h.setSettings({ defaultServices: ["mail"] });
+  await roundBegins(started);
+  await renewedAfter(started, "stay without access");
+  await stop();
+});
+
+test("S11: a session that is there but can't be used, as there is no proxy, is not tried again before the five minutes end", async () => {
+  const started = start();
+  const { h, advance, logs, looks, run, soon, stop } = started;
+  await run();
+  h.setSettings({ defaultServices: ["git", "mail"], proxyUrl: "" });
+  await roundBegins(started);
+  const said = () => logs.filter((l) => l.includes("keep the session they have")).length;
+  await until(() => said() === 1, "the log says why");
+  assert.deepEqual([...nth(mock.sessions, -1).services].sort(), ["git", "mail"]);
+  const looked = looks();
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  soon();
+  assert.equal(looks(), looked, "not at every round");
+  advance(REOPEN_AGAIN_MS);
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  await roundBegins(started);
+  await until(() => said() === 2, "tried again");
+  assert.deepEqual(h.reloaded, []);
+  await stop();
+});
+
+test("S11: Renew in the panel reads the services anew first, so the new session has what a bundle just gained", async () => {
+  const { h, open, run, stop } = start({ defaultServices: ["bundle:code"] });
+  const first = token((await run()).env);
+  mock.services.push({ name: "wiki", hostPattern: "wiki.example.com", bundles: ["code"] });
+  assert.deepEqual(await h.rpc("agentbox.renew", { projectId: "prj-a" }), { agents: 1 });
+  assert.deepEqual([...nth(mock.sessions, -1).services].sort(), ["git", "wiki"]);
+  const second = token(await open("new"));
+  assert.equal(second, nth(mock.sessions, -1).token);
+  assert.equal(session(first).revokedAt, null);
+  await stop();
+});
+
 /**
  * An agent's session was replaced and still works; as it changes over, the project's services become `services` while the
  * next session, with `git` and `mail`, is made, and Infisical makes none after it.
@@ -988,6 +1193,71 @@ const LEFT = {
   GIT_CONFIG_KEY_2: "http.https://git.example.com/.proxyAuthMethod",
   GIT_CONFIG_VALUE_2: "basic",
 };
+
+const TERMINAL = { source: "client", name: null, command: null, args: [], input: null, env: {} };
+/** Starts a terminal of project A, in a second workspace on request; Paseo has it once this is done. */
+const openTerminal = (h: ReturnType<typeof start>["h"], workspaceId = "ws-a") =>
+  h.runHook("terminal.create.before", { request: { ...TERMINAL, workspaceId, cwd: "/projects/prj-a" } });
+const staleTerminals = async (h: ReturnType<typeof start>["h"]) => (await restartOf(h))?.terminals ?? 0;
+const closeTerminal = (h: ReturnType<typeof start>["h"], at: number) =>
+  h.terminals.delete([...h.terminals.keys()][at] ?? assert.fail("no such terminal"));
+
+test("S17: a closed terminal counts no more as one whose session has ended; the open ones do until they are closed or dismissed", async () => {
+  const { h, stop } = start();
+  h.workspaces.set("ws-a2", workspace("ws-a2", "prj-a", "Alpha"));
+  await openTerminal(h);
+  await openTerminal(h);
+  await openTerminal(h, "ws-a2");
+  await takeAway(h);
+  await until(async () => (await staleTerminals(h)) === 3, "all three lost their session");
+  closeTerminal(h, 0);
+  assert.equal(await staleTerminals(h), 2);
+  // One opened since has a session that works, and hides none of the others.
+  await openTerminal(h);
+  assert.equal(await staleTerminals(h), 2);
+  closeTerminal(h, 0);
+  assert.equal(await staleTerminals(h), 1, "the one in the other workspace");
+  await h.rpc("agentbox.restart", { projectId: "prj-a" });
+  assert.equal(await restartOf(h), null, "dismissed");
+  await stop();
+});
+
+test("S17: while Paseo's list of terminals can't be read or doesn't come, every terminal counts as before", async () => {
+  const { advance, h, stop } = start();
+  await openTerminal(h);
+  await takeAway(h);
+  await until(async () => (await staleTerminals(h)) === 1, "it lost its session");
+  closeTerminal(h, 0);
+  h.fail["terminals.list"] = new Error("the terminal worker is too old");
+  assert.equal(await staleTerminals(h), 1);
+  delete h.fail["terminals.list"];
+  h.hang["terminals.list"] = true;
+  const asked = () => h.calls.filter((c) => c.op === "terminals.list").length;
+  const before = asked();
+  const answer = staleTerminals(h);
+  await until(() => asked() > before, "the list is asked for");
+  advance(TERMINALS_MS);
+  assert.equal(await answer, 1);
+  delete h.hang["terminals.list"];
+  assert.equal(await staleTerminals(h), 0);
+  await stop();
+});
+
+test("S17: a start of a terminal does not fail for a list Paseo can't give, and waits a second for it at most", async () => {
+  const { advance, h, stop } = start();
+  h.fail["terminals.list"] = new Error("the terminal worker is too old");
+  assert.match((await openTerminal(h)).env.AGENT_VAULT_PROXY, /x-agent-vault/);
+  delete h.fail["terminals.list"];
+  h.hang["terminals.list"] = true;
+  const starting = openTerminal(h);
+  await until(
+    () => mock.sessions.length === 1 && h.calls.filter((c) => c.op === "terminals.list").length === 2,
+    "asked",
+  );
+  advance(TERMINALS_MS);
+  assert.match((await starting).env.AGENT_VAULT_PROXY, /x-agent-vault/);
+  await stop();
+});
 
 test("S12: a start without a session gets nothing of an earlier one's, neither from its request nor from the daemon", async () => {
   const cleaned = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "user.name", GIT_CONFIG_VALUE_0: "Someone" };

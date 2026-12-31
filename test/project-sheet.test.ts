@@ -358,6 +358,9 @@ test("B51: while a project's services are written every switch of them is locked
     };
     const [defaults] = drawnIn(editor(writing)(given), "Framed")[0]!.props.rows as ListRow[];
     assert.equal(defaults!.toggle?.disabled, writing);
+    const first = { key: "renew", title: "Session in use" };
+    const withFirst = drawnIn(editor(writing)({ ...given, first: [first] }), "Framed")[0]!.props.rows as ListRow[];
+    assert.deepEqual([withFirst[0], withFirst[1]!.key], [first, "defaults"], "the sheet's own row stands above");
     assert.equal(locked.pop(), writing);
   }
 });
@@ -411,8 +414,11 @@ test("B51: the number of agents at work holds for the box's state it was read in
   client.clear();
 });
 
-/** What the sheet's step *Sign in* needs, with nothing known of a login. */
+/** What the sheet's step *Sign in* and its row *Session in use* need, with nothing known of a login and nothing pressed. */
 const NO_SIGN_IN = {
+  RENEW_FAILED: "",
+  useRowPresses: () => ({ busy: false, press: () => undefined, drawn: (row: ListRow) => row }),
+  useSessionInUse: () => ({ key: "renew", title: "Session in use" }),
   ...{ gatewaySet, boxListState: (list: unknown) => list ?? "none" },
   useSignIn: () => ({ step: null }),
 };
