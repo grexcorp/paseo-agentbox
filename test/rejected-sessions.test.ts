@@ -1046,6 +1046,59 @@ test("S11: a session for an added service whose turn comes only after Revoke in 
   await stop();
 });
 
+/** Presses Renew Session after `failed` was said in the log, and lets a round begin at once. */
+async function renewedAfter(started: ReturnType<typeof start>, failed: string) {
+  const { h, logs } = started;
+  await until(() => logs.some((l) => l.includes(failed)), "the log says why");
+  mock.sessionError = null;
+  assert.deepEqual(await h.rpc("agentbox.renew", { projectId: "prj-a" }), { agents: 1 });
+  await reloads(started, 1);
+  assert.deepEqual(h.reloaded, ["a1"]);
+}
+
+test("S11: once a session with what was added is there, whoever fetched it, no agent waits for the end of the five minutes", async () => {
+  const started = start();
+  const { h, run, stop } = started;
+  await run();
+  mock.sessionError = "not now";
+  h.setSettings({ defaultServices: ["git", "mail"] });
+  await roundBegins(started);
+  await renewedAfter(started, "keep the session they have");
+  await stop();
+});
+
+test("S11: nor does an agent without access, once there is a session for it", async () => {
+  const started = start({ defaultServices: ["git", "mail"] });
+  const { h, run, stop } = started;
+  await run();
+  mock.sessionError = "not now";
+  h.setSettings({ defaultServices: ["mail"] });
+  await roundBegins(started);
+  await renewedAfter(started, "stay without access");
+  await stop();
+});
+
+test("S11: a session that is there but can't be used, as there is no proxy, is not tried again before the five minutes end", async () => {
+  const started = start();
+  const { h, advance, logs, looks, run, soon, stop } = started;
+  await run();
+  h.setSettings({ defaultServices: ["git", "mail"], proxyUrl: "" });
+  await roundBegins(started);
+  const said = () => logs.filter((l) => l.includes("keep the session they have")).length;
+  await until(() => said() === 1, "the log says why");
+  assert.deepEqual([...nth(mock.sessions, -1).services].sort(), ["git", "mail"]);
+  const looked = looks();
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  soon();
+  assert.equal(looks(), looked, "not at every round");
+  advance(REOPEN_AGAIN_MS);
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  await roundBegins(started);
+  await until(() => said() === 2, "tried again");
+  assert.deepEqual(h.reloaded, []);
+  await stop();
+});
+
 test("S11: Renew in the panel reads the services anew first, so the new session has what a bundle just gained", async () => {
   const { h, open, run, stop } = start({ defaultServices: ["bundle:code"] });
   const first = token((await run()).env);

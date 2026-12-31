@@ -93,6 +93,8 @@ export interface AgentReopenerOptions {
   starts: Pick<AgentStarts, "way" | "end" | "silent" | "startsAgain">;
   /** Makes sure the project has a session to give its agents (`added`: with every service added), or none assigned any more. */
   ready: (projectId: string, added: boolean) => Promise<void>;
+  /** The session (its ID) that is there for that already, whoever had it fetched; null without one. */
+  there: (projectId: string, added: boolean) => string | null;
   now: () => number;
   log: (line: LogText) => void;
 }
@@ -102,8 +104,13 @@ export class AgentReopener {
   /** Asked for while a round ran: another follows it. */
   private again = false;
   private planned = false;
-  /** Until when a project or an agent is left alone after a failure. */
+  /** Until when an agent is left alone after a failure. */
   private readonly notBefore = new Map<string, number>();
+  /**
+   * The same for the agents of a project (`sessionKey`) after `ready` failed, unless another session is there since than
+   * `had`, the one there was then: with that one they would fail again.
+   */
+  private readonly failed = new Map<string, { until: number; had: string | null }>();
   /** The agents with a look ahead whether their process stayed (`watch`), each with what cancels it. */
   private readonly watched = new Map<string, () => void>();
   /** The agents whose older process showed itself since Paseo's last question for them. */
@@ -285,7 +292,7 @@ export class AgentReopener {
         this.options.forgetOpen(agentId);
         continue;
       }
-      if (this.notBefore.has(sessionKey(projectId, added)) || this.notBefore.has(agentId)) continue;
+      if (this.notBefore.has(agentId) || this.pauses(projectId, added)) continue;
       if (!(await this.rests(paseo, agentId)) || !(await this.hasSession(projectId, added))) continue;
       // Fetching a session takes a while: it may work again, or have been opened by someone else meanwhile.
       if (!(await this.rests(paseo, agentId)) || !waiting().some((a) => a.agentId === agentId)) continue;
@@ -314,13 +321,22 @@ export class AgentReopener {
     }
   }
 
+  /** Whether the project's agents are left alone after a failure to get them a session (`failed`). */
+  private pauses(projectId: string, added: boolean): boolean {
+    const { now, there } = this.options;
+    const failed = this.failed.get(sessionKey(projectId, added));
+    if (failed === undefined || failed.until <= now()) return false;
+    const session = there(projectId, added);
+    return session === null || session === failed.had;
+  }
+
   private async hasSession(projectId: string, added: boolean): Promise<boolean> {
-    const { log, now, ready } = this.options;
+    const { log, now, ready, there } = this.options;
     try {
       await ready(projectId, added);
       return true;
     } catch (error) {
-      this.notBefore.set(sessionKey(projectId, added), now() + REOPEN_AGAIN_MS);
+      this.failed.set(sessionKey(projectId, added), { until: now() + REOPEN_AGAIN_MS, had: there(projectId, added) });
       log(
         added
           ? logLine`agents of project ${outside(projectId)} keep the session they have: no session for them with the services added since: ${failure(error)}`
@@ -354,7 +370,7 @@ export class AgentReopener {
   }
 }
 
-/** A project's key in `notBefore`: no session with what was added keeps no agent without access from getting one. */
+/** A project's key in `failed`: no session with what was added keeps no agent without access from getting one. */
 const sessionKey = (projectId: string, added: boolean): string => (added ? `${projectId} added` : projectId);
 
 /** Whether a reload failed because Paseo no longer has the agent. */

@@ -562,6 +562,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
       underStartLimit(async (lease) => {
         if (await manager.ready(projectId, added, lease)) await launches.proxyReady();
       }),
+    there: (projectId, added) => manager.readyWith(projectId, added),
     now,
     log,
   });

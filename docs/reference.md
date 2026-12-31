@@ -32,7 +32,7 @@
   access within about a minute. In either case an agent at rest gets another session by itself, one at work as soon as
   its turn has ended (after a failed turn once someone has looked at the chat); until then the panel shows *New
   services* or *No access*. When no session with the added services can be fetched, the agents run on with the one they
-  have, the panel says why, and it is tried again every five minutes. *Reopen Agents* there doesn't wait: it interrupts
+  have, the panel says why, and it is tried again every five minutes, or once *Renew Session* or a start got one. *Reopen Agents* there doesn't wait: it interrupts
   a running step. A background agent changes over when Paseo ends its process after an hour without work (not with
   `agents.idleRuntimeCleanup` off in Paseo's config), or with *Reopen Agents*. An agent that started without a session,
   because its project had no services then, Agent Vault was not connected yet or gave none, gets one the same way once

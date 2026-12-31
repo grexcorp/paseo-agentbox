@@ -1169,6 +1169,19 @@ export class SessionManager {
     }
   }
 
+  /** The session (its ID) with which `ready` has nothing to fetch, or null. */
+  readyWith(projectId: string, added: boolean): string | null {
+    const state = this.projects.get(projectId);
+    const connection = this.connection();
+    if (!state?.current || !connection?.vault) return null;
+    const { current } = state;
+    const usable = connection as Connection & { vault: Vault };
+    const reach = this.reach(usable, projectId);
+    if (reach === null || !this.fits(current, usable, reach)) return null;
+    const enough = added ? sameList(current.minted, reach) : !this.startWaits(state, current, reach);
+    return enough ? current.id : null;
+  }
+
   /** Agents of a project that run with a revoked or expired session, one from before the plugin was loaded, or none. */
   staleAgents(projectId: string): string[] {
     const state = this.projects.get(projectId);
