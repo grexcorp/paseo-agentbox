@@ -10,6 +10,7 @@ import {
   foldersDialog,
   foldersFilled,
   GUIDE_PLACES,
+  settingUpNow,
   turnOffDialog,
   type BoxModeReason,
   type GuideState,
@@ -33,7 +34,6 @@ const STEPS = ["folders", "give", "ready", "setUp", "guard"];
 const PLACE: BoxModePlace = {
   unit: "paseo.service",
   home: "/home/u",
-  linkedHome: null,
   paseoHome: "/home/u/.paseo",
   roots: ["/home/u/projects", "/home/u/worktrees"],
   boxHomes: "/home/u/box-homes",
@@ -97,6 +97,7 @@ test("BM44: the setup itself is offered exactly while the daemon offers it, and 
   for (const row of [rows[3]!, guideOf("boxModeSettingUp").rows[3]!])
     assert.deepEqual([row.line.state?.word, row.button?.disabled], ["Setting up…", true]);
   assert.equal(next, null);
+  assert.deepEqual([settingUpNow(checksOf("boxModeSettingUp")), settingUpNow(checksOf("boxModeOff"))], [true, false]);
 });
 
 test("BM44: each step has its command, and without what the daemon must name there is none", () => {
@@ -112,6 +113,11 @@ test("BM44: each step has its command, and without what the daemon must name the
     kind: "turnOff",
   });
   assert.equal(does(guideOf("boxModeFoldersUnknown"))?.kind, "again");
+  assert.deepEqual(
+    now(guideOf("boxModeFoldersUnknown")).more?.buttons.map((button) => button.does.kind),
+    ["choose"],
+    "one that never can be read is chosen anew",
+  );
   // What setup.sh refused may be the folders: they can be chosen anew from there.
   const refused = (place: BoxModePlace | null) =>
     now(guideOf("boxModeSetupRefused", { place })).more?.buttons.map((button) => button.does.kind);
@@ -198,6 +204,13 @@ test("BM44: the way back offers only setup.sh off while box mode's setup is ther
     ["guard", "copy"],
     ["service", "copy"],
   ]);
+  // One given by hand that the guide never would give is taken back all the same.
+  const hidden = inState({ ...all, roots: ["/home/u/.boxes"] }, "yours", { "/home/u/.boxes": "boxes" });
+  assert.deepEqual(back("boxModeOff", hidden), [
+    ["guard", "copy"],
+    ["folders", "takeBack"],
+  ]);
+  assert.match(foldersDialog("takeBack", hidden)!.command, /\/home\/u\/\.boxes/);
   assert.deepEqual(back("boxModeFoldersUnknown", inState(all, null)), [["guard", "copy"]]);
   assert.deepEqual(back("boxModeSetupStuck", given), [], "its step is the way back");
   assert.deepEqual(back("boxModeNoRoots", PLACE), []);
@@ -258,22 +271,18 @@ test("BM44: the form starts with the folders the service names, else those the a
   const { problems } = BOX_MODE_TEXTS.choose;
   assert.deepEqual(wrong.wrong, { projects: problems.home, worktrees: problems.missing, boxHomes: problems.path });
   assert.equal(wrong.command, null);
-  // The home behind a link: the app's projects by the path box mode reaches them.
-  const behind = { ...none, home: "/var/home/u", linkedHome: "/home/u", paseoHome: "/var/home/u/.paseo" };
-  assert.equal(foldersFilled(behind, projects).projects, "/var/home/u/code, /data/web");
-  assert.equal(
-    chooseView(foldersFilled(behind, projects), behind, projects).facts.at(-1)?.value,
-    "Projects outside these folders: Notes",
-  );
 });
 
 test("BM44: a project itself, or folders that leave out one the boxes have, get no command", () => {
   const { problems } = BOX_MODE_TEXTS.choose;
   const projects = [{ id: "a", title: "Shop", rootPath: "/home/u/code/shop" }];
   const typed = { projects: "/home/u/code", worktrees: "/home/u/worktrees", boxHomes: "/home/u/box-homes" };
-  for (const path of ["/home/u/code/shop", "/home/u/code/shop/src"]) {
-    const view = chooseView({ ...typed, projects: path }, PLACE, projects);
-    assert.deepEqual([view.wrong.projects, view.command], [problems.project, null], path);
+  const lone = chooseView({ ...typed, projects: "/home/u/code/shop" }, PLACE, projects);
+  assert.deepEqual([lone.wrong.projects, lone.command], [problems.project, null]);
+  // The home or the folder of all projects open as a project too: no reason to refuse what holds the others.
+  for (const open of ["/home/u", "/home/u/code"]) {
+    const more = [...projects, { id: "b", title: "All", rootPath: open }];
+    assert.notEqual(chooseView(typed, PLACE, more).command, null, open);
   }
   const given = inState(PLACE, "yours", { "/home/u/projects": "boxes" });
   const left = chooseView(typed, given, projects);

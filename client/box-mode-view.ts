@@ -7,7 +7,6 @@ import {
   handOverCommand,
   readFolders,
   takeBackCommand,
-  unlinked,
   within,
   type BoxModeFolders,
   type BoxModePlace,
@@ -62,6 +61,7 @@ export const GUIDE_PLACES: Readonly<Record<BoxModeReason, GuidePlace>> = Object.
   boxModeNoRuntimeDir: "notHere",
   boxModeNoSystemdRun: "notHere",
   boxModeNoPaseo: "notHere",
+  boxModeHomeLinked: "notHere",
   boxModeNoNft: "notHere",
   boxModeOwnFileRefused: "notHere",
   boxModePreviewBaseRefused: "notHere",
@@ -152,8 +152,8 @@ export const namedFolders = ({ roots, boxHomes }: BoxModePlace): string[] => [
 ];
 
 /** The user's own folders, or null where one of them can't stand in a command. */
-const ownFolders = ({ home, paseoHome, linkedHome }: BoxModePlace): OwnFolders | null =>
-  home === null || paseoHome === null ? null : { home, paseoHome, linkedHome };
+const ownFolders = ({ home, paseoHome }: BoxModePlace): OwnFolders | null =>
+  home === null || paseoHome === null ? null : { home, paseoHome };
 
 /** The folders Paseo's service names, by what a command may do with them; null where the user's own can't be told apart. */
 export interface FolderSets {
@@ -163,7 +163,7 @@ export interface FolderSets {
   never: string[];
   /** Another user's, or behind a link. */
   others: string[];
-  /** The boxes' user's now. */
+  /** The boxes' user's now, whatever they are: to take back. */
   boxes: string[];
 }
 export function folderSets(place: BoxModePlace): FolderSets | null {
@@ -178,7 +178,7 @@ export function folderSets(place: BoxModePlace): FolderSets | null {
     given: rest.filter((path) => !others.includes(path)),
     never,
     others,
-    boxes: rest.filter((path) => stateOf(path) === "boxes"),
+    boxes: all.filter((path) => stateOf(path) === "boxes"),
   };
 }
 
@@ -301,7 +301,8 @@ function openStep(
       return row(never.line, choose, { notes: [never.more(sets.never.join(", "))], link, buttons: [] });
     if (sets.others.length > 0)
       return row(others.line, choose, { notes: [others.more(sets.others.join(", "))], link, buttons: [] });
-    if (line.reason === "boxModeFoldersUnknown") return row(T.steps.give.unknown, againButton());
+    if (line.reason === "boxModeFoldersUnknown")
+      return row(T.steps.give.unknown, againButton(), { notes: [], link, buttons: [choose] });
     return row(text, { label: button, does: { kind: "give" } }, { notes: [], link, buttons: [choose] });
   }
   if (step === "guard") {
@@ -396,17 +397,11 @@ export function boxModeRow(checks: Known<SetupResult>): RowLine {
 /** The folder that holds `path`. */
 const above = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
 
-/** The app's projects with their folders as box mode reaches them, those that have one. */
-const projectFolders = (projects: readonly TabProject[], own: OwnFolders | null) =>
-  projects.flatMap(({ title, rootPath }) =>
-    rootPath === "" ? [] : [{ title, folder: own === null ? rootPath : unlinked(rootPath, own) }],
-  );
-
 /** What the form starts with: the folders the service names, else those the app's projects lie in, and two in the home. */
 export function foldersFilled(place: BoxModePlace, projects: readonly TabProject[]): TypedFolders {
   const own = ownFolders(place);
   const { roots, boxHomes, worktrees, home } = place;
-  const holds = projectFolders(projects, own).map(({ folder }) => above(folder));
+  const holds = projects.flatMap(({ rootPath }) => (rootPath === "" ? [] : [above(rootPath)]));
   const named = roots.filter((path) => path !== boxHomes && path !== worktrees);
   const found = (named.length > 0 ? named : [...new Set(holds)]).filter(
     (path) => own !== null && folderProblem(path, own) === null,
@@ -440,22 +435,25 @@ export function chooseView(typed: TypedFolders, place: BoxModePlace, projects: r
   const own = ownFolders(place);
   const read = own === null ? { problems: {} } : readFolders(typed, own);
   const problems: Partial<Record<keyof TypedFolders, FolderProblem>> = "problems" in read ? read.problems : {};
-  const inApp = projectFolders(projects, own);
+  const inApp = projects.filter(({ rootPath }) => rootPath !== "");
   const folders = "folders" in read ? read.folders : null;
+  /** A project itself that holds no other. */
+  const isLoneProject = (path: string) =>
+    inApp.some(({ rootPath }) => rootPath === path) &&
+    !inApp.some(({ rootPath }) => rootPath !== path && within(rootPath, path));
   const lost = folders === null ? [] : lostFolders(place, folders);
   const wrong = (key: keyof TypedFolders): string | null => {
     const problem = problems[key];
     if (problem !== undefined) return words.problems[problem];
     if (folders === null) return null;
     // A box works in a project below its data root, never in one that is the root.
-    if (key === "projects" && inApp.some(({ folder }) => folders.projects.some((path) => within(path, folder))))
-      return words.problems.project;
+    if (key === "projects" && folders.projects.some(isLoneProject)) return words.problems.project;
     const field = lost.some((path) => path === place.boxHomes) ? "boxHomes" : "projects";
     return lost.length > 0 && key === field ? words.problems.given(lost.join(", ")) : null;
   };
   const said = { projects: wrong("projects"), worktrees: wrong("worktrees"), boxHomes: wrong("boxHomes") };
   const outside =
-    folders === null ? [] : inApp.filter(({ folder }) => !folders.projects.some((path) => within(folder, path)));
+    folders === null ? [] : inApp.filter(({ rootPath }) => !folders.projects.some((path) => within(rootPath, path)));
   const ready = Object.values(said).every((problem) => problem === null);
   return {
     wrong: said,
@@ -484,8 +482,10 @@ export interface CommandDialog {
 /** *Give Folders…* or *Take Back…* for the folders the service names; null when there is none to name. */
 export function foldersDialog(kind: "give" | "takeBack", place: BoxModePlace): CommandDialog | null {
   const own = ownFolders(place);
-  const given = folderSets(place)?.given ?? [];
-  if (own === null || given.length === 0) return null;
+  const sets = folderSets(place);
+  if (own === null || sets === null) return null;
+  const given = kind === "give" ? sets.given : [...new Set([...sets.given, ...sets.boxes])];
+  if (given.length === 0) return null;
   const { title, what, folders, facts, confirm } = T[kind];
   return {
     title,
@@ -523,6 +523,10 @@ export function boxModeDialog(unit: string | null): Omit<CommandDialog, "command
     confirm: words.confirm,
   };
 }
+
+/** Whether the setup runs now, by the checks alone: the folders are read after them. */
+export const settingUpNow = (checks: Known<SetupResult>): boolean =>
+  checks.state === "read" && lineOf(checks.value)?.line.reason === "boxModeSettingUp";
 
 /** The unit the setup would stop, as the line names it now. */
 export const unitOf = (checks: Known<SetupResult>): string | null =>

@@ -113,6 +113,7 @@ export type BoxModeMissing =
   | "runtimeDir"
   | "systemdRun"
   | "paseo"
+  | "home"
   | "nft"
   | "roots"
   | "boxHomes"
@@ -330,6 +331,7 @@ const MISSING_REASONS: Readonly<Record<BoxModeMissing, SetupReason>> = Object.fr
   runtimeDir: "boxModeNoRuntimeDir",
   systemdRun: "boxModeNoSystemdRun",
   paseo: "boxModeNoPaseo",
+  home: "boxModeHomeLinked",
   nft: "boxModeNoNft",
   roots: "boxModeNoRoots",
   boxHomes: "boxModeNoBoxHomes",

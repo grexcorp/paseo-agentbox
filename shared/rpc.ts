@@ -476,7 +476,6 @@ const placeFolder = z.string().max(4096).refine(plainFolder);
 const boxModePlaceSchema: z.ZodType<BoxModePlace> = z.object({
   unit: z.string().max(256).regex(SERVICE_NAME).nullable(),
   home: placeFolder.nullable(),
-  linkedHome: placeFolder.nullable(),
   paseoHome: placeFolder.nullable(),
   roots: cappedArray(placeFolder, MAX_PLACE_ROOTS),
   boxHomes: placeFolder.nullable(),

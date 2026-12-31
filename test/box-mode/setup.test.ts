@@ -238,6 +238,7 @@ test("B175: with a real systemd the setup's refusal is read from its ended unit,
       unit,
       systemdRun: true,
       nft: true,
+      homeLinked: false,
       worktrees: null,
       cliPath,
     });

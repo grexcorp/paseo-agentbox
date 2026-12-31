@@ -30,17 +30,11 @@ export function plainFolder(path: string): boolean {
 /** Whether `path` is `folder` or lies in it. */
 export const within = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
 
-/** The folders that are never a box's: the user's home and Paseo's own, each reached without links. */
+/** The folders that are never a box's: the user's home and Paseo's own. */
 export interface OwnFolders {
   home: string;
   paseoHome: string;
-  /** The home as the system writes it, where a link leads to it (`/home/you` for `/var/home/you`). */
-  linkedHome: string | null;
 }
-
-/** `path` reached without the link the home lies behind, as box mode takes it. */
-export const unlinked = (path: string, { home, linkedHome }: OwnFolders) =>
-  linkedHome !== null && within(path, linkedHome) ? `${home}${path.slice(linkedHome.length)}` : path;
 
 /**
  * What a folder is now: the user's own (`yours`), the boxes' user's as box-mode/setup.sh takes it (`boxes`), reached
@@ -57,7 +51,6 @@ export interface BoxModePlace {
   /** The systemd user service that runs Paseo. */
   unit: string | null;
   home: string | null;
-  linkedHome: string | null;
   paseoHome: string | null;
   /** The folders Paseo's service names, and the worktrees folder of Paseo's config. */
   roots: string[];
@@ -78,15 +71,12 @@ export interface BoxModePlace {
 export type FolderProblem = "path" | "home" | "hidden" | "paseo" | "nested" | "missing";
 
 /**
- * Why `written` is never given to the boxes: no plain path, the home folder or one above it, a hidden folder of the home
+ * Why `path` is never given to the boxes: no plain path, the home folder or one above it, a hidden folder of the home
  * (its keys, its services, its programs), or one of Paseo's own. Box-mode/setup.sh can't tell, since a folder given away
  * looks like any other to it. By the path alone: another way to the same folder is seen by the command itself (`CHECK`).
  */
-export function folderProblem(written: string, own: OwnFolders): FolderProblem | null {
-  if (!plainFolder(written)) return "path";
-  const { home, paseoHome, linkedHome } = own;
-  const path = unlinked(written, own);
-  if (linkedHome !== null && within(linkedHome, path)) return "home";
+export function folderProblem(path: string, { home, paseoHome }: OwnFolders): FolderProblem | null {
+  if (!plainFolder(path)) return "path";
   if (within(paseoHome, path) || within(path, paseoHome)) return within(home, path) ? "home" : "paseo";
   if (within(home, path)) return "home";
   return within(path, home) && path.slice(home.length).startsWith("/.") ? "hidden" : null;
@@ -112,7 +102,7 @@ export function readFolders(
   typed: TypedFolders,
   own: OwnFolders,
 ): { folders: BoxModeFolders } | { problems: Partial<Record<keyof TypedFolders, FolderProblem>> } {
-  const read = (one: string) => unlinked(folderOf(one.trim()), own);
+  const read = (one: string) => folderOf(one.trim());
   const projects = typed.projects
     .split(",")
     .map(read)
@@ -158,7 +148,7 @@ const restart = (unit: string) => `systemctl --user daemon-reload && systemctl -
 /**
  * What a folder has to be before a command names it to the boxes or gives it to them, judged on the computer itself: the
  * first of its arguments is Paseo's own folder, the others are looked at. Each is a folder reached without links, not the
- * home, Paseo's or one above them, also not by a second path to it (`-ef`: a bind mount), in no hidden folder of the home,
+ * home, Paseo's, one above them or in a hidden one of the home, also not by a second path to it (`-ef`: a bind mount),
  * and the user's own or one of the user's namespace, so nothing is given half. Its words need no quote inside.
  */
 const CHECK = [
@@ -166,7 +156,7 @@ const CHECK = [
   "p=$1; shift; o=$(cat /proc/sys/kernel/overflowuid) || exit 1",
   'for f; do [ -d "$f" ] && [ "$(realpath -e -- "$f")" = "$f" ] || no "$f is no folder, or a link leads to it: name the folder itself"',
   'for h in "$HOME" "$p"; do d=$(realpath -- "$h") || exit 1; while :; do ! [ "$d" -ef "$f" ] || no "$f holds your home folder or the one of Paseo"; [ "$d" != / ] || break; d=$(dirname -- "$d"); done; done',
-  'd=$f; while [ "$d" != / ]; do u=$(dirname -- "$d"); ! [ "$d" -ef "$p" ] || no "$f lies in the folder of Paseo"; case ${d##*/} in .*) ! [ "$u" -ef "$HOME" ] || no "$f lies in a hidden folder of your home" ;; esac; d=$u; done',
+  'd=$f; while [ "$d" != / ]; do ! [ "$d" -ef "$p" ] || no "$f lies in the folder of Paseo"; for h in "$HOME"/.[!.]* "$HOME"/..?*; do ! [ "$d" -ef "$h" ] || no "$f lies in a hidden folder of your home"; done; d=$(dirname -- "$d"); done',
   '[ -O "$f" ] || { u=$(podman unshare stat -c %u -- "$f") && [ "$u" != "$o" ]; } || no "$f belongs to another user"',
   "done",
 ].join("; ");
@@ -200,12 +190,12 @@ export function foldersCommand(
 /**
  * A copy of its own for each file with another hard link, under a new name each (`mktemp`): under a fixed one an agent
  * could have left a link that leads the copy into another file. Nor does one put there meanwhile lead anywhere: `find`
- * stands in the file's own folder (`-execdir`), and `cp` follows no link, neither the file nor the copy's place. In the
+ * stands in the file's own folder (`-execdir`, which takes no relative folder in the PATH), and `cp` follows no link, neither the file nor the copy's place (`-T`: also none to a folder). In the
  * user's namespace, so it goes on over the files that are the boxes' user's already.
  */
 const OWN_COPIES =
-  'find "$@" -type f -links +1 -execdir sh -c "for f; do t=\\$(mktemp -- \\"\\$f.XXXXXX\\") && ' +
-  '{ cp -P --preserve=all --remove-destination -- \\"\\$f\\" \\"\\$t\\" && mv -fT -- \\"\\$t\\" \\"\\$f\\" ' +
+  'PATH=$(echo "$PATH" | tr : "\\n" | grep ^/ | paste -sd :) && find "$@" -type f -links +1 -execdir sh -c "for f; do t=\\$(mktemp -- \\"\\$f.XXXXXX\\") && ' +
+  '{ cp -PT --preserve=all --remove-destination -- \\"\\$f\\" \\"\\$t\\" && mv -fT -- \\"\\$t\\" \\"\\$f\\" ' +
   '|| { rm -f -- \\"\\$t\\"; exit 1; }; } || exit 1; done" sh {} +';
 
 /**

@@ -1098,12 +1098,12 @@ computer, not in one of Paseo's, as that ends when Paseo restarts. After each on
    the boxes' homes, filled in from what Paseo knows. The command it copies makes them, sets the worktrees folder in
    Paseo's config, writes them into Paseo's service (`zz-agentbox-box-mode.conf` beside its unit, read after your own `override.conf`) and restarts Paseo. What
    you type is not sent and not saved. Your home folder itself, a hidden folder in it and Paseo's own are refused, as
-   whatever is named goes to the boxes' user in the next step; so is a project itself, as its box needs a folder above it,
+   whatever is named goes to the boxes' user in the next step; so is a project that holds no other, as its box needs a folder above it,
    and a choice that leaves out a folder the boxes have already.
 2. **Give the folders to the boxes:** *Give Folders…* copies the command that hands them over
    ([what it does](#box-mode-hand-over-the-folders)). Stop what runs in them first. A folder of another user, or one a link
    leads to, can't be given: the step names it and asks for another. While it can't be read whose they are, the step says so
-   and nothing else is offered.
+   and offers to look again or to choose others, and no setup.
 
    Both commands look at the folders themselves before they do anything: one that is your home, Paseo's or a hidden one by
    whatever path, that a link leads to, or that is another user's, ends them with a sentence.
@@ -1132,7 +1132,8 @@ In place of the steps stands what is in the way:
   needs](limits.md#box-mode-what-the-kernel-must-offer). The sentence names the first one missing.
 - **It can't be set up from here:** something in how Paseo runs here is in the way, and the sentence names it: the daemon
   runs in no systemd user service of its own; `XDG_RUNTIME_DIR` isn't set for it; `systemd-run` or `paseo` isn't on its
-  `PATH`; `nft` (the package nftables) isn't on this computer; Paseo's config names no folder of this plugin with its setup;
+  `PATH`; `nft` (the package nftables) isn't on this computer; a link leads to
+  your home folder or to `PASEO_HOME`, which `setup.sh` doesn't take; Paseo's config names no folder of this plugin with its setup;
   a program it needs isn't safe to start ([program check](hardening.md#standard-program-check)); or a value in the service
   can't be used: one of the own files' variables or `AGENTBOX_BOX_PROJECT_RULES` names something that is not an absolute path a box can
   mount (the check the plugin makes of them outside box mode), or `AGENTBOX_PREVIEW_BASE` a base the plugin does not take.
@@ -1207,13 +1208,13 @@ a box, you then no longer write there, and read only what everyone may read. Sto
    folders. This takes disk space:
 
    ```bash
-   find ~/projects -type f -links +1 \
-     -execdir sh -c 'for f; do t=$(mktemp -- "$f.XXXXXX") && { cp -P --preserve=all --remove-destination -- "$f" "$t" && mv -fT -- "$t" "$f" || rm -f -- "$t"; }; done' sh {} +
+   env PATH=/usr/bin:/bin find ~/projects -type f -links +1 \
+     -execdir sh -c 'for f; do t=$(mktemp -- "$f.XXXXXX") && { cp -PT --preserve=all --remove-destination -- "$f" "$t" && mv -fT -- "$t" "$f" || rm -f -- "$t"; }; done' sh {} +
    ```
 
    Afterwards `find ~/projects -type f -links +1` must print nothing. `mktemp` gives each copy a new name: under a fixed one
-   an agent could have left a link that leads the copy into another file of yours. `-execdir` and `cp -P` follow none put
-   there meanwhile.
+   an agent could have left a link that leads the copy into another file of yours. `-execdir` and `cp -PT` follow none put
+   there meanwhile; `find` refuses `-execdir` with a relative folder in the `PATH`, hence the short one.
 
 3. Hand both over:
 

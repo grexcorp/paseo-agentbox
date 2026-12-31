@@ -7,7 +7,9 @@ import {
   linkSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   realpathSync,
+  rmSync,
   readFileSync,
   statSync,
   symlinkSync,
@@ -35,7 +37,7 @@ import { propertyOptions } from "./property";
  * `podman` and `paseo` are stand-ins that note how they were called. With a real Podman: test/box-mode/hand-over.test.ts.
  */
 
-const OWN = { home: "/home/you", paseoHome: "/home/you/.paseo", linkedHome: null };
+const OWN = { home: "/home/you", paseoHome: "/home/you/.paseo" };
 
 /** A home with stand-ins: `podman unshare` runs what follows it, `chown` and the others only note their arguments. */
 function home() {
@@ -117,6 +119,12 @@ test("BM44: handing over gives a linked file a copy of its own first, and no lin
   assert.deepEqual([statSync(outside).nlink, statSync(inside).nlink], [1, 1]);
   assert.ok(statSync(homes).isDirectory(), "a folder that is not there yet is made");
   assert.equal(h.said().at(-1), `chown -R -P -h 1001:1001 ${projects} ${homes}`);
+  // `find` refuses to run in a file's folder with a relative folder in the PATH: it is left out.
+  linkSync(outside, join(projects, "relative"));
+  const env = { HOME: h.dir, PATH: `./node_modules/.bin:${h.bin}:/usr/bin:/bin:` };
+  const relative = spawnSync("/bin/sh", ["-c", handOverCommand([projects], h.paseoHome)], { env, encoding: "utf8" });
+  assert.equal(relative.status, 0, relative.stderr);
+  assert.equal(statSync(outside).nlink, 1);
   // A copy that can't be made ends it: nothing is given away while another folder would go with it.
   linkSync(outside, join(projects, "again"));
   h.note("cp", "exit 1");
@@ -186,6 +194,19 @@ test("BM44: a file an agent swaps for a link while it gets its copy leads the co
   writeFileSync(secret, "secret");
   writeFileSync(victim, "mine");
   const file = join(projects, "deep", "file");
+  linkSync(secret, file);
+  // The copy's place a link to a folder, with a file of the same name in it.
+  const [keys, there] = [join(projects, "keys"), join(h.dir, "there")];
+  mkdirSync(there);
+  writeFileSync(join(there, "keys"), "mine");
+  linkSync(secret, keys);
+  h.note("mktemp", 't=$(/usr/bin/mktemp "$@") && ln -sfT "$THERE" "$t" && echo "$t"');
+  const into = { HOME: h.dir, PATH: `${h.bin}:/usr/bin:/bin`, THERE: there };
+  spawnSync("/bin/sh", ["-c", handOverCommand([projects], h.paseoHome)], { env: into });
+  assert.deepEqual([readdirSync(there), readFileSync(join(there, "keys"), "utf8")], [["keys"], "mine"]);
+  rmSync(keys, { force: true });
+  linkSync(secret, join(h.dir, "again"));
+  rmSync(file);
   linkSync(secret, file);
   // Between `mktemp` and `cp`: the file and its copy's place are links now.
   h.note("mktemp", 't=$(/usr/bin/mktemp "$@") && ln -sf "$VICTIM" "$t" && ln -sf "$SECRET" ./file && echo "$t"');
@@ -268,22 +289,6 @@ test("BM44: the home folder, one above it, a hidden one in it and Paseo's own ar
   const typed = { projects: "/srv/paseo", worktrees: "/srv/worktrees", boxHomes: "/srv/box-homes" };
   assert.deepEqual(readFolders(typed, elsewhere), { problems: { projects: "paseo" } });
   // The boxes' homes lie beside the others.
-  // A home behind a link: by both its paths, and what lies in it goes on by the real one.
-  const behind = { home: "/var/home/you", linkedHome: "/home/you", paseoHome: "/var/home/you/.paseo" };
-  for (const [path, problem] of [
-    ["/home", "home"],
-    ["/home/you", "home"],
-    ["/var/home", "home"],
-    ["/home/you/.ssh", "hidden"],
-    ["/home/you/.paseo", "paseo"],
-  ] as const) {
-    const all = { projects: path, worktrees: "/srv/worktrees", boxHomes: "/srv/box-homes" };
-    assert.deepEqual(readFolders(all, behind), { problems: { projects: problem } }, path);
-  }
-  const good = { projects: "/home/you/code", worktrees: "/srv/worktrees", boxHomes: "/srv/box-homes" };
-  assert.deepEqual(readFolders(good, behind), {
-    folders: { projects: ["/var/home/you/code"], worktrees: "/srv/worktrees", boxHomes: "/srv/box-homes" },
-  });
   for (const homes of ["/srv/projects", "/srv/projects/homes", "/srv"])
     assert.deepEqual(read("/srv/projects", "/srv/worktrees", homes), { problems: { boxHomes: "nested" } }, homes);
 });

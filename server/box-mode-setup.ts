@@ -111,6 +111,8 @@ export interface PlanFacts {
   systemdRun: boolean | Refused;
   /** Whether the host has `nft`, which the network guard is made with (`nftThere`). */
   nft: boolean;
+  /** Whether a link leads to the user's home or to Paseo's own folder, which box-mode/setup.sh takes neither with. */
+  homeLinked: boolean;
   /** Paseo's worktrees folder as box mode takes it (`boxModeWorktrees`). */
   worktrees: Awaited<ReturnType<typeof boxModeWorktrees>>;
   /** The PATH of the host user's login shell, for setup.sh's check of it alone; none when it could not be read. */
@@ -160,6 +162,7 @@ export function setupPlan(
   if (!absolute(env.XDG_RUNTIME_DIR)) return { ok: false, missing: "runtimeDir" };
   if (!facts.systemdRun) return { ok: false, missing: "systemdRun" };
   if (facts.paseo === null) return { ok: false, missing: "paseo" };
+  if (facts.homeLinked) return { ok: false, missing: "home" };
   if (!facts.nft) return { ok: false, missing: "nft" };
   // A value the daemon names but box mode does not take stops the setup instead of being left out: box mode would run
   // without the admin's file or base, and nothing would say so any more. Before the folders, which are given away.
@@ -275,17 +278,28 @@ async function folderHere(path: string): Promise<FolderState | "another" | null>
 
 /**
  * Whose a folder of another user is by its `uid:gid` in the daemon user's namespace, as box-mode/setup.sh takes a data
- * root: `overflow` stands for an owner outside the namespace. Pure.
+ * root: `overflow`, the overflow uid, stands for an owner outside the namespace. Pure.
  */
 export function folderInNamespace(owner: string, overflow: string): FolderState | null {
   const [uid, gid] = owner.split(":");
   if (!/^\d+:\d+$/.test(owner)) return null;
+  if (uid === overflow) return "others";
   if (uid === "0" || gid === "0") return "yours";
-  return owner === overflow ? "others" : "boxes";
+  return "boxes";
 }
 
-const overflowId = (kind: "uid" | "gid") =>
-  readFile(`/proc/sys/kernel/overflow${kind}`, "utf8").then((text) => text.trim());
+const overflowUid = () =>
+  readFile("/proc/sys/kernel/overflowuid", "utf8").then(
+    (text) => text.trim(),
+    () => null,
+  );
+
+/** Whether a link leads to `path`; one that isn't there or can't be read is left to setup.sh. */
+const behindLink = (path: string) =>
+  realpath(path).then(
+    (real) => real !== folderOf(path),
+    () => false,
+  );
 
 /** Where `nft` lies: on the daemon's PATH, or where root's has it, as the guard runs with `sudo`. */
 const NFT_FOLDERS = ["/usr/sbin", "/sbin", "/usr/local/sbin", "/usr/bin", "/run/current-system/sw/bin"];
@@ -338,7 +352,7 @@ export class BoxModeSetup {
     const pluginFolder = this.pluginFolder(paseo);
     const [kernel, planFacts, unit, setUp, folders] = await Promise.all([
       (this.options.kernel ?? (() => this.kernel(pluginFolder, refuse)))().catch(() => NO_KERNEL),
-      this.planFacts(pluginFolder, refuse),
+      this.planFacts(pluginFolder, refuse, user.home),
       this.unitState(refuse),
       setUpBefore(setupLib(user.home)),
       this.folderStates(),
@@ -397,12 +411,8 @@ export class BoxModeSetup {
     const others = here.flatMap(({ path, state }) => (state === "another" ? [path] : []));
     const owners = new Map<string, FolderState | null>();
     if (others.length > 0) {
-      const [found, overflow] = await Promise.all([
-        command.folderOwners(others, SHORT_RUN),
-        Promise.all([overflowId("uid"), overflowId("gid")]).catch(() => null),
-      ]);
-      if (overflow !== null)
-        found?.forEach((owner, i) => owners.set(others[i]!, folderInNamespace(owner, overflow.join(":"))));
+      const [found, overflow] = await Promise.all([command.folderOwners(others, SHORT_RUN), overflowUid()]);
+      if (overflow !== null) found?.forEach((owner, i) => owners.set(others[i]!, folderInNamespace(owner, overflow)));
     }
     return here.map(({ path, state }) => ({
       path,
@@ -420,15 +430,12 @@ export class BoxModeSetup {
     const { daemonEnv, profile } = this.options;
     const user = (this.options.hostUser ?? (() => hostUser(daemonEnv)))();
     const lib = setupLib(user.home);
-    const home = await realpath(user.home).catch(() => user.home);
-    const paseoHome = paseoHomeOf(daemonEnv);
-    const [ownUnit, worktrees, setUp, guard, states, paseoReal] = await Promise.all([
+    const [ownUnit, worktrees, setUp, guard, states] = await Promise.all([
       this.ownUnit(this.refusals()),
       boxModeWorktrees(daemonEnv),
       setUpBefore(lib),
       isThere(join(lib, "box-mode", "net-guard.sh")),
       this.folderStates(),
-      realpath(paseoHome).catch(() => paseoHome),
     ]);
     const unit = ownUnit !== null && SERVICE_NAME.test(ownUnit) ? ownUnit : null;
     const roots = rootsNamed(profile)
@@ -439,9 +446,8 @@ export class BoxModeSetup {
     const back = setUp === null;
     return {
       unit,
-      home: plain(home),
-      linkedHome: home === folderOf(user.home) ? null : plain(user.home),
-      paseoHome: plain(paseoReal),
+      home: plain(user.home),
+      paseoHome: plain(paseoHomeOf(daemonEnv)),
       roots: roots.slice(0, MAX_PLACE_ROOTS),
       boxHomes,
       worktrees: worktrees === null || worktrees === "none" ? null : plain(worktrees.folder),
@@ -495,9 +501,9 @@ export class BoxModeSetup {
     return null;
   }
 
-  private async planFacts(loadedFrom: Promise<string | null>, refuse: Refuse): Promise<PlanFacts> {
+  private async planFacts(loadedFrom: Promise<string | null>, refuse: Refuse, home: string): Promise<PlanFacts> {
     const { daemonEnv, profile } = this.options;
-    const [pluginFolder, paseoPath, unit, systemdRun, worktrees, nft] = await Promise.all([
+    const [pluginFolder, paseoPath, unit, systemdRun, worktrees, nft, homeLinked] = await Promise.all([
       loadedFrom,
       onPath("paseo", daemonEnv).then((paseo) =>
         paseo.read({ refused: refuse("paseo"), failed: () => null, answer: (found) => found }),
@@ -508,8 +514,9 @@ export class BoxModeSetup {
       ),
       boxModeWorktrees(daemonEnv),
       nftThere(daemonEnv),
+      Promise.all([home, paseoHomeOf(daemonEnv)].map(behindLink)).then((linked) => linked.includes(true)),
     ]);
-    return { daemonEnv, profile, pluginFolder, paseo: paseoPath, unit, systemdRun, worktrees, nft };
+    return { daemonEnv, profile, pluginFolder, paseo: paseoPath, unit, systemdRun, worktrees, nft, homeLinked };
   }
 
   /** The folder Paseo loaded this plugin from (its config's `plugins`), when it holds the setup; else null. */

@@ -524,6 +524,7 @@ const factsArb = fc.record<SetupFacts>({
         "runtimeDir",
         "systemdRun",
         "paseo",
+        "home",
         "nft",
         "roots",
         "boxHomes",
@@ -990,6 +991,7 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
     runtimeDir: /XDG_RUNTIME_DIR/,
     systemdRun: /systemd-run/,
     paseo: /paseo isn't on the daemon's PATH/,
+    home: /A link leads to your home folder/,
     nft: /nftables/,
     roots: new RegExp(BOX_MODE_ROOTS_VAR),
     boxHomes: new RegExp(BOX_MODE_BOX_HOMES_VAR),
@@ -1009,7 +1011,7 @@ test("box mode: a value the setup lacks is yellow, names its variable, and offer
         Object.keys(vars).map(async (m) => (await boxModeLine(off({ missing: m as BoxModeMissing }))).reason),
       ),
     ).size,
-    11,
+    12,
   );
 });
 

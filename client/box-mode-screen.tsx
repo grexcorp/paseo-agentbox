@@ -13,6 +13,7 @@ import {
   chooseView,
   foldersDialog,
   foldersFilled,
+  settingUpNow,
   turnOffDialog,
   unitOf,
   type CommandDialog,
@@ -86,7 +87,7 @@ function BoxModePage({ theme, host, layout }: PluginScreenProps) {
   const [asked, setAsked] = useState<Asked | null>(null);
   const [explained, setExplained] = useState<boolean | null>(null);
   const [backOpen, setBackOpen] = useState(false);
-  const guide = boxModeGuide(answer, place, { sent, copiedAt });
+  const guide = boxModeGuide(answer, place, { sent: sent || settingUpNow(checks.answer), copiedAt });
   const values = place.state === "read" ? place.value : null;
 
   /** Copies a command; one of the step to do now (`at`) is noted there once it was. */

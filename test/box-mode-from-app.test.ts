@@ -148,6 +148,7 @@ const planFacts = (over: Partial<PlanFacts> = {}): PlanFacts => ({
   unit: "paseo.service",
   systemdRun: true,
   nft: true,
+  homeLinked: false,
   worktrees: { folder: "/srv/projects/worktrees" },
   ...over,
 });
@@ -265,6 +266,7 @@ test("the setup's argv: the first value missing instead, a relative path counted
   assert.deepEqual(setupPlan(planFacts({ systemdRun: false })), { ok: false, missing: "systemdRun" });
   assert.deepEqual(setupPlan(planFacts({ paseo: null })), { ok: false, missing: "paseo" });
   assert.deepEqual(setupPlan(planFacts({ nft: false })), { ok: false, missing: "nft" });
+  assert.deepEqual(setupPlan(planFacts({ homeLinked: true })), { ok: false, missing: "home" });
   // What can't be put right here is said before any folder is given away for it.
   assert.deepEqual(
     setupPlan(planFacts({ daemonEnv: { ...without(BOX_MODE_ROOTS_VAR), AGENTBOX_BOX_CONTAINERFILE: "x" } })),
@@ -835,6 +837,11 @@ test("BM44: folders that are not the boxes' user's start no setup, nor one that 
     assert.equal((await boxModeLine(h))?.reason, "boxModeNoWorktreesRoot", String(root));
     assert.deepEqual(await press(h), { ok: false, reason: "unavailable" });
   }
+  // setup.sh takes neither the home nor Paseo's own folder behind a link: said before any folder is given away.
+  const linked = readyHost();
+  symlinkSync(linked.home, `${linked.home}-link`);
+  linked.home = `${linked.home}-link`;
+  assert.equal((await boxModeLine(start(t, linked).h))?.reason, "boxModeHomeLinked");
   const unread = readyHost();
   writeFileSync(join(unread.env.PASEO_HOME!, "config.json"), "{");
   assert.equal((await boxModeLine(start(t, unread).h))?.reason, "boxModeOff", "setup.sh says so itself");
@@ -842,10 +849,10 @@ test("BM44: folders that are not the boxes' user's start no setup, nor one that 
 
 test("BM44: what a folder is comes from the computer and the user's namespace, by the rule setup.sh takes a data root by", async (t) => {
   assert.deepEqual(
-    ["1001:1001", "5:1001", "0:0", "0:1001", "1001:0", "65534:65534", "", "x:1"].map((owner) =>
-      folderInNamespace(owner, "65534:65534"),
+    ["1001:1001", "5:1001", "0:0", "0:1001", "1001:0", "65534:65534", "65534:0", "", "x:1"].map((owner) =>
+      folderInNamespace(owner, "65534"),
     ),
-    ["boxes", "boxes", "yours", "yours", "yours", "others", null, null],
+    ["boxes", "boxes", "yours", "yours", "yours", "others", "others", null, null],
   );
   const host = readyHost();
   const at = (name: string) => join(dirname(host.home), name);
@@ -877,7 +884,6 @@ test("BM44: the guide's folders and service come from the daemon's environment, 
   const named = {
     unit: "paseo.service",
     home: host.home,
-    linkedHome: null,
     paseoHome: host.env.PASEO_HOME,
     roots: ["/srv/projects"],
     boxHomes: "/srv/box-homes",
@@ -913,7 +919,6 @@ test("BM44: the guide's folders and service come from the daemon's environment, 
   assert.deepEqual(await place(start(t, bare).h), {
     unit: null,
     home: bare.home,
-    linkedHome: null,
     paseoHome: bare.env.PASEO_HOME,
     roots: [],
     boxHomes: null,
@@ -921,14 +926,6 @@ test("BM44: the guide's folders and service come from the daemon's environment, 
     states: [],
     left: { guard: false, service: false },
   });
-
-  // A home behind a link is named by its real path, which box mode takes, with the other beside it.
-  const linked = readyHost();
-  const real = linked.home;
-  linked.home = `${real}-link`;
-  symlinkSync(real, linked.home);
-  const behind = await place(start(t, linked).h);
-  assert.deepEqual([behind?.home, behind?.linkedHome], [real, linked.home]);
 
   const boxMode = readyHost();
   Object.assign(boxMode.env, { [BOX_HOMES_VAR]: "/srv/box-homes", [DATA_ROOTS_VAR]: "/srv/projects" });

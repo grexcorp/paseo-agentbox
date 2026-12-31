@@ -238,6 +238,8 @@ export const SETUP_SENTENCES = Object.freeze({
   boxModeNoRuntimeDir: "XDG_RUNTIME_DIR isn't set for the daemon, so box mode setup can't start here.",
   boxModeNoSystemdRun: "systemd-run isn't on the daemon's PATH, so box mode setup can't start here.",
   boxModeNoPaseo: "paseo isn't on the daemon's PATH, so box mode setup can't start here.",
+  boxModeHomeLinked:
+    "A link leads to your home folder or to Paseo's, which box mode's setup doesn't take, so it can't start here.",
   boxModeNoNft: "nft isn't on this computer, which box mode's network guard needs: install the nftables package.",
   boxModeNoRoots: `Set ${BOX_MODE_ROOTS_VAR} (the data roots) in the daemon's unit to set up box mode here.`,
   boxModeNoBoxHomes: `Set ${BOX_MODE_BOX_HOMES_VAR} (the box homes' folder) in the daemon's unit to set up box mode here.`,
@@ -526,6 +528,7 @@ const SETUP_STEPS: Readonly<Record<SetupReason, SetupStep | null>> = Object.free
   boxModeNoRuntimeDir: NO_STEP,
   boxModeNoSystemdRun: NO_STEP,
   boxModeNoPaseo: NO_STEP,
+  boxModeHomeLinked: NO_STEP,
   boxModeNoNft: NO_STEP,
   boxModeNoRoots: NO_STEP,
   boxModeNoBoxHomes: NO_STEP,
