@@ -157,9 +157,7 @@ export class RanOutBoxes {
         // It counts on in memory, and is written with the next number.
         this.written = null;
         if (!this.failed)
-          kept.log(
-            logLine`the note of the boxes in which memory ran out could not be written: ${failure(error)}`,
-          );
+          kept.log(logLine`the note of the boxes in which memory ran out could not be written: ${failure(error)}`);
         this.failed = true;
       }
     });

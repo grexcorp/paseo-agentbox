@@ -1633,7 +1633,10 @@ test("B314: a creation for a start that left the box its taken preview port refu
   const b = box();
   creating(b, createPortTaken(27500));
   const out = run(b, argv(b, ["true"]));
-  assert.deepEqual([out.status, out.stderr], [1, `Agentbox: ${OWN_STARTER_SENTENCES.madePortTaken.replace("<port>", "27500")}\n`]);
+  assert.deepEqual(
+    [out.status, out.stderr],
+    [1, `Agentbox: ${OWN_STARTER_SENTENCES.madePortTaken.replace("<port>", "27500")}\n`],
+  );
   assert.match(OWN_STARTER_SENTENCES.madePortTaken, /choose Create Box/);
   assert.equal(await creationMark(b.state), "missing", "the next start tries again");
   assert.deepEqual(b.runs(), []);
