@@ -2,6 +2,7 @@ import { logLine } from "../server/log-text";
 import { test } from "node:test";
 import { hostProfile } from "../server/host-profile";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -191,6 +192,12 @@ test("B76: the own Containerfile has to begin with ARG BOX_IMAGE and FROM ${BOX_
   // The name carries the plugin's tag and the text's hash: another text is another image.
   assert.match(ownImageName(OWN), /^localhost\/paseo-agentbox-box-own:[A-Za-z0-9_.-]+-[0-9a-f]{12}$/);
   assert.notEqual(ownImageName(OWN), ownImageName(`${OWN}RUN true\n`));
+});
+
+test("B28 B76: without languages the own image's name is the plugin's tag and the hash of the Containerfile's text alone", () => {
+  const hash = createHash("sha256").update(OWN, "utf8").digest("hex").slice(0, 12);
+  const tag = BOX_IMAGE.slice("localhost/paseo-agentbox-box:".length);
+  assert.equal(ownImageName(OWN), `localhost/paseo-agentbox-box-own:${tag}-${hash}`);
 });
 
 test("B28 B76: a build builds the plugin's image, then the own one on it with fixed arguments; the line says so", async () => {
