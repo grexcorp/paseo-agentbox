@@ -219,11 +219,12 @@ language, from:
   tools fetch what a project names, such as types from npm, .NET packages (`dotnet restore`), crates (Cargo), and Go modules,
   there also from a module's own host. A box has the internet with or without languages.
 - **The admin's Claude settings win.** Of the file `AGENTBOX_BOX_CLAUDE_SETTINGS` names, the build reads which names stand in
-  `enabledPlugins` and `env`, and leaves out of the image's own settings what one of them decides ([which](setup.md#built-in-boxes-own-containerfile-and-agent-rules)).
+  `enabledPlugins` and `env`, and leaves out of the image's own settings what one of them decides
+  ([which](setup.md#built-in-boxes-own-containerfile-and-agent-rules)).
   None of the file's text gets into the Containerfile, a log line or an answer. This holds from the next image build on: a
   plugin of these you turn off there stays on in the boxes until they are updated; a box's own rules file
-  ([Setup](setup.md#built-in-boxes-rules-per-box)) turns it off without a build. The image's settings are root's, so no agent in a box changes them, and they never name
-  `strictKnownMarketplaces`, as Claude Code adds up the lists of all its files.
+  ([Setup](setup.md#built-in-boxes-rules-per-box)) turns it off without a build. The image's settings are root's, so no
+  agent in a box changes them, and they never name `strictKnownMarketplaces`, as Claude Code adds up the lists of all its files.
 
 <a id="own-files"></a>
 

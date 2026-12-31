@@ -44,10 +44,10 @@ defaults and fails the test on a value out of range; the lint rule `invariant/se
   name's refusal comes from its constant, the one the settings check with" (`test/caps.test.ts`), "the tab says how
   often an agent is moved at most by the pause the move decision keeps" (`test/claude.view.test.ts`)
 - invariants SL1, SX7 and N7
-- B53: "B53: the hosts the app names for each language are those its build downloads from", "B53: docs/security.md names the hosts each language's build downloads from, and no
-  other" and "B53: every file a build of
-  the languages downloads comes over https from an address with its pinned version, and the next line checks its
-  checksum, for each processor" (`test/box-languages.test.ts`)
+- B53: "B53: the hosts the app names for each language are those its build downloads from", "B53: docs/security.md
+  names the hosts each language's build downloads from, and no other" and "B53: every file a build of the languages
+  downloads comes over https from an address with its pinned version, and the next line checks its checksum, for each
+  processor" (`test/box-languages.test.ts`)
 - "FC_SEED is taken at each end of the seed range and refused one past it" and "the seed CI draws lies in the range
   propertyOptions takes" (`test/property-seed.test.ts`), and the lint rule `invariant/seed-range`
   ([lint-rules/seed-range.mjs](../../lint-rules/seed-range.mjs)), run by `npm run lint`
