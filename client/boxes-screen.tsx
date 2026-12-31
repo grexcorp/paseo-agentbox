@@ -3,7 +3,7 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { useServers } from "./box-ports-read";
+import { useOpenedRow } from "./box-programs-read";
 import { BoxSettingsSection } from "./box-settings";
 import { useBoxWork } from "./box-work";
 import { BOX_MODE_TEXTS } from "./box-mode-texts";
@@ -219,9 +219,9 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
   );
 }
 
-/** The opened row of a box no project uses: its facts, with what listens at its previews while it runs, then what can be done with it. */
+/** The opened row of a box no project uses: its facts, with what is only read while it is open (`useOpenedRow`), then what can be done with it. */
 function Opened({ row: closed, actions, theme }: { row: BoxRow; actions: readonly RowAction[]; theme: PluginTheme }) {
-  const row = useServers(closed);
+  const row = useOpenedRow(closed);
   return (
     <RowMore actions={actions} theme={theme}>
       {row.facts.length > 0 ? <Facts facts={row.facts} theme={theme} /> : null}

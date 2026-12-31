@@ -35,6 +35,7 @@ import {
   CREATE_NOT_ALLOWED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
+  createPortTaken,
   creationMark,
   endCreating,
   markCreating,
@@ -181,18 +182,20 @@ export class BoxActions {
 
   /**
    * Updates the box `name` for the queue of updates (`server/box-updates.ts`): *Set Up Again*'s steps with the image
-   * `from` says, as a job of the box like any other. Answers at once; `ended` says how it went. Never throws.
+   * `from` says, as a job of the box like any other; with `force` it ends what runs in the box. Answers at once; `ended`
+   * says how it went. Never throws.
    */
-  update(name: string, from: RenewImage): BoxActionAnswer {
+  update(name: string, from: RenewImage, force: boolean = false): BoxActionAnswer {
     if (this.options.command.stopping) return { ok: false, reason: "stopping" };
     const refusal = this.noJob(name);
     if (refusal !== null) return refusal;
     const job = this.newJob("update", name);
     this.enter(
       job,
-      this.options.builtIn.renew(name, BUILT_IN_RENEW_TIMEOUT_MS, from, false),
+      this.options.builtIn.renew(name, BUILT_IN_RENEW_TIMEOUT_MS, from, false, force),
       Promise.resolve(null),
       null,
+      force ? "force" : null,
     );
     return { ok: true };
   }
@@ -265,8 +268,13 @@ export class BoxActions {
       switch (action) {
         case "new":
           // From here on the files are not known as the user's any more, by which the app says that it asked.
-          return builtIn.create(name, project, projects, timeoutMs, plan.home, () => {
-            for (const one of [job, this.jobs.get(name)?.began]) if (one !== undefined) one.asked = true;
+          return builtIn.create(name, project, projects, timeoutMs, {
+            choice: plan.home,
+            gives: () => {
+              for (const one of [job, this.jobs.get(name)?.began]) if (one !== undefined) one.asked = true;
+            },
+            // A box people know gets another address only as someone presses for it (B314).
+            keepsPort: forStart,
           });
         case "rm":
           return builtIn.remove(name, plan.data, timeoutMs, back);
@@ -326,7 +334,17 @@ export class BoxActions {
       const { state, reason, detail } = jobEnd(result);
       const port = result.kind === "failed" && result.port !== undefined ? { port: result.port } : {};
       const back = "deleted" in result && result.deleted === true ? { back: "files" as const } : {};
-      Object.assign(job, { state, reason, ...port, ...back, endedAt: new Date(this.now()).toISOString() });
+      const moved = result.moved === undefined ? {} : { moved: result.moved };
+      const taken = result.taken === undefined ? {} : { taken: result.taken };
+      Object.assign(job, {
+        state,
+        reason,
+        ...port,
+        ...moved,
+        ...taken,
+        ...back,
+        endedAt: new Date(this.now()).toISOString(),
+      });
       entry.nth = ++this.ended;
       log(
         // A refused program (B26): the one line names the path and why, in the check's form `<runner>: <path> <reason>`.
@@ -462,6 +480,7 @@ function missingMark(result: BoxOutcome): MissingMark {
   if (result.kind !== "failed") return CREATE_MISSING;
   if (result.failure === "buildNotAllowed") return CREATE_NOT_ALLOWED;
   if (result.build === true) return CREATE_IMAGE_FAILED;
+  if (result.failure === "portTaken" && result.port !== undefined) return createPortTaken(result.port);
   return result.failure === "pastaTooOld" ? CREATE_PASTA_TOO_OLD : CREATE_MISSING;
 }
 

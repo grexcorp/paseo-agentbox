@@ -45,7 +45,8 @@
 // `exec` with podman-exec-gate for podman-exec-go; the list of the text `live` is read, then waits for podman-ps-go with
 // podman-ps-gate.
 // With $XDG_RUNTIME_DIR/podman-run-refuses, such a `run` fails with the file's text on stderr (exit 126), as one does with
-// pasta's words that publishes a port of $XDG_RUNTIME_DIR/podman-taken-ports, one a line. All leave
+// pasta's words that publishes a port of $XDG_RUNTIME_DIR/podman-taken-ports, one a line, and a `start` of a container
+// with such a port that does not run (which has none to leave). All leave
 // their container, as Podman does, in `podman-containers`; a `run` of a name there fails as taken (exit 125), with the
 // words of `podman-name-words` when that is there. `container exists NAME` ends 0 for a name in `podman-containers`, else
 // 1 (125 when `container` is a line of podman-fail); an `rm` of the name takes it out. A `run` of a box that ends 0 adds
@@ -53,7 +54,7 @@
 // (125 when there is none of the old name, or one of the new). `ps` with a filter on one box's label lists that box's
 // containers, by their names (125 when `ps` is a line of podman-fail). `container inspect` with the format
 // `{{json .Mounts}}` prints the volumes its `run` named, and with `{{json .Config.WorkingDir}}` its `--workdir=` (125 for no such container). `top` lists a running container's processes: those
-// a box runs by itself, then the text of $XDG_RUNTIME_DIR/podman-top, and that of podman-top-once at the first look only; 125 for one that does not run. A `stop` that ends 0 writes the
+// a box runs by itself, then those of the files podman-top and, at the first look only, podman-top-once (`topOf`); 125 for one that does not run. A `stop` that ends 0 writes the
 // file $XDG_RUNTIME_DIR/podman-stop-writes names, as a box's last write, 200 ms after it began.
 // With $XDG_RUNTIME_DIR/podman-strict, a `start`, `stop`, `pause`, `unpause` or `exec` also ends as Podman ends it for a
 // container that is not there or not in the state it needs, and a `run` or `start` for a mount whose source is gone, a
@@ -192,6 +193,39 @@ const keep = (change) => {
     rmSync(lock, { recursive: true, force: true });
   }
 };
+/**
+ * What `top` prints of the running programs, in `columns`: those a box runs by itself, then those of podman-top and
+ * podman-top-once, one a line there (`<pid> <words>`), named and timed by podman-top-names (`<pid> <elapsed> <name>`), else
+ * by their first word and as just begun. As Podman does, it lines the columns up and prints a line break in words or a name
+ * (`\\n` in those files) as it is.
+ */
+const topOf = (columns) => {
+  const lines = (name) => (read(name) ?? "").split("\n").filter(Boolean);
+  const raw = (text) => text.replaceAll("\\n", "\n");
+  const names = new Map(
+    lines("podman-top-names").map((line) => [line.split(/\s+/)[0], /^\d+\s+(\S+)\s+(.*)$/.exec(line)]),
+  );
+  const programs = [...lines("podman-top"), ...lines("podman-top-once")].map((line) => {
+    const [, pid, words] = /^(\d+)\s+(.*)$/.exec(line);
+    const [, etime = "967.991654ms", comm = words.split(" ")[0]] = names.get(pid) ?? [];
+    return { pid, args: raw(words), etime, comm: raw(comm) };
+  });
+  const rows = [
+    { pid: "PID", args: "COMMAND", etime: "ELAPSED", comm: "COMMAND" },
+    { pid: "1", args: "/run/podman-init -- sleep infinity", etime: "1h0m0.5s", comm: "podman-init" },
+    { pid: "2", args: "sleep infinity", etime: "1h0m0.4s", comm: "sleep" },
+    ...programs,
+  ];
+  const width = (column) => Math.max(10, ...rows.map((row) => row[column].length)) + 2;
+  return rows
+    .map((row) => `${columns.map((c, i) => (i < columns.length - 1 ? row[c].padEnd(width(c)) : row[c])).join("")}\n`)
+    .join("");
+};
+/** The labels of the container `c` of the box `box` that say whose it is and its first preview port. */
+const labelsOf = (box, c) => ({
+  "paseo-agentbox.box": box,
+  ...(c.ports?.length > 0 && { "paseo-agentbox.preview-port": c.ports[0] }),
+});
 const runLabel = args.find((a) => a.startsWith("--label=paseo-agentbox.run="))?.split("=")[2];
 // Each `--volume=SOURCE:DESTINATION:options` of a `run`, as `container inspect` names it.
 const mounts = () =>
@@ -241,11 +275,15 @@ const failing = (what) => (read("podman-fail") ?? "").split("\n").includes(what)
 const takenPort = (read("podman-taken-ports") ?? "")
   .split("\n")
   .find((port) => port !== "" && args.includes(`--publish=127.0.0.1:${port}:${port}`));
-const refuses =
-  read("podman-run-refuses") ??
-  (takenPort === undefined
-    ? null
-    : `Error: pasta failed with exit code 1:\nFailed to bind port ${takenPort} (Address already in use) for option (-t 127.0.0.1/${takenPort}-${takenPort}:${takenPort}-${takenPort})`);
+const portInUse = (port) =>
+  `Error: pasta failed with exit code 1:\nFailed to bind port ${port} (Address already in use) for option (-t 127.0.0.1/${port}-${port}:${port}-${port})`;
+const refuses = read("podman-run-refuses") ?? (takenPort === undefined ? null : portInUse(takenPort));
+/** The port of a container that does not run which another program holds. */
+const held = (name) => {
+  const there = containers().find((c) => c.name === name && c.state !== "running");
+  const taken = (read("podman-taken-ports") ?? "").split("\n").filter(Boolean).map(Number);
+  return there?.ports?.map(Number).find((port) => taken.includes(port));
+};
 /**
  * Why Podman refuses this start on the containers there are, with podman-strict: its exit code; null when it does not.
  * A `run` whose port another box holds leaves its container, as one refused by pasta does.
@@ -290,7 +328,14 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   if (failing("ps")) process.exitCode = 125;
   else
     process.stdout.write(
-      JSON.stringify(listed.map((c) => ({ Names: [c.name], State: c.state ?? "running", ImageID: c.image }))),
+      JSON.stringify(
+        listed.map((c) => ({
+          Names: [c.name],
+          Labels: labelsOf(box, c),
+          State: c.state ?? "running",
+          ImageID: c.image,
+        })),
+      ),
     );
 } else if (args[0] === "exec" && args.includes("/proc/net/tcp") && read("podman-ports") !== null) {
   // Ends 2 as `grep` does without the second list, on a host without IPv6.
@@ -299,10 +344,7 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
 } else if (args[0] === "top") {
   if (failing("top") || !containers().some((c) => c.name === args[1] && (c.state ?? "running") === "running"))
     process.exitCode = 125;
-  else
-    process.stdout.write(
-      `PID         COMMAND\n1           /run/podman-init -- sleep infinity\n2           sleep infinity\n${read("podman-top") ?? ""}${read("podman-top-once") ?? ""}`,
-    );
+  else process.stdout.write(topOf(args.slice(2)));
   rmSync(join(dir, "podman-top-once"), { force: true });
 } else if (args[0] === "container" && option("format") === "{{.Name}} {{.State.CgroupPath}}") {
   const groups = cgroupLines();
@@ -365,7 +407,7 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
     const box = (name) => /^paseo-agentbox-(.*?)(\.old)?$/.exec(name)?.[1];
     const list = containers().map((c) => ({
       Names: [c.name],
-      Labels: { "paseo-agentbox.box": box(c.name) },
+      Labels: labelsOf(box(c.name), c),
       State: c.state,
       ImageID: c.image,
     }));
@@ -456,6 +498,11 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   process.stderr.write(MARKER);
   // The container: the argument naming one (`exec`, `rm`, `stop`, `start`), the name `run` gives it, else the last.
   const container = args.find((a) => a.startsWith("paseo-agentbox-")) ?? option("name") ?? args.at(-1) ?? "";
+  const inTheWay = args[0] === "start" ? held(container) : undefined;
+  if (inTheWay !== undefined) {
+    process.stderr.write(portInUse(inTheWay));
+    process.exit(126);
+  }
   const fails = failing(args[0]) || container.startsWith("paseo-agentbox-refuse");
   if (!fails && args[0] === "run") made("running");
   if (!fails && args[0] === "stop") setState(container, "exited");

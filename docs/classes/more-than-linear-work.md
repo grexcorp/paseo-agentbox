@@ -135,6 +135,8 @@ entry to another):
   caps", with "G5: every section holds exactly the rows a walk over all rows finds for its group, in the tab's
   order, and every row that can have a group can be moved" and "B19: a name with several jobs shows the first one the answer lists at
   its row, as if it were the only job of that name"
+- B316 and B32 in `test/box-programs.test.ts`: "B316 B32: what runs in a box is told in time linear in Podman's lists,
+  whatever a program's words or name hold" (`linearOnLongList` in `test/linear-cost.ts`)
 - B24 in `test/boxes.view.test.ts`: "B24: the Boxes tab's Claude card and services line at the schema's limits are made
   in linear time: 100, 3000 and 10000 checks, models and agents with 20 accounts and 1000 projects with their own; 1000,
   10000 and 100000 services" (`linearOnLongList` in `test/linear-cost.ts`)

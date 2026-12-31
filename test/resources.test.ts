@@ -81,7 +81,7 @@ function measuring(boxes: Record<string, GroupFixture | null>) {
     log: (line) => logs.push(line),
     host: () => (host++, HOST),
     now: time.clock.now,
-    ranOut: new RanOutBoxes(time.clock.now),
+    ranOut: new RanOutBoxes({ clock: time.clock }),
   });
   return {
     resources,

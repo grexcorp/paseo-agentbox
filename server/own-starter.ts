@@ -3,7 +3,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { PluginLaunchWrap } from "@getpaseo/plugin/server";
 import { NO_BOX } from "../shared/box-actions";
 import { BUILD_IMAGE_FIRST } from "../shared/setup-checklist";
-import { MORE_PREVIEW_PORTS, RECORD_FILE } from "../shared/box-record";
+import { MORE_PREVIEW_PORTS, OLDER_PREVIEW_PORTS, RECORD_FILE } from "../shared/box-record";
 import { BOX_NAME_PATTERN, boxNameOf, PREVIEW_PORTS } from "../shared/boxes";
 import { ACCOUNT_ENV, ACCOUNT_NAME, TOKEN_PLACEHOLDER } from "../shared/claude-settings";
 import {
@@ -17,10 +17,13 @@ import {
   CREATE_NOT_ALLOWED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
+  CREATE_PORT_TAKEN,
   CREATING_FILE,
   JOB_FILE,
   NO_NETWORK_FILE,
   PODMAN_LIST_ARGV,
+  PORT_NAMED,
+  PORT_TAKEN,
   MORE_PREVIEW_PORTS_LABEL,
   PREVIEW_PORT_LABEL,
   SESSIONS_FOLDER,
@@ -61,7 +64,8 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    once on its error output and waits until the job ends, at most `CREATE_WAIT_MS` from its own start and from the
  *    mark's. A creation that failed, or whose job is gone, or a wait past the limit starts nothing.
  * 2. `podman start` of the box (nothing when it runs); a box that does not start, or whose image is missing, starts
- *    nothing.
+ *    nothing. Where Podman's error says that a preview port of the box is taken, the starter names it: the box keeps its
+ *    port, and only *Set Up Again…* gives it another one (B314).
  * 2b. The box has a network: a route in it besides the loopback's, IPv4 or IPv6. Without one (its pasta ended, B154) it
  *    leaves `NO_NETWORK_FILE` for the box list and starts nothing; the box is not restarted, as other sessions may run
  *    in it. A check that gives no answer refuses nothing, but for an agent whose start is out of time by then (S13).
@@ -336,7 +340,7 @@ export const SESSION_PID_PREFIX = "/tmp/agentbox-session-";
  */
 export const SESSION_MARK_ENV = "AGENTBOX_SESSION";
 
-/** The starter's sentences, each after "Agentbox: "; `<port>` stands for the service's port. */
+/** The starter's sentences, each after "Agentbox: "; `<port>` stands for the service's port, or the box's own that is taken. */
 export const OWN_STARTER_SENTENCES = Object.freeze({
   usage: "the box starter got arguments it does not take, so nothing starts.",
   busy: "the box is being set up again, restarted, stopped or deleted, or its project taken back, so nothing starts. Try again once that is done.",
@@ -355,6 +359,10 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
   worktreesInProject:
     "this project's box still mounts its worktrees folder inside the project folder, which is not safe, so nothing starts. Open the project in the Boxes tab and choose Set Up Again… under More.",
   buildNotAllowed: BUILD_IMAGE_FIRST.replace(/^Agentbox: /, ""),
+  portInUse:
+    "port <port>, the box's preview port, is used by another program or box, so nothing starts. Open the box's row in the Boxes tab and choose Set Up Again…, for a project under More, to give the box another one, or stop what uses it.",
+  madePortTaken:
+    "port <port>, the box's preview port, is used by another program or box, so nothing starts. Open the Boxes tab and choose Create Box to give this box another one, or stop what uses it.",
   waited: "the box was not created in time, so nothing starts. The Boxes tab says why.",
   portTaken:
     'port <port> of this host is taken, so the service does not start. Set another "port" for it in paseo.json, or stop what uses it.',
@@ -371,7 +379,7 @@ export const OWN_STARTER_SOURCE = `// The own starter of the Paseo plugin "Agent
 // Changes here are lost: the plugin writes this file anew when it is not as it should be.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { isAbsolute, join } from "node:path";
 
@@ -395,6 +403,10 @@ const CREATE_MISSING = ${JSON.stringify(CREATE_MISSING)};
 const CREATE_PASTA_TOO_OLD = ${JSON.stringify(CREATE_PASTA_TOO_OLD)};
 const CREATE_IMAGE_FAILED = ${JSON.stringify(CREATE_IMAGE_FAILED)};
 const CREATE_NOT_ALLOWED = ${JSON.stringify(CREATE_NOT_ALLOWED)};
+const CREATE_PORT_TAKEN = ${String(CREATE_PORT_TAKEN)};
+const PORT_TAKEN = ${String(PORT_TAKEN)};
+const PORT_NAMED = ${String(PORT_NAMED)};
+const BOX_PORTS = ${JSON.stringify([PREVIEW_PORTS, MORE_PREVIEW_PORTS, OLDER_PREVIEW_PORTS])};
 const CREATE_WAIT_MS = ${JSON.stringify(CREATE_WAIT_MS)};
 const SWAP_WAIT_MS = ${JSON.stringify(SWAP_WAIT_MS)};
 const RECORD_FILE = ${JSON.stringify(RECORD_FILE)};
@@ -425,7 +437,10 @@ const RELAY_PROGRAM = ${JSON.stringify(SERVICE_FORWARD_SOURCE)};
 const HOST_GUARD = ${JSON.stringify(`/${HOST_GUARD_FILE}`)};
 
 let leave = () => {};
-const say = (key) => process.stderr.write("Agentbox: " + SAY[key].replace("<port>", String(options?.servicePort)) + "\\n");
+/** The box's own preview port that another program holds. */
+let takenPort = null;
+const say = (key) =>
+  process.stderr.write("Agentbox: " + SAY[key].replace("<port>", String(takenPort ?? options?.servicePort)) + "\\n");
 function fail(key, code = 1) {
   leave();
   say(key);
@@ -634,6 +649,8 @@ const parentGone = () => {
     if (content === CREATE_PASTA_TOO_OLD) fail("pasta");
     if (content === CREATE_IMAGE_FAILED) fail("imageFailed");
     if (content === CREATE_NOT_ALLOWED) fail("buildNotAllowed");
+    takenPort = CREATE_PORT_TAKEN.exec(content)?.[1] ?? null;
+    if (takenPort !== null) fail("madePortTaken");
     if (content === CREATE_MISSING || !holds(content)) fail("created");
     if (Date.now() - since > CREATE_WAIT_MS || Date.now() - markedAt > CREATE_WAIT_MS) fail("waited");
     if (!told) {
@@ -659,15 +676,16 @@ if (worktreesInProject(record)) fail("worktreesInProject");
 next("start");
 
 /**
- * Runs a program to its end: its status and output (none with \`stdio\` "ignore"), or its error. One that takes longer
+ * Runs a program to its end: its status and output (none with \`stdio\` "ignore"), or its error. \`errors\`: the file its
+ * error output goes to. One that takes longer
  * than \`ms\`, or than is left of the start, is \`late\`: it is told to end but not waited for, as Podman heeds that only
  * once the box is up; \`over\` is its end.
  */
-function run(program, args, ms, stdio = "pipe") {
+function run(program, args, ms, stdio = "pipe", errors = "ignore") {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(program, args, { env: podmanEnv, stdio: ["ignore", stdio, "ignore"] });
+      child = spawn(program, args, { env: podmanEnv, stdio: ["ignore", stdio, errors] });
     } catch (error) {
       // Node throws what it has no event for, such as a want of memory.
       return void resolve({ error });
@@ -692,8 +710,28 @@ function run(program, args, ms, stdio = "pipe") {
 // Through the words the plugin gives, a scope of its own for the box's network where the daemon's restart would end it.
 const [starter, ...startArgs] = [...options.startThrough, podman, "start", container];
 if (left() <= 0) await giveUp("slow");
-// Its output would only keep the starter waiting for what else holds it.
-const started = await run(starter, startArgs, STEP_MS, "ignore");
+// Its output would only keep the starter waiting for what else holds it, so its errors go to a file, which has no name
+// any more: they are only searched for a taken port.
+let errors = null;
+try {
+  const file = join(state, "start-errors." + process.pid);
+  errors = openSync(file, "w+", 0o600);
+  rmSync(file, { force: true });
+} catch {
+  // Then the start has no reason.
+}
+const started = await run(starter, startArgs, STEP_MS, "ignore", errors ?? "ignore");
+/** The port of the box's that Podman says another program holds, else the box's first one; null where it says nothing of it. */
+function portInUse() {
+  let said = "";
+  try {
+    const text = Buffer.alloc(1 << 16);
+    said = text.toString("utf8", 0, readSync(errors, text, 0, text.length, 0));
+  } catch {}
+  if (!PORT_TAKEN.test(said)) return null;
+  const named = Number(PORT_NAMED.exec(said)?.[1]);
+  return BOX_PORTS.some(({ first, last }) => named >= first && named <= last) ? named : (record?.port ?? null);
+}
 if (started.late) {
   // Paseo starts a terminal's process as the leader of its session: once that ends, the kernel sends its programs
   // SIGHUP, which would end Podman in the middle of the start. An agent's is no leader.
@@ -701,7 +739,11 @@ if (started.late) {
   await giveUp("slow");
 }
 if (started.error?.code === "ENOENT") fail("podman");
-if (started.status !== 0) await giveUp("start");
+if (started.status !== 0) {
+  takenPort = portInUse();
+  await giveUp(takenPort === null ? "start" : "portInUse");
+}
+if (errors !== null) closeSync(errors);
 next("network");
 
 // 2b. The box's network, by its routes: pasta gone leaves none but the loopback's (/proc/net/route names the interface

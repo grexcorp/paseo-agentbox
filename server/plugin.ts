@@ -11,6 +11,7 @@ import {
   boxesRpc,
   boxImageBuildRpc,
   boxPortsRpc,
+  boxProgramsRpc,
   boxUpdateRpc,
   agentToolsOffRpc,
   boxModePlaceRpc,
@@ -1261,6 +1262,7 @@ export function createPlugin(server: PluginServerContext, deps: PluginDeps = {})
   host.handle(boxesRpc, (_input, { paseo }) => boxes.answer(() => projectFolders(paseo)));
   host.handle(resourcesRpc, () => boxes.resourcesNow());
   host.handle(boxPortsRpc, ({ name }) => boxes.portsOf(name));
+  host.handle(boxProgramsRpc, ({ name }) => boxes.programsOf(name));
 
   // Answers at once; the job's progress comes with the boxes answer. The input goes to the plan builder as it came,
   // so the builder's check holds whether Paseo checked it or not.

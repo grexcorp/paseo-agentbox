@@ -260,6 +260,8 @@ Paseo does not remove it when you uninstall the plugin.
   `registry.npmjs.org`, which gets only the names of the two packages ([Setup](setup.md#newer-tools)).
 - `box-updates.json` (mode 600): the boxes that wait for an update, how far the last *Update All* got and each box's
   failed update, so a restart goes on with them; also up to when the weekly update is done and how its last time ended.
+- `box-ran-out.json` (mode 600): the running boxes in which Linux ended programs as memory ran out: how many, with which limit
+  and when the plugin first saw it (invariant B44).
 - `untrusted.json`: the workspaces marked as untrusted (see [What a launch gets](#what-a-launch-gets)).
 - `claude-accounts.json`, `claude-places.json`, `claude-waiting.json`, `claude-model-checks.json` and `claude-gateway.json`: the usage checks of
   the Claude accounts and the address they were made at, the projects and agents moved, the agents waiting and the switch log, without any text of an agent and without a token
@@ -396,11 +398,11 @@ for a stopped box, *Preview ↗* for one that runs and has a preview address, *R
 
 A press on a project's row opens [its sheet](#a-projects-sheet); the row of a box without a project opens in place. Either
 has the rest, one fact per line: the project folder, the box name where it is not the
-project's, how to get the update, what it waits for, and when and why the last one failed, each preview address and, while the box runs, what listens at its port there (*Server*, looked at anew every 10 seconds while the row stands open), that the box has another number of addresses than set now, how much memory the box may use, how many programs Linux ended as memory ran out since the box started, when it is stopped as [idle](setup.md#idle-boxes) or was, the state
+project's, how to get the update, what it waits for (with the programs that still run in the box, looked at anew every 10 seconds), and when and why the last one failed, each preview address and, while the box runs, what listens at its port there (*Server*, looked at anew every 10 seconds while the row stands open), that the box has another number of addresses than set now, how much memory the box may use, how many programs Linux ended as memory ran out since the box started and when that was first seen, when it is stopped as [idle](setup.md#idle-boxes) or was, the state
 as Podman reported it where the row's word does not say it, and the last error. Under them stands what else can be done: *Preview 2
 ↗* and on for the further preview addresses of a box that runs, *Preview ↗* or *Start* where another button has the row's place, *Preview on Other Devices…* where the preview base is a name in your tailnet ([Setup](setup.md#built-in-boxes)), *Files* for a box that runs
 ([The files of a box](#the-files-of-a-box)), *Snapshots* ([The snapshots of a box](#the-snapshots-of-a-box)), *Stop* and *Restart* while the box runs, *Update…* where the
-row doesn't have it, or *Stop Waiting* while the box waits, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…*, *Take Project Back…*
+row doesn't have it, or *Stop Waiting* while the box waits, with *Force Update…* while it waits until nothing runs in it, *Set Up Again…*, *Memory…*, *Keep Running* or *Stop When Idle* while idle boxes are stopped, *Move to Group…*, *Take Project Back…*
 for a project without a box whose files are not yours ([Setup](setup.md#take-a-project-back)) and *Delete Box…*; each that ends with "…" opens a dialog. The shared box is never offered for deletion. The delete dialog's option
 *Also delete the box's chats and settings* is the only way the tab deletes them, and the box's snapshots with them; with it on, *Delete Box and Chats*
 stays disabled until the box name is typed exactly (case counts, no spaces trimmed). Outside box mode, while the project's files are the box's, a second option,
@@ -527,7 +529,8 @@ instead, never a clear.
   box halfway. A job's `state` is
   `running`, `done`, `inUse`, `refused` or `failed`; its `reason` (one of `BOX_JOB_FAILURES` in `shared/box-actions.ts`,
   such as `timed out`, `could not start`, `build failed` or `stopped with the plugin`) says why it failed or which step
-  Podman refused. `updates` is what waits for an update, the last *Update All*, the boxes that can't be updated and each
+  Podman refused. `port` is the preview port another program holds, and `moved` the box's old and new one (`{ from, to }`) where
+  *Create Box* or *Set Up Again* had to give it another, with `taken` for the port that was in the way where that is a further one (`null`: not known any more). `updates` is what waits for an update, the last *Update All*, the boxes that can't be updated and each
   box's failed update (every field: `shared/box-updates.ts`), `null` while the plugin can't read its file of them; `weekly`, null likewise, is when
   the weekly update ran last, what became of it, and when it runs next while it is on. `idleStopped` names the boxes that
   stand still since they were stopped as idle, each with when and after how many hours; a restart of the plugin forgets them.
@@ -544,10 +547,10 @@ instead, never a clear.
   `stopping` is a defensive answer the call does not give in practice: once the plugin's stop has begun, the plugin
   rejects every call with the error "The plugin stopped" before its handler runs.
 
-- `agentbox.boxes.update`, input `{ ask, name? }` and no other key: `ask` is `update` or `stopWaiting`, each with a box
-  name, `updateAll` or `stopWaitingAll`. It answers without waiting for a build or a box: `{ ok: true }`, also when the
+- `agentbox.boxes.update`, input `{ ask, name? }` and no other key: `ask` is `update`, `force` (a box that waits until nothing runs in it is updated all the same, which ends what does) or
+  `stopWaiting`, each with a box name, `updateAll` or `stopWaitingAll`. It answers without waiting for a build or a box: `{ ok: true }`, also when the
   box waits already or an *Update All* builds or updates boxes, or `{ ok: false, reason }` with `noRecord` or `noProjectFolder` (the
-  box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notSaved` (the plugin
+  box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notInUse` (a `force` of a box that doesn't wait for what runs in it), `notSaved` (the plugin
   could not keep the request) or `stopping`.
 - `agentbox.boxes.image.build`, no input: starts the build of the box image and answers like an action.
 - `agentbox.setup`, no input: the lines of the [setup checklist](setup.md#setup-checklist) as the daemon judges them now;
@@ -560,6 +563,9 @@ instead, never a clear.
 - `agentbox.boxes.ports`, input `{ name }` and no other key: the ports something listens on in this running box, each with
   whether only the box itself reaches it (`inside`), read anew for each call; null when the box can't be asked (invariant
   B49).
+- `agentbox.boxes.programs`, input `{ name }` and no other key: what keeps this box from its update, read anew for each call: the
+  oldest three programs with name and start, how many more, and whether a session holds it; null for a box that doesn't wait for
+  that, or can't be asked (invariant B40).
 - `agentbox.resources`, no input: what the host and each running box use now, in numbers that only mean something
   beside those of another answer where they count up (every field: `shared/resources.ts`).
 

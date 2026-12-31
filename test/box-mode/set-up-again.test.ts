@@ -1,7 +1,7 @@
 // Invariants B30 and B47 with a real rootless Podman: *Set Up Again* (`BuiltInBoxes.renew`) stops the old container and
 // puts it aside, starts the new one on the same ports and home and only then removes the old one; a new one that does not
-// start, as another program holds one of its preview ports, brings the old one back. A forced *Restart* lets the programs
-// in the box end by themselves first. A box made so opens a file attached in Paseo only by its path (B29). The image is a stand-in for the plugin's. The renames and the list of a box's
+// start, as another program holds one of its preview ports, brings the old one back at an update and moves on at a press. A forced *Restart* lets the programs
+// in the box end by themselves first, and so does a forced update, once Podman named them (B40). A box made so opens a file attached in Paseo only by its path (B29). The image is a stand-in for the plugin's. The renames and the list of a box's
 // containers are also run over Podman's socket, as in box mode. Fails, never skips, without Podman. Not part of
 // `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
@@ -11,6 +11,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSy
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { ownImageName } from "../../server/box-image";
+import { holdsFrom } from "../../server/box-programs";
 import {
   asideName,
   boxContainers,
@@ -20,6 +21,8 @@ import {
   podmanBoxContainersArgv,
   podmanMountsArgv,
   podmanProcessesArgv,
+  podmanProgramsArgv,
+  podmanTimesArgv,
   podmanRenameArgv,
   podmanWorkdirArgv,
   workdirOf,
@@ -32,6 +35,7 @@ import { buildStandIn, LIMIT_MS, madeBox, removeAll } from "./made-box";
 
 const NAME = `b213-${process.pid}`;
 const FORCED = `b254-${process.pid}`;
+const UPDATED = `b316-${process.pid}`;
 const ATTACHED = `b193-${process.pid}`;
 /** The stand-in's tag, one of this run's own in the form `podmanRunArgv` takes. */
 const IMAGE = ownImageName(`b213 ${process.pid}`);
@@ -45,14 +49,14 @@ before(() => {
 
 after(() => {
   service?.kill("SIGTERM");
-  removeAll(base, IMAGE, [NAME, FORCED, ATTACHED]);
+  removeAll(base, IMAGE, [NAME, FORCED, UPDATED, ATTACHED]);
 });
 
 /** The id and state of the container `name`. */
 const inspect = (name: string) => sh("podman", ["inspect", "--format", "{{.Id}} {{.State.Status}}", name]).trim();
 const gone = (name: string) => spawnSync("podman", ["container", "exists", name]).status === 1;
 
-test("B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one runs again; a stopped box stays stopped, one in which a program started by hand runs stays as it is", async () => {
+test("B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one runs again at an update, and a press gives the box the next free ports; a stopped box stays stopped, one in which a program started by hand runs stays as it is", async () => {
   const { boxes, state, port, said, now } = await madeBox(base, NAME, IMAGE);
   const first = inspect(containerName(NAME));
   assert.match(first, / running$/);
@@ -65,17 +69,29 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
     taken.once("error", fail);
     taken.listen(previewPorts(port, 2)[1], "127.0.0.1", done);
   });
-  const refused = await boxes.renew(NAME, LIMIT_MS);
-  await new Promise((done) => taken.close(done));
+  const refused = await boxes.renew(NAME, LIMIT_MS, "there", false);
   assert.equal(refused.kind === "failed" && refused.failure, "portTaken", `${JSON.stringify(refused)}\n${said()}`);
   assert.equal(inspect(containerName(NAME)), first, "the old container runs again");
   assert.ok(gone(asideName(NAME)));
   assert.equal(readFileSync(join(state, "box.json"), "utf8"), record);
   assert.ok(!readdirSync(state).some((file) => ["creating", "swap.json"].includes(file)));
 
-  // The way there.
+  // The way there: all its ports move (B314). Stopped, its port is another program's, which *Start* names.
   const renewed = await boxes.renew(NAME, LIMIT_MS);
+  await new Promise((done) => taken.close(done));
   assert.equal(renewed.kind, "done", `${JSON.stringify(renewed)}\n${said()}`);
+  assert.equal(renewed.moved?.from, port);
+  const at = renewed.moved!.to;
+  assert.equal((await boxes.setState("stop", NAME, LIMIT_MS)).kind, "done", said());
+  const other = createServer();
+  await new Promise<void>((done, fail) => {
+    other.once("error", fail);
+    other.listen(at, "127.0.0.1", done);
+  });
+  const start = await boxes.setState("start", NAME, LIMIT_MS);
+  await new Promise((done) => other.close(done));
+  assert.deepEqual(start.kind === "failed" && [start.failure, start.port], ["portTaken", at], JSON.stringify(start));
+  assert.equal((await boxes.setState("start", NAME, LIMIT_MS)).kind, "done", said());
   const second = inspect(containerName(NAME));
   assert.match(second, / running$/);
   assert.notEqual(second, first);
@@ -141,6 +157,8 @@ test("B30 with a real Podman: Set Up Again swaps the container and removes the o
   assert.deepEqual(listed(), { box: "exited", aside: null });
   remote(["start", containerName(NAME)]);
   assert.ok(onlyIdles(remote(podmanProcessesArgv(NAME))), "nothing runs in it, over the socket too");
+  assert.match(remote(podmanTimesArgv(NAME)), /^\s*1\s+\S+s\s*$/m, "its first process, with its age");
+  assert.match(remote(podmanProgramsArgv(NAME)), /^\s*1\s+\S/m, "and with its name");
 });
 
 /** Writes that it runs, and once asked to end takes a moment for its last write. */
@@ -153,15 +171,21 @@ const STUBBORN = `process.on("SIGTERM", () => undefined);
 setInterval(() => undefined, 1000);
 require("node:fs").writeFileSync("/home/node/stubborn", "runs");`;
 
-test("B47 with a real Podman: a forced Restart lets a program in the box write its last before it ends, one that ignores that ends with the box, and the box runs again with nothing else in it", async () => {
-  const { boxes, said } = await madeBox(base, FORCED, IMAGE);
+/** What of the box `name` a program's script wrote into `file` of its home, and how to begin such a program there. */
+const programsIn = (name: string) => {
   const read = (file: string) =>
-    spawnSync("podman", ["exec", containerName(FORCED), "cat", `/home/node/${file}`], { encoding: "utf8" }).stdout;
+    spawnSync("podman", ["exec", containerName(name), "cat", `/home/node/${file}`], { encoding: "utf8" }).stdout;
   const begin = async (file: string, script: string) => {
-    sh("podman", ["exec", containerName(FORCED), "rm", "-f", `/home/node/${file}`]);
-    sh("podman", ["exec", "--detach", containerName(FORCED), "node", "-e", script]);
+    sh("podman", ["exec", containerName(name), "rm", "-f", `/home/node/${file}`]);
+    sh("podman", ["exec", "--detach", containerName(name), "node", "-e", script]);
     await until(() => read(file) === "runs", `${file} runs`, { timeoutMs: 30_000, everyMs: 100 });
   };
+  return { read, begin };
+};
+
+test("B47 with a real Podman: a forced Restart lets a program in the box write its last before it ends, one that ignores that ends with the box, and the box runs again with nothing else in it", async () => {
+  const { boxes, said } = await madeBox(base, FORCED, IMAGE);
+  const { read, begin } = programsIn(FORCED);
   const id = inspect(containerName(FORCED));
 
   // Without the force a program that has no session is cut off with the container.
@@ -178,6 +202,37 @@ test("B47 with a real Podman: a forced Restart lets a program in the box write i
     assert.equal(inspect(containerName(FORCED)), id, "the same container, running");
     assert.ok(onlyIdles(sh("podman", [...podmanProcessesArgv(FORCED)])), "nothing else runs in it");
   }
+});
+
+test("B316 with a real Podman: the programs that keep a box from its update are named with their start, and a forced update lets them write their last before the box is swapped", async () => {
+  const { boxes, said } = await madeBox(base, UPDATED, IMAGE);
+  const { read, begin } = programsIn(UPDATED);
+  const before = Date.now();
+  await begin("tidy", TIDY);
+  await begin("stubborn", STUBBORN);
+  const list = (argv: readonly string[]) => sh("podman", [...argv]);
+  const lists = {
+    times: list(podmanTimesArgv(UPDATED)),
+    words: list(podmanProcessesArgv(UPDATED)),
+    names: list(podmanProgramsArgv(UPDATED)),
+  };
+  const names = JSON.stringify(lists);
+  const holds = holdsFrom(lists, false, Date.now());
+  assert.deepEqual([holds?.programs.map(({ name }) => name), holds?.more], [["node", "node"], 0], names);
+  for (const { since } of holds!.programs) {
+    const at = Date.parse(since ?? "");
+    assert.ok(at > before - 5_000 && at < Date.now() + 5_000, `${since}\n${names}`);
+  }
+  const id = inspect(containerName(UPDATED));
+  assert.equal((await boxes.renew(UPDATED, LIMIT_MS, "there", false)).kind, "inUse", said());
+  assert.equal(inspect(containerName(UPDATED)), id);
+  assert.equal(read("tidy"), "runs");
+  const forced = await boxes.renew(UPDATED, LIMIT_MS, "there", false, true);
+  assert.equal(forced.kind, "done", `${JSON.stringify(forced)}\n${said()}`);
+  assert.equal(read("tidy"), "ended");
+  assert.match(inspect(containerName(UPDATED)), / running$/);
+  assert.notEqual(inspect(containerName(UPDATED)), id);
+  assert.ok(onlyIdles(list(podmanProcessesArgv(UPDATED))), "nothing else runs in it");
 });
 
 test("B29 with a real Podman: outside box mode a box opens a file attached in Paseo by its path, and can't list what else is attached", async () => {

@@ -73,10 +73,15 @@ export function memoryState(
 }
 
 /**
- * A running box in which Linux ended programs as memory ran out, its own or the host's: how many since the box started, and
- * whether that is still news (`server/box-ran-out.ts`).
+ * A running box in which Linux ended programs as memory ran out, its own or the host's: how many since the box started,
+ * whether that is still news, and when the plugin first saw the last of them, null where it doesn't know
+ * (`server/box-ran-out.ts`).
  */
-export const ranOutSchema = z.object({ programs: z.number().int().positive(), lately: z.boolean() });
+export const ranOutSchema = z.object({
+  programs: z.number().int().positive(),
+  lately: z.boolean(),
+  at: z.iso.datetime().nullable(),
+});
 export type RanOut = z.output<typeof ranOutSchema>;
 
 /**

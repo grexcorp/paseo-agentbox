@@ -20,6 +20,8 @@ export interface RowFact {
   value: string;
   /** Only of a running box's preview address: the port in the box it leads to (`withServers`). */
   port?: number;
+  /** Only of an update that waits until nothing runs in the box: what still does is said here (`withHolds`). */
+  waits?: true;
 }
 
 /** How many other ports a line names. */

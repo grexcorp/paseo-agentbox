@@ -9,10 +9,14 @@ import { BOX_NAME_PATTERN, isPreviewPort } from "./box-record";
 
 const nameSchema = z.string().regex(BOX_NAME_PATTERN);
 
-/** What the app may ask: update one box or all, or end the waiting of one box or of all. No other key. */
+/**
+ * What the app may ask: update one box or all, update one that waits for what runs in it and end that (`force`, B47), or
+ * end the waiting of one box or of all. No other key.
+ */
 export const boxUpdateInputSchema = z.discriminatedUnion("ask", [
   z.object({ ask: z.literal("update"), name: nameSchema }).strict(),
   z.object({ ask: z.literal("updateAll") }).strict(),
+  z.object({ ask: z.literal("force"), name: nameSchema }).strict(),
   z.object({ ask: z.literal("stopWaiting"), name: nameSchema }).strict(),
   z.object({ ask: z.literal("stopWaitingAll") }).strict(),
 ]);
@@ -31,6 +35,8 @@ export const BOX_UPDATE_REFUSALS = [
   "noBoxes",
   /** *Update All*: one is updating boxes, or waits for the settings, so none was begun. */
   "underWay",
+  /** A forced update: the box waits for nothing that runs in it (any more), so there is nothing to end. */
+  "notInUse",
   /** The queue's file could not be read or written: what waits would not outlive a restart. */
   "notSaved",
   /** The plugin's stop has begun. */

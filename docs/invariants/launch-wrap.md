@@ -307,6 +307,8 @@ answer, a job on the box may begin while the watcher still ends the session; a s
 ### OS3
 
 A box that does not start (Podman's `start` fails, also for a missing image) starts nothing: one sentence, no exec.
+Where Podman's error says that another program holds a preview port of the box (B27's words), the sentence names that port, one of
+the boxes' ranges only, and says that *Set Up Again…* gives the box another one; nothing else of that error is shown or kept.
 Arguments the starter does not take (a missing part, a relative path, a variable name the table of OS10 lets into no
 box, an unknown option, no command) start nothing (exit 2). A first word of the command that names box mode's guard
 (`HOST_GUARD_FILE`, invariant BM12) is taken off: the box runs the rest, and the guard alone is no command. The
@@ -322,7 +324,9 @@ the host.
 
 **Test:**
 
-- "OS3: a box that does not start (or whose image is missing) starts nothing: the one sentence", "OS3: arguments it
+- "B314 OS3: a box whose preview port another program holds starts nothing; the sentence names that port, one of the
+  boxes', and says where the box gets another one", "OS3: a box that does not start (or whose image is missing) starts
+  nothing: the one sentence", "OS3: arguments it
   does not take start nothing", "OS3: a command that starts with box mode's guard runs in the box without it; the
   guard alone starts nothing", "OS3: a command whose absolute path is no program in the box runs the program of that
   name on the box's PATH, also behind box mode's guard; one that is there runs as it is", "OS3: the neutral start
@@ -427,7 +431,7 @@ Beside these the session has the starter's own mark in the box, `AGENTBOX_SESSIO
 While the box is being created (`<state>/creating` names a live process by pid and start time, invariant B33), the own
 starter holds the box shared, says once on its error output that the box is being created
 (`OWN_STARTER_SENTENCES.creating`), runs no Podman and waits; once the mark is gone it goes in as usual. A mark of
-`missing` (the creation failed; `missing: image build failed`, `missing: image build not allowed yet` and `missing: pasta too old` each with a sentence that
+`missing` (the creation failed; `missing: image build failed`, `missing: image build not allowed yet`, `missing: pasta too old` and `missing: preview port <port> taken` each with a sentence that
 says so and what to do), of a process that is gone, of a pid another process has now, one without a start time,
 or one it cannot read, refuses the start with one sentence and runs nothing in the box; the plugin reads each such mark
 as `missing`. The wait has a fixed limit, `CREATE_WAIT_MS` (the creation job's limit, its image build included, and one minute), from its own start
@@ -438,7 +442,8 @@ and from the mark's: past it the start is refused. A signal or a lost parent whi
 - "OS7: while the box is being created, two starters each say so once, wait for the job and run nothing; once it ends
   done both go in", "OS7: a creation that fails while starters wait refuses both: the one sentence, nothing run in the
   box", "B150: a creation whose image build failed refuses the start with the sentence that says so and where to build
-  it", "OS7: a creation that failed before, or whose job is gone or its pid used
+  it", "B314: a creation for a start that left the box its taken preview port refuses the start with the sentence that
+  names it", "OS7: a creation that failed before, or whose job is gone or its pid used
   again, refuses the start at once; the plugin reads each such mark as missing", "OS7: the wait has a
   fixed limit: a job that runs past it refuses the start", "OS7: a starter that waits for the box and loses its parent,
   or gets a signal, ends without a session" (`test/own-starter.test.ts`)

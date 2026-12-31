@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isPreviewPort, NO_BOX } from "./box-record";
+import { isFirstPreviewPort, isPreviewPort, NO_BOX } from "./box-record";
 import { BOX_NAME_PATTERN } from "./boxes";
 
 /*
@@ -311,6 +311,14 @@ export const BOX_JOB_FAILURES = [
   ...Object.values(PODMAN_STEP_REFUSED),
 ] as const;
 
+const firstPreviewPort = z.number().refine(isFirstPreviewPort);
+/**
+ * The first preview port a box had and the one it has since, as another program held one of its ports when someone pressed
+ * *Set Up Again…* or *Create Box* (B314); its further ports follow from it (`previewPorts`).
+ */
+const portMoveSchema = z.object({ from: firstPreviewPort, to: firstPreviewPort });
+export type PortMove = z.output<typeof portMoveSchema>;
+
 /** One action and how it went, as the boxes answer lists it. Holds nothing the program printed. */
 export const boxJobSchema = z.object({
   action: z.enum(BOX_JOB_ACTIONS),
@@ -321,6 +329,10 @@ export const boxJobSchema = z.object({
   reason: z.enum(BOX_JOB_FAILURES).nullable(),
   /** Only with `PREVIEW_PORT_TAKEN`: which of the box's own preview ports (`takenPort`). */
   port: z.number().refine(isPreviewPort).optional(),
+  /** Only for a job after which the box has another preview address than people know. */
+  moved: portMoveSchema.optional(),
+  /** Only with `moved`: which of the ports at the old place was taken, where not `from`; null where nobody knows it any more. */
+  taken: z.number().refine(isPreviewPort).nullable().optional(),
   startedAt: z.string(),
   /**
    * Only for a `new` that says what becomes of a home without a record (`HomeChoice`), or that gives the project's files

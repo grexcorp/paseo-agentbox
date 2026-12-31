@@ -329,10 +329,11 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
   others at most. To keep them, give the file such a copy yourself before you press *Create Box*:
   `t=$(mktemp -- file.XXXXXX) && { cp --preserve=all -- file "$t" && mv -fT -- "$t" file || rm -f -- "$t"; }`.
 - **Several users with Paseo on one host:** the preview ports are the host's. While a box stands still, also after its
-  idle stop, a box of another user can take its port, and then it doesn't start any more: *Set Up Again…* names the
-  port. A box keeps the port it once ran with, also at *Create Box* after a *Delete Box* that kept its chats; only one
-  that deletes them too frees it. Stop what uses the port, then start the box. The same holds for any program that takes
-  a port from 27500 to 27599, from 27100 to 27499 (several previews) or from 47100 to 47199 (older boxes).
+  idle stop, a box of another user can take its port, and then it doesn't start any more: the start names the port.
+  Stop what uses it, then start the box; or choose *Set Up Again…* (*Create Box* where the box is deleted), which gives
+  the box the next free port and says its new address. Its login, files and chats stay; bookmarks and forwards that name
+  the old port don't reach it any more. An update never changes the port: it fails and names it. The same holds for any
+  program that takes a port from 27500 to 27599, from 27100 to 27499 (several previews) or from 47100 to 47199 (older boxes).
 
 ## Files of a box
 

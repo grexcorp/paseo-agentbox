@@ -27,6 +27,7 @@ import {
   writeGroups,
   type MoveChoice,
 } from "./box-groups-dialogs";
+import { useHolds } from "./box-programs-read";
 import { withKeepRunning } from "./box-idle-view";
 import { keep, nextId, useBoxKept } from "./box-kept";
 import { boxSent, useBoxList } from "./box-list";
@@ -44,6 +45,7 @@ import {
   refusalOf,
   sentNow,
   forceDialog,
+  forceUpdateDialog,
   giveDialog,
   setUpDialog,
   takeBackDialog,
@@ -95,6 +97,7 @@ type BoxDialog =
           | "takeBack"
           | "setUp"
           | "force"
+          | "forceUpdate"
           | "delete"
           | "update"
           | "updateAll"
@@ -376,6 +379,9 @@ export function useBoxWork(
       {dialog?.kind === "force" ? (
         <AskModal dialog={forceDialog(dialog.action, dialog.name)} {...{ theme, close }} send={(r) => void send(r)} />
       ) : null}
+      {dialog?.kind === "forceUpdate" ? (
+        <ForceUpdateModal name={dialog.name} theme={theme} close={close} ask={(input) => void ask(input)} />
+      ) : null}
       {dialog?.kind === "update" || dialog?.kind === "updateAll" ? (
         <UpdateModal
           name={dialog.kind === "update" ? dialog.name : null}
@@ -525,19 +531,24 @@ function AskModal({ dialog, theme, close, send }: ModalProps & { dialog: Confirm
   );
 }
 
-/** *Update* of a box (`name`) or *Update All* (null): what happens, then Cancel or the verb; asks for what it said. */
-function UpdateModal({
-  name,
-  theme,
-  close,
-  ask,
-}: {
-  name: string | null;
+interface AskUpdateProps {
   theme: PluginTheme;
   close(): void;
   ask(input: BoxUpdateInput): void;
-}) {
-  const dialog = updateDialog(name);
+}
+
+/** *Force Update* of the box `name`: what runs in it now and ends, then Cancel or the verb. */
+function ForceUpdateModal({ name, ...props }: AskUpdateProps & { name: string }) {
+  return <AskUpdateModal dialog={forceUpdateDialog(name, useHolds(name, true), Date.now())} {...props} />;
+}
+
+/** *Update* of a box (`name`) or *Update All* (null). */
+function UpdateModal({ name, ...props }: AskUpdateProps & { name: string | null }) {
+  return <AskUpdateModal dialog={updateDialog(name)} {...props} />;
+}
+
+/** What an update does, then Cancel or the verb; asks for what the dialog said. */
+function AskUpdateModal({ dialog, theme, close, ask }: AskUpdateProps & { dialog: ReturnType<typeof updateDialog> }) {
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />

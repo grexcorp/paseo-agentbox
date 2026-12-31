@@ -320,7 +320,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   keeps the box as it is: *Set Up Again* answers that it is still in use, with the image built (invariant B32).
 - **Force Stop** and **Force Restart** end what runs in the box, also an agent in the middle of its work. The row offers
   them after *Stop* or *Restart* found the box in use, and a dialog asks first. The programs are asked to end and get five
-  seconds for it, then the box stops. Files, chats and the preview addresses stay (invariant B47).
+  seconds for it, then the box stops. Files, chats and the preview addresses stay (invariant B47). *Force Update* does the same
+  for a box whose [update](#update-boxes) waits.
 - <a id="idle-boxes"></a>**Stopped when idle:** a box is stopped once no agent, terminal, service of `paseo.json` or command of
   Paseo's was in it for 24 hours. *Stop idle boxes* at the end of the tab sets another number of hours, or *Off*. The next agent or
   terminal starts it again, which takes a moment. The fetch Paseo runs by itself does not count. Files, chats and the
@@ -373,15 +374,16 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     `paseo.json` gets no mount of its own.
   - **Preview.** One port per box from 27500 to 27599, published only on `127.0.0.1` with the same port inside the
     box, and `PREVIEW_URL=<base>:<port>` in the box. A box from before these ports keeps the one it has, from 47100 to
-    47199, also at *Set Up Again* and an update; only *Delete Box* with its chats and a new box give it one of the new
-    ports. While another program holds a new box's port, the box gets the next free one, after ten tries none. The base is `http://127.0.0.1` unless the daemon's environment
+    47199, also at *Set Up Again* and an update; only *Delete Box* with its chats and a new box, or a taken port, give it one of the new
+    ports. While another program holds the box's port, *Create Box* and *Set Up Again* give the box the next free one,
+    after ten tries none; one that ran before says its new address then. The base is `http://127.0.0.1` unless the daemon's environment
     sets `AGENTBOX_PREVIEW_BASE` (in box mode the starter's `--preview-base`, never a setting in the app), for a
     phone or another computer: `http://` or `https://` and a host name or IPv4 address in lower case, with no port,
     path or user. The base names an address at which the host itself forwards the port (a reverse proxy, say): the
     port stays published on `127.0.0.1` alone. A base the plugin does not take leaves the default, with one line in
     the daemon log at the start. A box made before the base changed keeps its `PREVIEW_URL` until *Set Up Again*.
-    The box keeps its port until *Delete Box* with its chats, also while another program holds it: the box then can't be
-    made, with the port named. All 100 taken by boxes, a new box fails as *could not start*.
+    Nothing else changes a box's port until *Delete Box* with its chats: while another program holds it, *Start*, an
+    agent that starts the box and an update fail, name the port and leave the box as it was. All 100 taken by boxes, a new box fails as *could not start*.
     The container carries the port as the label `paseo-agentbox.preview-port`, and the tab shows `<base>:<port>/`
     as the box's preview address and opens it while the box runs; it opens no other `http` address than
     those of its boxes' previews ([Security](security.md)).
@@ -396,9 +398,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     four of 27100 to 27499 that follow from the box's port (27500 has 27100 to 27103), so no two boxes share one, the
     same ones come back when the number goes down and up, and *Delete Box* with its chats frees them with it. All of the
     above holds for each; what forwards to `AGENTBOX_PREVIEW_BASE` has to forward 27100 to 27599, and the port of each
-    older box. Where another program holds one of them, a new box gets other ports, while a box that has its port can't
-    be made, with that port named; at *Set Up Again* it then stays as it was, with the previews it had (invariants B30
-    and B39).
+    older box. Where another program holds one of them, the box gets others as with its first port: all of them change
+    together, and an update leaves the box as it was, with the previews it had (invariants B27, B30 and B39).
   - **Previews over Tailscale.** To open previews on your phone or another computer in your tailnet, set
     `AGENTBOX_PREVIEW_BASE` to `https://` and the host's full name there, such as `https://server-a.example.ts.net`, and
     restart the daemon, which reads it at its start. The row *Box* of each project's sheet then has *Preview on Other Devices…*: its
@@ -465,7 +466,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   worktrees') and its record, which frees the preview ports. The project folder and its files always stay, and stay the
   box's unless you switch on *Also take the project back* ([Take a project back](#take-a-project-back)).
 - **Set Up Again** first builds the box image anew, as *Build Image…* does (one already under way is joined),
-  then replaces the box's container with one from the new image: the same project folder, home and preview port,
+  then replaces the box's container with one from the new image: the same project folder, home and preview port (the next free one while another program holds it),
   and Paseo's `uploads` folder, the CA file and Paseo's worktrees folder of the project as they are now. It reads
   the Git name and e-mail chosen in the plugin, or else your Git `user.name` and `user.email`,
   again and sets them inside the box with `git config --global` (a value that is not set, in box mode not set for the daemon, is removed there; one Git
@@ -488,9 +489,12 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   updated by itself once nothing runs in it. *Update All…* at the head of the list builds one new image, then updates
   every box the same way, two at a time, the shared box and boxes without a project too. While it goes on, a row above
   the list says how far it is, and the tab's other buttons work as always. That row also ends the waiting of several
-  boxes you updated one by one. Nothing that runs is ever ended for an update: a box waits as long as an agent, a
-  terminal, a service or another program runs in it, also over a restart of Paseo. An open terminal holds it until you
-  close it. *Stop Waiting* ends the waiting of one box, or in the row above the list that of all; those boxes stay as
+  boxes you updated one by one. No update ends by itself what runs: a box waits as long as an agent, a
+  terminal, a service or another program runs in it, also over a restart of Paseo. The opened row names the programs that
+  hold it and since when they run, so a forgotten one shows. An open terminal holds it until you
+  close it. *Force Update…* there updates the box all the same: a dialog names what ends, also an agent in the middle of
+  its work, and nothing ends before the new image is ready. If Paseo or the plugin restarts before that, the force is gone and
+  the box waits again. *Stop Waiting* ends the waiting of one box, or in the row above the list that of all; those boxes stay as
   they are. An update never takes the proxy's CA from a box: while the plugin has none to give, a box that has it stays
   as it is and waits, and the row *Box* of the project's sheet says so. *Set Up Again* goes on without it. A box whose
   update failed goes on with its old container and isn't tried again by itself. It says *Update failed* until an update
@@ -1413,7 +1417,7 @@ boxes' user may have changed by then.
 **Boxes made outside box mode** survive the move with their logins and chats, in the copy for `off`. Press *Set Up
 Again* once for each such box on the *Boxes* tab after the move (the tab names it; also for the shared box `none`),
 before you start anything in it: the plugin stops the box, copies its old home into the `--box-homes` folder and
-makes the box anew on that copy, with box mode's network, the same project and the same preview port. *Create Box* after
+makes the box anew on that copy, with box mode's network, the same project and the same preview port, or the next free one where that is taken. *Create Box* after
 *Delete Box* without its chats does the same. The copy needs as much free space there as the old home takes, and counts
 in the job's time; sockets and pipes in the home are left out. When it fails (no space, a file that cannot be read, time
 up), nothing of it stays (what a stop of Paseo leaves goes with the next try) and the old box is back as it was. The old home stays where it was,

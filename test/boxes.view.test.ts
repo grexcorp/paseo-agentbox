@@ -16,6 +16,7 @@ import {
   createDialog,
   deleteDialog,
   forceDialog,
+  forceUpdateDialog,
   giveDialog,
   NO_GROUPS_STATE,
   NO_TAB_STATE,
@@ -48,6 +49,7 @@ import {
   writeGroups,
 } from "../client/box-groups-dialogs";
 import { asksPorts, otherDevicesDialog, withServers } from "../client/box-ports-view";
+import { asksHolds, withHolds } from "../client/box-programs-view";
 import { boxCounts } from "../client/box-state";
 import {
   boxGroupsSchema,
@@ -83,6 +85,7 @@ import {
   PODMAN_STEP_REFUSED,
   SHARED_HISTORY_NAME,
   WORKTREES_IN_PROJECT,
+  type BoxAction,
   type BoxJob,
 } from "../shared/box-actions";
 import { PROJECT_OWNERS, type ProjectOwner } from "../shared/project-owner";
@@ -100,6 +103,7 @@ import {
 import { boxNameOf, BOX_NAME_PATTERN, MAX_BOXES, type Box } from "../shared/boxes";
 import { IMAGE_BUILD_TIMEOUT_MS, IMAGE_JOB_FAILURES } from "../shared/box-image";
 import type { BoxPort } from "../shared/box-ports";
+import type { BoxHolds } from "../shared/box-programs";
 import { BOX_MEMORY, GB, type BoxMemory, type RunningMemory } from "../shared/box-memory";
 import { IDLE_HOURS, type IdleHours } from "../shared/box-idle";
 import { IDLE_OPTIONS, idleHoursIn, withKeepRunning } from "../client/box-idle-view";
@@ -689,8 +693,9 @@ test("B44: a box in which programs were ended as memory ran out says so in its r
     lately = false,
     patch: Partial<Box> = {},
     settings: BoxSettings | null = DEFAULT_BOX_SETTINGS,
+    at: string | null = null,
   ) => {
-    const ranOut = programs === null ? null : { programs, lately };
+    const ranOut = programs === null ? null : { programs, lately, at };
     const running: RunningMemory[] = [{ name: "web-shop", now: { has: 6 * GB, uses: GB }, refused: null, ranOut }];
     const list = answer([box("web-shop", patch)], { memory: { host: 32 * GB, running, moving: false } });
     const row = boxesView(PROJECTS, list, undefined, undefined, settings).projects[0]!;
@@ -708,6 +713,14 @@ test("B44: a box in which programs were ended as memory ran out says so in its r
     look: "Ran out of memory",
     line: ["Since the box started, Linux ended 1 program as memory ran out."],
   });
+  // Since when the plugin knows it, never a time it doesn't know (B316): the kernel names none.
+  const at = iso(CHECKED - 60_000);
+  assert.deepEqual(says(1, true, {}, null, at).line, [
+    `Since the box started, Linux ended 1 program as memory ran out, first seen ${dayClock(Date.parse(at))}.`,
+  ]);
+  assert.deepEqual(says(3, true, {}, null, at).line, [
+    `Since the box started, Linux ended 3 programs as memory ran out, the last one first seen ${dayClock(Date.parse(at))}.`,
+  ]);
 });
 
 test("B48: a box stopped as nothing ran in it says so while it stands still; an opened row says what is chosen for it, and its button changes that for this box alone", () => {
@@ -808,6 +821,83 @@ test("B197: a further preview port that is taken names the other way out, a lowe
     `${start} 27101. Stop that one or set fewer preview addresses in the Boxes tab, then try again.`,
   ]);
   assert.deepEqual(says(47100), [`${start} 47100. Stop that one, then try again.`]);
+});
+
+test("B314: a start and an update that find the preview port taken name it and point to Set Up Again, and Create Box to another press", () => {
+  const says = (action: BoxAction, of = "web-shop", port = 27501) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop"), box("no-project")], {
+        jobs: [job(of, { action, state: "failed", reason: PREVIEW_PORT_TAKEN, port })],
+      }),
+    );
+  const text = (view: BoxesView) => [...view.projects, ...view.others].flatMap((r) => r.notices.map((n) => n.text));
+  const why = (verb: string, name = "web-shop") =>
+    `Couldn't ${verb} “${name}”: another program or box uses its preview port 27501.`;
+  const again =
+    "Stop that one, then try again, or choose Set Up Again… under the project's More to give the box another port.";
+  assert.deepEqual(text(says("start")), [`${why("start")} ${again}`]);
+  assert.deepEqual(text(says("restart")), [`${why("restart")} ${again}`]);
+  assert.deepEqual(text(says("start", "no-project")), [
+    `${why("start", "no-project")} Stop that one, then try again, or open its row and choose Set Up Again… to give the box another port.`,
+  ]);
+  assert.deepEqual(text(says("new")), [
+    `${why("create")} Stop that one, then try again, or choose Create Box to give the box another port.`,
+  ]);
+});
+
+test("B314: a box that got another preview port says its new address and the old port until closed, also when a later step failed", () => {
+  const base = previewBase("http://server-a.example.com")!;
+  const moved = { from: 27500, to: 27502 };
+  const at = (more: Partial<BoxJob>, state = NO_TAB_STATE) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop")], { previewBase: base, jobs: [job("web-shop", { moved, ...more })] }),
+      state,
+    ).projects[0]!.notices;
+  const says =
+    "“web-shop” has a new preview address: http://server-a.example.com:27502/. Another program or box uses its old port 27500, so change bookmarks and forwards that name it.";
+  for (const action of ["new", "renew"] as const) {
+    const done = at({ action, state: "done" });
+    assert.deepEqual(
+      done.map((n) => [n.tone, n.text]),
+      [["warning", says]],
+    );
+    assert.deepEqual(at({ action, state: "done" }, tab({ dismissed: new Set([done[0]!.key]) })), []);
+  }
+  const failed = at({ action: "renew", state: "failed", reason: "build failed" });
+  assert.deepEqual([failed.length, failed.at(-1)!.text], [2, says]);
+  assert.deepEqual(at({ action: "renew", state: "running" }), []);
+});
+
+test("B314: the notice of a new address blames only the port that was taken, a further one by its number, and none where nobody knows it any more", () => {
+  const says = (taken: number | null) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop")], {
+        jobs: [job("web-shop", { action: "renew", state: "done", moved: { from: 27500, to: 27501 }, taken })],
+      }),
+    ).projects[0]!.notices.map((n) => n.text);
+  const moved = "“web-shop” has a new preview address: http://127.0.0.1:27501/.";
+  assert.deepEqual(says(27100), [
+    `${moved} Another program or box uses its preview port 27100, and all its ports change together. Change bookmarks and forwards that name 27500 or another old port.`,
+  ]);
+  assert.deepEqual(says(null), [`${moved} Change bookmarks and forwards that name its old port 27500.`]);
+});
+
+test("B314 B197: a Start or Restart that finds a further preview port taken does not advise fewer preview addresses, as the box starts with the ports it was made with", () => {
+  const says = (action: BoxAction) =>
+    boxesView(
+      PROJECTS,
+      answer([box("web-shop")], {
+        jobs: [job("web-shop", { action, state: "failed", reason: PREVIEW_PORT_TAKEN, port: 27101 })],
+      }),
+    ).projects[0]!.notices.map((n) => n.text);
+  for (const action of ["start", "restart"] as const)
+    assert.deepEqual(says(action), [
+      `Couldn't ${action} “web-shop”: another program or box uses its preview port 27101. Stop that one, then try again, or choose Set Up Again… under the project's More to give the box another port.`,
+    ]);
+  assert.match(says("new")[0]!, /Stop that one or set fewer preview addresses in the Boxes tab, then try again, or/);
 });
 
 test("B9 B91: with a preview base the answer names, a built-in box's preview shows and opens only at that base", () => {
@@ -1562,7 +1652,10 @@ const anyTab = fc.record({
   asked: fc
     .array(
       fc.oneof(
-        fc.tuple(fc.constantFrom(...NAMES), fc.constantFrom("update" as const, "stopWaiting" as const)),
+        fc.tuple(
+          fc.constantFrom(...NAMES),
+          fc.constantFrom("update" as const, "force" as const, "stopWaiting" as const),
+        ),
         fc.tuple(fc.constant(ALL_BOXES), fc.constantFrom("updateAll" as const, "stopWaitingAll" as const)),
       ),
       { maxLength: 2 },
@@ -1813,7 +1906,7 @@ test("a change of a project that was not saved says so at its row in Boxes, what
   assert.equal(row(again, shop!.title).notices.length, 1);
 });
 
-test("B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update and Update All ask first", () => {
+test("B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update, Force Update and Update All ask first", () => {
   fc.assert(
     fc.property(
       anyProjects,
@@ -1829,6 +1922,14 @@ test("B40: every call of the updates the tab can send is one the daemon takes, f
           if (act?.kind === "ask") {
             assert.ok(boxUpdateInputSchema.safeParse(act.input).success, JSON.stringify(act.input));
             assert.ok(["stopWaiting", "stopWaitingAll"].includes(act.input.ask), act.input.ask);
+          }
+          if (act?.kind === "forceUpdate") {
+            const { input } = forceUpdateDialog(act.name, { state: "reading" }, CHECKED);
+            assert.ok(boxUpdateInputSchema.safeParse(input).success, JSON.stringify(input));
+            assert.ok(
+              updates?.waiting.some((w) => w.name === act.name && w.for === "use"),
+              "only of a box in use",
+            );
           }
           if (act?.kind === "update" || act?.kind === "updateAll") {
             const { input } = updateDialog(act.kind === "update" ? act.name : null);
@@ -1987,7 +2088,7 @@ test("B40: a box's failed update stays in its row's line, says why under it unti
   assert.deepEqual([r.line.look, r.button?.label], ["Update failed", "Update…"]);
   assert.deepEqual(
     r.notices.map((n) => n.text),
-    [BOX_TEXTS.portTaken("update", "web-shop", 8101, true)],
+    [BOX_TEXTS.portTaken("update", "web-shop", 8101, true, false)],
   );
   assert.deepEqual(fact(r, "Update"), [`Failed ${dayClock(Date.parse(ENDED))}: ${PREVIEW_PORT_TAKEN}`]);
   const closed = row(boxesView(PROJECTS, list, tab({ dismissed: new Set([r.notices[0]!.key]) })), "Web shop");
@@ -2003,6 +2104,120 @@ test("B40: a box's failed update stays in its row's line, says why under it unti
   assert.deepEqual([again.line.look, again.line.text, again.notices], [null, "Waiting to update", []]);
   assert.deepEqual(fact(again, "Update"), [BOX_TEXTS.updateWaitsFor.use]);
   assert.deepEqual(fact(again, "Last update"), fact(r, "Update"));
+});
+
+test("B316 B40: the opened row of a box that waits until nothing runs in it names what still does, with since when, or says that only a session holds it; unread, its general sentence stands", () => {
+  const now = Date.parse("2026-01-08T12:00:00.000Z");
+  const [today, days, weeks] = [HOUR, 3 * 24 * HOUR, 20 * 24 * HOUR].map((ms) => now - ms) as [number, number, number];
+  const waitsFor = (what: "use" | "turn" | "build" | "ca" | "settings") => {
+    const waiting = [{ name: "web-shop", for: what }];
+    return row(boxesView(PROJECTS, answer([box("web-shop")], updatesOf({ waiting }))), "Web shop").facts;
+  };
+  for (const what of ["turn", "build", "ca", "settings"] as const) assert.equal(asksHolds(waitsFor(what)), false, what);
+  const facts = waitsFor("use");
+  assert.ok(asksHolds(facts));
+  const says = (known: Known<BoxHolds | null>) =>
+    withHolds(facts, known, now).flatMap(({ label, value }) => (label === "Update" ? [value] : []));
+  const holds = (programs: [string, number | null][], more = 0, session = false) =>
+    says({
+      state: "read",
+      value: { programs: programs.map(([name, at]) => ({ name, since: at === null ? null : iso(at) })), more, session },
+    });
+  const still = "Waits until nothing runs in the box. Still running: ";
+  assert.deepEqual(holds([["claude", today]], 0, true), [`${still}claude (since ${clock(today, now)})`]);
+  assert.notEqual(clock(days, now), clock(days, days), "with its weekday");
+  assert.deepEqual(
+    holds(
+      [
+        ["bash", weeks],
+        ["node", days],
+        ["vim", null],
+      ],
+      2,
+    ),
+    [`${still}bash (since ${dayClock(weeks)}), node (since ${clock(days, now)}), vim and 2 more`],
+  );
+  // It ended before its name was read, or Podman didn't say it.
+  assert.deepEqual(holds([], 1), [`${still}1 program`]);
+  assert.deepEqual(holds([], 0, true), [
+    "Waits until nothing runs in the box: a session of an agent or a terminal still holds it",
+  ]);
+  for (const known of [{ state: "reading" }, { state: "failed" }, { state: "read", value: null }] as const)
+    assert.deepEqual(says(known), [BOX_TEXTS.updateWaitsFor.use], known.state);
+});
+
+test("B316 B40: a box that waits until nothing runs in it can be forced, and no other; the press shows at once and can't be made twice", () => {
+  const of = (what: "use" | "turn" | "build" | "ca" | "settings", state = NO_TAB_STATE) => {
+    const waiting = [{ name: "web-shop", for: what }];
+    return row(boxesView(PROJECTS, answer([box("web-shop")], updatesOf({ waiting })), state), "Web shop");
+  };
+  const offer = (r: BoxRow) => r.buttons.find(({ label }) => label === "Force Update…");
+  for (const what of ["turn", "build", "ca", "settings"] as const) assert.equal(offer(of(what)), undefined, what);
+  const waits = of("use");
+  assert.deepEqual(offer(waits)?.act, { kind: "forceUpdate", name: "web-shop" });
+  assert.equal(waits.button?.label, undefined, "it is no button of the closed row");
+  // Beside the other way out of the wait.
+  const labels = waits.buttons.map(({ label }) => label);
+  assert.equal(labels.indexOf("Force Update…"), labels.indexOf("Stop Waiting") + 1);
+  const asked = (ask: "force" | "stopWaiting") =>
+    of("use", tab({ asked: new Map<string, typeof ask>([["web-shop", ask]]) }));
+  for (const ask of ["force", "stopWaiting"] as const)
+    for (const label of ["Force Update…", "Stop Waiting"])
+      assert.equal(asked(ask).buttons.find((b) => b.label === label)?.act, null, `${ask}: ${label}`);
+  assert.deepEqual(asked("force").line, { state: { word: "Updating…", dot: "busy" }, look: null, text: null });
+  // Nor does a box that isn't in the queue offer it.
+  assert.equal(offer(row(boxesView(PROJECTS, answer([box("web-shop")], updatesOf({}))), "Web shop")), undefined);
+});
+
+test("B316 B40: the dialog of Force Update names what ends, that an agent is cut off, that the image comes first and what stays; a force is taken once the box moves", () => {
+  const now = Date.parse("2026-01-08T12:00:00.000Z");
+  const at = now - HOUR;
+  const holds = (value: BoxHolds | null) => forceUpdateDialog("web-shop", { state: "read", value }, now);
+  const programs = [{ name: "claude", since: iso(at) }];
+  const d = holds({ programs, more: 2, session: true });
+  assert.deepEqual(
+    [d.title, d.confirm, d.input],
+    ["Force Update “web-shop”", "Force Update", { ask: "force", name: "web-shop" }],
+  );
+  assert.match(d.text, /^Everything that runs in the box ends, also an agent in the middle of its work\. /);
+  const value = (of: typeof d, label: string) => of.facts.find((f) => f.label === label)?.value;
+  assert.deepEqual(
+    d.facts.map((f) => f.label),
+    ["Ends", "Takes", "Stays", "Goes"],
+  );
+  assert.equal(value(d, "Ends"), `claude (since ${clock(at, now)}) and 2 more`);
+  assert.match(value(d, "Takes")!, /nothing ends before it's ready$/);
+  assert.equal(value(d, "Stays"), "Your files, your chats and the preview address");
+  // Not read, or held by a session alone: everything there may be.
+  for (const other of [
+    holds(null),
+    holds({ programs: [], more: 0, session: true }),
+    forceUpdateDialog("web-shop", { state: "reading" }, now),
+    forceUpdateDialog("web-shop", { state: "failed" }, now),
+  ])
+    assert.equal(value(other, "Ends"), "Agents at work, terminals, services and every other program in the box");
+  assert.equal(forceUpdateDialog(NO_BOX, { state: "failed" }, now).title, "Force Update “Shared box”");
+
+  // Whether an unanswered call was taken after all: not by a box that waits as it did.
+  const input = { ask: "force", name: "web-shop" } as const;
+  const list = (patch: Partial<BoxUpdatesView>, more: Partial<BoxesResult> = {}) =>
+    answer([box("web-shop")], { ...updatesOf(patch), ...more });
+  const before = list({ waiting: [{ name: "web-shop", for: "use" }] });
+  const refusal = refusalOf(new Error("cut"), 1, sentNow(input, before))!;
+  const left = (last: Known<BoxesResult>) => withoutTaken(new Map([["web-shop", refusal]]), last).size;
+  assert.equal(left(before), 1);
+  assert.equal(left(list({ waiting: [{ name: "web-shop", for: "turn" }] })), 0);
+  assert.equal(left(list({}, { jobs: [job("web-shop", { action: "update", state: "running", endedAt: null })] })), 0);
+  assert.equal(left(list({ failures: [{ name: "web-shop", reason: "build failed", at: ENDED }] })), 0);
+  const said = row(
+    boxesView(
+      PROJECTS,
+      before,
+      tab({ refusals: new Map([["web-shop", refusalOf({ ok: false, reason: "notInUse" }, 2)!]]) }),
+    ),
+    "Web shop",
+  ).notices.map(({ text }) => text);
+  assert.deepEqual(said, ["“web-shop” no longer waits for what runs in it, so nothing was ended."]);
 });
 
 test("B40: Update All stands at the list's head while it can start something: with a box it can update, what waits known and no run that moves", () => {
@@ -3789,7 +4004,7 @@ test("B30: in built-in mode, the Set Up Again dialog says the image is built ane
     assert.ok(saidBy(own!).includes(part), part);
   }
   assert.deepEqual(own?.facts.slice(1), [
-    { label: "Stays", value: "Your files, your chats and the preview address" },
+    { label: "Stays", value: "Your files, your chats and the preview address, unless another program took its port" },
     { label: "Goes", value: "Programs you installed in the box" },
   ]);
 
@@ -4551,7 +4766,7 @@ test("L27: a row of the Boxes tab is short: a title of its own has at most 40 ch
     }),
     ...states.flatMap((b) => {
       const running: RunningMemory[] = [
-        { name: b.name, now: null, refused: null, ranOut: { programs: 1, lately: true } },
+        { name: b.name, now: null, refused: null, ranOut: { programs: 1, lately: true, at: null } },
       ];
       const memory = { host: 32 * GB, running, moving: false };
       return [{}, updatesOf({ waiting: [{ name: b.name, for: "use" }] })].map((updates) =>

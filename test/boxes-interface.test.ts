@@ -29,6 +29,7 @@ import { BOX_TIMEOUT_MS, BoxSource } from "../server/box-source";
 import { APP_GIT, Boxes, boxStateFolder, NO_NETWORK_FILE } from "../server/boxes";
 import { DataFolder } from "../server/data-dir";
 import { hostProfile, PREVIEW_BASE_VAR } from "../server/host-profile";
+import { RAN_OUT_FILE } from "../server/box-ran-out";
 import { Lifetime } from "../server/lifetime";
 import { holderOf } from "../server/lock-reader.mjs";
 import { BUILT_IN_REFUSED, OwnStarter } from "../server/own-starter";
@@ -1190,6 +1191,10 @@ test("B45: through the plugin, what the host and the running boxes use comes fro
   writeFileSync(join(dir, "podman-cgroups"), `${web} ${cgroupOf(web)}\n`);
   putCgroup(join(dir, "cgroup"), web, { own: 3 * 1024 ** 3, limit: 6 * 1024 ** 3, ran: 4_200, ended: 1 });
   const { h, stop, logs } = startPlugin(env(dir));
+  // The plugin knew before that nothing had run out: without its note it couldn't say that this is news (B316).
+  const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+  mkdirSync(join(h.dir, "data"), { recursive: true });
+  writeFileSync(join(h.dir, "data", RAN_OUT_FILE), JSON.stringify({ boot, boxes: [] }));
   const read = resourcesRpc.output.parse(await h.rpc("agentbox.resources", {}));
   assert.deepEqual(read.boxes, [
     { name: "web", use: { uses: 3 * 1024 ** 3, limit: Math.min(6 * 1024 ** 3, totalmem()), ran: 4_200, ranOut: true } },
@@ -1902,7 +1907,7 @@ test("B8: a read after a stop starts no program", async () => {
   assert.deepEqual(logs, ["box list: stopped with the plugin"]);
 });
 
-test("B40: the update RPC takes only its four requests, and the plugin's start goes on with a box that waited", async () => {
+test("B40: the update RPC takes only its five requests, and the plugin's start goes on with a box that waited", async () => {
   const dir = runDir();
   const { h, stop, logs } = startPlugin(fullEnv(dir));
   // As an earlier plugin left it: a box that waits, whose project folder is gone meanwhile.
@@ -1930,12 +1935,16 @@ test("B40: the update RPC takes only its four requests, and the plugin's start g
   assert.deepEqual(await ask({ ask: "updateAll" }), { ok: false, reason: "noBoxes" });
   assert.deepEqual(await ask({ ask: "stopWaiting", name: "web" }), { ok: true });
   assert.deepEqual(await ask({ ask: "stopWaitingAll" }), { ok: true });
+  assert.deepEqual(await ask({ ask: "force", name: "web" }), { ok: false, reason: "notInUse" });
   for (const bad of [
     {},
     { ask: "renew" },
     { ask: "update" },
     { ask: "update", name: "../x" },
     { ask: "updateAll", name: "web" },
+    { ask: "updateAll", force: true },
+    { ask: "update", name: "web", force: true },
+    { ask: "force" },
   ])
     assert.equal(boxUpdateRpc.input.safeParse(bad).success, false, JSON.stringify(bad));
   assert.ok(logs.includes("box action: update web: failed (the project folder is not there)"), logs.join("\n"));

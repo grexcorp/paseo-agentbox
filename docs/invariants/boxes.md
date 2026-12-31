@@ -3,6 +3,7 @@
 Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`,
 `server/box-memory.ts`, `server/box-cgroup.ts`, `shared/box-memory.ts`, `server/box-idle.ts`, `shared/box-idle.ts`, `server/program-check.ts`,
 `server/box-ports.ts`, `shared/box-ports.ts`, `client/box-ports-view.ts`, `client/box-ports-read.ts`,
+`server/box-programs.ts`, `shared/box-programs.ts`, `client/box-programs-view.ts`, `client/box-programs-read.ts`,
 `server/box-resources.ts`, `shared/resources.ts`, `client/resources-view.ts`, `client/resources-read.ts`, `client/resources-picture.tsx`, `client/resources-screen.tsx`, `client/resources-texts.ts`, `client/use-figure.tsx`, `client/hosts.ts`, `client/host-projects.ts`
 
 The built-in boxes have one interface, `Boxes` in `server/boxes.ts` (B36): the Boxes tab's answer, an action, the
@@ -503,9 +504,17 @@ name, *Restart* the one and then the other (B47); Podman's exit 0 is `done`, any
 is searched for the reasons the plugin knows (`runRefusal`), and the job then ends `failed` with a
 fixed one: pasta too old (B105), `a container of the box's name is already there`, `the box's preview port is taken`
 (the job and the log line with the port, one of the box's own: the one Podman names, else its first).
-That last one ends the *Create Box* job of a box that never ran (`made` false in its record) only after `PORT_TRIES` ports: each refused
-try's container goes, a log line names both ports, and the next port no box has is tried, as nobody knows that box's address yet
-(B231). A refused try whose container could not be removed is the last one. After any other refusal than the taken name the
+That last one ends a *Create Box* or *Set Up Again* that someone pressed, and any creation of a box that never ran (`made` false in its
+record), only after `PORT_TRIES` ports (B231, B314): each refused try's container goes, a log line names both ports, and the next
+port no box has is tried. With the first port the further ones change too, as they follow from it (`previewPorts`), so a box never
+has ports of two slots; a box of the older range gets a place in the new one. A refused try whose container could not be removed is
+the last one. A box that ran once and got another port has both in its job (`moved`), and the tab says the new address and which of its ports was taken (`taken`, where not the first; it blames none where
+a creation cut off before had moved it); where no
+place is free its record gets the old port back, and the job names what is taken there. A run at another port that ends in no known way
+(the job's limit, the plugin's stop, the daemon's end) leaves the record at that port, as the box may have come up there; the old port
+stands in the note of the swap (B30) or of the run (B33), and until what ends the cut removes the note no other box gets either of the two.
+A cut the daemon's end made has no job to say the new address: the box's row shows it. An update (B40), *Start*, *Restart* and a start in a missing box never change the port of a box that ran, as nobody pressed for another address: they end `failed` with that reason and the port, also when Podman's `start` says so, and the
+tab points to *Set Up Again…*, or *Create Box*, and to fewer preview addresses only where the job makes the container (B39). After any other refusal than the taken name the
 container this run made goes, found by the label `paseo-agentbox.run` with a UUID and removed by its id, so no container
 of another creation ever goes (B168). The UUID is one creation's own; only the tries after one that was cut off go on
 with its UUID (B33). A job that ends `refused`
@@ -527,7 +536,27 @@ without a log line and an action fails as *could not start*.
   box's own record, and nothing Podman printed reaches job or log"
 - "B231 B27: Create Box makes a new box with the next preview port while another program holds one of its own, also a
   further one, and leaves nothing of the refused tries"
-- "B231 B27: a box that never ran gets the next preview port also at a later Create Box; one that ran keeps its own"
+- "B231 B27: a box that never ran gets the next preview port also at a later Create Box, and nobody is told"
+- "B314 B27: Create Box and Set Up Again move a box whose preview port is taken to the next free place with all its ports,
+  say the new address and keep home and chats; a free port stays", "B314: a box of the older range moves whole to the new
+  one, and never to a place another box has or had before its swap", "B314: an update, a Start and a start that makes a
+  missing box leave a box that ran its preview port, name the taken one and leave the box as it was", "B314: a job that gave
+  a box another preview port says which of its ports was taken, where that is not the first one", "B314 B30: a Set Up
+  Again that finds no free place, or is cut off on its way to one, leaves the box its old port", "B314 B30: a Set Up
+  Again cut off in its run at the new port keeps the box that runs, with its port in the record, and says the new address;
+  else the old box is back at its own", "B314 B30: a swap whose new container Podman made only after the old port was back in
+  the record ends with the port of the container that is there, also with a note that can't be read", "B314 B33: a Create Box
+  cut off in its run at the new port keeps both ports for the box; the next one goes back to the port people know or says the
+  new address, a start's to that port alone" (`test/built-in-boxes.test.ts`)
+- "B314 B30 B33 box mode: Set Up Again of a box that is stopped whose preview port is taken, cut off after any of its steps,
+  leaves the record at the port the box has, and the next press says every new address" (also outside box mode, and the same
+  for *Create Box* of a box deleted without its data and of one that takes over the home from outside box mode): each cut with
+  that port still taken and free again, and with Podman ending its call without the plugin (`test/box-cut-off.test.ts`)
+- "B314: a start and an update that find the preview port taken name it and point to Set Up Again, and Create Box to
+  another press", "B314: a box that got another preview port says its new address and the old port until closed, also when
+  a later step failed", "B314: the notice of a new address blames only the port that was taken, a further one by its number,
+  and none where nobody knows it any more", "B314 B197: a Start or Restart that finds a further preview port taken does not
+  advise fewer preview addresses, as the box starts with the ports it was made with" (`test/boxes.view.test.ts`)
 - "B231 B27: a refused try whose container can't be removed is the last one, and the job names the port"
 - "B231 B27: Create Box gives up after ten preview ports other programs hold, naming the last, and the next try works
   once that is free"
@@ -706,8 +735,9 @@ limit of its own; the steps after it get what was left of the creation's limit w
 most both (`BUILT_IN_NEW_TIMEOUT_MS`). Then a
 preview port (the
 box's own from its record `boxes/<name>/box.json`, one of `PREVIEW_PORTS` or, from an earlier version, of `OLDER_PREVIEW_PORTS`;
-else the lowest of `PREVIEW_PORTS` whose place in its range, its slot, no record's port has in its own range; a record whose port lies
-outside both ranges counts as none; a box that ran once keeps its port also while another program holds it), the home
+else the lowest of `PREVIEW_PORTS` whose place in its range, its slot, no record's port has in its own range, nor the port
+an unfinished swap's note gives back; a record whose port lies outside both ranges counts as none; while another program holds
+it, B27 says who gets another one), the home
 `boxes/<name>/home`, the Git identity (the name and e-mail chosen in the plugin's settings, `gitIdentityOf`, each else `user.name` or `user.email`
 from `git config --global --get`, which is never written, and nothing else; while the settings can't be read the
 computer's, with a log line; quoted and escaped, into the new home's `.gitconfig`, written beside it and renamed; a missing one gets no entry and a log line; a home an earlier
@@ -844,8 +874,8 @@ there, as above); *Set Up Again* runs it from the own image its build made.
 
 **Test:**
 
-- "B231 B29: a box keeps its preview port at Create Box, Set Up Again and an update, also one of the older range and
-  while another program holds it, and no new box gets a port that goes with it"
+- "B231 B29: a box keeps its preview port at Create Box, Set Up Again and an update, also one of the older range, and no
+  new box gets a port that goes with it"
 - "B29: outside box mode no box can list Paseo's uploads: group and others lose the list when a box is made and before
   each start, and nothing else changes", "B29: outside box mode a box made before the first file was attached mounts the
   uploads folder too; a link in its place is neither followed nor changed nor mounted", "B29: outside box mode a start
@@ -1076,12 +1106,12 @@ plugin writes nothing into the home. A later step that ends other than 0 ends th
 the box does not take is a log line. Of what Podman prints only why a step was refused is kept, for the log (LG4). The *Boxes* tab's Set Up Again dialog says, in
 built-in mode only, that the image is built anew first and about how long that takes.
 
-**The swap** keeps the old container until the new one runs; both have the same ports and home, so they never run at
+**The swap** keeps the old container until the new one runs; both have the same home and, but for a new one that had to move (B27), the same ports, so they never run at
 once. In this order: `ps --all --filter label=paseo-agentbox.box=<name> --format json` for whether the box has a
 container and whether it runs (a paused one counts as running, and `unpause` comes before the look and its `stop`); B32's look at what runs in it; the note `<data folder>/boxes/<box>/swap.json` (`server/box-swap.ts`: that, the record's
-`worktrees` and, in box mode, once a home is copied, its place and the copy's inode); B33's mark of a creation under way; the record; `stop
+port and `worktrees` and, in box mode, once a home is copied, its place and the copy's inode); B33's mark of a creation under way; the record; `stop
 paseo-agentbox-<name>`; the copy of a home from outside box mode (B29); `rename paseo-agentbox-<name>
-paseo-agentbox-<name>.old`, a name no box can have; the same `run` as B29's, with the port and project folder of the
+paseo-agentbox-<name>.old`, a name no box can have; the same `run` as B29's, with the port (B27 says when it changes, and the record with it) and project folder of the
 record and the same home. Once that ends 0 the note says that nothing is to be undone any more, or goes where it can't be
 written; without a note the mark goes at once; when neither works the job fails, and the mark keeps every start out. So what a session wrote is never taken
 for the swap's own. Then `rm --force --ignore paseo-agentbox-<name>.old`, the steps above, a `stop` with a limit of its
@@ -1090,7 +1120,7 @@ for the next job or start of the plugin. A box without a container (deleted with
 `stop`, `rename` or `rm`.
 
 A swap that fails, whatever the step, ends the job with that step's reason after this, within a limit of its own (60 s):
-where the new container runs all the same it stays, which the note says before the old one is removed; else it is removed, the record's `worktrees` and the home are as
+where the new container runs all the same it stays, with the port it was made with (its label, B27) in the record, which the note says before the old one is removed; else it is removed, the record's port and `worktrees` and the home are as
 before the swap, the old container gets its name back and is started when it ran before; last the copy of the home goes,
 only the very folder the note names by its inode (the old home was never touched). One that does not start then is a stopped box, with a log line. Where no old container is there, or
 Podman does not give it its name back, the box is marked missing, its home and project folder as they are; in the second
@@ -1182,7 +1212,7 @@ the note of a run (B33) ends as done: only what ended an earlier cut was cut off
 - "B30: a Set Up Again that fails without an old container leaves the box marked missing, the shared box too; one cut off
   once its new container runs does not" (`test/built-in-boxes.test.ts`)
 - "B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one
-  runs again; a stopped box stays stopped, one in which a program started by hand runs stays as it is" (`test/box-mode/set-up-again.test.ts`)
+  runs again at an update, and a press gives the box the next free ports; a stopped box stays stopped, one in which a program started by hand runs stays as it is" (`test/box-mode/set-up-again.test.ts`)
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
   project folder with nothing run" (`test/built-in-boxes.test.ts`)
 - "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in
@@ -1237,7 +1267,7 @@ Invariant BM28 holds only with it: without a user namespace of its own, a box th
 In built-in mode, *Set Up Again*, *Stop*, *Restart* and *Delete* take the box alone (`server/box-lock.ts`): the job writes
 `<data folder>/boxes/<box>/job` with the daemon's pid and start time (`/proc/<pid>/stat`, field 22), then reads
 `sessions/`; while a session file names a live process the job runs no Podman step on the box and ends `inUse` (a typed
-outcome, never a word in its output), and the job file goes. Only a forced *Stop* or *Restart* does not ask the sessions (B47).
+outcome, never a word in its output), and the job file goes. Only a forced *Stop*, *Restart* or update does not ask the sessions (B47).
 *Stop*, *Restart* and *Delete* hold the box from their begin to their end. *Set Up Again* looks at `sessions/` first and runs
 nothing while one holds the box, then builds the image with the box free, and holds the box only from the built image
 on: a session that came in meanwhile ends the job `inUse`, with the image built and the box as it was. Its job file says
@@ -1249,7 +1279,7 @@ Containerfile's), `sleep infinity` and the plugin's own look at what listens the
 session (OS4), ends the job `inUse` too, and any exit of `top` but 0 ends it `refused`, the box as it was both times. A
 paused box goes on for that look and is paused again when the job ends before its `stop`. What it finds it looks for
 again for 10 seconds, as an ended session (the background fetch, whose starter is killed) is ended in the box a moment
-later. *Stop*, *Restart* and *Delete* do not ask that. Known limit: what
+later. *Stop*, *Restart*, *Delete* and a forced update do not ask that. Known limit: what
 is started by hand between that look and the `stop` ends with the old container.
 A file names a live process only while a process with its pid and its start time runs (`holds` of
 `server/lock-reader.mjs`, whose text the own starter holds as it is, invariant OS2). A session file of a process that
@@ -1290,9 +1320,9 @@ In built-in mode a creation (*Create Box*, or a start's, `BoxActions.ensure`) fi
 creation under way only while that process runs, read as B32 reads it; any other mark (`missing`, a pid alone, one
 whose process is gone or whose pid another process has now) counts as `missing`, never as a box made. A creation cut off
 in its `podman run` or right after it (the plugin's stop, the daemon's end, the job's limit) may have left a container all
-the same. So the id of that run (its label, B27) is noted in `<data folder>/boxes/<box>/run` before it, and the note goes
-after the mark. The next creation first removes the container of that run, in which no session ever was, as the mark kept
-every start out; when it can't be removed, the creation ends so and the note stays. Its own `run` goes on with that id: a
+the same. So the id of that run (its label, B27) is noted in `<data folder>/boxes/<box>/run` before it, with the preview port of a
+box that ran before, and the note goes after the mark. The next creation first removes the container of that run, in which no session ever was, as the mark kept
+every start out, and gives the record that port back (B314); when it can't be removed, the creation ends so and the note stays. Its own `run` goes on with that id: a
 container Podman makes only after that look fails this creation, and the one after it finds it. No other container of the
 box's name is touched. *Set Up Again* writes the same mark while it swaps the container; one it left is ended
 by its note before anything is made (B30). Once the box is made the mark goes, a creation that ends
@@ -1554,7 +1584,8 @@ the weekly update is on, whose own dialog says so (B41).
 How many previews a box gets is one number for the host (`shared/box-settings.ts`, 1 to `PREVIEWS_MAX`, by default 1), checked by
 the daemon as it reads it for each `podman run` of a box, *Create Box*, *Set Up Again*, a missing box's start and the
 shared box alike; one it cannot read counts as 1, with a log line, and `podmanRunArgv` refuses any other.
-A further port another program holds at *Set Up Again* leaves the box as it was, with its number of before (B30).
+A further port another program holds counts as the first one does (B27): *Set Up Again* moves the box with all its ports, and an
+update leaves it as it was, with its number of before (B30).
 The box's ports are `previewPorts` of its record's port: that port, then the first of the four of `MORE_PREVIEW_PORTS` that
 follow from its slot alone (B29). No two boxes share one, the record keeps only the first, and a number that goes down and up
 gives the same ones back.
@@ -1594,11 +1625,23 @@ is not busy (B9). An opened row says when the box has another number than is set
 while it is younger than `RECENT_IMAGE_MS` and npm has no newer tools (B42), else a new build; *Update All* builds exactly once, then each of its boxes
 takes the image that is there, also one that waits for days. The queue starts each update as a job of its box
 (`BoxActions.update`), so one job at a time works on a box, and only that job's lock decides whether the box is free
-(B32): no button and no file updates a box something runs in.
+(B32): no button and no file updates a box something runs in, but *Force Update* the one box it is pressed for (B47).
 
 - **Waiting.** While a box waits, every `UPDATE_LOOK_MS` the queue reads the session files of the boxes that wait, without a call of
   Podman, and starts those no session holds. One in which something runs without a session is tried again at the next look,
   then every `UPDATE_TRY_AGAIN_MS`, as only Podman can tell that.
+- **What it waits for.** The opened row of a box that waits until nothing runs in it (`use`) names what still does (B316), read when an
+  app asks (`agentbox.boxes.programs`, with the box's name alone): when such a row is opened and then every 10 seconds, only while it
+  stands open and its window is not in the background. A box that waits for nothing, or for anything else, is not looked into.
+  Named is what the lock's look finds (`runsBesides`, which takes for the box's own what `onlyIdles` does, B32): the oldest three
+  (`PROGRAMS_NAMED`), each with its name and since when, and how many more. Where no program runs but a session's file holds the box, the row says that.
+  Podman gives three lists, read in this order: `pid etime`, `pid args`, by whose words a program is judged, and `pid comm`, from which the
+  name comes. The words and the name are the box's own, and Podman prints a line break in them as it is, so either list may show one program
+  as several. The first holds nothing of the box's: how many there are, and since when, comes from it alone, and a line of words is a
+  program's beginning only with a pid of that list. A program's words may fill the whole list with such lines, so the work is linear in the lists. The lock's own look stays the harsher one: any line it can't tell keeps the box in use.
+  The words may hold secrets: they stay in `server/box-programs.ts`, and neither an answer nor a log line holds
+  them. A name is plain characters alone, `PROGRAM_NAME_MAX` at most, and in no log line. A program's chat is not named: a session's file holds no more than a pid.
+  What can't be read leaves the row's general sentence, never that nothing runs, with one log line until that box can be read again.
 - **At once.** At most `RUN_UPDATES_AT_ONCE` boxes of the run, `UPDATES_AT_ONCE` with those of clicks, so of the
   `BOX_JOB_LIMIT` jobs one stays free for the user's other actions. *Update All* while one builds or swaps, or waits for
   the settings, starts nothing, and is refused (`underWay`) unless that one still builds. While the last one only waits until its boxes are free or for the proxy's CA, a new one
@@ -1640,7 +1683,7 @@ takes the image that is there, also one that waits for days. The queue starts ea
 - **In the app** a box has one press for it, *Update…*, without tools or versions: in its row while there is an update
   or the last one failed (but for a box without a network, which is restarted first), else in the opened row. How a box
   is with its updates is decided once (`BoxUpdate` in `client/box-state.ts`): a box that waits says for what and can
-  only stop waiting, and a failure is shown until an update succeeds, while the box waits again only in its opened
+  stop waiting or, where something runs in it, be forced (B47), and a failure is shown until an update succeeds, while the box waits again only in its opened
   row. *Update* and *Update All* ask in a dialog first, as programs installed in a box go; before the first agreed
   build (B38) they open the build dialog instead. While the plugin can't read what waits (`updates` null) no update is
   offered, and the tab says that it isn't known. *Update All* is offered only while it can start something (`runHoldsUp`); its row
@@ -1652,7 +1695,8 @@ takes the image that is there, also one that waits for days. The queue starts ea
 **Test:**
 
 - "B40: Update All builds once and updates every box nothing runs in, two at once; those in use wait and follow without
-  another build", "B40: Update takes one box, also one that is in use waits, and a click on one that waits changes
+  another build", "B316 B40: with Podman's stand-in, what runs in a box is told only while its update waits for that, each
+  program by its name and start, and its arguments reach neither an answer nor the log", "B40: Update takes one box, also one that is in use waits, and a click on one that waits changes
   nothing", "B40: Update All names the boxes it can't update, and starts nothing when there is none it can", "B40: the
   answer names the boxes that can't be updated as they are now; a project folder that doesn't answer holds neither an answer
   nor more than one look", "B40: an update that ends, failed or not, after the box list was read is under way in that answer,
@@ -1675,13 +1719,13 @@ takes the image that is there, also one that waits for days. The queue starts ea
   a program without a session is asked for seldom, not at every look, and the box follows once it ended", "B40: a click
   that can't be written is refused and changes nothing; what happened to a box is written once that works again", "B40: a
   file that is no queue is none, with a log line; one that can't be read is not written over", "B40: an update is no action
-  a request can name", "B40: starts, ends, clicks and restarts in any order: no box is swapped while in use, and each that
-  waits has its turn", "B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from
+  a request can name", "B40: starts, ends, clicks and restarts in any order: no box is swapped while in use but by
+  a Force Update of its own, and each that waits has its turn", "B40: with Podman's stand-in, a box in use is updated once its session ended, over a restart, from
   the one new image", "B40: with Podman's stand-in, a deleted box that still stands in the queue's file is not made
   again", "B40: a box an update would take the proxy's CA from waits for it, is not tried at each look, and follows once it is there, also over a restart; the others go on",
   "B40: with Podman's stand-in, an update never takes the proxy's CA from a box: it stays as it is until there is one, also when that goes during the build; a box without one is updated, Set Up Again goes on",
   "B40: with Podman's stand-in, a box with the proxy's CA is updated without it once the settings name neither a proxy nor a CA" (`test/box-updates.test.ts`)
-- "B40: the update RPC takes only its four requests, and the plugin's start goes on with a box that waited", "B40: while the
+- "B40: the update RPC takes only its five requests, and the plugin's start goes on with a box that waited", "B40: while the
   settings can't be read a box that waits is not updated, as it would lose the proxy's CA",
   "B40: while the proxy can't be reached and its CA was never fetched, a box that has a CA waits for one and is updated once there is one"
   (`test/boxes-interface.test.ts`)
@@ -1701,13 +1745,23 @@ takes the image that is there, also one that waits for days. The queue starts ea
   for, until closed: at its box, or in a row of Update All's own", "B40: the list is read fast while an update moves by
   itself, else at its usual pace, also while a box in use waits", "B40: the dialogs of Update and Update All say how long
   it takes, what stays and goes, and that work is never cut off; Update All's also what is downloaded and the disk
-  space", "B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update and Update
-  All ask first" (`test/boxes.view.test.ts`)
+  space", "B40: every call of the updates the tab can send is one the daemon takes, for one box or all; Update, Force
+  Update and Update All ask first" (`test/boxes.view.test.ts`)
 - "B229 B40: Update All builds nothing before the settings were read, says so, and goes on by itself once they are",
   "B229 B40: a click on Update All while the settings are just read builds once",
   "B229 B40: a run a restart cut off in its build waits for the settings too, and builds anew once they are read" (`test/box-updates.test.ts`)
 - "B229 B40: while the plugin's settings can't be read Update All's row says that it waits for them and, opened, where to look; nothing spins"
   (`test/boxes.view.test.ts`)
+- "B316: what holds a box is named by each program's name and start alone, the oldest first, and the rest as a number;
+  never an argument", "B316: what a program calls itself in the box is cut and holds no character that isn't plain; a
+  start that can't be read is none", "B316: one program is one, whatever line breaks its words or its name hold and whatever
+  other program they look like, and none hides another", "B316: whatever Podman prints, a box is held as `onlyIdles` judges it and by nothing
+  else, and the answer keeps its form", "B316 B32: what runs in a box is told in time linear in Podman's lists, whatever a
+  program's words or name hold", "B316: a box is asked with fixed words but for its name, all windows share one
+  look, and what only a session holds is said so", "B316: a list that can't be read says nothing of the box, never that
+  nothing runs, and the log says why once, without what Podman printed" (`test/box-programs.test.ts`)
+- "B316 B40: the opened row of a box that waits until nothing runs in it names what still does, with since when, or says
+  that only a session holds it; unread, its general sentence stands" (`test/boxes.view.test.ts`)
 
 ### B41
 
@@ -1999,7 +2053,11 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
 - **Ran out.** Where memory ran out, the box's own at its limit or the host's, the kernel ends programs and counts them per box since its start (`oom_kill` in `memory.events`).
   The opened row says how many.
   The row itself, also while the settings can't be read, and the box on the *Resources* screen (B45), say *Ran out of memory* for a day from when the plugin first saw the number, or until the box has another limit, also when it gets the old one back; only a higher number is news again.
-  For that the daemon keeps per box the highest number, since when and with which limit it saw it (`server/box-ran-out.ts`), in memory only: a restart of the plugin begins that day anew.
+  The opened row also says when the plugin first saw the last of them (*first seen*), as the kernel names no time.
+  For that the daemon keeps per box the highest number, since when and with which limit it saw it (`server/box-ran-out.ts`), in `box-ran-out.json`, so a restart of the plugin doesn't begin that day anew (B316).
+  The file names the start of the host it is of (the kernel's `boot_id`), as the numbers of the control groups begin anew with the next; what is noted of another one does not count.
+  Where the file is missing or can't be used, or the host's start can't be told, a box's first number in the first `UNKNOWN_FOR_MS` is one of before: it is said without a time and is no news. So is one whose time is still to come, as the host's clock was set back.
+  A file that can't be used, and one that can't be written, is one log line each; the plugin goes on with what it knows.
   A box started again has another control group and counts from nothing; of two windows' answers the one read first and done last changes nothing.
   Where the kernel does not say, nothing is said.
 
@@ -2033,7 +2091,11 @@ What a box uses and may use are the kernel's own numbers (`server/box-cgroup.ts`
   (`test/box-memory.test.ts`)
 - "B44: programs the kernel ended in a box as memory ran out are counted since its start, and news for a day; where the
   kernel does not say, neither does the answer", "B44: a box started again counts from nothing, also when as many programs
-  were ended in it since", "B44: of two windows' answers the one read first and done last changes nothing" (`test/box-memory.test.ts`)
+  were ended in it since", "B44: of two windows' answers the one read first and done last changes nothing",
+  "B316 B44: when memory ran out in a box outlives a restart of the plugin, so its day doesn't begin anew; a box started
+  again counts from nothing", "B316 B44: without the note of before, or with one that can't be used, what is found first
+  claims no time and is no news; what comes after it is", "B316 B44: a note that can't be written is one log line, and the
+  plugin goes on with what it knows" (`test/box-memory.test.ts`)
 - "B44: a box in which programs were ended as memory ran out says so in its row while it is news, before an update it waits
   for; opened it says how many and the way out" (`test/boxes.view.test.ts`)
 - "B246 with a real Podman, the host user's and its socket: a running box's memory is read and its limit changed up and
@@ -2202,15 +2264,15 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
 ### B47
 
 *Restart* stops the box and starts it again as one job on the same container; a *Stop* or *Restart* that found the box in
-use can be repeated with a force, which ends what runs in it. Nothing of the box goes: files, chats and preview ports
-stay, as with every *Stop*.
+use can be repeated with a force, and so can an update that waits until nothing runs in the box. A force ends what runs in
+it. Files, chats and preview ports stay, as with every *Stop*.
 
 - **Restart** runs exactly `stop` and then `start` (B27), from its begin to its end with the box alone (B32); a `stop`
   Podman refused starts nothing. Its job file says ` swap`, so a start meanwhile waits for it (OS2). Where the start could not get
   the scope its network needs (OS9), the job ends with that reason before the `stop`, and the box runs on.
 - **Force** (`force: true`, only with `stop` and `restart`, B11) is asked for only in a dialog that says what ends and
   what stays. The tab offers it as the row's button after that box's *Stop* or *Restart* ended `inUse`, while that notice
-  stands and the box runs. *Set Up Again* and *Delete* have none, and neither do the updates.
+  stands and the box runs. *Set Up Again* and *Delete* have none, and *Update All* and the weekly update never force.
 - **What it does.** The job does not ask the sessions, but holds the box as without it: a start that comes meanwhile is
   refused or waits. Before the `stop` it runs one script in the box as its user (`END_PROGRAMS_SCRIPT`): SIGTERM for every
   process but the container's first and the command that one was given, with all that command started, then a wait until
@@ -2221,6 +2283,16 @@ stay, as with every *Stop*.
 - **A start already past the lock** as a forced *Stop* begins can start the box once more (`podman start`, OS1). So the
   job looks at the box after its `stop` until no session is left, `SESSIONS_GONE_MS` at most, and stops it again when it
   runs. A forced *Restart* ends with the box running anyway: such a start runs in it.
+- **Force Update** (B316; `ask: "force"` of `agentbox.boxes.update`, with one box's name) is offered in the opened row of a box
+  that waits until nothing runs in it (`use`, B40), without anything having failed before; asked for a box that waits for anything
+  else or for nothing, it answers `notInUse` and nothing ends. Its dialog names what ends, as the row does (B40).
+  The queue starts the box's update without a look at its sessions, and that job (`BuiltInBoxes.renew` with `force`) takes every step
+  of an update up to the box's `stop` first: the image, built where there is no new one, and all it checks. So a build
+  that fails ends nothing and is the box's failed update. Then the programs are asked to end with the same script, the box is
+  stopped, and stopped again as after a forced *Stop*, and swapped (B30). A paused box goes on first.
+- **A force is no part of the queue's file.** It lies in memory (`forced`) until its job begins, which is at once unless the box
+  has another job or none is free, and counts only for the wait it was asked for: *Stop Waiting*, a new run that takes
+  the box over and a restart of the plugin, also one during the build, end it. The box then waits as any other, so nothing ends in it that nobody just asked for.
 
 **Test:**
 
@@ -2232,11 +2304,26 @@ stay, as with every *Stop*.
   the box is restarted waits and then runs in it, one while it is stopped is refused, with and without a force", "B47: a
   force asks every program of the box but its first process and the command that one runs, with all that belongs to it, to
   end, and waits for them, five seconds at most" (`test/built-in-boxes.test.ts`)
+- "B316 B47: a forced update asks what runs in the box to end only once the image is there, then stops and swaps it, also
+  while a session holds it; a box that is paused goes on first, in one that is stopped nothing is asked", "B316 B47: a
+  forced update whose image build fails, or any step before the box is stopped, ends nothing in it", "B316 B47: a start
+  that was past the lock as a forced update stopped the box starts it again: it is stopped again before the swap, until
+  no session is left" (`test/built-in-boxes.test.ts`)
+- "B316 B40: Force Update ends what runs in the one box that waits for that, a session or a program without one; a box that
+  waits for nothing or for anything else is refused and nothing in it ends", "B316 B40: Force Update ends nothing before
+  the new image is there, and nothing at all when its build fails", "B316 B40: a Force Update that still waits for its turn
+  goes with a restart, with Stop Waiting and with a new Update All; the box then waits for what runs in it as before"
+  (`test/box-updates.test.ts`)
+- "B316 B40: a box that waits until nothing runs in it can be forced, and no other; the press shows at once and can't be
+  made twice", "B316 B40: the dialog of Force Update names what ends, that an agent is cut off, that the image comes first
+  and what stays; a force is taken once the box moves" (`test/boxes.view.test.ts`)
 - "B47: a Stop or Restart that found the box in use offers to force it, as the row's button and in the notice, until the
   notice is closed", "B47: the dialogs of Force Stop and Force Restart say what ends and what stays, and send that one
   box's forced step" (`test/boxes.view.test.ts`)
 - "B47 with a real Podman: a forced Restart lets a program in the box write its last before it ends, one that ignores that
-  ends with the box, and the box runs again with nothing else in it" (`test/box-mode/set-up-again.test.ts`)
+  ends with the box, and the box runs again with nothing else in it", "B316 with a real Podman: the programs that keep a
+  box from its update are named with their start, and a forced update lets them write their last before the box is
+  swapped" (`test/box-mode/set-up-again.test.ts`)
 
 ### B48
 

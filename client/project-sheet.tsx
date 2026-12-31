@@ -13,7 +13,7 @@ import {
 import { assignedServices, type Changed, type Settings } from "../shared/settings";
 import { useAssigned } from "./assigned-services";
 import { projectWrite, useProjectWriting } from "./box-kept";
-import { useServers } from "./box-ports-read";
+import { useOpenedRow } from "./box-programs-read";
 import { boxListState } from "./box-state";
 import { useBoxWork, type BoxWork } from "./box-work";
 import { BOX_TEXTS } from "./boxes-texts";
@@ -545,7 +545,7 @@ const RENEW_FAILED = "Couldn't fetch a new session. Press Renew Session in a wor
 
 const SETTINGS_UNREAD = "The settings can't be read";
 
-/** The box's facts with what listens at its previews, asked for only while its row is open. */
+/** The box's facts with what is only asked for while its row is open (`useOpenedRow`). */
 function BoxOpened({ row, children }: { row: BoxRow; children(row: BoxRow): ReactNode }) {
-  return children(useServers(row));
+  return children(useOpenedRow(row));
 }

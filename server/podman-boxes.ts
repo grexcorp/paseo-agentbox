@@ -204,6 +204,23 @@ export function podmanProcessesArgv(name: string): PodmanArgv {
 }
 
 /**
+ * Lists them too, each with its pid there and how long it runs. Nothing in it is a word of the box's, so each line is one
+ * program: the words and the names of the other lists may hold line breaks, which Podman prints as they are (`runsBesides`).
+ * Pure.
+ */
+export function podmanTimesArgv(name: string): PodmanArgv {
+  return podman(["top", containerName(name), "pid", "etime"]);
+}
+
+/**
+ * Lists them too, each with its pid there and the name the kernel has of it, but without its words, which may hold secrets
+ * (`holdsFrom` in `server/box-programs.ts`). Pure.
+ */
+export function podmanProgramsArgv(name: string): PodmanArgv {
+  return podman(["top", containerName(name), "pid", "comm"]);
+}
+
+/**
  * The program that reads what listens in a box, with its words. None holds a space: Podman's list of a box's programs
  * joins the words with spaces, in box mode with one where there were several (`onlyIdles`).
  */
@@ -227,24 +244,54 @@ export function podmanPortsArgv(name: string): PodmanArgv {
   return podman(["exec", `--user=${BOX_USER}`, "--workdir=/", containerName(name), ...PORTS_LOOK]);
 }
 
+/** The words of a program the box runs by itself, by those of its first process, `first` (`onlyIdles`). */
+function idleBy(first: string): (words: string) => boolean {
+  // From its " -- " on, so only whole words given to it count.
+  const from = first.indexOf(" -- ");
+  const given = from === -1 ? "" : first.slice(from + 3);
+  return (words) => words === "sleep infinity" || words === PORTS_LOOK.join(" ") || given.endsWith(` ${words}`);
+}
+
 /**
  * Whether the output of `podmanProcessesArgv` names nothing but what a box runs by itself: its first process, the
  * command that one names as given to it (`--init`: `<init> -- <entrypoint> <command>`, of which the node image's
  * entrypoint becomes the command; an own Containerfile may set another), and `sleep infinity`, the image's
  * (`BOX_CONTAINERFILE`). The plugin's own look at what listens there (`podmanPortsArgv`) is nothing either: it ends at
- * once, and an open row in the app starts one every few seconds. False for anything else, also a list that is none. Pure.
+ * once, and an open row in the app starts one every few seconds. False for anything else, also a list that is none or a line
+ * of a program's words. Pure.
  */
 export function onlyIdles(stdout: string): boolean {
   const [, ...lines] = stdout.trimEnd().split("\n");
-  const entries = lines.map((line) => /^([0-9]+)\s+(.*)$/.exec(line.trim()));
-  const first = entries.find((entry) => entry?.[1] === "1")?.[2] ?? "";
-  // From its " -- " on, so only whole words given to it count.
-  const given = first.slice(first.indexOf(" -- ") + 3);
-  const idle = (words: string) =>
-    words === "sleep infinity" ||
-    words === PORTS_LOOK.join(" ") ||
-    (first.includes(" -- ") && given.endsWith(` ${words}`));
+  // The words begin with no white space, else a long run of it is read again from each of its characters.
+  const entries = lines.map((line) => /^([0-9]+)\s+(\S.*)$/.exec(line.trim()));
+  const idle = idleBy(entries.find((entry) => entry?.[1] === "1")?.[2] ?? "");
   return entries.length > 0 && entries.every((entry) => entry !== null && (entry[1] === "1" || idle(entry[2] ?? "")));
+}
+
+/**
+ * Which of `pids`, those of `podmanTimesArgv`'s list read just before, the output of `podmanProcessesArgv` names as more
+ * than what `onlyIdles` takes for the box's own, each once. A program's words may hold line breaks and lines that look like
+ * another program's: a line begins one only with a pid of `pids`, and any other belongs to the program before it. Of
+ * several beginnings with one pid the harshest counts, so no program hides another. The box's own first two, its first
+ * process and that one's command, are the exception: nothing of the box's stands before them, so their first line is
+ * theirs. Linear in the output: a program's words may name each pid as often as they have room for. Pure.
+ */
+export function runsBesides(stdout: string, pids: readonly string[]): string[] {
+  if (onlyIdles(stdout)) return [];
+  const known = new Map<string, string[][]>(pids.map((pid) => [pid, []]));
+  let last: string[] | undefined;
+  for (const line of stdout.trimEnd().split("\n").slice(1)) {
+    const [, pid = "", words = ""] = /^([0-9]+)(?:\s+([^]*))?$/.exec(line.trim()) ?? [];
+    const begun = known.get(pid);
+    if (begun === undefined) last?.push(line);
+    else begun.push((last = [words]));
+  }
+  const idle = idleBy(known.get("1")?.[0]?.[0] ?? "");
+  return [...known].flatMap(([pid, own], i) => {
+    if (pid === "1" || own.length === 0) return [];
+    const more = i === 1 ? !idle(own[0]![0]!) : own.some((words) => !idle(words.join("\n")));
+    return more ? [pid] : [];
+  });
 }
 
 /** Whether Podman has a container of the box `name`, or one put aside, also a stopped one: exit 0 yes, 1 no. Pure. */
@@ -340,6 +387,18 @@ export function boxContainers(stdout: string, name: string): BoxContainers | nul
 }
 
 /**
+ * The first preview port each of those two containers was made with, in the same output, by its label; null where none is, or
+ * it has none. Pure.
+ */
+export function boxPorts(stdout: string, name: string): Record<keyof BoxContainers, number | null> {
+  const port = (called: string) => {
+    const found = jsonArray(stdout)?.find((container) => namedOnly(container, called));
+    return firstPort((found as { Labels?: Record<string, unknown> | null } | undefined)?.Labels?.[PREVIEW_PORT_LABEL]);
+  };
+  return { box: port(containerName(name)), aside: port(asideName(name)) };
+}
+
+/**
  * The id of the image the box `name`'s own container runs from, in the output of `podmanBoxContainersArgv`; null when the
  * box has no container, undefined when it is no such list. Pure.
  */
@@ -417,17 +476,20 @@ export function pastaTooOld(stderr: string): boolean {
 export function runRefusal(stderr: string): "pastaTooOld" | "nameTaken" | "portTaken" | null {
   if (pastaTooOld(stderr)) return "pastaTooOld";
   if (/\bcontainer name "[^"\n]*" is already in use\b/.test(stderr)) return "nameTaken";
-  if (/\bFailed to bind (?:any )?port\b/i.test(stderr) || /\baddress already in use\b/i.test(stderr))
-    return "portTaken";
-  return null;
+  return PORT_TAKEN.test(stderr) ? "portTaken" : null;
 }
 
+/** Podman's and pasta's words for a published port that is taken, at a `run` and a `start`; the starter's too (server/own-starter.ts). */
+export const PORT_TAKEN = /\bFailed to bind (?:any )?port\b|\baddress already in use\b/i;
+/** Where they name a port. It finds each one: `exec` goes on from its last find, so the starter, which wants the first, asks once. */
+export const PORT_NAMED = /\bFailed to bind port (\d{1,5})\b/gi;
+
 /**
- * Which of the box's own `ports` pasta says it could not bind, in a `run`'s error output with `runRefusal` "portTaken";
+ * Which of the box's own `ports` pasta says it could not bind, in a `run`'s or `start`'s error output with `runRefusal` "portTaken";
  * the first where it names none of them. Pure.
  */
 export function takenPort(stderr: string, ports: readonly number[]): number {
-  const named = [...stderr.matchAll(/\bFailed to bind port (\d{1,5})\b/gi)].map((match) => Number(match[1]));
+  const named = [...stderr.matchAll(PORT_NAMED)].map((match) => Number(match[1]));
   return named.find((port) => ports.includes(port)) ?? ports[0]!;
 }
 
@@ -1254,10 +1316,21 @@ export function podmanRmArgv(name: string, which: "box" | "aside" | "both"): Pod
 const RUN_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const CONTAINER_ID = /^[0-9a-f]{64}$/;
 
-/** The run's id in the text of its note, or null when it is none. Pure. */
-export function runIdOf(text: string): string | null {
-  const run = text.trim();
-  return RUN_ID.test(run) ? run : null;
+/** The note of a creation's run (`RUN_FILE`): its id, and the first preview port people know of the box, null before one ran. */
+export interface RunNote {
+  run: string;
+  port: number | null;
+}
+
+/** `note` as its file holds it. Pure. */
+export function runNoteText({ run, port }: RunNote): string {
+  return port === null ? run : `${run} ${port}`;
+}
+
+/** The note in the text of its file, null when it is none; one of an earlier version names no port. Pure. */
+export function parseRunNote(text: string): RunNote | null {
+  const [run = "", port] = text.trim().split(" ");
+  return RUN_ID.test(run) ? { run, port: firstPort(port) } : null;
 }
 
 /** Podman's argv that prints the full id of the container the run `run` made, also a stopped one. Pure. */
@@ -1360,11 +1433,16 @@ function boxFromContainer(container: unknown, base: PreviewBase, image: string |
  * `more` the further ones that follow from it, else only the first.
  */
 function previewsOfLabels(port: unknown, more: unknown, base: PreviewBase): string[] {
-  if (typeof port !== "string" || !/^[1-9][0-9]{0,4}$/.test(port)) return [];
-  const first = Number(port);
-  if (!isFirstPreviewPort(first)) return [];
+  const first = firstPort(port);
+  if (first === null) return [];
   const all = previewPorts(first, PREVIEWS_MAX);
   const count = typeof more === "string" ? more.split(",").length + 1 : 1;
   const ports = more === all.slice(1, count).join(",") ? all.slice(0, count) : [first];
   return ports.map((p) => previewAddress(base, p)!);
+}
+
+/** A box's first preview port in plain decimal, as a label or a note has it; null for anything else. */
+function firstPort(text: unknown): number | null {
+  if (typeof text !== "string" || !/^[1-9][0-9]{0,4}$/.test(text)) return null;
+  return isFirstPreviewPort(Number(text)) ? Number(text) : null;
 }

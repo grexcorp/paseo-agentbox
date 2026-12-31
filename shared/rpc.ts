@@ -6,6 +6,7 @@ import { idleStoppedSchema } from "./box-idle";
 import { boxMemoryViewSchema } from "./box-memory";
 import { FOLDER_STATES, MAX_PLACE_ROOTS, plainFolder, type BoxModePlace } from "./box-mode-commands";
 import { boxPortsSchema } from "./box-ports";
+import { boxProgramsSchema } from "./box-programs";
 import { boxUpdateAnswerSchema, boxUpdateInputSchema, boxUpdatesSchema, boxWeeklySchema } from "./box-updates";
 import { BOX_NAME_PATTERN, boxSchema, MAX_BOXES, previewsSafe } from "./boxes";
 import { cappedArray } from "./capped";
@@ -406,6 +407,17 @@ export const boxPortsRpc = defineRpc({
   name: "agentbox.boxes.ports",
   input: z.object({ name: z.string().regex(BOX_NAME_PATTERN) }).strict(),
   output: boxPortsSchema,
+});
+
+/**
+ * What keeps the box `name` from its update right now (`shared/box-programs.ts`), for its opened row and the dialog of
+ * *Force Update*, which ask while they are open. Only reads. Never an error: `holds` is null for a box that can't be asked,
+ * and for one that waits for nothing of the kind.
+ */
+export const boxProgramsRpc = defineRpc({
+  name: "agentbox.boxes.programs",
+  input: z.object({ name: z.string().regex(BOX_NAME_PATTERN) }).strict(),
+  output: boxProgramsSchema,
 });
 
 /**

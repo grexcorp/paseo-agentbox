@@ -1220,6 +1220,101 @@ test("B47: a start that was past the lock as a forced Stop began starts the box 
   assertOneBox(w, "web", "exited", "the box stays stopped");
 });
 
+test("B316 B47: a forced update asks what runs in the box to end only once the image is there, then stops and swaps it, also while a session holds it; a box that is paused goes on first, in one that is stopped nothing is asked", async () => {
+  for (const state of ["running", "paused", "exited"]) {
+    const w = world();
+    w.project("web");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    const file = join(w.run, "podman-containers");
+    writeFileSync(file, readFileSync(file, "utf8").replace('"running"', `"${state}"`));
+    const ends = sessionIn(w, "web");
+    writeFileSync(join(w.run, "podman-top"), "57          node server.js\n");
+    w.podmanRuns();
+    assert.equal((await w.builtIn.renew("web", 60_000, "build", false)).kind, "inUse", "an update forces nothing");
+    assert.deepEqual(w.podmanRuns(), [], state);
+    assert.equal((await w.builtIn.renew("web", 60_000, "build", false, true)).kind, "done", state);
+    const ran = w.podmanRuns();
+    const words = ran.map(([word]) => word);
+    // The look for the box itself comes before the build.
+    const build = words.indexOf("build");
+    assert.deepEqual(words.slice(0, build), ["ps"], state);
+    const stop = words.indexOf("stop");
+    assert.deepEqual(
+      words.slice(build + 1, stop),
+      { running: ["ps", "exec"], paused: ["ps", "unpause", "exec"], exited: ["ps"] }[state],
+      state,
+    );
+    if (state !== "exited") assert.deepEqual(ran[stop - 1], [...podmanEndProgramsArgv("web")], state);
+    // Looked at once more, as a start that was past the lock may have started it again; then the swap as ever.
+    assert.deepEqual(words.slice(stop, stop + 4), ["stop", "ps", "rename", "run"], state);
+    ends();
+    assertOneBox(w, "web", state === "exited" ? "exited" : "running", state);
+  }
+  // As the queue starts it, with its line in the log.
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const ends = sessionIn(w, "web");
+  for (const [force, line] of [
+    [false, "update web: in use"],
+    [true, "update web --force: done"],
+  ] as const) {
+    assert.deepEqual(w.actions.update("web", "there", force), { ok: true });
+    await w.actions.settled();
+    assert.ok(w.logs.includes(`box action: ${line}`), w.logs.join(" | "));
+  }
+  ends();
+});
+
+test("B316 B47: a forced update whose image build fails, or any step before the box is stopped, ends nothing in it", async () => {
+  const w = world();
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const ends = sessionIn(w, "web");
+  const file = join(w.run, "podman-containers");
+  writeFileSync(join(w.run, "podman-build"), "fail\n");
+  w.podmanRuns();
+  const failed = await w.builtIn.renew("web", 60_000, "build", false, true);
+  assert.equal(failed.kind === "failed" && failed.failure, "imageBuildFailed");
+  assert.deepEqual(steps(w), ["ps", "build"]);
+  assertOneBox(w, "web", "running", "as it was");
+  rmSync(join(w.run, "podman-build"));
+
+  // An old container beside the box that can't be removed.
+  for (const state of ["running", "paused"]) {
+    const now = readFileSync(file, "utf8").split("\n")[0]!.replace('"running"', `"${state}"`);
+    writeFileSync(
+      file,
+      `${now}\n${now.replace(containerName("web"), asideName("web")).replace(/"id":"a/, '"id":"b')}\n`,
+    );
+    writeFileSync(join(w.run, "podman-fail"), "rm\n");
+    w.podmanRuns();
+    assert.equal((await w.builtIn.renew("web", 60_000, "build", false, true)).kind, "refused");
+    assert.ok(!steps(w).some((word) => word === "exec" || word === "stop"), state);
+    assert.deepEqual(containersOf(w)[0], [containerName("web"), state]);
+  }
+  ends();
+});
+
+test("B316 B47: a start that was past the lock as a forced update stopped the box starts it again: it is stopped again before the swap, until no session is left", async () => {
+  const w = world(undefined, undefined, false, { sessionsGoneMs: 60_000 });
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  const ends = sessionIn(w, "web");
+  const file = join(w.run, "podman-containers");
+  const state = () => containersOf(w)[0]?.[1];
+  const job = w.builtIn.renew("web", 60_000, "there", false, true);
+  for (let round = 0; round < 2; round++) {
+    await until(() => state() === "exited", "the box is stopped");
+    writeFileSync(file, readFileSync(file, "utf8").replace('"exited"', '"running"'));
+  }
+  await until(() => state() === "exited", "and stopped again");
+  assert.ok(!steps(w).includes("rename"), "nothing is swapped while a session is left");
+  ends();
+  assert.equal((await job).kind, "done");
+  assertOneBox(w, "web", "running", "updated");
+});
+
 test("B47: a start while the box is restarted waits and then runs in it, one while it is stopped is refused, with and without a force", async (t) => {
   for (const force of [false, true])
     for (const action of ["restart", "stop"] as const) {
@@ -1810,7 +1905,7 @@ const PORT_IN_USE =
 test("B27: a run Podman refuses for the box's name or its preview port says so with its fixed reason, the port from the box's own record, and nothing Podman printed reaches job or log", async () => {
   const w = world();
   w.project("web");
-  // The box has its port from before; a new one would go on to the next (B231).
+  // Refused at every port it tries: it keeps its own, and the job names that.
   await w.act({ action: "new", name: "web", project: "prj_web" });
   await w.act({ action: "rm", name: "web" });
   writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE);
@@ -1842,7 +1937,10 @@ test("B197 B27: a further preview port that is taken is named, the box's first o
     [27501, 27500],
   ] as const) {
     writeFileSync(join(w.run, "podman-run-refuses"), PORT_IN_USE.replaceAll("27500", String(said)));
-    const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+    // As for a start, which leaves the box its port.
+    await w.actions.ensure("web", "prj_web", async () => w.projects);
+    await w.actions.settled();
+    const job = w.actions.list().find((j) => j.name === "web")!;
     assert.deepEqual([job.state, job.reason, job.port], ["failed", PREVIEW_PORT_TAKEN, port], String(said));
     assert.equal(boxJobSchema.parse(job).port, port);
   }
@@ -1895,7 +1993,7 @@ test("B231 B27: Create Box gives up after ten preview ports other programs hold,
   assert.equal(portOf(w, "web"), 27509);
 });
 
-test("B231 B27: a box that never ran gets the next preview port also at a later Create Box; one that ran keeps its own", async () => {
+test("B231 B27: a box that never ran gets the next preview port also at a later Create Box, and nobody is told", async () => {
   const w = world();
   w.project("web");
   const create = () => w.act({ action: "new", name: "web", project: "prj_web" });
@@ -1906,14 +2004,294 @@ test("B231 B27: a box that never ran gets the next preview port also at a later 
   assert.equal(portOf(w, "web"), 27500);
   rmSync(refuses);
   writeFileSync(held, "27500\n");
-  assert.equal((await create()).state, "done", w.logs.join("\n"));
+  const made = await create();
+  assert.deepEqual([made.state, made.moved], ["done", undefined], w.logs.join("\n"));
   const record = readFileSync(w.record("web"), "utf8");
   assert.deepEqual([portOf(w, "web"), record.includes("made")], [27501, false]);
-  await w.act({ action: "rm", name: "web" });
+});
+
+/** Starts the box's project as an agent does whose box is missing (`BoxActions.ensure`), to the job's end. */
+async function ensured(w: ReturnType<typeof world>, name: string) {
+  await w.actions.ensure(name, `prj_${name}`, async () => w.projects);
+  await w.actions.settled();
+  return w.actions.list().find((j) => j.name === name)!;
+}
+
+test("B314 B27: Create Box and Set Up Again move a box whose preview port is taken to the next free place with all its ports, say the new address and keep home and chats; a free port stays", async () => {
+  for (const boxMode of [false, true]) {
+    const w = world(undefined, undefined, boxMode, { previews: () => 3 });
+    w.project("web");
+    const held = join(w.run, "podman-taken-ports");
+    await w.act({ action: "new", name: "web", project: "prj_web" });
+    const chat = join(w.boxHome("web"), "chat");
+    writeFileSync(chat, "kept");
+    const published = () => previewArgs(w.podmanRuns()).filter((arg) => arg.startsWith("--publish"));
+    const all = (ports: readonly number[]) => ports.map((port) => `--publish=127.0.0.1:${port}:${port}`);
+
+    // Stopped, its port goes to another program; also a further one of the next place is taken.
+    await w.act({ action: "stop", name: "web" });
+    writeFileSync(held, "27500\n27105\n");
+    w.podmanRuns();
+    const again = await w.act({ action: "renew", name: "web" });
+    assert.deepEqual([again.state, again.moved], ["done", { from: 27500, to: 27502 }], w.logs.join("\n"));
+    assert.deepEqual(boxJobSchema.parse(again).moved, again.moved);
+    assert.equal(portOf(w, "web"), 27502);
+    assert.deepEqual(published(), all([27502, 27108, 27109]));
+    assertOneBox(w, "web", "exited", "stopped as it was");
+
+    // Taken away with its data kept: the same at Create Box.
+    await w.act({ action: "rm", name: "web" });
+    writeFileSync(held, "27109\n");
+    w.podmanRuns();
+    const made = await w.act({ action: "new", name: "web", project: "prj_web" });
+    assert.deepEqual([made.state, made.moved], ["done", { from: 27502, to: 27500 }], w.logs.join("\n"));
+    assert.deepEqual(published(), all([27500, 27100, 27101]));
+    assert.equal(readFileSync(chat, "utf8"), "kept");
+
+    // Free: both keep it, and there is nothing to say.
+    for (const request of [
+      { action: "renew", name: "web" },
+      { action: "rm", name: "web" },
+      { action: "new", name: "web", project: "prj_web" },
+    ]) {
+      const kept = await w.act(request);
+      assert.deepEqual([kept.state, kept.moved, portOf(w, "web")], ["done", undefined, 27500], request.action);
+    }
+  }
+});
+
+test("B314: a job that gave a box another preview port says which of its ports was taken, where that is not the first one", async () => {
+  const w = world(undefined, undefined, false, { previews: () => 2 });
+  const held = join(w.run, "podman-taken-ports");
+  w.project("web");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  writeFileSync(held, "27100\n");
+  const further = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([further.moved, further.taken], [{ from: 27500, to: 27501 }, 27100]);
+  assert.equal(boxJobSchema.parse(further).taken, 27100);
   writeFileSync(held, "27501\n");
-  const kept = await create();
-  assert.deepEqual([kept.state, kept.reason, kept.port], ["failed", PREVIEW_PORT_TAKEN, 27501]);
+  assert.deepEqual((await w.act({ action: "stop", name: "web" })).moved, undefined);
+  const first = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([first.moved, "taken" in first], [{ from: 27501, to: 27500 }, false]);
+
+  // A creation cut off at another port, whose box is then set up again: no job knows any more what was taken.
+  const note = `${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)} 27503`;
+  writeFileSync(join(w.dataDir, "boxes", "web", "run"), note);
+  const later = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([later.moved, later.taken], [{ from: 27503, to: 27500 }, null]);
+});
+
+test("B314: a box of the older range moves whole to the new one, and never to a place another box has or had before its swap", async () => {
+  const w = world(undefined, undefined, false, { previews: () => 2 });
+  for (const name of ["old", "web"]) w.project(name);
+  await w.act({ action: "new", name: "old", project: "prj_old" });
+  writeFileSync(w.record("old"), readFileSync(w.record("old"), "utf8").replace("27500", "47101"));
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  assert.equal(portOf(w, "web"), 27500);
+  writeFileSync(join(w.run, "podman-taken-ports"), "47101\n");
+  w.podmanRuns();
+  assert.deepEqual((await w.act({ action: "renew", name: "old" })).moved, { from: 47101, to: 27502 });
+  assert.deepEqual(
+    previewArgs(w.podmanRuns()).filter((arg) => arg.startsWith("--publish")),
+    [27502, 27108].map((port) => `--publish=127.0.0.1:${port}:${port}`),
+  );
+});
+
+test("B314: an update, a Start and a start that makes a missing box leave a box that ran its preview port, name the taken one and leave the box as it was", async () => {
+  const w = world(undefined, undefined, false, { previews: () => 2 });
+  w.project("web");
+  const held = join(w.run, "podman-taken-ports");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  await w.act({ action: "stop", name: "web" });
+  const record = readFileSync(w.record("web"), "utf8");
+  for (const port of [27500, 27100]) {
+    writeFileSync(held, `${port}\n`);
+    const update = await w.builtIn.renew("web", 60_000, "there", false);
+    assert.deepEqual(update.kind === "failed" && [update.failure, update.port], ["portTaken", port]);
+    for (const action of ["start", "restart"]) {
+      const start = await w.act({ action, name: "web" });
+      assert.deepEqual([start.state, start.reason, start.port], ["failed", PREVIEW_PORT_TAKEN, port], action);
+      assert.ok(w.logs.includes(`box action: ${action} web: failed (${PREVIEW_PORT_TAKEN}: ${port})`));
+    }
+    assert.equal(readFileSync(w.record("web"), "utf8"), record);
+    assertOneBox(w, "web", "exited", "as it was");
+  }
+  // Any other refusal of Podman's is one as before.
+  writeFileSync(held, "");
+  writeFileSync(join(w.run, "podman-fail"), "start\n");
+  assert.equal((await w.act({ action: "start", name: "web" })).reason, PODMAN_STEP_REFUSED.start);
+  rmSync(join(w.run, "podman-fail"));
+
+  await w.act({ action: "rm", name: "web" });
+  writeFileSync(held, "27500\n");
+  const missing = await ensured(w, "web");
+  assert.deepEqual([missing.state, missing.reason, missing.port], ["failed", PREVIEW_PORT_TAKEN, 27500]);
   assert.equal(readFileSync(w.record("web"), "utf8"), record);
+  assert.ok(!JSON.stringify(w.actions.list()).includes(MARKER));
+  // The next start in it says so too, until someone presses Create Box.
+  const starter = starterIn(w, "web");
+  assert.equal(await starter.code, 1);
+  assert.equal(starter.stderr(), `Agentbox: ${OWN_STARTER_SENTENCES.madePortTaken.replace("<port>", "27500")}\n`);
+  assert.deepEqual((await w.act({ action: "new", name: "web", project: "prj_web" })).moved, { from: 27500, to: 27501 });
+});
+
+test("B314 B30: a Set Up Again that finds no free place, or is cut off on its way to one, leaves the box its old port", async () => {
+  const w = world();
+  w.project("web");
+  w.project("api");
+  const held = join(w.run, "podman-taken-ports");
+  await w.act({ action: "new", name: "web", project: "prj_web" });
+  await w.act({ action: "stop", name: "web" });
+  const record = readFileSync(w.record("web"), "utf8");
+  writeFileSync(held, Array.from({ length: 100 }, (_, i) => `${PREVIEW_PORTS.first + i}\n`).join(""));
+  const none = await w.act({ action: "renew", name: "web" });
+  assert.deepEqual([none.state, none.reason, none.port, none.moved], ["failed", PREVIEW_PORT_TAKEN, 27500, undefined]);
+  assert.equal(readFileSync(w.record("web"), "utf8"), record);
+  assertOneBox(w, "web", "exited", "the old box is back");
+
+  // The daemon ends while the record names the new place and the old box lies put aside: another box gets neither.
+  const { worktrees } = JSON.parse(record) as { worktrees: string };
+  const swap = { there: true, running: false, port: 27500, worktrees, home: null, done: false, deletes: false };
+  writeFileSync(join(w.dataDir, "boxes", "web", "swap.json"), JSON.stringify(swap));
+  writeFileSync(w.record("web"), record.replace("27500", "27501"));
+  const file = join(w.run, "podman-containers");
+  writeFileSync(file, readFileSync(file, "utf8").replace(`"${containerName("web")}"`, `"${containerName("web")}.old"`));
+  writeFileSync(held, "");
+  await w.act({ action: "new", name: "api", project: "prj_api" });
+  assert.equal(portOf(w, "api"), 27502);
+  await w.builtIn.settleSwaps();
+  assert.equal(readFileSync(w.record("web"), "utf8"), record);
+  await w.act({ action: "rm", name: "api" });
+  assertOneBox(w, "web", "exited", "the old box is back with its port");
+
+  // So it is at Create Box, whether the last try fails for a taken port or for anything else.
+  await w.act({ action: "rm", name: "web" });
+  writeFileSync(held, Array.from({ length: 100 }, (_, i) => `${PREVIEW_PORTS.first + i}\n`).join(""));
+  const create = () => w.act({ action: "new", name: "web", project: "prj_web" });
+  const full = await create();
+  assert.deepEqual([full.state, full.port, full.moved], ["failed", 27500, undefined]);
+  assert.equal(readFileSync(w.record("web"), "utf8"), record);
+  writeFileSync(held, "27500\n");
+  assert.deepEqual((await create()).moved, { from: 27500, to: 27501 });
+});
+
+/** The box's containers, each with its first preview port. */
+const portsOf = (w: ReturnType<typeof world>): [string, string][] =>
+  notes<{ name: string; ports: string[] }>(join(w.run, "podman-containers")).map(({ name, ports }) => [
+    name,
+    ports[0]!,
+  ]);
+
+/** Cuts off the run at `port`, whose container Podman makes when it `comes` up; once `stopped` the plugin gets no answer any more. */
+function cutRunAt(
+  w: ReturnType<typeof world>,
+  time: ReturnType<typeof manualClock>,
+  port: number,
+  { how, comes }: { how: "timeout" | "stopped"; comes: boolean },
+): () => void {
+  const podman = w.command.podman.bind(w.command);
+  let cut = false;
+  w.command.podman = async (argv, limits) => {
+    if (cut && how === "stopped") return { ok: false, kind: how, reason: logLine`planted` };
+    if (argv[0] !== "run" || !argv.includes(`--publish=127.0.0.1:${port}:${port}`)) return podman(argv, limits);
+    if (comes) await podman(argv, limits);
+    cut = true;
+    if (how === "timeout") time.advance(BUILT_IN_RENEW_TIMEOUT_MS);
+    return { ok: false, kind: how, reason: logLine`planted` };
+  };
+  return () => (w.command.podman = podman);
+}
+
+test("B314 B30: a Set Up Again cut off in its run at the new port keeps the box that runs, with its port in the record, and says the new address; else the old box is back at its own", async () => {
+  for (const how of ["timeout", "stopped"] as const)
+    for (const comes of [true, false]) {
+      const why = `${how}, ${comes}`;
+      const time = manualClock();
+      const w = world(undefined, undefined, false, { clock: time.clock });
+      w.project("web");
+      await w.act({ action: "new", name: "web", project: "prj_web" });
+      await w.act({ action: "stop", name: "web" });
+      writeFileSync(join(w.run, "podman-taken-ports"), "27500\n");
+      const podmanBack = cutRunAt(w, time, 27501, { how, comes });
+      const job = await w.act({ action: "renew", name: "web" });
+      assert.equal(job.state, "failed", why);
+      podmanBack();
+      const v = how === "timeout" ? w : world(undefined, undefined, false, { root: w.root });
+      // The plugin's next start ends what its stop left; the row shows the address then.
+      await v.builtIn.settleSwaps();
+      const port = comes ? 27501 : 27500;
+      assert.deepEqual(job.moved, comes && how === "timeout" ? { from: 27500, to: 27501 } : undefined, why);
+      assertOneBox(v, "web", "exited", why);
+      assert.deepEqual([portsOf(v), portOf(v, "web")], [[[containerName("web"), String(port)]], port], why);
+      // The next box gets another one, and an update leaves the address as it is.
+      for (const name of ["web", "api"]) if (v !== w || name !== "web") v.project(name);
+      writeFileSync(join(w.run, "podman-taken-ports"), "");
+      await v.act({ action: "new", name: "api", project: "prj_api" });
+      assert.equal(portOf(v, "api"), comes ? 27500 : 27501, why);
+      assert.equal((await v.builtIn.renew("web", 60_000, "there", false)).kind, "done", v.logs.join("\n"));
+      assert.equal(portOf(v, "web"), port, why);
+    }
+});
+
+test("B314 B30: a swap whose new container Podman made only after the old port was back in the record ends with the port of the container that is there, also with a note that can't be read", async () => {
+  for (const runs of [true, false])
+    for (const readable of runs ? [true] : [true, false]) {
+      const w = world();
+      w.project("web");
+      await w.act({ action: "new", name: "web", project: "prj_web" });
+      const [old] = notes<Record<string, unknown>>(join(w.run, "podman-containers"));
+      const fresh = { ...old, id: "b".repeat(64), ports: ["27501"], state: runs ? "running" : "created" };
+      const both = [{ ...old, name: asideName("web"), state: "exited" }, fresh];
+      writeFileSync(join(w.run, "podman-containers"), both.map((one) => `${JSON.stringify(one)}\n`).join(""));
+      const { worktrees } = JSON.parse(readFileSync(w.record("web"), "utf8")) as { worktrees: string | null };
+      const note = { there: true, running: true, port: 27500, worktrees, home: null, done: false, deletes: false };
+      writeFileSync(join(w.dataDir, "boxes", "web", SWAP_FILE), readable ? JSON.stringify(note) : "{");
+      // Where the new one runs the record has the old port again, else still the new one.
+      if (!runs) writeFileSync(w.record("web"), readFileSync(w.record("web"), "utf8").replace("27500", "27501"));
+      await w.builtIn.settleSwaps();
+      const port = runs ? 27501 : 27500;
+      const why = `${runs}, ${readable}`;
+      assert.deepEqual([portsOf(w), portOf(w, "web")], [[[containerName("web"), String(port)]], port], why);
+    }
+});
+
+test("B314 B33: a Create Box cut off in its run at the new port keeps both ports for the box; the next one goes back to the port people know or says the new address, a start's to that port alone", async () => {
+  for (const how of ["timeout", "stopped"] as const)
+    for (const comes of [true, false])
+      for (const next of ["free", "taken", "start"] as const) {
+        const why = `${how}, ${comes}, ${next}`;
+        const time = manualClock();
+        const w = world(undefined, undefined, false, { clock: time.clock });
+        const held = join(w.run, "podman-taken-ports");
+        for (const name of ["web", "api"]) w.project(name);
+        await w.act({ action: "new", name: "web", project: "prj_web" });
+        await w.act({ action: "rm", name: "web" });
+        writeFileSync(held, "27500\n");
+        const podmanBack = cutRunAt(w, time, 27501, { how, comes });
+        const job = await w.act({ action: "new", name: "web", project: "prj_web" });
+        assert.deepEqual([job.state, job.moved], ["failed", undefined], why);
+        podmanBack();
+        if (comes) assert.deepEqual(portsOf(w), [[containerName("web"), String(portOf(w, "web"))]], why);
+        writeFileSync(held, "");
+        await w.act({ action: "new", name: "api", project: "prj_api" });
+        assert.equal(portOf(w, "api"), 27502, why);
+        if (next !== "free") writeFileSync(held, "27500\n");
+        if (next === "start") {
+          const start = await ensured(w, "web");
+          assert.deepEqual([start.reason, start.port, start.moved], [PREVIEW_PORT_TAKEN, 27500, undefined], why);
+          assert.equal(portOf(w, "web"), 27500, why);
+          continue;
+        }
+        const again = await w.act({ action: "new", name: "web", project: "prj_web" });
+        const port = next === "free" ? 27500 : 27501;
+        assert.deepEqual(
+          [again.state, again.moved],
+          ["done", next === "free" ? undefined : { from: 27500, to: 27501 }],
+          why,
+        );
+        assert.deepEqual(portsOf(w).at(-1), [containerName("web"), String(port)], why);
+        assert.equal(portOf(w, "web"), port, why);
+      }
 });
 
 test("B231 B27: a refused try whose container can't be removed is the last one, and the job names the port", async () => {
@@ -1927,14 +2305,14 @@ test("B231 B27: a refused try whose container can't be removed is the last one, 
   assert.equal(portOf(w, "web"), 27500);
   // It is that box until it ran: Set Up Again brings back a container that never did, Start then runs it.
   const neverRan = () => readFileSync(w.record("web"), "utf8").includes('"made":false');
-  assert.equal((await w.act({ action: "renew", name: "web" })).port, 27500);
+  assert.equal((await w.act({ action: "renew", name: "web" })).port, 27500, "nor does Set Up Again go on beside it");
   assert.ok(neverRan());
   writeFileSync(held, "");
   assert.equal((await w.act({ action: "start", name: "web" })).state, "done");
   assert.ok(!neverRan());
 });
 
-test("B231 B29: a box keeps its preview port at Create Box, Set Up Again and an update, also one of the older range and while another program holds it, and no new box gets a port that goes with it", async () => {
+test("B231 B29: a box keeps its preview port at Create Box, Set Up Again and an update, also one of the older range, and no new box gets a port that goes with it", async () => {
   const w = world(undefined, undefined, false, { previews: () => 5 });
   for (const name of ["old", "web", "api"]) w.project(name);
   await w.act({ action: "new", name: "old", project: "prj_old" });
@@ -1963,12 +2341,9 @@ test("B231 B29: a box keeps its preview port at Create Box, Set Up Again and an 
   }
   assert.equal(new Set(all).size, 15, "no two boxes share a port");
 
-  writeFileSync(join(w.run, "podman-taken-ports"), "47101\n");
-  const taken = await w.act({ action: "renew", name: "old" });
-  assert.deepEqual([taken.state, taken.reason, taken.port], ["failed", PREVIEW_PORT_TAKEN, 47101]);
   await w.act({ action: "rm", name: "old" });
-  const again = await w.act({ action: "new", name: "old", project: "prj_old" });
-  assert.deepEqual([again.state, again.reason, again.port], ["failed", PREVIEW_PORT_TAKEN, 47101]);
+  assert.equal((await w.act({ action: "new", name: "old", project: "prj_old" })).state, "done");
+  assert.deepEqual(published(), own);
   assert.equal(readFileSync(w.record("old"), "utf8"), record);
 });
 

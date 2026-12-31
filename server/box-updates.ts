@@ -265,6 +265,12 @@ export class BoxUpdates {
   private writes: Promise<unknown> = Promise.resolve();
   /** The updates under way: for which run (null for a click) and which click. */
   private readonly active = new Map<string, { run: string | null; click: Click | null }>();
+  /**
+   * The boxes whose update is to end what runs in them (B316), each with what it waited by as someone asked for that: its
+   * click, or the id of the run. Only in memory, and gone once that wait ends (`become`), so nothing ends in a box for
+   * an old word: not after a restart of the plugin, nor by a later click or a new run.
+   */
+  private readonly forced = new Map<string, Click | string>();
   /** The boxes a session held at the last look, and those that wait for their next try, each with what ends that. */
   private held: ReadonlySet<string> = new Set();
   private readonly later = new Map<string, () => void>();
@@ -316,6 +322,7 @@ export class BoxUpdates {
     if (!(await this.load())) return { ok: false, reason: "notSaved" };
     if (input.ask === "update") return this.updateOne(input.name);
     if (input.ask === "updateAll") return this.updateAll();
+    if (input.ask === "force") return this.force(input.name);
     const { ask } = input;
     const name = ask === "stopWaiting" ? input.name : null;
     return this.asked((state) => {
@@ -340,6 +347,23 @@ export class BoxUpdates {
     // A new click tries at once, also a box that waits for its next try.
     if (answer.ok) this.tryNow(name);
     return answer;
+  }
+
+  /**
+   * The box `name`, which waits until nothing runs in it, is updated all the same, which ends what does (`BoxActions.update`).
+   * Its image comes first there, so nothing has ended when its build fails.
+   */
+  private force(name: string): BoxUpdateAnswer {
+    const wait = this.isForUse(name) ? this.waitOf(this.state, name) : null;
+    if (wait === null) return { ok: false, reason: "notInUse" };
+    this.forced.set(name, wait);
+    this.tryNow(name);
+    return { ok: true };
+  }
+
+  /** What the box `name` waits by in `state` once there is an image for it: its click, or the id of the run; null when it doesn't. */
+  private waitOf({ run, clicks }: State, name: string): Click | string | null {
+    return clicks.get(name) ?? (run?.phase === "swap" && run.boxes.get(name) === "waiting" ? run.id : null);
   }
 
   /** How far the weekly update is; null while the file can't be read. Never throws. */
@@ -563,10 +587,20 @@ export class BoxUpdates {
     return this.checking;
   }
 
+  /** Whether the box `name` waits until nothing runs in it, as the answer says it; false while what waits can't be read. */
+  async waitsForUse(name: string): Promise<boolean> {
+    return (await this.load()) && this.isForUse(name);
+  }
+
+  private isForUse(name: string): boolean {
+    return !this.active.has(name) && this.waitOf(this.state, name) !== null && this.waitsFor(name) === "use";
+  }
+
   /** What the box `name` waits for, once there is an image for it. */
   private waitsFor(name: string): Exclude<BoxUpdatesView["waiting"][number]["for"], "build"> {
     if (!this.open) return "settings";
     if (this.wantCa.has(name)) return "ca";
+    if (this.forced.has(name)) return "turn";
     return this.held.has(name) || this.later.has(name) ? "use" : "turn";
   }
 
@@ -682,7 +716,8 @@ export class BoxUpdates {
       if (this.registration.begun) return;
       if (this.active.has(name) || this.later.has(name) || this.wantCa.has(name)) continue;
       // Only a look that saves a job: whether the box is free is decided under its lock. An unreadable one gets the job.
-      if ((await sessionHolds(this.options.stateFolder(name)))?.kind === "inUse") held.add(name);
+      if (!this.forced.has(name) && (await sessionHolds(this.options.stateFolder(name)))?.kind === "inUse")
+        held.add(name);
       else this.start(name);
     }
     this.held = held;
@@ -702,9 +737,12 @@ export class BoxUpdates {
     if ((click === null && ofRun === null) || this.registration.begun || this.active.has(name)) return;
     const runs = [...this.active.values()].filter((update) => update.run !== null).length;
     if (this.active.size >= UPDATES_AT_ONCE || (ofRun !== null && runs >= RUN_UPDATES_AT_ONCE)) return;
+    const from = ofRun !== null || click?.there === true ? "there" : "recent";
     // Refused while another job works on the box or no job is free: the next look tries again.
-    if (this.options.actions.update(name, ofRun !== null || click?.there === true ? "there" : "recent").ok)
-      this.active.set(name, { run: ofRun, click });
+    if (!this.options.actions.update(name, from, this.forced.has(name)).ok) return;
+    this.active.set(name, { run: ofRun, click });
+    // Once: a box that waits again after this try waits as any other.
+    this.forced.delete(name);
   }
 
   /**
@@ -741,7 +779,7 @@ export class BoxUpdates {
       if (next === this.state) return true;
       if (!(await this.write(next))) return false;
       // Anew on what happened meanwhile, which writes itself after this.
-      this.state = this.ending(change(this.state));
+      this.become(this.ending(change(this.state)));
       return true;
     });
     this.writes = written;
@@ -750,11 +788,17 @@ export class BoxUpdates {
     return ok ? { ok: true } : { ok: false, reason: this.registration.begun ? "stopping" : "notSaved" };
   }
 
+  /** From here on `next` is what the queue knows: a force whose box doesn't wait any more as it did goes with that. */
+  private become(next: State): void {
+    this.state = next;
+    for (const [name, wait] of this.forced) if (this.waitOf(next, name) !== wait) this.forced.delete(name);
+  }
+
   /** What happened to a box or the build: it counts at once, and is written again until that works. */
   private happened(change: (state: State) => State): void {
     const next = this.ending(change(this.state));
     if (next === this.state) return;
-    this.state = next;
+    this.become(next);
     this.unsaved = true;
     this.save();
   }

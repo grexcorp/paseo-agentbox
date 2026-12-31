@@ -45,10 +45,24 @@ const TRY_OR_LOOK = "Try again, or open its row to see why.";
  * Where *Set Up Again…* stands: in the row a box without a project opens in the list (`inPlace`), and for a project's box
  * in the row More of the project's sheet, which the same notice stands in.
  */
-const setUpToFix = (inPlace: boolean) =>
-  inPlace
-    ? "Open its row and choose Set Up Again… to fix this."
-    : "Choose Set Up Again… under the project's More to fix this.";
+const setUpAgainWhere = (inPlace: boolean) =>
+  inPlace ? "open its row and choose Set Up Again…" : "choose Set Up Again… under the project's More";
+const setUpToFix = (inPlace: boolean) => {
+  const how = setUpAgainWhere(inPlace);
+  return `${how.charAt(0).toUpperCase()}${how.slice(1)} to fix this.`;
+};
+
+/** What a job does, in a sentence that says it failed. */
+const VERBS = {
+  new: "create",
+  renew: "set up",
+  stop: "stop",
+  start: "start",
+  restart: "restart",
+  rm: "delete",
+  takeBack: "take back",
+  update: "update",
+} satisfies Record<BoxJobAction, string>;
 
 /** What an image build downloads: the build dialog and Update All's say it alike. */
 const LOADS = {
@@ -56,6 +70,11 @@ const LOADS = {
   value:
     "By Podman from the internet: a Node base system from Docker Hub, Git and small tools from Debian, Claude Code and Codex from npm",
 };
+
+/** What a force ends, where the programs themselves aren't known: the dialogs of Force Stop, Restart and Update say it alike. */
+const ENDS = "Agents at work, terminals, services and every other program in the box";
+/** What an update of one box, and a force, leave as it is. */
+const STAYS = { label: "Stays", value: "Your files, your chats and the preview address" };
 
 /** The boxes of an *Update All*, by how far they are. */
 type UpdateCount = "updated" | "total" | "waiting" | "failed" | "left";
@@ -95,6 +114,7 @@ const UPDATE_REFUSALS: Record<UpdateRefusalReason, (name: string, shared?: boole
   underWay: () => "Boxes are being updated already, so nothing new was started. Try again once they're done.",
   notSaved: () => "The update couldn't be saved, so nothing changed. Check the disk space, then try again.",
   stopping: () => TRY_AGAIN,
+  notInUse: (name) => `${quoted(name)} no longer waits for what runs in it, so nothing was ended.`,
   // As with an action: the opened row has the reason.
   error: () => `That didn't work. ${TRY_OR_LOOK}`,
 };
@@ -191,16 +211,7 @@ export const BOX_TEXTS = {
     update: "Updating…",
   } satisfies Record<BoxJobAction, string>,
   /** The verb of an action in "Couldn't VERB". */
-  verbs: {
-    new: "create",
-    renew: "set up",
-    stop: "stop",
-    start: "start",
-    restart: "restart",
-    rm: "delete",
-    takeBack: "take back",
-    update: "update",
-  } satisfies Record<BoxJobAction, string>,
+  verbs: VERBS,
 
   start: "Start",
   stop: "Stop",
@@ -376,9 +387,9 @@ export const BOX_TEXTS = {
     /** The daemon's next look at the running boxes changes it. */
     soon: (has: string, gb: number) => `Up to ${has} for now. The running box gets ${gb} GB within a minute.`,
     unknown: (gb: number) => `Up to ${gb} GB is chosen. What the running box has can't be read right now.`,
-    /** Linux ended programs in the box, whose own memory ran out or the host's. */
-    ended: (programs: number, offered: boolean) =>
-      `Since the box started, Linux ended ${count(programs, "program")} as memory ran out.${offered ? " If the box was at its limit, Memory… gives it a higher one; else run less at once." : ""}`,
+    /** Linux ended programs in the box, whose own memory ran out or the host's; `time`: when the plugin first saw the last one. */
+    ended: (programs: number, time: string | null, offered: boolean) =>
+      `Since the box started, Linux ended ${count(programs, "program")} as memory ran out${time === null ? "" : `, ${programs === 1 ? "" : "the last one "}first seen ${time}`}.${offered ? " If the box was at its limit, Memory… gives it a higher one; else run less at once." : ""}`,
     dialogTitle: (title: string) => `Change Memory of ${quoted(title)}`,
     what: "The most memory everything in this box may use together; nothing is reserved. At its limit the box gets slow, and then Linux ends a program in it.",
     asAll: (gb: number) => `Same as all boxes (${gb} GB)`,
@@ -434,6 +445,13 @@ export const BOX_TEXTS = {
     ca: "Waits for the proxy's CA, so the box doesn't lose it: check the proxy and its CA file in the Agent Vault tab",
     settings: "Waits until the plugin's settings can be read: if it goes on waiting, check them in the Agent Vault tab",
   },
+  /** What an opened row says of `updateWaitsFor.use` once that is read (B316): what runs in the box, or what else holds it. */
+  holds: {
+    programs: (programs: string) => `Waits until nothing runs in the box. Still running: ${programs}`,
+    program: (name: string, time: string | null) => (time === null ? name : `${name} (since ${time})`),
+    /** No program runs, but a session is still written down. */
+    session: "Waits until nothing runs in the box: a session of an agent or a terminal still holds it",
+  },
   /** In a box's line, and in that of Update All, once the end of the waiting was asked for. */
   endingWait: "Ending the wait…",
   /** While the plugin can't read which boxes wait. */
@@ -448,10 +466,25 @@ export const BOX_TEXTS = {
     "The box is set up fresh from a box image with current tools. If something runs in it, the update waits until it's free.",
   updateFacts: [
     { label: "Takes", value: `Seconds, or ${IMAGE_BUILD_USUALLY} where a new image is built first` },
-    { label: "Stays", value: "Your files, your chats and the preview address" },
+    STAYS,
     GOES,
   ],
   updateConfirm: "Update",
+  /** An update that ends what it would else wait for (B316); its dialog names the programs where they are known. */
+  forceUpdate: "Force Update…",
+  forceUpdateTitle: (name: string) => `Force Update ${quoted(name)}`,
+  forceUpdateWhat:
+    "Everything that runs in the box ends, also an agent in the middle of its work. Then the box is set up fresh from a box image with current tools.",
+  forceUpdateFacts: (programs: string | null) => [
+    { label: "Ends", value: programs ?? ENDS },
+    {
+      label: "Takes",
+      value: `Seconds, or ${IMAGE_BUILD_USUALLY} where a new image is built first; nothing ends before it's ready`,
+    },
+    STAYS,
+    GOES,
+  ],
+  forceUpdateConfirm: "Force Update",
   /** *Update All*: its dialog, and its row while it is under way and after it (B40). */
   updateAll: {
     section: "Updates",
@@ -507,7 +540,7 @@ export const BOX_TEXTS = {
   /** What else it means, one line each under `setUpWhat`. */
   setUpFacts: [
     { label: "Takes", value: BUILD_TAKES },
-    { label: "Stays", value: "Your files, your chats and the preview address" },
+    { label: "Stays", value: "Your files, your chats and the preview address, unless another program took its port" },
     GOES,
   ],
 
@@ -543,9 +576,29 @@ export const BOX_TEXTS = {
     shared
       ? `Couldn't create ${quoted(name)}: it is there already from before. ${setUpToFix(inPlace)}`
       : `Couldn't create ${quoted(name)}: a box of this name is there already. If no chat starts in it, ${inPlace ? "open its row, choose Delete Box…" : "choose Delete Box… under the project's More"} and keep its chats, then choose Create Box.`,
-  /** A preview port of the box is taken on the host; `further`: one it has only with more than one preview address. */
-  portTaken: (verb: string, name: string, port: number | null, further: boolean) =>
-    `Couldn't ${verb} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}. Stop that one${further ? " or set fewer preview addresses in the Boxes tab" : ""}, then try again.`,
+  /**
+   * A preview port of the box is taken on the host; `further`: one it has only with more than one preview address. Only
+   * Create Box and Set Up Again give it another one, and where they failed they found none (B314). A Start or Restart keeps
+   * the ports the box was made with, so a lower number changes nothing for it.
+   */
+  portTaken: (action: BoxJobAction, name: string, port: number | null, further: boolean, inPlace: boolean) => {
+    const why = `Couldn't ${VERBS[action]} ${quoted(name)}: another program or box uses its preview port${port === null ? "" : ` ${port}`}.`;
+    const made = action !== "start" && action !== "restart";
+    const stop = `Stop that one${further && made ? " or set fewer preview addresses in the Boxes tab" : ""}, then try again`;
+    if (action === "renew") return `${why} ${stop}.`;
+    return `${why} ${stop}, or ${action === "new" ? "choose Create Box" : setUpAgainWhere(inPlace)} to give the box another port.`;
+  },
+  /**
+   * *Create Box* or *Set Up Again* gave the box another preview port than `from` (B314), as that was taken, or `taken`, a
+   * further one of the box's; null where nobody knows any more which.
+   */
+  portMoved: (name: string, address: string, from: number, taken: number | null = from) => {
+    const has = `${quoted(name)} has a new preview address: ${address}.`;
+    if (taken === null) return `${has} Change bookmarks and forwards that name its old port ${from}.`;
+    if (taken !== from)
+      return `${has} Another program or box uses its preview port ${taken}, and all its ports change together. Change bookmarks and forwards that name ${from} or another old port.`;
+    return `${has} Another program or box uses its old port ${from}, so change bookmarks and forwards that name it.`;
+  },
   /** *Create Box* for a project folder Claude names as another box's (B29): the two would share one chat history. */
   sharedHistoryName: (name: string) =>
     `Couldn't create ${quoted(name)}: Claude would keep this project's chats under the same name as those of another box's project folder, so each would see the other's. Rename this project's folder.`,
@@ -595,10 +648,7 @@ export const BOX_TEXTS = {
     restart: "Everything that runs in the box ends, also in the middle of its work. Then the box starts again.",
   } satisfies Record<Forceable, string>,
   /** What else it means, one line each under `forceWhat`. */
-  forceFacts: [
-    { label: "Ends", value: "Agents at work, terminals, services and every other program in the box" },
-    { label: "Stays", value: "Your files, your chats and the preview address" },
-  ],
+  forceFacts: [{ label: "Ends", value: ENDS }, STAYS],
   forceConfirm: { stop: "Force Stop", restart: "Force Restart" } satisfies Record<Forceable, string>,
 
   setUpTitle: (name: string) => `Set Up ${quoted(name)} Again`,

@@ -1,11 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import fc from "fast-check";
 import { memoryLine, ranOutLately, ranOutLine } from "../client/box-memory-view";
 import { CGROUP_CALLS, readBoxUse, type BoxUse } from "../server/box-cgroup";
 import type { BoxCommand, RunResult } from "../server/box-command";
 import { BoxMemoryLimits, MEMORY_LOOK_MS, UNREAD_LOOKS } from "../server/box-memory";
-import { RAN_OUT_NEWS_MS, RanOutBoxes } from "../server/box-ran-out";
+import { RAN_OUT_FILE, RAN_OUT_NEWS_MS, RanOutBoxes, UNKNOWN_FOR_MS } from "../server/box-ran-out";
+import { DataFolder } from "../server/data-dir";
 import type { BoxSource } from "../server/box-source";
 import { Lifetime } from "../server/lifetime";
 import { logLine } from "../server/log-text";
@@ -317,17 +320,131 @@ test("B44: a box started again counts from nothing, also when as many programs w
   assert.equal(ranOutLine(await w.answer(), "web"), null);
 });
 
-test("B44: of two windows' answers the one read first and done last changes nothing", () => {
-  let now = 0;
-  const boxes = new RanOutBoxes(() => now);
-  const of = (use: Partial<BoxUse>) =>
-    boxes.of("web", { group: "7", uses: GB, swapped: 0, limit: 6 * GB, ran: 5_000, ended: 1, ...use });
-  assert.deepEqual(of({}), { programs: 1, lately: true });
-  now = RAN_OUT_NEWS_MS;
-  assert.deepEqual(of({ ran: 4_999 }), { programs: 1, lately: false });
+test("B44: of two windows' answers the one read first and done last changes nothing", async () => {
+  const time = manualClock();
+  const boxes = new RanOutBoxes({ clock: time.clock });
+  const of = (use: Partial<BoxUse>) => boxes.of("web", { ...ONE_ENDED, ...use });
+  const [first, second] = [0, RAN_OUT_NEWS_MS].map((ms) => new Date(time.clock.wall().getTime() + ms).toISOString());
+  assert.deepEqual(await of({}), { programs: 1, lately: true, at: first });
+  time.advance(RAN_OUT_NEWS_MS);
+  assert.deepEqual(await of({ ran: 4_999 }), { programs: 1, lately: false, at: first });
   // Between the two readings a program was ended, and the box got another limit.
-  assert.deepEqual(of({ ended: 2, limit: 8 * GB }), { programs: 2, lately: true });
-  assert.deepEqual(of({}), { programs: 2, lately: true });
+  assert.deepEqual(await of({ ended: 2, limit: 8 * GB }), { programs: 2, lately: true, at: second });
+  assert.deepEqual(await of({}), { programs: 2, lately: true, at: second });
+});
+
+const ONE_ENDED: BoxUse = { group: "7", uses: GB, swapped: 0, limit: 6 * GB, ran: 5_000, ended: 1 };
+
+/** The daemon's notes in one data folder, over the starts of the plugin (`start`) and of the host (`boot`). */
+function notes() {
+  const time = manualClock();
+  const dir = tempDir("av-ran-out-");
+  const file = join(dir, RAN_OUT_FILE);
+  const logs: string[] = [];
+  const host = { boot: "boot-1" as string | null, refused: false };
+  const data = new DataFolder(dir, {
+    land: (write) => (host.refused ? Promise.reject(Object.assign(new Error("full"), { code: "ENOSPC" })) : write()),
+  });
+  return {
+    file,
+    logs,
+    host,
+    pass: time.advance,
+    now: () => time.clock.wall().toISOString(),
+    /** The plugin's next start: what it says of the box `web`. */
+    start() {
+      const boxes = new RanOutBoxes({
+        clock: time.clock,
+        kept: { data, boot: async () => host.boot, log: (line) => logs.push(line) },
+      });
+      return async (use: Partial<BoxUse> = {}, name = "web") => {
+        const said = await boxes.of(name, { ...ONE_ENDED, ...use });
+        await boxes.settled();
+        return said;
+      };
+    },
+  };
+}
+
+test("B316 B44: when memory ran out in a box outlives a restart of the plugin, so its day doesn't begin anew; a box started again counts from nothing", async () => {
+  const w = notes();
+  const before = w.start();
+  assert.equal(await before({ ended: 0 }), null);
+  w.pass(UNKNOWN_FOR_MS);
+  const at = w.now();
+  assert.deepEqual(await before(), { programs: 1, lately: true, at });
+  assert.equal(statSync(w.file).mode & 0o777, 0o600);
+  w.pass(RAN_OUT_NEWS_MS - 1);
+  assert.deepEqual(await w.start()(), { programs: 1, lately: true, at });
+  w.pass(1);
+  const next = w.start();
+  assert.deepEqual(await next(), { programs: 1, lately: false, at });
+  // One more is news from now on; so are as many as before in a box started again, and in another box.
+  const again = w.now();
+  assert.deepEqual(await next({ ended: 2 }), { programs: 2, lately: true, at: again });
+  w.pass(1_000);
+  assert.deepEqual(await w.start()({ ended: 2 }), { programs: 2, lately: true, at: again });
+  assert.deepEqual(await w.start()({ group: "8", ended: 2 }), { programs: 2, lately: true, at: w.now() });
+  assert.deepEqual(await w.start()({}, "shop"), { programs: 1, lately: true, at: w.now() });
+  // Another limit ends the news, also after a restart and with the old limit back.
+  assert.equal((await w.start()({ group: "8", ended: 2, limit: 8 * GB }))?.lately, false);
+  assert.equal((await w.start()({ group: "8", ended: 2 }))?.lately, false);
+  // Started again, and nothing ended since.
+  assert.equal(await w.start()({ group: "9", ended: 0 }), null);
+  assert.deepEqual(w.logs, []);
+});
+
+test("B316 B44: without the note of before, or with one that can't be used, what is found first claims no time and is no news; what comes after it is", async () => {
+  const saved = (box: object, boot = "boot-1") => JSON.stringify({ boot, boxes: [box] });
+  const box = { name: "web", group: "7", programs: 1, limit: 6 * GB, at: "2026-01-02T00:00:00.000Z", over: false };
+  for (const [text, logged] of [
+    [null, 0],
+    ["{", 1],
+    ["[]", 1],
+    [saved({ ...box, programs: -1 }), 1],
+    [saved({ ...box, name: "../up" }), 1],
+    [saved({ ...box, at: "yesterday" }), 1],
+    // Its time is still to come: the host's clock was set back.
+    [saved(box), 0],
+  ] as const) {
+    const w = notes();
+    if (text !== null) writeFileSync(w.file, text);
+    const of = w.start();
+    assert.deepEqual(await of(), { programs: 1, lately: false, at: null }, text ?? "none");
+    assert.equal(w.logs.length, logged, w.logs.join("\n"));
+    assert.ok(!w.logs.join().includes("yesterday"));
+    // Not known stays not known, also after a restart.
+    w.pass(UNKNOWN_FOR_MS);
+    assert.deepEqual(await of(), { programs: 1, lately: false, at: null });
+    assert.deepEqual(await w.start()(), { programs: 1, lately: false, at: null });
+    assert.deepEqual(await w.start()({ ended: 2 }), { programs: 2, lately: true, at: w.now() });
+  }
+  // The kernel's numbers of the groups begin anew with the host, so nothing of before counts.
+  const w = notes();
+  const first = w.start();
+  await first({ ended: 0 });
+  await first();
+  w.host.boot = "boot-2";
+  w.pass(1_000);
+  assert.deepEqual(await w.start()(), { programs: 1, lately: true, at: w.now() });
+  // Not known which start of the host the note is of.
+  w.host.boot = null;
+  assert.deepEqual(await w.start()(), { programs: 1, lately: false, at: null });
+  assert.deepEqual(await w.start()(), { programs: 1, lately: false, at: null });
+});
+
+test("B316 B44: a note that can't be written is one log line, and the plugin goes on with what it knows", async () => {
+  const w = notes();
+  w.host.refused = true;
+  const of = w.start();
+  await of({ ended: 0 });
+  assert.deepEqual(await of(), { programs: 1, lately: true, at: w.now() });
+  assert.deepEqual(await of({ ended: 2 }), { programs: 2, lately: true, at: w.now() });
+  assert.equal(w.logs.length, 1);
+  assert.match(w.logs[0]!, /ran out.*ENOSPC/);
+  w.host.refused = false;
+  await of({ ended: 3 });
+  assert.equal((await w.start()({ ended: 3 }))?.lately, true);
 });
 
 test("B246: a limit saved reaches each running box that has another, at once and without a restart; a stopped one gets it in the look after its start", async () => {

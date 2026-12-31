@@ -5,6 +5,7 @@ import type { IdleChoice } from "../shared/box-idle";
 import { DEFAULT_BOX_MEMORY, memoryOf, type MemoryChoice } from "../shared/box-memory";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import type { BoxPorts } from "../shared/box-ports";
+import type { BoxProgramsAnswer } from "../shared/box-programs";
 import type { Resources } from "../shared/resources";
 import type { BoxesResult } from "../shared/rpc";
 import { realpath } from "node:fs/promises";
@@ -25,6 +26,7 @@ import {
 import { BoxIdle } from "./box-idle";
 import { BoxMemoryLimits, type BoxMemoryNow } from "./box-memory";
 import { ListeningPorts } from "./box-ports";
+import { BoxPrograms } from "./box-programs";
 import { BoxResources } from "./box-resources";
 import { BoxSnapshots, type SnapshotSettings } from "./snapshots";
 import { BoxSource } from "./box-source";
@@ -62,6 +64,7 @@ export {
   CREATE_NOT_ALLOWED,
   CREATE_MISSING,
   CREATE_PASTA_TOO_OLD,
+  CREATE_PORT_TAKEN,
   CREATING_FILE,
   JOB_FILE,
   NO_NETWORK_FILE,
@@ -77,6 +80,8 @@ export {
   mountable,
   PODMAN,
   PODMAN_LIST_ARGV,
+  PORT_NAMED,
+  PORT_TAKEN,
   podmanOnPath,
   MORE_PREVIEW_PORTS_LABEL,
   PREVIEW_PORT_LABEL,
@@ -220,6 +225,7 @@ export class Boxes {
   private readonly weekly: BoxWeekly;
   private readonly resources: BoxResources;
   private readonly ports: ListeningPorts;
+  private readonly programs: BoxPrograms;
   private readonly memory: BoxMemoryLimits;
   private readonly idle: BoxIdle;
   private swaps: Promise<void> = Promise.resolve();
@@ -248,6 +254,7 @@ export class Boxes {
       command,
       source: this.source,
       choice,
+      data,
       podman: () => podmanOnPath(daemonEnv.PATH).catch(() => false),
       lifetime,
       log,
@@ -257,6 +264,7 @@ export class Boxes {
     const { ranOut } = this.memory;
     this.resources = new BoxResources({ command, source: this.source, log, cgroups: options.cgroups, ranOut });
     this.ports = new ListeningPorts({ command, log });
+    this.programs = new BoxPrograms({ command, stateFolder: (name) => boxStateFolder(data, name), log, ...timing });
     // Set Up Again builds the image through the image line's build.
     this.builtIn = new BuiltInBoxes({
       command,
@@ -434,6 +442,14 @@ export class Boxes {
   }
 
   /**
+   * What keeps the box `name` from its update, while it waits until nothing runs in it: what runs in any other box is no
+   * app's to know. Never throws.
+   */
+  async programsOf(name: string): Promise<BoxProgramsAnswer> {
+    return (await this.updates.waitsForUse(name)) ? this.programs.answer(name) : { holds: null };
+  }
+
+  /**
    * Starts the action `input` asks for, or says why not; the input goes to the plan builder as it came. `projects`
    * lists Paseo's projects, for a new box. Answers at once; the job's progress comes with the answer.
    */
@@ -472,6 +488,7 @@ export class Boxes {
     await this.weekly.settled();
     await this.resources.settled();
     await this.ports.settled();
+    await this.programs.settled();
     await this.memory.settled();
     await this.idle.settled();
     await this.updates.settled();
