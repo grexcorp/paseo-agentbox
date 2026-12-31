@@ -149,6 +149,7 @@ paseo_side() {
     packages/server/src/server/agent/timeline-projection.ts packages/server/src/server/agent/timeline \
     packages/server/src/server/agent/agent-run-state.ts packages/server/src/server/agent/agent-prompt.ts \
     packages/server/src/server/agent/background-work     packages/server/src/server/agent/providers/claude/runtime-safety.ts \
+    packages/server/src/server/agent/providers/claude/background-work.ts \
     packages/server/src/server/agent/providers/claude/task-notification-tool-call.ts || return 1
   diff_to paseo "$from" "$newest" paseo-receipts.diff packages/server/src/server/creation \
     packages/server/src/server/message-receipts packages/server/src/server/agent/agent-messages \

@@ -10,8 +10,8 @@
 // The writes and what decides each:
 //
 // Stage 1 (`decideRun`, reads: the run and the settings, for an agent schedule Paseo's schedule list, the run's
-// timeline and, where Paseo counts background work of a silent run, its list, then the run and the settings again, last;
-// for the workspace the list of open agents after them, last):
+// timeline and, for a silent run, what tells of its background work (its list, its workspace), then the run and the
+// settings again, last; for the workspace the list of open agents after them, last):
 // - the run record (`markRun`): `decideRun` before the run record; none for a silent run that still does something in its
 //   background, which is decided again later (`stage1.ts`);
 // - the push for a report (`pushReport`): `decideRun` after the run record, which must still say

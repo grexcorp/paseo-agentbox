@@ -68,6 +68,10 @@ export const isDaemons = ({ id }: { id: string }): boolean => id.startsWith("hea
  */
 const MAY_RUN = new Set(["running", "needs_input", "failed"]);
 
+/** Whether nothing runs in `workspace` that no agent's snapshot names; one Paseo doesn't know may hold anything. */
+export const workspaceRests = (workspace: { status: string } | null): boolean =>
+  workspace !== null && !MAY_RUN.has(workspace.status);
+
 /** What a change of an agent's Claude account goes by (`AgentReopener.changeAccount`). */
 export interface AccountChange {
   /** Whether it is still to be made: looked at right before the agent's process is ended or its chat reloaded. */
@@ -307,8 +311,7 @@ export class AgentReopener {
       if (busy(read.agent)) return false;
       const { workspaceId } = read.agent;
       if (!workspaceId) return true;
-      const workspace = await lifetime.within(LOOK_MS, paseo.workspaces.ref(workspaceId).refresh(), late);
-      return workspace !== null && !MAY_RUN.has(workspace.status);
+      return workspaceRests(await lifetime.within(LOOK_MS, paseo.workspaces.ref(workspaceId).refresh(), late));
     } catch {
       return false;
     }

@@ -125,25 +125,32 @@ function hasRunRecord(metadata: Readonly<Record<string, unknown>> | undefined): 
 
 /**
  * The reads of a decision that may take long (Paseo's schedule list, the run's timeline, the list of its background
- * work, the list of open agents), kept for its later rounds; the list of open agents is the last read, so no round
+ * work, its workspace, the list of open agents), kept for its later rounds; the list of open agents is the last read, so no round
  * follows it.
  */
 interface SlowReads {
   listed?: Listed;
   turn?: FirstTurn;
   daemons?: Read<number>;
+  rests?: Read<boolean>;
   open?: OpenAgents;
 }
 
 /** A decision, or the read it needs next to go on. */
-type Step = RunDecision | { need: "settings" | "list" | "timeline" | "background" | "open-agents" };
+type Step =
+  | RunDecision
+  | { need: "settings" | "list" | "timeline" | "background" | "open-agents" }
+  | { need: "workspace"; workspaceId: string };
+
+/** The reads after which the run and the settings are read again. */
+const SLOW: ReadonlySet<string> = new Set(["list", "timeline", "background", "workspace"]);
 
 /**
  * Rows 1 to 6 for the run as it is now. The decision rests on the agent and the settings read after every
  * other read it makes but the list of open agents: it reads the agent, then the settings, and then, while the
  * rows need them, Paseo's schedule list (for a schedule the owner did not list in a project with settings for
- * schedules set by agents), the timeline and, where Paseo counts background work of a silent run, its list (neither for
- * an archived run, see `RunStage`); after any of these it reads the agent and the settings again and decides on those,
+ * schedules set by agents), the timeline and, for a silent run, what tells of its background work (`backgroundWork`; neither
+ * for an archived run, see `RunStage`); after any of these it reads the agent and the settings again and decides on those,
  * with the slow reads it made. For an archived run's
  * workspace it then reads the list of open agents, last, in a round with no other slow read: the workspace's
  * archive rests on it most (another open agent in the workspace, the run opened again among them), so nothing is
@@ -163,8 +170,8 @@ export async function decideRun(
   const reads = deps.reads(paseo);
   const slow: SlowReads = typeof stage === "string" ? {} : { turn: stage.archived.turn };
   // Each round reads the agent and, when the rows get that far, the settings. A round that had to read the schedule
-  // list, the timeline or the list of background work is followed by another; each of those is read once, so the rounds
-  // end. The list of open agents is read only in a round that made no other slow read, and the decision follows it
+  // list, the timeline, the list of background work or the workspace is followed by another; each of those is read once, so
+  // the rounds end. The list of open agents is read only in a round that made no other slow read, and the decision follows it
   // without another read.
   for (;;) {
     const now = await reads.agent(event.agent.id);
@@ -183,26 +190,34 @@ export async function decideRun(
           ? reads.firstTurn(event.agent.id, event.turnId)
           : reads.turnsSince(event.agent.id, deps.waited.turnId));
       else if (step.need === "background") slow.daemons = await reads.daemonsWork(event.agent.id);
+      else if (step.need === "workspace") slow.rests = await reads.workspaceRests(step.workspaceId);
       else if (slowRead) break;
       else slow.open = await reads.openAgents(true);
-      slowRead ||= step.need === "list" || step.need === "timeline" || step.need === "background";
+      slowRead ||= SLOW.has(step.need);
     }
   }
 }
 
 /**
- * Whether something of the run itself runs in its background. What Paseo's daemon does for it (heartbeats, watches on a
- * pull request) goes on without it and does not count: the snapshot names the heartbeats, only the list the others, so it
- * is asked for (`ask`) once the count holds more. What can't be read counts as running. A snapshot without a count is none:
- * Paseo names none before the agent's process has told of its work for the first time.
+ * Whether something of the run itself runs in its background, or the read that tells. What Paseo's daemon does for it
+ * (heartbeats, watches on a pull request) goes on without it and does not count: the snapshot names the heartbeats, only
+ * the list the others, so it is read once the count holds more. The count never holds subagents and workflows, of which
+ * only the state of the run's workspace tells. What can't be read counts as running. A snapshot of Claude's without a count
+ * is none: its process tells of all of its work, subagents too, as soon as some begins, and Paseo counts from then on.
  */
 function backgroundWork(
-  { backgroundWork: work }: { backgroundWork?: { count: number; heartbeatCount?: number } },
-  daemons: Read<number> | undefined,
-): "none" | "runs" | "ask" {
-  if (work === undefined || work.count <= (work.heartbeatCount ?? 0)) return "none";
-  if (daemons === undefined) return "ask";
-  return daemons.ok && work.count <= daemons.value ? "none" : "runs";
+  agent: { provider: string; workspaceId?: string; backgroundWork?: { count: number; heartbeatCount?: number } },
+  { daemons, rests }: SlowReads,
+): "none" | "runs" | { need: "background" } | { need: "workspace"; workspaceId: string } {
+  const { backgroundWork: work, workspaceId } = agent;
+  if (work === undefined && agent.provider === "claude") return "none";
+  if (work !== undefined && !(work.count <= (work.heartbeatCount ?? 0))) {
+    if (daemons === undefined) return { need: "background" };
+    if (!daemons.ok || !(work.count <= daemons.value)) return "runs";
+  }
+  if (workspaceId === undefined) return "none";
+  if (rests === undefined) return { need: "workspace", workspaceId };
+  return rests.ok && rests.value ? "none" : "runs";
 }
 
 /** Rows 1 to 6 on the reads given, or the read the rows need next. Makes no read itself. */
@@ -288,9 +303,9 @@ function decideOn(
   // Rows 5 and 6.
   if (isSilent(turn.answer)) {
     if (typeof stage === "string") {
-      const work = backgroundWork(snapshot, slow.daemons);
-      if (work === "ask") return { need: "background" };
+      const work = backgroundWork(snapshot, slow);
       if (work === "runs") return wait(false);
+      if (work !== "none") return work;
       // Claude may begin a turn of its own a moment after the work has ended.
       if (waited?.rested === false) return wait(true);
     }

@@ -10,7 +10,7 @@ import { boundText } from "../../shared/outside-text";
 import { paseoTime } from "../../shared/paseo-values";
 import type { Lists } from "../../shared/switchboard/rpc";
 import type { Settings, settingsDefinition } from "../../shared/switchboard/settings";
-import { isDaemons } from "../agent-reopen";
+import { isDaemons, workspaceRests } from "../agent-reopen";
 import type { Deadline } from "../deadline";
 import { openAgents, type AgentEntry } from "../open-agents";
 import { pagedList } from "../paged-list";
@@ -127,6 +127,8 @@ export interface Reads {
    * when Paseo has no list or doesn't answer in time.
    */
   daemonsWork(agentId: string): Promise<Read<number>>;
+  /** Whether nothing runs in the workspace that no agent's snapshot names, such as a subagent (`workspaceRests`). */
+  workspaceRests(workspaceId: string): Promise<Read<boolean>>;
   /** The settings as saved, unread told apart from invalid. Never rejects. */
   settings(): Promise<SettingsNow>;
   /** Paseo's schedule list from one `paseo schedule ls --json` (`readListed`). Never rejects. */
@@ -352,6 +354,9 @@ export function createReads(deps: ReadsDeps): ReadsModule {
           const items = await paseoCall(time, () => paseo.agents.ref(agentId).backgroundWork.list());
           return items.filter(isDaemons).length;
         }),
+
+      workspaceRests: (workspaceId) =>
+        read(async () => workspaceRests(await paseoCall(time, () => paseo.workspaces.ref(workspaceId).refresh()))),
 
       settings: () => settings(time),
 

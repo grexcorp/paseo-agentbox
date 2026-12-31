@@ -88,6 +88,19 @@ const CHANGES: Change[] = [
     // After the run's last read, the settings read follows.
     rest: () => new Set(["settings.read"]),
   },
+  {
+    what: "a subagent runs in the run's background",
+    make: (host, run) => {
+      if (run.archivedAt !== null) return false;
+      // Claude tells of it, which leaves the count at none, and its workspace runs.
+      run.backgroundWork = { count: 0 };
+      host.workspaces.get(run.workspaceId!)!.status = "running";
+      return true;
+    },
+    seenBy: new Set(["agent.refresh", "workspace.refresh"]),
+    forbids: new Set(["agent.archive"]),
+    rest: () => new Set(["settings.read"]),
+  },
 ];
 
 /**

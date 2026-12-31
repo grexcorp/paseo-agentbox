@@ -484,7 +484,15 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   tool call named `task_notification`, and sets no `lastUserMessageAt` (premise `own-turn-begins-with-notice`:
   `packages/server/src/server/agent/providers/claude/task-notification-tool-call.ts`,
   `packages/server/src/server/agent/providers/claude/agent.ts`, as of 0.23.0; invariant SR12): another name leaves such
-  runs open.
+  runs open. The turn after a subagent or a workflow has none (`appendTaskNotificationEvents` in `agent.ts`), and its ID
+  begins with `autonomous-turn-` like that of a message sent into a running turn and read after it: a sign of its own
+  would let such runs be tidied up. `backgroundWork` never counts them, while the workspace's `status` is `running`
+  for as long as one runs, unless `needs_input` or `failed` stands over it, and Claude's process tells of them all the
+  same, so there is a count from then on (premise `subagents-in-workspace-state`:
+  `packages/server/src/server/workspace-directory.ts`,
+  `packages/server/src/server/agent/providers/claude/background-work.ts`,
+  `packages/server/src/server/agent/providers/claude/runtime-safety.ts`, as of 0.23.2; invariant SR12): a state that no
+  longer holds them lets a run be archived under a subagent.
 - **Paseo, the Scheduled runs tab** (`client/sb-runs-screen.tsx`, `client/nav.tsx`): `client.onNotificationOpen`
   gets a tapped push's `data` as the server sent it (`{ kind: "agent-schedule" }` for a schedule an agent set up,
   `SCHEDULE_PUSH_KIND`) and may call `openSettings(<id>)`; a handler that throws lets Paseo fall back to the push's

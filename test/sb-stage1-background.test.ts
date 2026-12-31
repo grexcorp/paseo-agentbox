@@ -114,6 +114,53 @@ test("background work that can't be read counts as running, until it can be read
   }
 });
 
+test("a silent run waits while a subagent or a workflow may run on, which Paseo tells by its workspace alone, and is archived once that is over", async (t) => {
+  for (const status of ["running", "needs_input", "failed"] as const) {
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 0 } });
+    const workspace = host.workspaces.get("ws-run-1")!;
+    workspace.status = status;
+    await ends(run);
+    await looks(3);
+    untouched(host);
+    workspace.status = "attention";
+    await looks(2);
+    tidied(host);
+  }
+  // Paseo counts no work at all for some other providers, so their runs are asked about too.
+  const { host, ends, looks } = await started(t);
+  const run = addRun(host, { provider: "pi" });
+  host.workspaces.get("ws-run-1")!.status = "running";
+  await ends(run);
+  await looks(3);
+  untouched(host);
+});
+
+test("a run whose workspace can't be read waits, until it can be", async (t) => {
+  const { host, ends, looks } = await started(t);
+  const run = addRun(host, { backgroundWork: { count: 0 } });
+  host.fail["workspace.refresh"] = true;
+  await ends(run);
+  await looks(3);
+  untouched(host);
+  host.fail["workspace.refresh"] = false;
+  await looks(2);
+  tidied(host);
+});
+
+test("a turn Claude begins as a subagent of the run ended has no notice, so the run is left to its owner, also when it is silent", async (t) => {
+  const { host, ends, looks } = await started(t);
+  const run = addRun(host, { backgroundWork: { count: 0 } });
+  const workspace = host.workspaces.get("ws-run-1")!;
+  workspace.status = "running";
+  await ends(run);
+  (run.timeline as unknown[]).push(answer("silent", "t2"));
+  workspace.status = "done";
+  await ends(run, { turnId: "t2" });
+  await looks(3);
+  left(host);
+});
+
 test("a run that waits is kept waiting while Paseo or the settings can't be read", async (t) => {
   for (const op of ["agent.refresh", "settings.read", "agentTimeline.refetch"] as const) {
     const { host, ends, looks } = await started(t);
