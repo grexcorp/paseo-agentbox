@@ -10,7 +10,7 @@ import { createSerialQueue } from "./serial";
 import { stage1Text } from "./texts";
 import { archiveRun, archiveRunWorkspace, markRun, pushReport, type RunWriteDeps } from "./writes";
 
-export interface Stage1Deps extends Omit<RunWriteDeps, "waited"> {
+export interface Stage1Deps extends Omit<RunWriteDeps, "waited" | "overtaken"> {
   /** The part's registration, for the looks at the runs that wait: none comes once the stop has begun. */
   looks: Pick<Registration, "later" | "background">;
   /** The plugin's log; the lines are built in `texts.ts`. */
@@ -29,6 +29,10 @@ interface WaitingRun {
 
 export function createStage1(stage: Stage1Deps) {
   const waiting = new Map<string, WaitingRun>();
+  /** The end to decide on of each agent with a turn's end or a look being handled (`ended`), and how many of them are. */
+  const handled = new Map<string, { event: TurnAfter; under: number }>();
+  /** Whether the end noted for the run is another than `event`, on which it is being decided. */
+  const overtaken = (event: TurnAfter) => (handled.get(event.agent.id)?.event ?? event) !== event;
   let looking = false;
 
   /** Marks the run, then acts. Returns the decision's log line, or null for a run left alone. */
@@ -36,7 +40,7 @@ export function createStage1(stage: Stage1Deps) {
     const runId = event.agent.id;
     const { waited } = deps;
     /** A turn that ended while the run was decided is its latest then. */
-    const wait = (now: Waited) => waiting.set(runId, { event: waiting.get(runId)?.event ?? event, paseo, waited: now });
+    const wait = (now: Waited) => waiting.set(runId, { event: handled.get(runId)?.event ?? event, paseo, waited: now });
     const marked = await markRun(deps, event, paseo);
     if (marked.kind === "waits") {
       const { lastUserMessageAt, rested } = marked;
@@ -73,12 +77,23 @@ export function createStage1(stage: Stage1Deps) {
   }
 
   /**
-   * Notes the end of a turn of a run that waits, before any read: one that fails or runs late then loses no end, and the
-   * looks decide on it. An own turn that did not complete stays the one decided on, whatever came after.
+   * Notes the end of a turn, before any read: one that fails or runs late then loses no end, and what is decided meanwhile
+   * and the looks go by it. One that did not complete stays the one decided on, whatever came after. The caller calls what
+   * it returns once it has handled the end: only that of a run that waits is kept longer.
    */
-  function ended(event: TurnAfter): void {
-    const run = waiting.get(event.agent.id);
-    if (run?.event.outcome.kind === "completed") run.event = event;
+  function ended(event: TurnAfter): () => void {
+    const runId = event.agent.id;
+    const run = waiting.get(runId);
+    const known = run?.event ?? handled.get(runId)?.event;
+    const now = known === undefined || known.outcome.kind === "completed" ? event : known;
+    if (run !== undefined) run.event = now;
+    const noted = handled.get(runId) ?? { event: now, under: 0 };
+    noted.event = now;
+    noted.under++;
+    handled.set(runId, noted);
+    return () => {
+      if (--noted.under === 0) handled.delete(runId);
+    };
   }
 
   /**
@@ -91,7 +106,7 @@ export function createStage1(stage: Stage1Deps) {
       try {
         const run = waiting.get(runId);
         const waited = run === undefined ? null : { ...run.waited, rested: true };
-        const line = await handle({ ...stage, reads, waited }, run?.event ?? event, paseo);
+        const line = await handle({ ...stage, reads, waited, overtaken }, run?.event ?? event, paseo);
         if (line !== null) stage.log(line);
       } catch (error) {
         stage.log(stage1Text.unexpected(runId, error));
@@ -105,15 +120,18 @@ export function createStage1(stage: Stage1Deps) {
       const run = waiting.get(runId);
       if (run === undefined) return;
       const { event, paseo, waited } = run;
+      const over = ended(event);
       try {
         const settings = await stage.reads(paseo).settings();
         if (settings.state !== "ready") return;
         if (!stage.active(settings.values)) return void waiting.delete(runId);
-        const line = await handle({ ...stage, waited }, event, paseo);
+        const line = await handle({ ...stage, waited, overtaken }, event, paseo);
         if (line !== null) stage.log(line);
       } catch (error) {
         waiting.delete(runId);
         stage.log(stage1Text.unexpected(runId, error));
+      } finally {
+        over();
       }
     });
   }

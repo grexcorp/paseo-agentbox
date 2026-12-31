@@ -13,7 +13,16 @@ import { manualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
 import { fakePaseo } from "./switchboard/fake-paseo";
 import { answer, openPart, prompt, toolCall, type FakeAgent, type Host } from "./switchboard/harness";
-import { active, addRun, archivedAgents, archivedWorkspaces, NOW, runRecord, turnAfter } from "./switchboard/runs";
+import {
+  active,
+  addRun,
+  archivedAgents,
+  archivedWorkspaces,
+  fireTurn,
+  NOW,
+  runRecord,
+  turnAfter,
+} from "./switchboard/runs";
 import { ALPHA, ALPHA_ON } from "./switchboard/stage3";
 
 const SCHEDULED = active({ schedules: [{ scheduleId: "sched-1", push: true }] });
@@ -346,6 +355,71 @@ test("a run that waits is left to its owner when its own turn failed or was canc
       }
       await looks(3);
       left(host);
+    }
+  }
+});
+
+const FAILED = { kind: "failed", error: { message: "limit" } };
+
+test("an own turn that ends while the run's first decision is made decides, one that failed also over a later one", async (t) => {
+  const cases: [string, string[], typeof tidied][] = [
+    ["silent", ["completed"], tidied],
+    ["failed", ["failed"], left],
+    ["failed, then silent", ["failed", "completed"], left],
+  ];
+  for (const [what, kinds, then] of cases) {
+    // The last read of the first decision: the run has not begun to wait yet, and no read sees the turn any more.
+    const plain = await started(t);
+    const calls = await fireTurn(plain.host, turnAfter(addRun(plain.host, { backgroundWork: { count: 1 } })));
+    const { host, ends, looks } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    const later: Promise<void>[] = [];
+    await fireTurn(host, turnAfter(run), async (_, index) => {
+      if (index !== calls.length - 1) return;
+      run.backgroundWork = { count: 0 };
+      for (const [i, kind] of kinds.entries()) {
+        const turnId = `t${i + 2}`;
+        (run.timeline as unknown[]).push(woken(turnId));
+        if (kind === "completed") (run.timeline as unknown[]).push(answer("silent", turnId));
+        later.push(ends(run, { turnId, ...(kind === "failed" ? { outcome: FAILED } : {}) }));
+      }
+    });
+    await Promise.all(later);
+    await looks(3);
+    assert.deepEqual(archivedAgents(host), then === tidied ? ["run-1"] : [], what);
+    then(host);
+  }
+});
+
+test("a run is never archived on the end of a turn once a later one was told, whichever read that comes at", async (t) => {
+  for (const waits of [false, true]) {
+    const handledWith = async (each: (host: Host, run: FakeAgent, index: number) => Promise<void>) => {
+      const { host, ends, looks } = await started(t);
+      const run = addRun(host, { backgroundWork: { count: waits ? 1 : 0 } });
+      if (waits) await ends(run);
+      run.backgroundWork = { count: 0 };
+      const calls = await fireTurn(host, turnAfter(run), (_, index) => each(host, run, index));
+      return { host, looks, calls };
+    };
+    const plain = await handledWith(async () => {});
+    tidied(plain.host);
+    const archive = plain.calls.findIndex((c) => c.op === "agent.archive");
+    for (let at = 0; at < archive; at++) {
+      // Where its own handling can't read the settings, only what was noted of its end counts.
+      for (const unread of [false, true]) {
+        let later: Promise<void> | undefined;
+        const { host, looks } = await handledWith(async (host, run, index) => {
+          if (index !== at) return;
+          host.fail["settings.read"] = unread;
+          later = host.fire("agent.turn.after", turnAfter(run, { turnId: "t2", outcome: FAILED }));
+          // One that can read them waits for the handling under way.
+          if (unread) await later;
+          host.fail["settings.read"] = false;
+        });
+        await later;
+        await looks(3);
+        assert.deepEqual(archivedAgents(host), [], `${waits ? "waited, " : ""}call ${at}${unread ? ", unread" : ""}`);
+      }
     }
   }
 });

@@ -117,6 +117,8 @@ export interface RunDecisionDeps {
   active(settings: Settings): boolean;
   /** The wait of the run decided on; null for one that didn't wait. */
   waited: Waited | null;
+  /** Whether the run is to be decided on the end of another of its turns than `event`, told of meanwhile. */
+  overtaken(event: TurnAfter): boolean;
 }
 
 function hasRunRecord(metadata: Readonly<Record<string, unknown>> | undefined): boolean {
@@ -306,6 +308,7 @@ function decideOn(
 
   // Rows 5 and 6.
   if (isSilent(turn.answer)) {
+    if (deps.overtaken(event)) return wait(false);
     if (typeof stage === "string") {
       // Another turn ended since the one decided on: how, only the hook tells, which may still be on its way.
       if (waited !== null && snapshot.lastSettledTurnId !== event.turnId) return wait(false);

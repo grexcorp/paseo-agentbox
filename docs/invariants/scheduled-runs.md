@@ -260,8 +260,11 @@ A run somebody wrote to since the wait began (`lastUserMessageAt`, a turn that b
 agent's message within one) is left to its owner, and so is one whose own turn failed or was canceled, whatever a later
 one says, or that asks something.
 No run is archived on the end of a turn that is not its last: the end of a turn is noted before anything is read
-(`ended` in `stage1.ts`), and while the snapshot names another turn as ended last (`lastSettledTurnId`, Paseo 0.23.2,
-premise `settled-turn-in-snapshot`) the run waits, for good when that end is never told.
+(`ended` in `stage1.ts`). One that comes while the run is being decided, for the first time too, keeps it from being
+archived on the end before, and is decided on next. Of several, the latest counts, but one that failed or was canceled
+stays the one decided on.
+While the snapshot of a run that waited names another turn as ended last (`lastSettledTurnId`, Paseo 0.23.2, premise
+`settled-turn-in-snapshot`) the run waits, for good when that end is never told.
 Without the job or the schedule the wait ends and the run stays open; what cannot be read, Paseo's schedule list too, keeps
 it waiting, with one log line at its beginning.
 A run whose work begins again between its run record and its archive stays open (`background-work`).
@@ -283,7 +286,9 @@ A report waits for nothing: it is told at once and never archived.
   is left open without a push", "a run whose own turn starts more in its background waits on, and one that never
   answers the end of its work goes by the answer before", "a run that waits is left to its owner once somebody wrote
   to it, its own turn failed, or it asks something", "a run that waits is left to its owner when its own turn failed
-  or was canceled as the settings couldn't be read, also once a later one is silent", "a run whose own turn completed
+  or was canceled as the settings couldn't be read, also once a later one is silent", "an own turn that ends while the
+  run's first decision is made decides, one that failed also over a later one", "a run is never archived on the end of a
+  turn once a later one was told, whichever read that comes at", "a run whose own turn completed
   as the settings couldn't be read is decided by that turn once they can be", "a run that waits is never archived
   while a turn of it ended that the plugin did not hear of", "a run that waits is left as it is, and no longer looked
   at, once its schedule or the job is off, or it is gone", "a report is told at once, whatever still runs in its
