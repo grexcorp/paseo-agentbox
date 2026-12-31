@@ -437,15 +437,15 @@ export function runRefusal(stderr: string): "pastaTooOld" | "nameTaken" | "portT
 
 /** Podman's and pasta's words for a published port that is taken, at a `run` and a `start`; the starter's too (server/own-starter.ts). */
 export const PORT_TAKEN = /\bFailed to bind (?:any )?port\b|\baddress already in use\b/i;
-/** Where they name the port. */
-export const PORT_NAMED = /\bFailed to bind port (\d{1,5})\b/i;
+/** Where they name a port. It finds each one: `exec` goes on from its last find, so the starter, which wants the first, asks once. */
+export const PORT_NAMED = /\bFailed to bind port (\d{1,5})\b/gi;
 
 /**
  * Which of the box's own `ports` pasta says it could not bind, in a `run`'s or `start`'s error output with `runRefusal` "portTaken";
  * the first where it names none of them. Pure.
  */
 export function takenPort(stderr: string, ports: readonly number[]): number {
-  const named = [...stderr.matchAll(new RegExp(PORT_NAMED, "gi"))].map((match) => Number(match[1]));
+  const named = [...stderr.matchAll(PORT_NAMED)].map((match) => Number(match[1]));
   return named.find((port) => ports.includes(port)) ?? ports[0]!;
 }
 
