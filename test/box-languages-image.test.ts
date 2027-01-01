@@ -216,6 +216,7 @@ test("B53: a build makes the plugin's image, the languages on it and the own ima
   const layer = (kind: string, base: string, tag: string) => [
     "build",
     "--no-cache",
+    "--layers=false",
     "--pull=missing",
     `--file=${join(folder, kind, "Containerfile")}`,
     `--build-arg=BOX_IMAGE=${base}`,

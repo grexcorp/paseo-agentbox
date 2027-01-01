@@ -155,8 +155,8 @@ export class BoxImageStore {
   /**
    * Removes the noted images no container uses, but for those with a name in `keep`, whose last is the one boxes start
    * from now, and those that somebody gave a name of their own; first the helper containers left behind, which would keep theirs. Nothing goes while this version's image is not there, whose name also says that builds are allowed
-   * (B38). Podman itself refuses an image a container uses or another image is built on, so one that came into use
-   * meanwhile stays, for the next time. Never throws.
+   * (B38). Podman itself refuses an image a container uses, so one that came into use meanwhile stays, for the next
+   * time; one another image is built on can go first, as its layers stay as long as the other. Never throws.
    */
   async tidy(keep: readonly string[]): Promise<void> {
     const { command, log } = this.options;

@@ -312,10 +312,11 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   - With an own Containerfile, or Claude's settings of the host's admin: [below](#built-in-boxes-own-containerfile-and-agent-rules).
 - **Old box images go by themselves** after a build, a *Set Up Again* and a *Delete*, also those of earlier plugin versions,
   once no container uses them. The present one stays, and so does every image that is not the plugin's or that you gave a name of your
-  own. Images an earlier plugin version left behind without a name are not recognized: `podman image prune` removes
-  them once. A build that fails leaves what it had made until then on the disk, also without a name: with languages up to some
-  GB for each try. So does a good build of an own Containerfile with several stages. The same command removes that too, and
-  with it your own images without a name. After a step back to version 1.1.0, which knows no [languages](#box-languages), the images with them stay: once
+  own. Images an earlier plugin version left behind without a name are not recognized, also those of its failed builds and of an
+  own Containerfile with several stages. This version's builds leave one only when the plugin's own image fails after its
+  first step, about 0.1 GB for each try. `podman image prune` removes both, and with them your own images without a name.
+  A build cut off, at its 30 minutes or as Paseo stops, can also leave its unfinished container: `podman ps --all --external`
+  lists it with the command `buildah`, `podman rm --force <id>` removes it. After a step back to version 1.1.0, which knows no [languages](#box-languages), the images with them stay: once
   every box was updated there, `podman rmi $(podman images --quiet localhost/paseo-agentbox-box-languages)` removes them, and the
   first change of a boxes' setting there forgets the choice. The exact calls: invariant B28.
 - <a id="image-build-allowed"></a>**The first build on a host waits for you,** as it downloads software: until you agree

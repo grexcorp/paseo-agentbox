@@ -638,9 +638,17 @@ and only while no such action and no build is under way (`BoxImageStore.tidy`): 
 (`box-images.json` in the data folder: whatever has one of the plugin's image names before a build or at a clean-up)
 that no container uses, also none that is no box, that has no name but the plugin's, and that is not a present one
 (the plugin's, and each built on it for the languages and the own Containerfile as they are now). Podman removes with it the
-unnamed images only it was built on, such as an earlier base system, and refuses one another image is built on. Nothing
+unnamed images only it was built on, such as an earlier base system, and refuses one a container uses. An image
+another one is built on can go first: its layers stay as long as the other. Nothing
 goes while the present image is not there, so the agreement to builds (B38) never goes with an image, nor while the own
 Containerfile or the languages (B53) can't be read or Podman gives no list.
+
+**What a build leaves behind.** The build of an image on the plugin's own (B53's, the own Containerfile's) has
+`--layers=false`, so neither one that fails nor one of several stages leaves an image without a name. The plugin's own
+build has not, as Podman would then no longer remove the old base system with the old image: one that fails after its
+first step leaves that step without a name, about 0.1 GB for each try. The plugin removes neither this nor what earlier
+versions left so, as it can't tell them from the user's own images; `podman image prune` removes both. Any build that is cut off, at
+its limit or by the stop, can also leave its unfinished container, which Podman lists only with `--external`.
 
 **Helper containers left behind** go first at each such clean-up, as they keep their image: when a helper's call ends at
 its limit while Podman is busy, Podman still makes the container afterwards but never starts it, so `--rm` does not
@@ -654,7 +662,7 @@ rules; in box mode through a helper container) and builds an image on it, or on 
 called the base here: its first two instructions, after
 blank lines and comments, have to be `ARG BOX_IMAGE` and `FROM ${BOX_IMAGE}`, else nothing of it is built and the job
 fails as `own Containerfile not usable`, the log naming the path and why, never the text. The text goes as
-`box-image/own/Containerfile` of the data folder (0644), and exactly `build --no-cache --pull=missing
+`box-image/own/Containerfile` of the data folder (0644), and exactly `build --no-cache --layers=false --pull=missing
 --file=<folder>/Containerfile --build-arg=BOX_IMAGE=<base> --tag=<own image> <folder>` runs within what is left
 of the same 30 minutes (`--pull=missing`: the base is an image of the plugin's, which lies only on this host, so no
 registry is asked for it; the real Podman test builds so on a `localhost/` base); an exit other than 0 fails as `own
@@ -709,6 +717,8 @@ build dialog says so.
 - "B235 with a real Podman over its socket: a helper whose call ended before Podman made its container stays, never
   started; a later clean-up removes it and the old image, not a running or a foreign container"
   (`test/box-mode/image-build.test.ts`)
+- "B28 with a real Podman, also over its socket: an image on the plugin's own whose second step fails and a good own
+  Containerfile of two stages leave no image without a name" (`test/box-mode/build-leftovers.test.ts`)
 - "B28 B76: a build builds the plugin's image, then the own one on it with fixed arguments; the line says so"
   (`test/own-files.test.ts`)
 - "B28 B76: an own Containerfile without the FROM ${BOX_IMAGE} start builds nothing of it; the log names the path and
