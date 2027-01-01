@@ -455,6 +455,7 @@ test("B316 B40: a Force Update that still waits for its turn goes with a restart
       await until(() => h.mostAtOnce === 3, "three boxes are being swapped");
       assert.deepEqual(await p.ask(forceOne("d")), { ok: true });
       assert.deepEqual((await p.view()).waiting, [{ name: "d", for: "turn" }], by);
+      assert.deepEqual(await p.ask(forceOne("d")), { ok: true }, `${by}: pressed again, it is kept already`);
     }
     if (by === "restart" || by === "restart while it builds") {
       p.end();
@@ -494,6 +495,7 @@ test("B316 B40: a Force Update pressed while the queue itself tries the box agai
     void p.pass();
     await until(() => p.running().length === 1, "the queue tries the box again");
     assert.deepEqual(await p.ask(forceOne("a")), { ok: true }, by);
+    assert.deepEqual(await p.ask(forceOne("a")), { ok: true }, `${by}: pressed again, it is kept already`);
     if (by === "a session") h.use("a");
     if (by === "nothing") h.byHand.clear();
     if (by === "no CA") {

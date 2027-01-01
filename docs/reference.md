@@ -565,7 +565,7 @@ instead, never a clear.
 - `agentbox.boxes.update`, input `{ ask, name? }` and no other key: `ask` is `update`, `force` (a box that waits until nothing runs in it is updated all the same, which ends what does) or
   `stopWaiting`, each with a box name, `updateAll` or `stopWaitingAll`. It answers without waiting for a build or a box: `{ ok: true }`, also when the
   box waits already or an *Update All* builds or updates boxes, or `{ ok: false, reason }` with `noRecord` or `noProjectFolder` (the
-  box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notInUse` (a `force` of a box that doesn't wait for what runs in it), `notSaved` (the plugin
+  box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notInUse` (a `force` of a box that doesn't wait for what runs in it and has no `force` kept), `notSaved` (the plugin
   could not keep the request) or `stopping`.
 - `agentbox.boxes.image.build`, no input: starts the build of the box image, with the languages saved in the settings, and
   answers like an action.

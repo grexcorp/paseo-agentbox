@@ -2354,7 +2354,7 @@ it. Files, chats and preview ports stay, as with every *Stop*.
   the box over and a restart of the plugin, also one during the build, end it. The box then waits as any other, so nothing ends in it that nobody just asked for.
   Pressed while the queue itself tries the box again, which the app may still show as waiting, a force is taken too and
   waits for how that try ends: found in use, the forced update follows at once; gone through or ended otherwise, the
-  force is gone and ends nothing.
+  force is gone and ends nothing. Pressed again while it is kept, it is answered `{ ok: true }` and stays as it is.
 
 **Test:**
 

@@ -358,12 +358,12 @@ export class BoxUpdates {
   /**
    * The box `name`, which waits until nothing runs in it, is updated all the same, which ends what does (`BoxActions.update`).
    * Its image comes first there, so nothing has ended when its build fails. While the queue itself tries the box again,
-   * the force waits for how that ends (`ended`).
+   * the force waits for how that ends (`ended`). Asked for again while it is kept for the same wait, it stays as it is.
    */
   private force(name: string): BoxUpdateAnswer {
-    const inUse = this.isForUse(name) || (this.foundInUse.has(name) && !this.forced.has(name));
-    const wait = inUse ? this.waitOf(this.state, name) : null;
-    if (wait === null) return { ok: false, reason: "notInUse" };
+    const wait = this.waitOf(this.state, name);
+    if (wait !== null && this.forced.get(name) === wait) return { ok: true };
+    if (wait === null || !(this.isForUse(name) || this.foundInUse.has(name))) return { ok: false, reason: "notInUse" };
     this.forced.set(name, wait);
     this.tryNow(name);
     return { ok: true };
