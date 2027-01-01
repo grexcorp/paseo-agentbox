@@ -259,7 +259,7 @@ sentence; the setup checklist does not check pasta.
 **What ends with a session.** The end of an agent, a terminal or a worktree command (setup, teardown, a port script),
 and a restart of Paseo's service, ends everything it started in the box, background commands too. A dev server that is
 to stay belongs in `paseo.json` as a service. Only a process that detached itself and hides its environment may run on
-(invariant OS4).
+(invariant OS4), and over a restart of Paseo also a terminal's program that ignores both HUP and TERM.
 
 **The network over a restart of Paseo.** The boxes keep their network when Paseo restarts. Where the daemon runs in a
 systemd user unit, the plugin starts them through `systemd-run --user --scope`, so a restart of the unit does not end
