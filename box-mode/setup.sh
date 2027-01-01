@@ -1125,7 +1125,7 @@ $2
     if [ "$have" = "$to" ]; then
       say "Paseo is patched for box mode again: the daemon runs, and your chats, settings and boxes are as they were."
     else
-      say "Box mode is updated from $have to $to: the daemon runs, and your chats, settings and boxes are as they were. Where the Boxes tab offers Set Up Again, there is a new image for a box."
+      say "Box mode is updated from $have to $to: the daemon runs, and your chats, settings and boxes are as they were. Where the Boxes tab offers Update..., there is a new image for a box."
     fi
     [ "$guard_changed" = 0 ] || net_guard_hint "The network guard changed in this version"
     exit 0

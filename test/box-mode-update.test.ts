@@ -316,7 +316,7 @@ test("setup B170: update", { concurrency: 4 }, async (t) => {
     assert.equal(r.status, 0, r.stderr);
     assert.match(
       r.stdout,
-      /^Box mode is updated from 1\.7\.0-rc\.1 to 1\.7\.0-rc\.2: the daemon runs, and your chats, settings and boxes are as they were\. .*Set Up Again/m,
+      /^Box mode is updated from 1\.7\.0-rc\.1 to 1\.7\.0-rc\.2: the daemon runs, and your chats, settings and boxes are as they were\. Where the Boxes tab offers Update\.\.\., there is a new image for a box\.$/m,
     );
     assert.doesNotMatch(r.stdout, /net-guard\.sh/);
     assert.deepEqual(hostVersion(m), [NEW, NEW]);
