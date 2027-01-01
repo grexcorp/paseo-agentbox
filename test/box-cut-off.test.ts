@@ -599,7 +599,8 @@ async function cutsOf(w: World, s: Scenario): Promise<Cut[]> {
     assert.ok(job === undefined || job.state === "done", p.logs.join("\n"));
   });
   p.end();
-  for (const verb of s.podman) assert.ok(p.verbs.has(verb), `podman ${verb}`);
+  for (const verb of s.podman)
+    assert.ok(p.verbs.has(verb), `podman ${verb}, after: ${[...p.verbs].join(", ")}\n${p.logs.join("\n")}`);
   return cuts;
 }
 
