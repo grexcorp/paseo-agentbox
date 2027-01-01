@@ -118,9 +118,10 @@ jobs:
   # merge queue run and push, never skipped: a runner without a kernel feature box mode needs, or without user
   # namespaces in a box, fails it. The label stays ubuntu-26.04 (util-linux 2.41 or later for setpriv's seccomp filter),
   # not ubuntu-latest, so a move of latest does not change this job unseen.
-  # Three jobs side by side: box-mode-tests-part runs `npm run test:box-mode` in two parts (one job took about 10
-  # minutes), which the required check box-mode-tests below names as one; box-mode-moved, a required check itself, runs the box mode tests of PN01 to PN05 again, on a host box mode's setup moved into box mode
-  # (setup.sh on), then setup.sh off and the old daemon's start as it was (scripts/box-mode-moved.sh). Each run
+  # Two jobs side by side, each a required check under its own name: box-mode-tests runs `npm run test:box-mode`;
+  # box-mode-moved runs the box mode tests of PN01 to PN05 again, on a host box mode's setup moved into box mode
+  # (setup.sh on), then setup.sh off and the old daemon's start as it was (scripts/box-mode-moved.sh). Each is about
+  # 4 minutes on a pull request (in box-mode-tests most of it the 3 minutes of the git test's fetch rounds); the run
   # names each test's time in one notice annotation (scripts/gh-durations.mjs).
   box-mode:
     if: github.event_name != 'schedule'
@@ -131,13 +132,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - check: box-mode-tests-part (1)
-            script: test:box-mode -- --part=1/2
-          - check: box-mode-tests-part (2)
-            script: test:box-mode -- --part=2/2
+          - check: box-mode-tests
+            script: test:box-mode
           - check: box-mode-moved
             script: test:box-mode:moved
-            moved: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -178,7 +176,7 @@ jobs:
       # the one before) and checked as root; the tests then show that the runner's own programs, the host user's, still
       # reach the daemon under it.
       - name: Box mode's network guard on
-        if: ${{ !matrix.moved }}
+        if: matrix.check == 'box-mode-tests'
         run: |
           command -v nft || { sudo apt-get update && sudo apt-get install -y nftables; }
           sudo sh box-mode/net-guard.sh on --user "$USER"
@@ -204,7 +202,7 @@ jobs:
           sh box-mode/net-guard.sh check
           test -d /run/paseo-box-net-guard
           sudo nft list table inet paseo_box_net_guard
-      - run: npm run $SCRIPT 2>&1 | tee "$RUNNER_TEMP/box-mode.log"
+      - run: npm run "$SCRIPT" 2>&1 | tee "$RUNNER_TEMP/box-mode.log"
         shell: bash -o pipefail {0}
         env:
           SCRIPT: ${{ matrix.script }}
@@ -225,7 +223,7 @@ jobs:
             });'
       # The way back (docs/setup.md, "Box mode: the network guard"): off removes unit and table, check then says off.
       - name: Box mode's network guard off
-        if: ${{ always() && !matrix.moved }}
+        if: always() && matrix.check == 'box-mode-tests'
         run: |
           sudo sh box-mode/net-guard.sh off
           # `!` alone does not end a step under `set -e`: each must fail, or the step exits 1.
@@ -233,21 +231,6 @@ jobs:
           if sudo nft list table inet paseo_box_net_guard 2> /dev/null; then exit 1; fi
           if systemctl cat paseo-box-net-guard.service 2> /dev/null; then exit 1; fi
           if test -e /run/paseo-box-net-guard; then exit 1; fi
-
-  # The required check of the parts above, as test-others is of its parts. `needs` takes the whole matrix, so it is red
-  # with box-mode-moved too.
-  box-mode-tests:
-    if: always() && github.event_name != 'schedule'
-    needs: box-mode
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Every part passed
-        env:
-          RESULT: ${{ needs.box-mode.result }}
-        run: |
-          echo "box-mode: $RESULT"
-          test "$RESULT" = success
 
   # Box mode's patch (box-mode/apply-patch.mjs) against Paseo's newest stable release and newest nightly, every night
   # only: an early warning that an update would be refused, since the starter starts only a Paseo whose patched

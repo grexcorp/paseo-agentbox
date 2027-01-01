@@ -4,7 +4,7 @@
 // `node --test`. Outside CI it refuses to start with too little memory
 // (scripts/many-tests-guard.mjs).
 import { refuseOnLowMemory } from "./many-tests-guard.mjs";
-import { chosenPart } from "./test-parts.mjs";
+import { partOf } from "./test-parts.mjs";
 import { DIR, HALVES, hasCostCheck, runSplit, testFiles } from "./test-run.mjs";
 
 const REPORTERS = [
@@ -31,16 +31,18 @@ if (!files.some(hasCostCheck)) {
   console.error(`scripts/test.mjs: no test file in ${DIR}/ imports ./linear-cost; the cost checks would not run alone`);
   process.exit(1);
 }
-if (args[0]?.startsWith("--part=")) {
-  const part = chosenPart(
-    files.filter((file) => !hasCostCheck(file)),
-    args[0],
-  );
-  if (!part || halves.join() !== "others") {
-    console.error(`scripts/test.mjs: --part takes <index>/<total> such as 1/3, after --half=others, not "${args[0]}"`);
+const part = /^--part=(.*)$/.exec(args[0] ?? "");
+if (part) {
+  const [, index, total] = (/^([1-9]\d*)\/([1-9]\d*)$/.exec(part[1]) ?? []).map(Number);
+  if (!(index <= total) || halves.join() !== "others") {
+    console.error(`scripts/test.mjs: --part takes <index>/<total> such as 1/3, after --half=others, not "${part[1]}"`);
     process.exit(2);
   }
-  files = part;
+  files = partOf(
+    files.filter((file) => !hasCostCheck(file)),
+    index,
+    total,
+  );
   args = args.slice(1);
 }
 refuseOnLowMemory();

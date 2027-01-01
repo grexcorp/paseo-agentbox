@@ -465,7 +465,7 @@ test("B11: the interface refuses as invalid the inputs the plan builder refuses,
   }
 });
 
-// The jobs (B12 to B16, B20): New, Set Up Again and Delete are the built-in steps (test/built-in-boxes.test.ts).
+// The jobs (B12 to B16, B20): New, Set Up Again and Delete are the built-in steps (test/built-in-boxes*.test.ts).
 
 test("B12: a request the builder refuses starts nothing", async () => {
   const dir = runDir();

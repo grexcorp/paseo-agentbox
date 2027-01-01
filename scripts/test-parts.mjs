@@ -1,5 +1,4 @@
-// The parts of a run of test files that CI runs side by side (`npm test -- --half=others --part=1/3`,
-// `npm run test:box-mode -- --part=1/2`).
+// The parts of a run of test files that CI runs side by side (`npm test -- --half=others --part=1/3`).
 import { statSync } from "node:fs";
 
 /**
@@ -16,10 +15,4 @@ export function partOf(files, index, total, sizeOf = (file) => statSync(file).si
     least.files.push(file);
   }
   return parts[index - 1].files.sort();
-}
-
-/** The files `arg` (`--part=<index>/<total>`) leaves of `files`; null when it names no part. */
-export function chosenPart(files, arg) {
-  const [, index, total] = (/^--part=([1-9]\d*)\/([1-9]\d*)$/.exec(arg) ?? []).map(Number);
-  return index <= total ? partOf(files, index, total) : null;
 }
