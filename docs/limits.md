@@ -307,7 +307,8 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
 - After a hard end of Paseo's daemon (a crash, `kill -9`, memory that ran out) an agent's process in the box goes on by
   itself for a while, at least until the answer it waits for is there. Paseo shows the chat as closed meanwhile, and
   *Set Up Again…* says that the box is in use. Wait a few minutes before you go on with that chat. A normal restart of
-  Paseo ends it at once.
+  Paseo ends it at once. Where the whole service was killed hard, not only the daemon, a restart doesn't: what ran in the
+  boxes goes on until *Force Stop…* or *Force Update…* there.
 - Outside box mode Paseo can read a Claude chat only after the box has opened it, as Claude Code closes its folder of all
   chats at each start. The plugin has the box do that when you go on with a closed chat, and starts a stopped box for it.
   Where that fails or takes longer than about ten seconds, or another chat of the box starts in that very moment, Paseo

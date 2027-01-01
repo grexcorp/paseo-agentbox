@@ -1,5 +1,68 @@
 # Changelog
 
+## 1.2.0
+
+It needs **Paseo 0.23.0 or later**, as 1.1.0 does.
+
+### Before you update
+
+- **Each open chat reads its prompt without the cache once** after the update, as what agents are told about their box is
+  now the same text for every agent. After that a changed service or route no longer costs a chat its cache; only a
+  project's first message route, or allowing it schedules, still does once
+  ([Messages](docs/messages.md#what-agents-are-told)).
+- **Close open terminals first.** A shell left in a box from before the update keeps the box in use, so its update waits:
+  press *Force Update…* once there, which ends what runs in the box.
+- **Going back to 1.1.0** works, but it doesn't know the languages below: their images then stay on the disk until you remove
+  them, and the first changed setting of the boxes forgets the choice ([Setup](docs/setup.md#box-languages), under *Old
+  box images*).
+
+### New
+
+- **Languages for the boxes.** *Languages* in the settings of the *Boxes* tab brings the tools and the language server of
+  TypeScript and JavaScript, Python, Go, Rust or C# into the boxes, and Claude Code looks code up through it instead of only
+  searching the text. In a small test of ours, tasks that ask for every place where something is used cost 28 % less that
+  way and took about 7 seconds longer; the answers were right either way. Codex gets the tools only. Nothing is chosen at
+  first; all five take about 4 GB of disk space, once for all boxes ([Setup](docs/setup.md#box-languages)).
+- **Force Update…** ends what holds up a box's update and updates it. A box that waits now says what it waits for: the
+  programs still running in it, each with its start time.
+- **Renew Session in the project's sheet,** right where its services are chosen. It reads the service list from Infisical
+  anew first.
+
+### Better
+
+- **A service added to a project reaches resting agents by itself,** once no other agent of their workspace works, and an
+  agent at work once its turn has ended. Before, only the next start got it.
+- **The Boxes tab keeps showing the boxes while their image is built,** instead of *Box state unknown*.
+- **"Ran out of memory" says when it was first seen,** so an old incident no longer looks new.
+
+### Fixed
+
+- **A Claude chat of a box could not go on once Paseo had closed it,** after a restart or reload of Paseo or an hour at rest:
+  every message was refused with "EACCES: permission denied", as newer versions of Claude Code close the folder of their
+  chats at each start. The box opens it again now, also for chats closed before this update, and is started for that when it
+  stands still. In the rare case that the message is still refused, send it again ([Limits](docs/limits.md)). Box mode was not
+  affected.
+- **A restart of Paseo left the shells of open terminals running in the boxes,** so such a box counted as in use and its
+  update waited for good. Those of terminals opened from this version on end with the restart.
+- **A box whose preview port another program took** could not come up again without losing its sign-in and chats. *Set Up
+  Again…* and *Create Box* now give it the next free port, say the new address and keep the rest.
+- **A failed build of your own Containerfile left its layers on the disk,** and so did a good one with several stages. Neither
+  does now. What earlier ones left goes with `podman image prune`, which also removes your own images without a name.
+- **A scheduled run that answered "silent"** was archived while something of it still ran in the background, and one that had
+  reported something could be archived because its last turn was silent.
+- **Connections offer *Undo*** also when a change was saved but the answer got lost.
+- **A chat no longer stays on "Waits for a Claude account"** once the gateway or every account is gone: it says *Needs you*
+  and can be closed.
+- **A Git address holds with and without `.git`,** whichever you entered.
+- **Revoke holds for an agent that was just starting.** Pressed in that moment, it could be undone by the plugin itself,
+  which gave the agent a new session.
+- **Reopen Now** on a Claude account reopens only the agents its row counts.
+- **Automatic snapshots** no longer skip a round when the list of boxes could not be read.
+
+Update with `paseo plugin update agentbox`; in box mode run
+`~/.local/lib/paseo-box/box-mode/setup.sh update` instead ([what it does](docs/setup.md#box-mode-update)). Your boxes then
+show *Update available*, as each version has its own box image, and go on as they are until you update them.
+
 ## 1.2.0-rc.2
 
 What has changed since 1.2.0-rc.1 (below, with what else comes with 1.2.0), found by its test on a real host. It needs
