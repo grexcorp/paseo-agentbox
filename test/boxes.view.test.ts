@@ -1,7 +1,7 @@
 // What the Boxes tab shows and sends (client/boxes-view.ts, client/box-groups-dialogs.ts): invariants B9,
 // B10, B17-B19, B24, B25, B48, G5-G7 and examples.
 import { clock, dayClock, yearClock } from "../client/clock";
-import { titleCase } from "../client/ui-texts";
+import { LIST_TEXTS, titleCase } from "../client/ui-texts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -52,6 +52,8 @@ import {
 import { asksPorts, otherDevicesDialog, withServers } from "../client/box-ports-view";
 import { asksHolds, withHolds } from "../client/box-programs-view";
 import { boxCounts } from "../client/box-state";
+import { afterLoads, languageLoads, languagesHint } from "../client/box-languages-view";
+import { SNAPSHOTS_TEXTS } from "../client/snapshots-view";
 import { readAgainHead, readAgainView } from "../client/read-again";
 import {
   boxGroupsSchema,
@@ -2365,6 +2367,32 @@ test("B206: under settings that can't be read stands what the boxes get without 
   // defaults). The app can't tell which, so neither what the boxes get nor whose fault it is may be claimed.
   assert.doesNotMatch(hint("error"), /\d|weekly|preview|this app|daemon/i);
   for (const said of [hint("invalid"), hint("error")]) assert.ok(said.length <= 80, `${said}: ${said.length}`);
+});
+
+test("B41: a dialog that turns on the weekly update or the snapshots is dropped once the settings can't be read any more, so it never reopens unasked", () => {
+  const S = SNAPSHOTS_TEXTS.settings;
+  for (const [label, value] of [
+    [BOX_TEXTS.settings.updates, "weekly"],
+    [S.label, "on"],
+  ] as const)
+    for (const state of ["failed", "reading"] as const) {
+      const none = () => undefined;
+      const section = mounted<[object], Drawn>("client/box-settings.tsx", "BoxSettingsSection", {
+        ...{ BOX_TEXTS, SNAPSHOTS_TEXTS, LIST_TEXTS, afterLoads, languageLoads, languagesHint, unreadSettingsHint },
+        ...{ idleHoursIn: none, fileLimitIn: none, memoryChoices: () => [], gitHint: none, chosenGit: none },
+        ...{ UPDATES: [], SNAPSHOTS: [], COUNTS: [], IDLE_OPTIONS: [], FILE_LIMIT_OPTIONS: [], SNAPSHOT_SPACES: [] },
+        useToast: none,
+      });
+      const at = (saved: Known<BoxSettings>) =>
+        section({ saved, resetOffer: null, updatesHint: () => "", languagesMissing: [], theme: {} });
+      const read: Known<BoxSettings> = { state: "read", value: DEFAULT_BOX_SETTINGS };
+      const asks = (saved: Known<BoxSettings>) => drawnIn(at(saved), "TurnOn").length;
+      const select = drawnIn(at(read), "SettingsSelect").find(({ props }) => props.label === label);
+      (select!.props.onValueChange as (value: string) => void)(value);
+      assert.equal(asks(read), 1, `${label}: its press asks`);
+      assert.equal(asks({ state }), 0);
+      assert.equal(asks(read), 0, `${label}: it does not come back unasked after ${state}`);
+    }
 });
 
 test("B41: the dialog that turns the weekly update on says when it runs, and that it downloads and builds every week", () => {

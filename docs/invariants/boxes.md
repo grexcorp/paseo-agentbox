@@ -1839,7 +1839,8 @@ rules.
   *Update All* builds or swaps no second begins, and that week is dealt with; one that only waits gives way (B40).
 - **In the app** *Weekly* asks in a dialog first, which says that each week an image is downloaded and built, and from where
   the languages chosen now come (B53); *Off* is
-  saved at once. Under the setting stand the last time with what became of it and the next, given by the daemon as
+  saved at once. That dialog and the one that turns on the snapshots go once the settings can't be read any more, and never come back
+  unasked. Under the setting stand the last time with what became of it and the next, given by the daemon as
   instants and written in the reader's time zone ([daemon-time-zone](../classes/daemon-time-zone.md)).
 
 **Test:**
@@ -1862,7 +1863,9 @@ rules.
 - "B41: a settings document from before the weekly update is valid and has it off; one saved with Weekly begins it, and
   its answer says when" (`test/boxes-interface.test.ts`)
 - "B41: under Update boxes automatically stand the last run, also one that failed, and the next, or what is missing",
-  "B41: the dialog that turns the weekly update on says when it runs, and that it downloads and builds every week"
+  "B41: the dialog that turns the weekly update on says when it runs, and that it downloads and builds every week", "B41: a
+  dialog that turns on the weekly update or the snapshots is dropped once the settings can't be read any more, so it never
+  reopens unasked"
   (`test/boxes.view.test.ts`)
 
 ### B42

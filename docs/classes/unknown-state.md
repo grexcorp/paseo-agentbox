@@ -22,6 +22,8 @@ that file (a source check); a document whose read failed is offered Reload.
 `resetDocument` checks the status again when it is called, so a document read again meanwhile is not reset; the Boxes
 tab's notice and Clear dialog come from the offer the view model gets (`GroupsState.clear`), and the tab drops the
 dialog once the offer is gone (`dialogShown`).
+The boxes' settings drop the dialogs that turn on the weekly update and the snapshots the same way, once those settings
+can't be read (`client/box-settings.tsx`, B41): they were only not drawn, and came back unasked.
 The limit: `resetOffered` trusts the status of the state it is handed (Paseo's `SettingsState`), so an object a screen
 builds with `status: "invalid"` would get an offer; a screen hands it the document's state as read, never an object of
 its own, which is read in review, not checked.

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { BOX_MEMORY } from "../shared/box-memory";
@@ -66,6 +66,11 @@ export function BoxSettingsSection({
   const toast = useToast();
   /** The change a dialog asks about before it is saved. */
   const [asking, setAsking] = useState<"updates" | "snapshots" | null>(null);
+  // Dropped once the settings can't be read any more, as `dialogShown` does with the tab's: it never reopens unasked.
+  const dropped = asking !== null && saved.state !== "read";
+  useEffect(() => {
+    if (dropped) setAsking(null);
+  }, [dropped]);
   const T = BOX_TEXTS.settings;
   const S = SNAPSHOTS_TEXTS.settings;
   const choose = async (change: Partial<BoxSettings>): Promise<boolean> => {
