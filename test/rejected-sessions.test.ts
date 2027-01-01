@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { withoutSession } from "../server/env";
 import { forgetRefusedLogins } from "../server/infisical";
 import { timeoutSignal } from "../server/lifetime";
-import { createPlugin, type PluginDeps } from "../server/plugin";
+import { CA_WAIT_MS, createPlugin, type PluginDeps } from "../server/plugin";
 import { askProxy } from "../server/proxy-session";
 import { ASK_AT_START_MS, ASK_IN_USE_MS, REFUSED_AGAIN_MS } from "../server/sessions";
 import { OLDER_LOOK_MS, REOPEN_AGAIN_MS, REOPEN_SOON_MS } from "../server/agent-reopen";
@@ -53,7 +53,7 @@ function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
   const h = createHarness({ infisicalUrl: mock.url, defaultServices: ["git"], ...settings });
   h.reloadOpens.value = true;
   h.workspaces.set("ws-a", workspace("ws-a", "prj-a", "Alpha"));
-  const { clock, advance } = manualClock({ wall: Date.now() });
+  const { clock, advance, dueIn } = manualClock({ wall: Date.now() });
   const logs: string[] = [];
   const daemonEnv = builtInEnv();
   const load = () =>
@@ -98,7 +98,7 @@ function start(settings: Record<string, unknown> = {}, extra: PluginDeps = {}) {
     advance(UPKEEP_MS - (clock.now() % UPKEEP_MS));
     await new Promise((resolve) => setImmediate(resolve));
   };
-  return { h, logs, advance, open, run, agent, looks, round, soon, loadAgain, stop };
+  return { h, logs, advance, dueIn, open, run, agent, looks, round, soon, loadAgain, stop };
 }
 
 const token = (env: Record<string, string>): string => {
@@ -526,13 +526,16 @@ function startsSlowly() {
       askProxy: () => (asked++, Promise.resolve("accepted")),
     },
   );
-  const { advance, h } = started;
-  /** Lets every wait for the CA end, until `work` is done. */
+  const { advance, dueIn, h } = started;
+  /** Ends each wait for the CA once it is there, until `work` is done: the programs the start runs take their own time. */
   const over = async <T>(work: Promise<T>): Promise<T> => {
     let done = false;
     const settled = () => (done = true);
     void work.then(settled, settled);
-    await until(() => (done || advance(500), done), "the start goes on without the CA");
+    await until(() => {
+      if (!done && dueIn().includes(CA_WAIT_MS)) advance(CA_WAIT_MS);
+      return done;
+    }, "the start goes on without the CA");
     return work;
   };
   /** An agent whose first process has ended. */
