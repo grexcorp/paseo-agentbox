@@ -2352,6 +2352,9 @@ it. Files, chats and preview ports stay, as with every *Stop*.
 - **A force is no part of the queue's file.** It lies in memory (`forced`) until its job begins, which is at once unless the box
   has another job or none is free, and counts only for the wait it was asked for: *Stop Waiting*, a new run that takes
   the box over and a restart of the plugin, also one during the build, end it. The box then waits as any other, so nothing ends in it that nobody just asked for.
+  Pressed while the queue itself tries the box again, which the app may still show as waiting, a force is taken too and
+  waits for how that try ends: found in use, the forced update follows at once; gone through or ended otherwise, the
+  force is gone and ends nothing.
 
 **Test:**
 
@@ -2371,7 +2374,9 @@ it. Files, chats and preview ports stay, as with every *Stop*.
 - "B316 B40: Force Update ends what runs in the one box that waits for that, a session or a program without one; a box that
   waits for nothing or for anything else is refused and nothing in it ends", "B316 B40: Force Update ends nothing before
   the new image is there, and nothing at all when its build fails", "B316 B40: a Force Update that still waits for its turn
-  goes with a restart, with Stop Waiting and with a new Update All; the box then waits for what runs in it as before"
+  goes with a restart, with Stop Waiting and with a new Update All; the box then waits for what runs in it as before",
+  "B316 B40: a Force Update pressed while the queue itself tries the box again is kept: it ends what that try finds, and
+  nothing when the try goes through, ends otherwise or the box waits no more"
   (`test/box-updates.test.ts`)
 - "B316 B40: a box that waits until nothing runs in it can be forced, and no other; the press shows at once and can't be
   made twice", "B316 B40: the dialog of Force Update names what ends, that an agent is cut off, that the image comes first

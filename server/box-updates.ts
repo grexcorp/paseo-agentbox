@@ -268,9 +268,15 @@ export class BoxUpdates {
   /**
    * The boxes whose update is to end what runs in them (B316), each with what it waited by as someone asked for that: its
    * click, or the id of the run. Only in memory, and gone once that wait ends (`become`), so nothing ends in a box for
-   * an old word: not after a restart of the plugin, nor by a later click or a new run.
+   * an old word: not after a restart of the plugin, nor by a later click or a new run. One of a box whose update is under
+   * way counts for the next try, and only if this one ends as in use.
    */
   private readonly forced = new Map<string, Click | string>();
+  /**
+   * The boxes that wait and in which something ran at their last look or try, also while the next try begins or runs: what
+   * the app shows then is from before it.
+   */
+  private readonly foundInUse = new Set<string>();
   /** The boxes a session held at the last look, and those that wait for their next try, each with what ends that. */
   private held: ReadonlySet<string> = new Set();
   private readonly later = new Map<string, () => void>();
@@ -351,10 +357,12 @@ export class BoxUpdates {
 
   /**
    * The box `name`, which waits until nothing runs in it, is updated all the same, which ends what does (`BoxActions.update`).
-   * Its image comes first there, so nothing has ended when its build fails.
+   * Its image comes first there, so nothing has ended when its build fails. While the queue itself tries the box again,
+   * the force waits for how that ends (`ended`).
    */
   private force(name: string): BoxUpdateAnswer {
-    const wait = this.isForUse(name) ? this.waitOf(this.state, name) : null;
+    const inUse = this.isForUse(name) || (this.foundInUse.has(name) && !this.forced.has(name));
+    const wait = inUse ? this.waitOf(this.state, name) : null;
     if (wait === null) return { ok: false, reason: "notInUse" };
     this.forced.set(name, wait);
     this.tryNow(name);
@@ -460,7 +468,14 @@ export class BoxUpdates {
     }
     const { name, action } = job;
     const mine = action === "update" ? (this.active.get(name) ?? null) : null;
-    if (action === "update") this.active.delete(name);
+    if (action === "update") {
+      this.active.delete(name);
+      // Only a try that found something in the box leaves a force, asked for meanwhile, anything to end.
+      if (outcome.kind !== "inUse") {
+        this.forced.delete(name);
+        this.foundInUse.delete(name);
+      }
+    }
     if (outcome.kind !== "inUse") this.usedOnce.delete(name);
     // A creation that found the box there made nothing: what waits for the box, and why its last update failed, stay.
     if (outcome.kind === "done" && outcome.found !== true) {
@@ -477,8 +492,10 @@ export class BoxUpdates {
       this.leave(name);
     } else if (action === "update" && !this.registration.begun) {
       // Once the stop has begun a job ends for that alone: the box still waits, and the next start goes on.
-      if (outcome.kind === "inUse") this.tryLater(name);
-      else if (outcome.kind === "failed" && outcome.failure === "noContainer") this.forget(name);
+      if (outcome.kind === "inUse") {
+        // A forced one has its turn at once.
+        if (!this.forced.has(name)) this.tryLater(name);
+      } else if (outcome.kind === "failed" && outcome.failure === "noContainer") this.forget(name);
       else if (outcome.kind === "failed" && outcome.failure === "noCa") this.wantCa.add(name);
       else
         this.failed(
@@ -717,9 +734,10 @@ export class BoxUpdates {
       if (this.registration.begun) return;
       if (this.active.has(name) || this.later.has(name) || this.wantCa.has(name)) continue;
       // Only a look that saves a job: whether the box is free is decided under its lock. An unreadable one gets the job.
-      if (!this.forced.has(name) && (await sessionHolds(this.options.stateFolder(name)))?.kind === "inUse")
+      if (!this.forced.has(name) && (await sessionHolds(this.options.stateFolder(name)))?.kind === "inUse") {
         held.add(name);
-      else this.start(name);
+        this.foundInUse.add(name);
+      } else this.start(name);
     }
     this.held = held;
   }
@@ -743,7 +761,7 @@ export class BoxUpdates {
     if (!this.options.actions.update(name, from, this.forced.has(name)).ok) return;
     this.active.set(name, { run: ofRun, click });
     // Once: a box that waits again after this try waits as any other.
-    this.forced.delete(name);
+    if (this.forced.delete(name)) this.foundInUse.delete(name);
   }
 
   /**
@@ -751,6 +769,7 @@ export class BoxUpdates {
    * tried again at the next look, then every `UPDATE_TRY_AGAIN_MS`.
    */
   private tryLater(name: string): void {
+    this.foundInUse.add(name);
     this.later.get(name)?.();
     this.later.set(
       name,
@@ -793,6 +812,7 @@ export class BoxUpdates {
   private become(next: State): void {
     this.state = next;
     for (const [name, wait] of this.forced) if (this.waitOf(next, name) !== wait) this.forced.delete(name);
+    for (const name of this.foundInUse) if (!next.clicks.has(name) && !inRun(next, name)) this.foundInUse.delete(name);
   }
 
   /** What happened to a box or the build: it counts at once, and is written again until that works. */
