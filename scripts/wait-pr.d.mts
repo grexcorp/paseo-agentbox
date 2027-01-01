@@ -25,14 +25,24 @@ export interface End {
   text: string;
   looks?: number;
   dropped?: boolean;
+  red?: MainRun;
+}
+export interface MainRun {
+  id: number;
+  status: string;
+  conclusion: string | null;
+  html_url: string;
 }
 export class NoPullRequest extends Error {}
 export function ciEnd(pr: PullRequest, head: string, seen?: boolean): End | null;
 export function mergeEnd(pr: PullRequest): End | null;
-export function wait(options: {
-  what: "ci" | "merge";
-  head: string;
-  ask: () => PullRequest | Promise<PullRequest>;
-  sleep: (ms: number) => Promise<void>;
-  now: () => number;
-}): Promise<End>;
+export function mainEnd(runs: MainRun[]): End | null;
+export function wait(
+  options: (
+    | { what: "ci" | "merge"; head: string; ask: () => PullRequest | Promise<PullRequest> }
+    | { what: "main"; ask: () => MainRun[] | Promise<MainRun[]> }
+  ) & {
+    sleep: (ms: number) => Promise<void>;
+    now: () => number;
+  },
+): Promise<End>;

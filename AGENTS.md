@@ -93,11 +93,14 @@ Paseo plugin "Agentbox".
   node scripts/wait-pr.mjs ci <n>
   # the merge, after the merge word
   node scripts/wait-pr.mjs merge <n>
+  # after the merge: the run on main, with the stress job; before every tag
+  node scripts/wait-pr.mjs main <n>
   ```
 
   Its exit code is the answer, so nothing follows it, no `| tail` either. 0: green or merged. 1: red (it names every red
-  job), closed, in conflict with `main` or dropped from the merge queue. 2: a wrong number, or another commit is checked
-  out here. 3: GitHub could not be asked, wait again. 4: still open after 90 minutes, look why, then wait again.
+  job), closed, in conflict with `main` or dropped from the merge queue. With `main` also: merged together with
+  a later pull request, whose run counts. 2: a wrong number, another commit is checked out here, or (`main`) not merged
+  yet. 3: GitHub could not be asked, wait again. 4: still open after 90 minutes, look why, then wait again.
 - Ask the owner only through the question tool, never as plain text at the end of a turn: Paseo shows such a chat as
   finished, not as waiting.
 - Commit at every green intermediate state.
