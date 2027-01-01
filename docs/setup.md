@@ -306,8 +306,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   - **When the build fails at them**, the setup says so, the boxes stay as they are, and the daemon log names the step and
     why.
   - **While the boxes' settings can't be read**, nothing is built, no box shows *Update available* and no old image goes. A
-    new box and *Set Up Again* then take the image last built or last used for a new box, so after a changed choice maybe
-    one with other languages; the next *Update…* puts that right. Where there is none, they fail with *chosen languages not
+    new box, *Set Up Again* and every update (their dialogs say so, or what it hangs on) then take the image last built or last
+    used for a new box, so after a changed choice maybe one with other languages; the next *Update…* once they can be read
+    puts that right. Where there is none, they fail with *chosen languages not
     read*. *Build Image…* builds again once you reload or reset the settings at the end of the tab.
   - With an own Containerfile, or Claude's settings of the host's admin: [below](#built-in-boxes-own-containerfile-and-agent-rules).
 - **Old box images go by themselves** after a build, a *Set Up Again* and a *Delete*, also those of earlier plugin versions,
@@ -318,7 +319,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   A build cut off, at its 30 minutes or as Paseo stops, can also leave its unfinished container: `podman ps --all --external`
   lists it with the command `buildah`, `podman rm --force <id>` removes it. After a step back to version 1.1.0, which knows no [languages](#box-languages), the images with them stay: once
   every box was updated there, `podman rmi $(podman images --quiet localhost/paseo-agentbox-box-languages)` removes them, and the
-  first change of a boxes' setting there forgets the choice. The exact calls: invariant B28.
+  first change of a boxes' setting there forgets the choice. If a box says there that a container of its name is already
+  there, press *Set Up Again…*: its creation was cut off before the step back. The exact calls: invariant B28.
 - <a id="image-build-allowed"></a>**The first build on a host waits for you,** as it downloads software: until you agree
   once, nothing is built. While the image is missing, no agent, terminal or command starts then, and *Create Box…* opens the
   build dialog; so do *Update…*, *Update All…* and *Set Up Again…*, also while an image is there. You agree by

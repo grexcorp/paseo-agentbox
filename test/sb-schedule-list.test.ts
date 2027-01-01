@@ -10,12 +10,14 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { BACKGROUND_LOOK_MS } from "../server/switchboard/limits";
 import { schedulesRpc } from "../shared/switchboard/rpc";
-import { createHost, type FakeAgent, type PartOptions } from "./switchboard/harness";
+import { manualClock } from "./manual-clock";
+import { createHost, openPart, type FakeAgent, type PartOptions } from "./switchboard/harness";
 import { fakePaseo } from "./switchboard/fake-paseo";
 import { NOW, addAgent, start } from "./switchboard/stage2";
 import { ALPHA, BETA, DAY, PROMPT, callsOf, inProcess, ready, type ReadyOptions } from "./switchboard/stage3";
-import { addRun, runRecord, turnAfter } from "./switchboard/runs";
+import { active, addRun, runRecord, turnAfter } from "./switchboard/runs";
 
 const RPC = schedulesRpc.name;
 const A = "0a1b2c3d";
@@ -313,3 +315,31 @@ for (const [what, outcome] of [
     assert.ok(!row.recent.includes("unchecked"));
   });
 }
+
+test("a silent run that waited for its background work and is archived by hand was not archived before it was read", async (t) => {
+  const time = manualClock({ wall: Date.parse(NOW) });
+  const cli = fakePaseo(() => NOW);
+  cli.add({ id: A });
+  const settings = active({ schedules: [{ scheduleId: A, push: true }] });
+  for (const canceled of [false, true]) {
+    const part = await openPart({ settings, time: time.clock, runner: cli.runner });
+    t.after(() => part.close());
+    const { host } = part;
+    const createdAt = time.clock.wall().toISOString();
+    const run = addRun(host, { scheduleId: A, backgroundWork: { count: 1 }, createdAt } as never);
+    await host.fire("agent.turn.after", turnAfter(run));
+    assert.equal(runRecord(host), undefined, "it waits");
+    time.advance(BACKGROUND_LOOK_MS / 2);
+    run.archivedAt = time.clock.wall().toISOString();
+    run.backgroundWork = { count: 0 };
+    time.advance(BACKGROUND_LOOK_MS / 4);
+    // The archive may end a turn the run had begun by itself.
+    if (canceled) await host.fire("agent.turn.after", turnAfter(run, { turnId: "t2", outcome: { kind: "canceled" } }));
+    time.advance(BACKGROUND_LOOK_MS);
+    await part.stop.idle();
+    assert.equal((runRecord(host) as { outcome: string }).outcome, "skipped");
+    const row = ((await host.rpc(RPC, {})) as Answer).schedules.find((r) => r.id === A)!;
+    assert.equal(row.lastRun.result, null);
+    assert.deepEqual(row.recent, [null]);
+  }
+});

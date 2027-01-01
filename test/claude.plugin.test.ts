@@ -26,6 +26,7 @@ import { manualClock } from "./manual-clock";
 import { nodesIn, parseSource } from "./source-code";
 import { tempDir } from "./temp-dir";
 import { LOCAL_HOST } from "./local-host";
+import { accountRows } from "../client/claude-view";
 
 /*
  * Claude accounts through the plugin: the open hook's variable, the usage checks against a
@@ -1334,6 +1335,35 @@ test("reopen: agents still on another account than they would get now are opened
   );
   assert.deepEqual(await h.rpc("agentbox.claude.reopen", {}), { reopened: 1, failed: 0 });
   assert.deepEqual(h.reloaded, ["r2"]);
+  await stop();
+});
+
+test("C18: Reopen Now leaves an agent that would get no account now with the one it has, as its account's row doesn't count it", async () => {
+  const account = (name: string) => ({ name, label: "", tokenCreated: "", autoSelect: true });
+  const { h, stop } = start({
+    accounts: ["a", "b", "c"].map(account),
+    projectAccounts: { "prj-a": "b", "prj-b": "b" },
+  });
+  await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "r1" }) });
+  await h.runHook("agent.open.before", { request: claudeOpen({ agentId: "r2", workspaceId: "ws-b" }) });
+  // No account is active any more: project A has another of its own, project B goes by the active one.
+  h.setClaudeSettings({ accounts: ["b", "c"].map(account), activeAccount: "", projectAccounts: { "prj-a": "c" } });
+  await until(
+    async () => (await h.rpc("agentbox.claude.status", {})).agents[0].expected === "c",
+    "the settings are applied",
+  );
+  const status = await h.rpc("agentbox.claude.status", {});
+  assert.deepEqual(
+    status.agents.map((a: any) => [a.id, a.account, a.expected]),
+    [
+      ["r1", "b", "c"],
+      ["r2", "b", null],
+    ],
+  );
+  const row = accountRows(h.claudeSettings(), status, Date.now()).find(({ name }) => name === "b");
+  assert.equal(row?.kept, "1 agent still uses b");
+  assert.deepEqual(await h.rpc("agentbox.claude.reopen", { account: "b" }), { reopened: 1, failed: 0 });
+  assert.deepEqual(h.reloaded, ["r1"]);
   await stop();
 });
 

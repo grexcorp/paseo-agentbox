@@ -72,6 +72,8 @@ export interface Waited {
   turnId: string | null;
   /** When somebody last wrote to it, as Paseo said then: another time since, and it is its owner's. */
   lastUserMessageAt: string | null;
+  /** The plugin's own time right before it read the run that first time. */
+  readAt: string;
   /** Whether it was already found at rest, or this decision is made at the end of a turn of its own. */
   rested: boolean;
 }

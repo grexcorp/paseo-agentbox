@@ -50,6 +50,7 @@ import {
   forceDialog,
   forceUpdateDialog,
   giveDialog,
+  nextImage,
   setUpDialog,
   takeBackDialog,
   updateDialog,
@@ -58,6 +59,7 @@ import {
   type ConfirmDialog,
   type FilesAfter,
   type GroupsState,
+  type NextImage,
   type PreviewLink,
   type RowAct,
   type RowButton,
@@ -190,6 +192,7 @@ export function useBoxWork(
   };
   const boxSettings = useBoxSettings();
   const boxesSet = boxSettings.saved.state === "read" ? boxSettings.saved.value : null;
+  const image = nextImage(boxSettings.saved, boxSettings.resetOffer);
   const hostMemory = answer.state === "read" ? answer.value.memory.host : null;
   const view = boxesView(projects, answer, tab, groups, boxesSet);
 
@@ -379,18 +382,25 @@ export function useBoxWork(
         />
       ) : null}
       {dialog?.kind === "setUp" ? (
-        <AskModal dialog={setUpDialog(dialog.name)} {...{ theme, close }} send={(r) => void send(r)} />
+        <AskModal dialog={setUpDialog(dialog.name, image)} {...{ theme, close }} send={(r) => void send(r)} />
       ) : null}
       {dialog?.kind === "force" ? (
         <AskModal dialog={forceDialog(dialog.action, dialog.name)} {...{ theme, close }} send={(r) => void send(r)} />
       ) : null}
       {dialog?.kind === "forceUpdate" ? (
-        <ForceUpdateModal name={dialog.name} theme={theme} close={close} ask={(input) => void ask(input)} />
+        <ForceUpdateModal
+          name={dialog.name}
+          image={image}
+          theme={theme}
+          close={close}
+          ask={(input) => void ask(input)}
+        />
       ) : null}
       {dialog?.kind === "update" || dialog?.kind === "updateAll" ? (
         <UpdateModal
           name={dialog.kind === "update" ? dialog.name : null}
           settings={boxesSet}
+          image={image}
           theme={theme}
           close={close}
           ask={(input) => void ask(input)}
@@ -548,18 +558,19 @@ interface AskUpdateProps {
   ask(input: BoxUpdateInput): void;
 }
 
-/** *Force Update* of the box `name`: what runs in it now and ends, then Cancel or the verb. */
-function ForceUpdateModal({ name, ...props }: AskUpdateProps & { name: string }) {
-  return <AskUpdateModal dialog={forceUpdateDialog(name, useHolds(name, true), Date.now())} {...props} />;
+/** *Force Update* of the box `name`: what runs in it now and ends, then Cancel or the verb; `image` as in `updateDialog`. */
+function ForceUpdateModal({ name, image, ...props }: AskUpdateProps & { name: string; image: NextImage }) {
+  return <AskUpdateModal dialog={forceUpdateDialog(name, useHolds(name, true), Date.now(), image)} {...props} />;
 }
 
-/** *Update* of a box (`name`) or *Update All* (null), whose build loads the languages chosen in `settings` too, null while those aren't read. */
+/** *Update* of a box (`name`) or *Update All* (null), whose build loads the languages chosen in `settings` too, null while those aren't read; `image` as in `updateDialog`. */
 function UpdateModal({
   name,
   settings,
+  image,
   ...props
-}: AskUpdateProps & { name: string | null; settings: BoxSettings | null }) {
-  const dialog = updateDialog(name);
+}: AskUpdateProps & { name: string | null; settings: BoxSettings | null; image: NextImage }) {
+  const dialog = updateDialog(name, image);
   const facts = afterLoads(dialog.facts, languageLoads(settings?.languages ?? null));
   return <AskUpdateModal dialog={{ ...dialog, facts }} {...props} />;
 }

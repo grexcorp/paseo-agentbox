@@ -58,7 +58,8 @@ home=$(realpath -m -s -- "$home")
 # A daemon started through this wrapper would run as the box's user without the starter's nosymfollow mounts
 # (invariant BM1): starting the daemon is the box mode user unit's job. Paseo's CLI runs onboard, which starts one,
 # for no arguments and for a first --relay or --no-relay. Otherwise the command is the first word that is no option
-# and no value of the options that take one (--home, --host, -o, --format).
+# and no value of the options that take one (--home, --host, -o, --format). Short options may stand in one word: -qo
+# takes the next word, as -q -o does, while whatever follows the first o in its word is that one's value (-ojson).
 starts_daemon="paseo (box mode): the daemon starts only through box mode's own service, not through this wrapper; nothing was run."
 [ $# -gt 0 ] || refuse "$starts_daemon"
 case "$1" in
@@ -73,7 +74,9 @@ for arg in "$@"; do
     continue
   fi
   case "$arg" in
-    --home | --host | -o | --format) skip=1 ;;
+    --home | --host | --format) skip=1 ;;
+    --* | -*o?*) ;;
+    -*o) skip=1 ;;
     -*) ;;
     *)
       if [ -z "$first" ]; then

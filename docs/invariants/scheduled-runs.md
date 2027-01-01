@@ -139,7 +139,8 @@ s): its reads together get that one limit, a deadline (`server/deadline.ts`) on 
 each read no more than its own; once `turnAfterMs` has passed no call begins, read or write, and a read or write that
 would have fails closed without a call (no floor: a read never gets a least amount of time after it), so nothing more is
 decided or written; a write begun before it keeps its own `paseoCallMs`.
-The wait for the part's keys is within that limit too.
+The wait for the part's keys is within that limit too, and so is the one for the run's turn behind a look at it (SR12):
+once it has passed, the handler leaves the run alone, and a later look decides on the end, which is noted before.
 The two together are the handler's own bound at its registration, and with `HOOK_MARGIN_MS` (2 s) its share of the hook,
 both from `hookShares` (RB2), so the part ends before its share runs out.
 The part's RPCs keep to `rpcMs` the same way: after it, no read, write or CLI call begins, also after a wait in the
@@ -156,6 +157,8 @@ keys' queue or for the settings applies.
   turnAfterMs and one write"
 - "an RPC whose wait for the settings applies runs out reads nothing after its limit and stores no token" in
   `test/sb-time-limits.test.ts`
+- "SR8: a turn's end that comes during a look at the run holds Paseo no longer than alone, and a later look decides on it,
+  once" in `test/sb-stage1-background.test.ts`
 - "RB2: each hook handler of the Switchboard part has its own time limit (the turn handler's with one write under way)
   as its bound and the share hookShares gives it, beyond that limit by the margin, and its hook's shares stay within the
   request budget" in `test/call-budget.test.ts`
@@ -249,7 +252,8 @@ workspace is read for it as for every other silent run, and decides alone; it is
 count by then, as Claude Code before 2.1.292 gives one only once some work begins.
 The runs that wait are looked at every `BACKGROUND_LOOK_MS` (`server/switchboard/limits.ts`), one after another with their
 turns' ends, and decided as at the end of their latest turn. The second look in a row that finds one at rest acts, as
-Claude begins a turn of its own only a moment after the work has ended; the end of that turn decides at once.
+Claude begins a turn of its own only a moment after the work has ended; the end of that turn decides at once, or at a later
+look when it waits behind a slow one (SR8).
 Such a turn begins with Paseo's notice of the ended work (`Reads.turnsSince`; Paseo 0.23.0, premise
 `own-turn-begins-with-notice`): when every one of them was silent again or said nothing, the run is archived;
 anything else one of them says leaves the run to its owner, without a push, whatever the later ones say and in whatever
@@ -264,6 +268,8 @@ A turn of its own that says nothing, whatever tools it used, changes nothing.
 A run somebody wrote to since the wait began (`lastUserMessageAt`, a turn that begins with anything else, or another
 agent's message within one) is left to its owner, and so is one whose own turn failed or was canceled, whatever a later
 one says, or that asks something.
+The record of a run that waited and is left alone holds the time of its first read, so that one archived by hand meanwhile
+is not shown as archived before it was read.
 No run is archived on the end of a turn that is not its last: the end of a turn is noted before anything is read
 (`ended` in `stage1.ts`). One that comes while the run is being decided, for the first time too, keeps it from being
 archived on the end before. It is decided on next unless the run record is being written by then: one that comes later,
@@ -311,5 +317,7 @@ A report waits for nothing: it is told at once and never archived.
   random work, turns and looks a run is never archived while something of it runs, and always once two looks found it
   at rest" in `test/sb-stage1-background.test.ts`; there too "docs/messages.md names the time between two looks at a
   run that waits"
+- "a silent run that waited for its background work and is archived by hand was not archived before it was read" in
+  `test/sb-schedule-list.test.ts`
 - "every change after any read of a run that says …" in `test/sb-stage1-interleave.test.ts`, whose changes hold work and
   a subagent that begin in the run's background

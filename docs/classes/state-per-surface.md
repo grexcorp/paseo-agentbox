@@ -67,6 +67,11 @@ recommendation and the switch judge by: the accounts tab's row, the overview's r
 reason (the row's notice), none decides on its own.
 A property test over random checks fails where a surface shows an account otherwise, or an account is recommended
 whose pill says At limit or Not working, or one that needs a look while another has room.
+Three more of the same kind: the agents an account's row counts and those *Reopen Now* opens again come from one rule
+(`getsAnother` in `shared/claude-model.ts`, C18); that a waiting agent goes on by itself is said only while a usable
+gateway address is set, as the daemon decides it (`goesOn` in `client/claude-view.ts`, C14, C17); and how old the box
+list is comes from one function for the heads of Boxes, the Overview and Connections (`boxListRead` in
+`client/box-state.ts`, L2).
 
 **Covered by:**
 

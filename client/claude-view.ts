@@ -1,5 +1,5 @@
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
-import { tokenExpiry, usedTone, type AccountState, type WindowReading } from "../shared/claude-model";
+import { getsAnother, tokenExpiry, usedTone, type AccountState, type WindowReading } from "../shared/claude-model";
 import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import {
   ACCOUNT_ENV,
@@ -163,9 +163,7 @@ function viewsIn(words: MeterWords, settings: ClaudeSettings, status: ClaudeStat
         ? { text: `Token ${tokenText(expiry.expiresAt, expiry.daysLeft, now, utcDay)}`, tone: expiry.tone }
         : { text: "Token date not set: add it to see when the token ends", tone: "ok" },
       line: lineOf(state, now, checkedAt),
-      behind: (status?.agents ?? []).filter(
-        (a) => a.account === account.name && a.expected !== null && a.expected !== a.account,
-      ).length,
+      behind: (status?.agents ?? []).filter((a) => a.account === account.name && getsAnother(a)).length,
       projects: projects.get(account.name) ?? 0,
     };
   });
@@ -532,8 +530,10 @@ export function switchLine(settings: ClaudeSettings, event: SwitchEvent, now: nu
 
 export type WaitingAgent = ClaudeStatus["waiting"][number];
 
-/** When an agent left waiting goes on, as the daemon decides it (`resumeAccount` in shared/claude-model.ts). */
+/** When an agent left waiting goes on, as the daemon decides it (`seesTo` in server/claude-accounts.ts). */
 function goesOn(settings: ClaudeSettings): string {
+  if (!gatewaySet(settings))
+    return `goes on once a valid gateway address is set${settings.autoSwitch ? "" : " and automatic switching is on again"}.`;
   if (!settings.autoSwitch) return "goes on once automatic switching is on again.";
   return accountOrder(settings, null).first === null
     ? "goes on by itself once it has an account with room."
@@ -583,8 +583,8 @@ export function claudeTile(saved: Known<ClaudeSettings>, status: ClaudeStatus | 
     return {
       line: `${waiting === 1 ? "1 agent waits. It" : `${waiting} agents wait. Each`} ${goesOn(settings)}`,
       tone: "warning",
-      // It waits because of a limit; while switching is off it waits for someone to switch it on.
-      pill: settings.autoSwitch ? "At limit" : "Needs a look",
+      // It waits because of a limit; while switching is off or no address is set it waits for someone to change that.
+      pill: settings.autoSwitch && gatewaySet(settings) ? "At limit" : "Needs a look",
     };
   if ((active.standing === "limited" || active.standing === "low") && active.pill !== null)
     return { line, tone: active.pill.tone, pill: active.pill.word };

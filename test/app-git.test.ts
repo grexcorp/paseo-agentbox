@@ -339,6 +339,18 @@ test("the app's git: a click that cannot run says why, and nothing starts", asyn
     assert.deepEqual(await m.click(), { ...said(OWN_STARTER_SENTENCES.start), code: 1 });
     await revoked();
   });
+  await t.test("the box's preview port is taken: the starter says it with the port, and no word of Git", async (t) => {
+    const m = await boxMode(t, { real: true, state: "exited" });
+    const dir = m.daemonEnv.XDG_RUNTIME_DIR ?? "";
+    const box = { name: containerName("a"), state: "exited", ports: ["47100"] };
+    writeFileSync(join(dir, "podman-containers"), `${JSON.stringify(box)}\n`);
+    writeFileSync(join(dir, "podman-taken-ports"), "47100\n");
+    assert.deepEqual(await m.click(), {
+      ...said(OWN_STARTER_SENTENCES.portInUse.replace("<port>", "47100")),
+      code: 1,
+    });
+    await revoked();
+  });
   await t.test("git cannot start", async (t) => {
     const m = await boxMode(t, { auto: { end: { kind: "cannotStart", code: "ENOENT" } } });
     assert.deepEqual(await m.click(), said(APP_GIT_REFUSED.cannotRun));

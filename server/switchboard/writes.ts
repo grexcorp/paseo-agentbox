@@ -260,7 +260,10 @@ export async function markRun(deps: RunWriteDeps, event: TurnAfter, paseo: Paseo
   }
   const outcome = decision.row === "skip" ? "skipped" : decision.row === "archive" ? "archived" : "reported";
   try {
-    const record = { [RUN_RECORD_KEY]: { outcome, at: deps.now().toISOString() } };
+    // One archived later than `at` counts as read before its archive (`schedule-list.ts`, in version 1.1.0 too): so a run
+    // that waited, and was archived by hand meanwhile, is recorded with the time it was first read.
+    const at = outcome === "skipped" && deps.waited !== null ? deps.waited.readAt : deps.now().toISOString();
+    const record = { [RUN_RECORD_KEY]: { outcome, at } };
     await timedWrite(
       deps.time,
       deps.reads(paseo).deadline,

@@ -143,6 +143,15 @@ test("paseo cli: starting the daemon through it is refused, as it would skip box
     ["onboard"],
     ["--home", "/x", "daemon", "--json", "start"],
     ["-o", "json", "start"],
+    // A group of short options that ends in -o takes the next word too; a value attached to its option takes none.
+    ["-qo", "json", "start"],
+    ["daemon", "-qo", "json", "start"],
+    ["-ojson", "start"],
+    ["-qojson", "start"],
+    ["-oo", "start"],
+    ["--format=json", "start"],
+    ["--host=x", "start"],
+    ["--home=/x", "daemon", "start"],
     // Paseo's CLI runs onboard for no arguments and for a first --relay or --no-relay.
     [],
     ["--relay"],

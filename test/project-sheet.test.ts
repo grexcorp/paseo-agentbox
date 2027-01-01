@@ -5,7 +5,17 @@ import assert from "node:assert/strict";
 import { QueryClient, QueryObserver, type QueryObserverOptions } from "@tanstack/react-query";
 import { keep, keptOn, projectWrite } from "../client/box-kept";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { boxesView, dialogShown, NO_TAB_STATE, type RowAct } from "../client/boxes-view";
+import {
+  boxesView,
+  dialogShown,
+  forceUpdateDialog,
+  nextImage,
+  NO_TAB_STATE,
+  setUpDialog,
+  updateDialog,
+  type RowAct,
+} from "../client/boxes-view";
+import { afterLoads, languageLoads } from "../client/box-languages-view";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { statusKey } from "../client/keys";
 import { loaded } from "../client/known";
@@ -222,7 +232,17 @@ function boxWorkOf() {
   const reading = { state: "reading" };
   const none = () => undefined;
   const work = mounted<[object], BoxWork>("client/box-work.tsx", "useBoxWork", {
-    ...{ NONE_FOLDED: new Set(), EMPTY_GROUPS, boxesView, dialogShown, loaded, resetOffered, keep },
+    ...{
+      NONE_FOLDED: new Set(),
+      EMPTY_GROUPS,
+      boxesView,
+      dialogShown,
+      nextImage,
+      setUpDialog,
+      loaded,
+      resetOffered,
+      keep,
+    },
     ...{
       boxActionRpc: {},
       boxUpdateRpc: {},
@@ -241,7 +261,7 @@ function boxWorkOf() {
     useBoxKept: keptOn,
     useSettings: () => documents.groups,
     useTabProjects: () => ({ projects: [PROJECT], refs: undefined }),
-    useBoxSettings: () => ({ saved: loaded(documents.settings) }),
+    useBoxSettings: () => ({ saved: loaded(documents.settings), resetOffer: resetOffered(documents.settings) }),
   });
   const now = () => work({ hostId: "host-work", theme: {} });
   return {
@@ -252,6 +272,8 @@ function boxWorkOf() {
       const { asking, dialogs } = now();
       return [asking, (dialogs as unknown as Drawn).children.length];
     },
+    /** The one dialog drawn. */
+    drawn: () => (now().dialogs as unknown as Drawn).children[0]!,
   };
 }
 
@@ -274,6 +296,42 @@ test("B51: the sheet makes room for a box's dialog only while it is drawn: one w
       work.documents[needs].status = "ready";
       assert.deepEqual(work.shown(), [false, 0], "it does not come back unasked");
     }
+});
+
+test("B53: Set Up Again, Update, Force Update and Update All are told that no image is built only while the boxes' settings are invalid, and that it is unsure only after a failed read", () => {
+  const says = ({ text, facts }: Pick<ReturnType<typeof updateDialog>, "text" | "facts">) => ({
+    text,
+    facts: afterLoads(facts, languageLoads(null)),
+  });
+  for (const [status, image] of [
+    ["ready", "new"],
+    ["loading", "new"],
+    ["invalid", "last"],
+    ["error", "unsure"],
+  ] as const) {
+    const work = boxWorkOf();
+    work.documents.settings.status = status;
+    work.press({ kind: "setUp", name: "web-shop" });
+    assert.deepEqual(work.drawn().props.dialog, setUpDialog("web-shop", image), status);
+    /** What the dialog says that `act` opens, which the modal `name` draws. */
+    const told = (act: RowAct, name: string) => {
+      work.press(act);
+      const { dialog } = mounted<[object], Drawn>("client/box-work.tsx", name, {
+        ...{ afterLoads, languageLoads, updateDialog, forceUpdateDialog },
+        useHolds: () => ({ state: "failed" }),
+      })({ ...work.drawn().props, settings: null }).props;
+      const { text, facts } = dialog as ReturnType<typeof updateDialog>;
+      return { text, facts };
+    };
+    assert.deepEqual(told({ kind: "updateAll" }, "UpdateModal"), says(updateDialog(null, image)), status);
+    assert.deepEqual(
+      told({ kind: "update", name: "web-shop" }, "UpdateModal"),
+      says(updateDialog("web-shop", image)),
+      status,
+    );
+    const forced = forceUpdateDialog("web-shop", { state: "failed" }, 0, image);
+    assert.deepEqual(told({ kind: "forceUpdate", name: "web-shop" }, "ForceUpdateModal"), says(forced), status);
+  }
 });
 
 test("B51: while a part of a project is written every screen has it as being written; saved from anywhere, the row in Boxes no longer says that it wasn't", async () => {

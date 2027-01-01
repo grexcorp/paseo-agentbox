@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { newMark } from "../server/switchboard/keys";
-import { BACKGROUND_LOOK_MS } from "../server/switchboard/limits";
+import { BACKGROUND_LOOK_MS, DEFAULT_LIMITS } from "../server/switchboard/limits";
 import { jobStatusRpc } from "../shared/switchboard/rpc";
 import { manualClock } from "./manual-clock";
 import { propertyOptions } from "./property";
@@ -56,6 +56,10 @@ async function started(t: TestContext, settings = SCHEDULED) {
   return on;
 }
 
+/** Lets everything go on that waits for no timer. */
+const settleTurns = async () => {
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+};
 const untouched = (host: Host) => {
   assert.equal(runRecord(host), undefined, "no run record");
   assert.deepEqual(archivedAgents(host), []);
@@ -644,6 +648,46 @@ test("a run is never archived on the end of a turn once a later one was told, wh
         assert.deepEqual(archivedAgents(host), [], `${waits ? "waited, " : ""}call ${at}${unread ? ", unread" : ""}`);
       }
     }
+  }
+});
+
+test("SR8: a turn's end that comes during a look at the run holds Paseo no longer than alone, and a later look decides on it, once", async (t) => {
+  for (const says of ["silent", "2 new mails"]) {
+    const { part, host, time, ends, looks, pushes } = await started(t);
+    const run = addRun(host, { backgroundWork: { count: 1 } });
+    await ends(run);
+    run.backgroundWork = { count: 0 };
+    // Each read answers within its own limit, but the look's together take longer than the handler may.
+    host.paced.by = async ({ op }) => {
+      if (op === "agent.refresh" || op === "agentTimeline.refetch")
+        await new Promise<void>((resolve) => void time.clock.timer(7_000, resolve));
+    };
+    time.advance(BACKGROUND_LOOK_MS);
+    await settleTurns();
+    (run.timeline as TimelineEntry[]).push(woken("t2"), answer(says, "t2"));
+    Object.assign(run, { lastSettledTurnId: "t2" });
+    const from = time.clock.now();
+    let took: number | null = null;
+    const ended = ends(run, { turnId: "t2" }).finally(() => (took = time.clock.now() - from));
+    while (took === null) {
+      time.advance(1_000);
+      await settleTurns();
+    }
+    await ended;
+    // The look goes on: a silent run it leaves to the next one, as a later end was told.
+    host.paced.by = null;
+    time.advance(7_000);
+    await part.stop.idle();
+    assert.ok(took <= DEFAULT_LIMITS.turnAfterMs + DEFAULT_LIMITS.paseoCallMs, `it took ${took} ms`);
+    if (says === "silent") untouched(host);
+    await looks(2);
+    if (says === "silent") tidied(host);
+    else left(host);
+    await looks(3);
+    assert.equal(host.ops("agent.setMetadata").length, 1, "handled once");
+    assert.equal(host.ops("agent.archive").length, says === "silent" ? 1 : 0);
+    assert.equal(pushes(), 0);
+    assert.equal(host.logs.filter((line) => line.includes("run-1")).length, 2, host.logs.join("\n"));
   }
 });
 

@@ -54,6 +54,7 @@ import { SNAPSHOTS_TEXTS } from "./snapshots-view";
 import { RAN_OUT, sentences, SUMMARY_TEXTS } from "./ui-texts";
 import {
   boxLine,
+  boxListRead,
   boxListState,
   imageWorkSince,
   boxNoNetwork,
@@ -201,9 +202,8 @@ export function duringImageWork<T extends Pick<ReadAgainView, "hint" | "at" | "f
   answer: Known<BoxesResult>,
   now: number,
 ): T {
-  const since = imageWorkSince(answer);
-  if (since === undefined || again.hint === null) return again;
-  const at = since === null || again.at === null ? null : Math.min(again.at, Date.parse(since));
+  if (answer.state !== "read" || imageWorkSince(answer) === undefined || again.hint === null) return again;
+  const at = imageWorkSince(answer) === null || again.at === null ? null : boxListRead(answer.value, again.at);
   const read = at === null ? [] : [SUMMARY_TEXTS.updated(clock(at, now))];
   const failed = again.failed ? [SUMMARY_TEXTS.notAllRead] : [];
   return { ...again, at, hint: sentences([...read, ...failed, BOX_TEXTS.imageWork]) };
@@ -1309,15 +1309,36 @@ export interface ConfirmDialog extends TellingDialog {
   request: TabRequest;
 }
 
-/** The dialog of *Update*, for the box `name`, or of *Update All* (null), and what its verb asks for (B40). */
-export function updateDialog(name: string | null): TellingDialog & { input: BoxUpdateInput } {
+/**
+ * What an update or a Set Up Again sets a box up from (B53): a `new` image; the `last` one, as the boxes' settings are
+ * invalid, for the daemon too, so it builds none; or `unsure`, as the app's read failed and it can't tell whether the
+ * daemon's does (`unreadSettingsHint`).
+ */
+export type NextImage = "new" | "last" | "unsure";
+
+/** Which image comes next, by the boxes' settings as read; `resetOffer`: held only while they are invalid. */
+export const nextImage = (saved: Known<BoxSettings>, resetOffer: ResetOffer | null): NextImage =>
+  saved.state !== "failed" ? "new" : resetOffer !== null ? "last" : "unsure";
+
+/**
+ * The dialog of *Update*, for the box `name`, or of *Update All* (null), and what its verb asks for (B40), with the
+ * `image` it takes.
+ */
+export function updateDialog(name: string | null, image: NextImage = "new"): TellingDialog & { input: BoxUpdateInput } {
   const T = BOX_TEXTS.updateAll;
-  if (name === null)
-    return { title: T.dialog, text: T.what, facts: T.facts, confirm: T.confirm, input: { ask: "updateAll" } };
+  if (name === null) {
+    const { what, facts } = { new: T, last: T.noImage, unsure: T.unsure }[image];
+    return { title: T.dialog, text: what, facts, confirm: T.confirm, input: { ask: "updateAll" } };
+  }
+  const { what, facts } = {
+    new: { what: BOX_TEXTS.updateWhat, facts: BOX_TEXTS.updateFacts },
+    last: BOX_TEXTS.updateNoImage,
+    unsure: BOX_TEXTS.updateUnsure,
+  }[image];
   return {
     title: BOX_TEXTS.updateTitle(called(name)),
-    text: BOX_TEXTS.updateWhat,
-    facts: BOX_TEXTS.updateFacts,
+    text: what,
+    facts,
     confirm: BOX_TEXTS.updateConfirm,
     input: { ask: "update", name },
   };
@@ -1325,18 +1346,24 @@ export function updateDialog(name: string | null): TellingDialog & { input: BoxU
 
 /**
  * The dialog of *Force Update* for the box `name`, which waits until nothing runs in it (B316): what ends, named as far as
- * `known` says what holds the box, and what its verb asks for.
+ * `known` says what holds the box, and what its verb asks for; `image` as in `updateDialog`.
  */
 export function forceUpdateDialog(
   name: string,
   known: Known<BoxHolds | null>,
   now: number,
+  image: NextImage = "new",
 ): TellingDialog & { input: BoxUpdateInput } {
   const holds = known.state === "read" ? known.value : null;
+  const { what, facts } = {
+    new: { what: BOX_TEXTS.forceUpdateWhat, facts: BOX_TEXTS.forceUpdateFacts },
+    last: BOX_TEXTS.forceUpdateNoImage,
+    unsure: BOX_TEXTS.forceUpdateUnsure,
+  }[image];
   return {
     title: BOX_TEXTS.forceUpdateTitle(called(name)),
-    text: BOX_TEXTS.forceUpdateWhat,
-    facts: BOX_TEXTS.forceUpdateFacts(holds === null ? null : programsLine(holds, now)),
+    text: what,
+    facts: facts(holds === null ? null : programsLine(holds, now)),
     confirm: BOX_TEXTS.forceUpdateConfirm,
     input: { ask: "force", name },
   };
@@ -1344,15 +1371,20 @@ export function forceUpdateDialog(
 
 /**
  * The Set Up Again dialog; null for a name that is no box name. It says that the image
- * is built anew first and about how long that takes (B30).
+ * is built anew first and about how long that takes (B30), or what else `image` says, as in `updateDialog`.
  */
-export function setUpDialog(name: string): ConfirmDialog | null {
+export function setUpDialog(name: string, image: NextImage = "new"): ConfirmDialog | null {
   const renew = request({ action: "renew", name });
   if (renew === null) return null;
+  const { what, facts } = {
+    new: { what: BOX_TEXTS.setUpWhat, facts: BOX_TEXTS.setUpFacts },
+    last: BOX_TEXTS.setUpNoImage,
+    unsure: BOX_TEXTS.setUpUnsure,
+  }[image];
   return {
     title: BOX_TEXTS.setUpTitle(called(name)),
-    text: BOX_TEXTS.setUpWhat,
-    facts: BOX_TEXTS.setUpFacts,
+    text: what,
+    facts,
     confirm: BOX_TEXTS.setUpConfirm,
     request: renew,
   };

@@ -8,7 +8,7 @@ import { SerialQueue } from "./host-lock";
 import type { AppGitReady, Launches, LaunchWorkspace } from "./launches";
 import { anySignal, type Registrar, type Registration } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
-import { OWN_STARTER_SENTENCES } from "./own-starter";
+import { OWN_STARTER_SENTENCES, saidByStarter } from "./own-starter";
 import { pagedList } from "./paged-list";
 import { SharedRead } from "./shared-read";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
@@ -45,10 +45,6 @@ const LINE_MAX = 64 * 1024;
 const OUTPUT_MAX = 1024 * 1024;
 /** How long a box action waits for the end of a background fetch, which takes a moment. */
 const END_MS = 5_000;
-/** Each sentence the own starter ends with instead of starting git. */
-const STARTER_REFUSALS: ReadonlySet<string> = new Set(
-  Object.values(OWN_STARTER_SENTENCES).map((sentence) => `Agentbox: ${sentence}`),
-);
 
 /** The sentences of a user's fetch, pull or push that did not run or failed, each after "Agentbox: ". */
 export const APP_GIT_REFUSED = Object.freeze({
@@ -410,7 +406,7 @@ export class AppGit {
       if (text.startsWith(`Agentbox: ${waited}\n`)) text = text.slice(`Agentbox: ${waited}\n`.length);
     // The starter's own sentence alone: git did not run. Anything else is git's, also what a hook in the box prints.
     const refusal = text.trimEnd();
-    const sentence = STARTER_REFUSALS.has(refusal) ? "" : `Agentbox: ${failedBecause(text, ready, workspace)}\n`;
+    const sentence = saidByStarter(refusal) ? "" : `Agentbox: ${failedBecause(text, ready, workspace)}\n`;
     return {
       ok: false,
       answer: { code: end.code ?? 1, stdout, stderr: `${sentence}${text}` },

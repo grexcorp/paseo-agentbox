@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { CATALOG_KEY, CLAUDE_STATUS_KEY, SB_TOKEN_KEY } from "../client/keys";
+import { BOXES_KEY, CATALOG_KEY, CLAUDE_STATUS_KEY, SB_TOKEN_KEY, SETUP_KEY } from "../client/keys";
 import { clock } from "../client/clock";
 import {
   oldestRead,
@@ -16,7 +16,7 @@ import {
   STAYS_UNREAD,
 } from "../client/read-again";
 import { askAgainMs } from "../client/service-list";
-import type { CatalogResult } from "../shared/rpc";
+import type { BoxesResult, CatalogResult } from "../shared/rpc";
 import { until } from "./harness";
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0);
@@ -194,6 +194,28 @@ test("the service list is as old as Infisical's answer, not as the plugin's, whi
   at({ error: "Infisical did not answer" });
   assert.equal(readFailed(client, [CATALOG_KEY]), true);
   close();
+  client.clear();
+});
+
+test("B319: the box list is as old as Podman's answer while the box image is worked on, on every screen that shows it; without a list, and else, as the plugin's", () => {
+  const client = new QueryClient();
+  const keys = [BOXES_KEY, SETUP_KEY];
+  const at = (list: Partial<BoxesResult>) => {
+    client.setQueryData(SETUP_KEY, { lines: [] }, { updatedAt: NOW - 1_000 });
+    const shown = { available: true, checkedAt: new Date(NOW - 9 * 60_000).toISOString(), ...list };
+    client.setQueryData(BOXES_KEY, shown, { updatedAt: NOW });
+    return oldestRead(client, keys);
+  };
+  at({});
+  const close = keys.map((queryKey) =>
+    new QueryObserver(client, { queryKey, staleTime: Infinity }).subscribe(() => undefined),
+  );
+  assert.equal(at({ imageWork: true }), NOW - 9 * 60_000);
+  // A daemon whose clock is ahead gives no time later than its answer.
+  assert.equal(at({ imageWork: true, checkedAt: new Date(NOW + 60_000).toISOString() }), NOW - 1_000);
+  assert.equal(at({ imageWork: true, available: false }), NOW - 1_000);
+  assert.equal(at({}), NOW - 1_000);
+  for (const end of close) end();
   client.clear();
 });
 

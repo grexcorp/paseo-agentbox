@@ -202,6 +202,8 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
   shown", "B319: while the box image is worked on and no list
   was read before, the boxes are being read: no row says that there is none or that it can't be known, and no step says
   that Podman or the image is wrong"
+- "B319: the box list is as old as Podman's answer while the box image is worked on, on every screen that shows it;
+  without a list, and else, as the plugin's" (`test/read-again.test.ts`)
 - "while the list loads every box is being read; a list that can't be read, or no box overview, leaves every box
   unreadable" (`test/box-state.test.ts`)
 - "a box list the app itself could not read is a red step of its own with Try Again: Podman is not blamed, and what the
@@ -1837,7 +1839,8 @@ rules.
   *Update All* builds or swaps no second begins, and that week is dealt with; one that only waits gives way (B40).
 - **In the app** *Weekly* asks in a dialog first, which says that each week an image is downloaded and built, and from where
   the languages chosen now come (B53); *Off* is
-  saved at once. Under the setting stand the last time with what became of it and the next, given by the daemon as
+  saved at once. That dialog and the one that turns on the snapshots go once the settings can't be read any more, and never come back
+  unasked. Under the setting stand the last time with what became of it and the next, given by the daemon as
   instants and written in the reader's time zone ([daemon-time-zone](../classes/daemon-time-zone.md)).
 
 **Test:**
@@ -1860,7 +1863,9 @@ rules.
 - "B41: a settings document from before the weekly update is valid and has it off; one saved with Weekly begins it, and
   its answer says when" (`test/boxes-interface.test.ts`)
 - "B41: under Update boxes automatically stand the last run, also one that failed, and the next, or what is missing",
-  "B41: the dialog that turns the weekly update on says when it runs, and that it downloads and builds every week"
+  "B41: the dialog that turns the weekly update on says when it runs, and that it downloads and builds every week", "B41: a
+  dialog that turns on the weekly update or the snapshots is dropped once the settings can't be read any more, so it never
+  reopens unasked"
   (`test/boxes.view.test.ts`)
 
 ### B42
@@ -2646,6 +2651,10 @@ Kit, and settings that switch them on.
   already there moves `last` too, so after a change of the choice and back it can be the image of the choice between; the next
   update once the choice is read puts the box right. *Build Image…* ends so before Podman
   builds, and that holds the box `none` back no longer than it lasts.
+  The setup tells such a build as past, as it stays there also once the settings are read again.
+  The dialogs of *Update*, *Force Update*, *Update All* and *Set Up Again* say so while the settings are invalid: no new image,
+  each box made anew from the last one. When only the app's read failed, which doesn't tell what the daemon's does, they say that a new image
+  hangs on it. All stay offered.
 - **How long it is waited for.** The box list goes by the choice read last while the settings stay unchanged, else waits
   `LANGUAGES_LIST_MS`; a build or a box's job waits as long as its own time lasts, so a late read delays that box alone.
 - **Claude Code's plugins run from root's folder.** The marketplace `paseo-agentbox` in the image
@@ -2759,13 +2768,20 @@ Kit, and settings that switch them on.
   or Cancel while it runs, sends none", "B53: with nothing ticked on a host nothing was ever saved on, nothing is
   written and the build starts", "B53: settings that can't be read hold the build back only where the choice is
   offered; elsewhere it starts at once and the dialog says what the saved languages load", "B38 B53: Update and
-  Update All name what the chosen languages load, and while the settings aren't read that this isn't known", "B53: a
+  Update All name what the chosen languages load, and while the settings aren't read that this isn't known", "B53: while
+  the boxes' settings are invalid, Update, Force Update, Update All and Set Up Again say that no new image is built and the boxes are made
+  anew from the last one, and promise nothing of a build", "B53: after a failed read of the boxes' settings, Update, Force Update, Update
+  All and Set Up Again say what a new image hangs on, and offer no reset", "B53: a
   choice once offered stays in its dialog, whatever a later read of the boxes says", "B53: the build dialog and box mode's say first what
   they do, with what the saved languages load, then offer the languages with what those ticked mean, and wait with
   them" (`test/box-languages.view.test.ts`)
 - "B53 with a real Podman: the languages' image builds, its server answers in a box of the plugin's, the label says
   what an own Containerfile's last stage lacks, and the old images go with their last box"
   (`test/box-mode/languages.test.ts`)
+- "B53: a build that ended as the boxes' settings couldn't be read is told as past, so it holds also once they are read
+  again" (`test/boxes.view.test.ts`)
+- "B53: Set Up Again, Update, Force Update and Update All are told that no image is built only while the boxes'
+  settings are invalid, and that it is unsure only after a failed read" (`test/project-sheet.test.ts`)
 - every night in CI, from the files the publishers serve: "B53 with every language: the plugin's image with all five
   builds, and in a box of the plugin's each language server answers" in `test/box-mode/all-languages.ts`
 - "B53 B39: through the plugin, a settings document that can't be read or is not valid makes a new box from the last
