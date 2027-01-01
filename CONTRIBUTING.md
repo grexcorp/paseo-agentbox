@@ -193,11 +193,14 @@ nothing in the plugin or its docs assumes it, and the setup docs say it is not r
 1. Set the new `version` in `package.json` (and `package-lock.json`, `npm version <x.y.z> --no-git-tag-version`) and
    `PLUGIN_VERSION` in `shared/plugin-version.ts` (the box image's tag; a test holds the two equal), and add a section
    to `CHANGELOG.md`, in a pull request.
-2. After the merge, tag the merge commit `v<x.y.z>` and create a GitHub release from it.
-3. The tag runs `.github/workflows/publish.yml`: `npm run check`, then `npm stage publish` through npm's trusted
-   publishing (no token). A maintainer approves the staged version on npmjs.com (*Staged Packages*, 2FA); only
-   then is it live. The npm tag comes from `scripts/npm-tag.mjs`: a prerelease (`1.0.0-rc.1`) is staged under
-   `next`, and `latest` moves only with a version without a prerelease part (`1.0.0`).
+2. After the merge, wait for the run on `main` (`node scripts/wait-pr.mjs main <n>`): the stress job runs only there.
+   Once it is green, tag the merge commit `v<x.y.z>` and create a GitHub release from it. A red one is looked into
+   first; where the test is at fault and not the version, the run's failed jobs are started again.
+3. The tag runs `.github/workflows/publish.yml`: it checks that the run on `main` of the tagged commit is green (it
+   tests nothing again), then `npm stage publish` through npm's trusted publishing (no token). A maintainer approves
+   the staged version on npmjs.com (*Staged Packages*, 2FA); only then is it live. The npm tag comes from
+   `scripts/npm-tag.mjs`: a prerelease (`1.0.0-rc.1`) is staged under `next`, and `latest` moves only with a version
+   without a prerelease part (`1.0.0`).
 
 Every release is tried through before users get it: a version without a prerelease part is tagged only once a
 prerelease with the same code passed on a real host, as the tests' stand-ins pass what a real host refuses.

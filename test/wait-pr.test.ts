@@ -2,7 +2,7 @@
 // that every wait ends.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CODES, NoPullRequest, wait, type PullRequest } from "../scripts/wait-pr.mjs";
+import { CODES, NoPullRequest, wait, type MainRun, type PullRequest } from "../scripts/wait-pr.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -42,17 +42,16 @@ const RUNNING = { name: "build", conclusion: null };
 const RED = { name: "test-costs", conclusion: "FAILURE" };
 
 /** Waits while GitHub answers with `answers` one after the other, the last one for good; `asked` counts them. */
-async function waitOn(what: "ci" | "merge", answers: (PullRequest | Error)[]) {
+async function waitOn(...[what, answers]: ["ci" | "merge", (PullRequest | Error)[]] | ["main", (MainRun[] | Error)[]]) {
   let asked = 0;
   let clock = 0;
+  const next = <T>(all: (T | Error)[]): T => {
+    const answer = all[Math.min(asked++, all.length - 1)]!;
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
   const end = await wait({
-    what,
-    head: HEAD,
-    ask: () => {
-      const answer = answers[Math.min(asked++, answers.length - 1)]!;
-      if (answer instanceof Error) throw answer;
-      return answer;
-    },
+    ...(what === "main" ? { what, ask: () => next(answers) } : { what, head: HEAD, ask: () => next(answers) }),
     sleep: (ms) => {
       clock += ms;
       return Promise.resolve();
@@ -148,4 +147,42 @@ test("a lost connection does not end the wait, GitHub out of reach for good and 
   assert.equal(gone.code, CODES.noAnswer);
   assert.match(gone.text, /broken pipe/);
   assert.equal((await waitOn("ci", [open("IN_PROGRESS", [RUNNING])])).code, CODES.timeUp);
+});
+
+/** The run of a commit's push to `main`. */
+const mainRun = (status: string, conclusion: string | null): MainRun => ({
+  id: 1,
+  status,
+  conclusion,
+  html_url: RUN.url,
+});
+
+test("a commit on main is green only once its run ended well, the stress job with it: not before the run is there, and not while it runs", async () => {
+  const end = await waitOn("main", [[], [mainRun("queued", null)], [mainRun("completed", "success")]]);
+  assert.deepEqual([end.code, end.asked], [CODES.good, 3]);
+  assert.equal((await waitOn("main", [[mainRun("in_progress", null)]])).code, CODES.timeUp);
+});
+
+test("a commit on main whose run ended in any other way than well is red, with the run named", async () => {
+  for (const conclusion of ["failure", "cancelled", "timed_out", "skipped", null]) {
+    const end = await waitOn("main", [[mainRun("completed", conclusion)]]);
+    assert.equal(end.code, CODES.bad, String(conclusion));
+    assert.ok(end.text.includes(RUN.url), end.text);
+    assert.equal(end.red?.id, 1);
+  }
+});
+
+test("a commit that never gets a run on main, as one of another branch, is never green", async () => {
+  const end = await waitOn("main", [[]]);
+  assert.deepEqual([end.code, end.asked], [CODES.bad, 5]);
+});
+
+test("of two runs on main for one commit both must end well", async () => {
+  const good = mainRun("completed", "success");
+  assert.equal((await waitOn("main", [[good, mainRun("completed", "failure")]])).code, CODES.bad);
+  const end = await waitOn("main", [
+    [good, mainRun("in_progress", null)],
+    [good, good],
+  ]);
+  assert.deepEqual([end.code, end.asked], [CODES.good, 2]);
 });

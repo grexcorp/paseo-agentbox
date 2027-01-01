@@ -1,6 +1,8 @@
 // Waits for a pull request and says how it ended, so a chat starts one background command and ends its turn:
 // `node scripts/wait-pr.mjs ci <n>` for the checks of the commit checked out here, right after its push;
-// `node scripts/wait-pr.mjs merge <n>` once it is in the merge queue. The exit code is the answer (`CODES`), so no
+// `node scripts/wait-pr.mjs merge <n>` once it is in the merge queue;
+// `node scripts/wait-pr.mjs main <n>` after the merge, for the run of its commit on `main`, which alone has the stress
+// job; without a number for the commit checked out here, as the publish workflow asks. The exit code is the answer (`CODES`), so no
 // pipe may follow it. `gh pr checks --watch` is not enough: right after a push it shows the last commit's checks or
 // none, a job that needs others is listed only once they ended, and nothing of it tells when the queue drops a pull
 // request.
@@ -69,10 +71,23 @@ export function mergeEnd(pr) {
   return { code: CODES.bad, text: "not in the merge queue and not merged", looks: 2, dropped: true };
 }
 
+/**
+ * How `main` stands at one commit, by the CI runs of its push there: null while one runs. Only `success` is green. A
+ * red run started again counts by its new end.
+ */
+export function mainEnd(runs) {
+  // GitHub lists the run a moment after the push.
+  if (runs.length === 0) return { code: CODES.bad, text: "no CI run of a push to main has this commit", looks: 5 };
+  if (runs.some((run) => run.status !== "completed")) return null;
+  const red = runs.find((run) => run.conclusion !== "success");
+  if (red) return { code: CODES.bad, text: `main is red (${red.conclusion}): ${red.html_url}`, red };
+  return { code: CODES.good, text: "main is green" };
+}
+
 /** What `ask` throws when GitHub did answer, and asking again would change nothing. */
 export class NoPullRequest extends Error {}
 
-/** Asks with `ask` until `what` ("ci" or "merge") has ended: its code and one line. */
+/** Asks with `ask` until `what` ("ci", "merge" or "main") has ended: its code and one line. */
 export async function wait({ what, head, ask, sleep, now }) {
   const start = now();
   let lost = 0;
@@ -80,17 +95,17 @@ export async function wait({ what, head, ask, sleep, now }) {
   let last = null;
   let looks = 0;
   for (;;) {
-    let pr;
+    let answer;
     try {
-      pr = await ask();
+      answer = await ask();
       lost = 0;
     } catch (error) {
       if (error instanceof NoPullRequest) return { code: CODES.usage, text: error.message };
       if (++lost >= LOST) return { code: CODES.noAnswer, text: `GitHub cannot be asked: ${error.message}` };
     }
-    if (pr) {
-      const end = what === "ci" ? ciEnd(pr, head, seen) : mergeEnd(pr);
-      seen ||= pr.headRefOid === head;
+    if (answer) {
+      const end = what === "main" ? mainEnd(answer) : what === "ci" ? ciEnd(answer, head, seen) : mergeEnd(answer);
+      seen ||= answer.headRefOid === head;
       looks = end && end.text === last ? looks + 1 : 1;
       last = end?.text ?? null;
       if (end && looks >= (end.looks ?? 1)) return end;
@@ -129,25 +144,54 @@ function lastQueueRun(number) {
   return run ? `${run.conclusion ?? run.status}: ${run.html_url}` : "no run of the queue found";
 }
 
+/** The commit a merged pull request became on `main`. */
+function mergeCommit(number) {
+  let pr;
+  try {
+    pr = JSON.parse(output("gh", ["api", `repos/{owner}/{repo}/pulls/${number}`]));
+  } catch (error) {
+    if (/HTTP 404/.test(error.message)) throw new NoPullRequest("no such pull request");
+    throw error;
+  }
+  if (!pr.merged) throw new NoPullRequest("not merged yet");
+  return pr.merge_commit_sha;
+}
+
+/** The CI runs of the push that brought `commit` to `main`. */
+function mainRuns(commit) {
+  const query = `branch=main&event=push&head_sha=${commit}`;
+  return JSON.parse(output("gh", ["api", `repos/{owner}/{repo}/actions/workflows/ci.yml/runs?${query}`])).workflow_runs;
+}
+
+/** The names of a run's jobs that did not end well. */
+function redJobs(run) {
+  const { jobs } = JSON.parse(output("gh", ["api", `repos/{owner}/{repo}/actions/runs/${run.id}/jobs?per_page=100`]));
+  const red = jobs.filter((job) => !["success", "skipped"].includes(job.conclusion));
+  return `red: ${red.map((job) => job.name).join(", ")}`;
+}
+
 if (import.meta.main) {
   const [what, number] = process.argv.slice(2);
-  if (!["ci", "merge"].includes(what) || !/^[1-9]\d*$/.test(number ?? "")) {
-    console.error("usage: node scripts/wait-pr.mjs ci|merge <pull request number>");
+  const numbered = /^[1-9]\d*$/.test(number ?? "");
+  if (!["ci", "merge", "main"].includes(what) || !(numbered || (what === "main" && number === undefined))) {
+    console.error("usage: node scripts/wait-pr.mjs ci|merge <pull request number> | main [<pull request number>]");
     process.exit(CODES.usage);
   }
   // Set first, so an error on the way never ends as "red": Node's own code for it is 1.
   process.exitCode = CODES.noAnswer;
   try {
-    const { code, text, dropped } = await wait({
+    const head = what === "ci" || !numbered ? output("git", ["rev-parse", "HEAD"]).trim() : "";
+    const { code, text, dropped, red } = await wait({
       what,
-      head: what === "ci" ? output("git", ["rev-parse", "HEAD"]).trim() : "",
-      ask: () => askGitHub(number),
+      head,
+      ask: what === "main" ? () => mainRuns(numbered ? mergeCommit(number) : head) : () => askGitHub(number),
       sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
       now: Date.now,
     });
     process.exitCode = code;
-    console.log(`#${number} ${text}`);
+    console.log(`${numbered ? `#${number}` : short(head)} ${text}`);
     if (dropped) console.log(lastQueueRun(number));
+    if (red) console.log(redJobs(red));
   } catch (error) {
     console.error(error.message);
   }
