@@ -1417,7 +1417,7 @@ the container's name, has written the record.
   another project is refused"
   (`test/built-in-boxes-swap.test.ts`)
 - After each of its steps: B30's tests in `test/box-cut-off.test.ts`.
-- A creation or a deletion cut off (`test/built-in-boxes.test.ts`): "B33: a creation cut off by the daemon's end in its
+- A creation or a deletion cut off (`test/built-in-boxes-swap.test.ts`): "B33: a creation cut off by the daemon's end in its
   podman run leaves a container the next start's creation removes, the shared box's too" (also in box mode), "B33: a
   creation the job's limit or the plugin's stop ends in its podman run leaves a container the next creation removes", "B33:
   a creation cut off whose container can't be removed yet keeps it for the next one; one that made none removes no other of
