@@ -299,7 +299,7 @@ jobs:
   # .claude/skills/upstream-watch/SKILL.md, "Keeping it current".
   # About 6 GB in the home and some minutes; the test ends a build after 25 minutes, so that it can say so.
   box-languages:
-    if: github.event_name == 'schedule' || github.event_name == 'pull_request'
+    if: github.event_name == 'schedule'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
