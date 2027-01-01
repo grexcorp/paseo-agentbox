@@ -2648,6 +2648,7 @@ Kit, and settings that switch them on.
   already there moves `last` too, so after a change of the choice and back it can be the image of the choice between; the next
   update once the choice is read puts the box right. *Build Image…* ends so before Podman
   builds, and that holds the box `none` back no longer than it lasts.
+  The setup tells such a build as past, as it stays there also once the settings are read again.
   The dialogs of *Update All* and *Set Up Again* say so once the app can't read the settings either: no new image, each box
   made anew from the last one. Both stay offered.
 - **How long it is waited for.** The box list goes by the choice read last while the settings stay unchanged, else waits
@@ -2772,6 +2773,8 @@ Kit, and settings that switch them on.
 - "B53 with a real Podman: the languages' image builds, its server answers in a box of the plugin's, the label says
   what an own Containerfile's last stage lacks, and the old images go with their last box"
   (`test/box-mode/languages.test.ts`)
+- "B53: a build that ended as the boxes' settings couldn't be read is told as past, so it holds also once they are read
+  again" (`test/boxes.view.test.ts`)
 - "B53: Set Up Again and Update All are told that no image is built only once the boxes' settings can't be read, not while
   they are still read" (`test/project-sheet.test.ts`)
 - every night in CI, from the files the publishers serve: "B53 with every language: the plugin's image with all five

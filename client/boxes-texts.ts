@@ -166,7 +166,8 @@ export const BOX_TEXTS = {
       [OWN_BUILD_FAILED]: "This computer's own additions couldn't be built. The daemon log says why.",
       [LANGUAGES_BUILD_FAILED]: "The last build failed at the languages. The daemon log says why.",
       [OWN_RULES_INVALID]: "This computer's rules for Claude can't be used. The daemon log says why.",
-      [LANGUAGES_UNREAD]: "The boxes' settings can't be read, so nothing was built. Reload them.",
+      // As the others: it stays once the settings are read again.
+      [LANGUAGES_UNREAD]: "The last build couldn't read the boxes' settings and built nothing. Try again.",
     } satisfies Record<ImageJobFailure, string>,
     /** Said after the line's hint when this computer adds its own Containerfile to the image. */
     own: "With this computer's own additions.",

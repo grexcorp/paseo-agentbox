@@ -147,7 +147,7 @@ import {
   type SetupReason,
 } from "../shared/setup-checklist";
 import { PLUGIN_VERSION, REPO_URL } from "../shared/plugin-version";
-import { BUILD_NOT_ALLOWED } from "../shared/box-actions";
+import { BUILD_NOT_ALLOWED, LANGUAGES_UNREAD } from "../shared/box-actions";
 import { DEFAULT_PREVIEW_BASE, previewBase } from "../shared/preview-base";
 
 const NOW = Date.UTC(2026, 11, 12, 12, 0);
@@ -3895,6 +3895,15 @@ test("B28: while a build runs or its call is under way the step says so with a s
   assert.equal(pollMs(listed(false, RUNNING), NO_TAB_STATE), 2_000);
   const done = { ...RUNNING, state: "done" as const, endedAt: iso(CHECKED) };
   assert.equal(pollMs(listed(true, done), NO_TAB_STATE), 60_000);
+});
+
+test("B53: a build that ended as the boxes' settings couldn't be read is told as past, so it holds also once they are read again", () => {
+  const ended = { ...RUNNING, state: "failed", reason: LANGUAGES_UNREAD, endedAt: iso(CHECKED) } as const;
+  const said = setupView(imageLine("green", "imageReady"), listed(true, ended)).rest?.facts[0]?.value;
+  assert.equal(
+    said,
+    `${SETUP_SENTENCES.imageReady} The last build couldn't read the boxes' settings and built nothing. Try again.`,
+  );
 });
 
 /** The boxes answer while the plugin's work on its image holds Podman: the last list, or none yet. */
