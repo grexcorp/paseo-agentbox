@@ -1048,8 +1048,9 @@ you).
 
 ## Box mode: the daemon's temporary folder
 
-At each start the starter makes `/tmp/pb-<your uid>-<the boxes' uid>` as the boxes' user, mode 700, and sets it as
-the daemon's `TMPDIR`. Paseo's terminal worker puts its socket in `PASEO_HOME` and, when that path is too long for a
+At each start the starter makes `/tmp/pb-<12 hex digits>` as the boxes' user, mode 700, and sets it as the daemon's
+`TMPDIR`. The name comes from your user, the boxes' user and `PASEO_HOME`, so each daemon has a folder of its own, the
+same at every start. Paseo's terminal worker puts its socket in `PASEO_HOME` and, when that path is too long for a
 socket (107 bytes; with `~/.paseo` already at a user name of about five letters), in `$TMPDIR/paseo-<uid>`. Without
 its own `TMPDIR` the daemon fell back to `/tmp/paseo-<uid>`, with the uid it sees in your namespace: when your own uid
 is the same number (often 1001, the second user of a machine), a Paseo of yours may have made that folder first, and

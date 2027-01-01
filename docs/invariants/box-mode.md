@@ -928,21 +928,22 @@ variable.
 
 ### BM31
 
-The daemon's `TMPDIR` is `/tmp/pb-<host uid>-<the boxes' uid>`, made by the boxes' user with mode 700 (docs/setup.md,
-"Box mode: the daemon's temporary folder").
+The daemon's `TMPDIR` is `/tmp/pb-<12 hex digits>`, named after the host user, the boxes' user and `PASEO_HOME` and made
+by the boxes' user with mode 700 (docs/setup.md, "Box mode: the daemon's temporary folder").
+So each daemon has its own, the same at every start, and with it a git socket of its own: with a shared one the plugin
+started last took the other daemon's fetch, pull and push too, and its end left them without an answer.
 So with a `PASEO_HOME` too long for the terminal worker's socket the worker never falls back to `/tmp/paseo-<uid>`,
 which a Paseo of a host user with the same uid may own: Paseo, as of 0.21.6, takes `$TMPDIR/paseo-<uid>` before it
 (premise `terminal-socket`).
 Podman gets it too, in place of `/tmp/storage-run-<uid>`, which another user of the host may own (B4, B29, OS1).
-A folder of that name that is a link, no folder, not the boxes' user's or not mode 700, or a name too long for the
-socket, is left as it is: the daemon gets a new folder of the boxes' user from `mktemp`, and the starter says so on
-stderr.
+A folder of that name that is a link, no folder, not the boxes' user's or not mode 700 is left as it is: the daemon
+gets a new folder of the boxes' user from `mktemp`, and the starter says so on stderr.
 
 **Test:**
 
 - "box mode: a terminal starts with a long PASEO_HOME while the host user's /tmp/paseo-<uid> exists" in
-  `test/box-mode/terminal-socket.test.ts`; the fallback to `mktemp` is not tested: the starter's half in the namespace
-  runs only with a real rootless Podman, where every daemon of the test files shares the folder's name.
+  `test/box-mode/terminal-socket.test.ts`, "box mode: two daemons of one host user have a temporary folder and a git
+  socket each, and a restart keeps them" there; the fallback to `mktemp` is not tested.
 
 ### BM32
 
