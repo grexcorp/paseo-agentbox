@@ -172,9 +172,10 @@ test("a commit on main whose run ended in any other way than well is red, with t
   }
 });
 
-test("a commit that never gets a run on main, as one of another branch, is never green", async () => {
+test("a commit that never gets a run on main, as one of another branch or one the queue merged with a later one, is never green, and the answer says so", async () => {
   const end = await waitOn("main", [[]]);
   assert.deepEqual([end.code, end.asked], [CODES.bad, 5]);
+  assert.match(end.text, /together with a later pull request/);
 });
 
 test("of two runs on main for one commit both must end well", async () => {

@@ -1,8 +1,8 @@
 // Waits for a pull request and says how it ended, so a chat starts one background command and ends its turn:
 // `node scripts/wait-pr.mjs ci <n>` for the checks of the commit checked out here, right after its push;
 // `node scripts/wait-pr.mjs merge <n>` once it is in the merge queue;
-// `node scripts/wait-pr.mjs main <n>` after the merge, for the run of its commit on `main`, which alone has the stress
-// job; without a number for the commit checked out here, as the publish workflow asks. The exit code is the answer
+// `node scripts/wait-pr.mjs main <n>` after the merge, for the run of its commit on `main`, with the stress job no
+// pull request runs; without a number for the commit checked out here, as the publish workflow asks. The exit code is the answer
 // (`CODES`), so no pipe may follow it. `gh pr checks --watch` is not enough: right after a push it shows the last
 // commit's checks or none, a job that needs others is listed only once they ended, and nothing of it tells when the
 // queue drops a pull request.
@@ -71,13 +71,17 @@ export function mergeEnd(pr) {
   return { code: CODES.bad, text: "not in the merge queue and not merged", looks: 2, dropped: true };
 }
 
+const NO_MAIN_RUN =
+  "no run on main has this commit: it is not on main, or the queue merged it together with a later pull request, whose run counts";
+
 /**
  * How `main` stands at one commit, by the CI runs of its push there: null while one runs. Only `success` is green. A
  * red run started again counts by its new end.
  */
 export function mainEnd(runs) {
-  // GitHub lists the run a moment after the push.
-  if (runs.length === 0) return { code: CODES.bad, text: "no CI run of a push to main has this commit", looks: 5 };
+  // GitHub lists the run a moment after the push. The queue may push several pull requests at once: only the newest
+  // commit of that push has a run.
+  if (runs.length === 0) return { code: CODES.bad, text: NO_MAIN_RUN, looks: 5 };
   if (runs.some((run) => run.status !== "completed")) return null;
   const red = runs.find((run) => run.conclusion !== "success");
   if (red) return { code: CODES.bad, text: `main is red (${red.conclusion}): ${red.html_url}`, red };
