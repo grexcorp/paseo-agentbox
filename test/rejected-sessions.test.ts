@@ -512,6 +512,136 @@ test("S11: Revoke in the panel also holds for an agent whose session had ended b
   await stop();
 });
 
+/**
+ * A plugin that waits for the proxy's CA at every start, so what ends a session can come between a start's session and
+ * the record of who runs with it. `prepared`: begins a start and answers its end, once it has its session.
+ */
+function startsSlowly() {
+  let asked = 0;
+  const started = start(
+    { caFile: "", proxyUrl: "http://proxy.example.com:17323" },
+    {
+      pruneIntervalMs: UPKEEP_MS,
+      fetchCa: () => new Promise(() => undefined),
+      askProxy: () => (asked++, Promise.resolve("accepted")),
+    },
+  );
+  const { advance, h } = started;
+  /** Lets every wait for the CA end, until `work` is done. */
+  const over = async <T>(work: Promise<T>): Promise<T> => {
+    let done = false;
+    const settled = () => (done = true);
+    void work.then(settled, settled);
+    await until(() => (done || advance(500), done), "the start goes on without the CA");
+    return work;
+  };
+  /** An agent whose first process has ended. */
+  const rested = async () => {
+    const answer = await over(
+      h.runHook("agent.open.before", { request: openRequest({ agentId: "a1", cwd: "/projects/prj-a" }) }),
+    );
+    await (await over(agentProcess(answer))).end();
+    return answer;
+  };
+  const prepared = async <T>(begin: () => Promise<T>): Promise<() => Promise<T>> => {
+    advance(ASK_AT_START_MS);
+    const before = asked;
+    const work = begin();
+    await until(() => asked > before, "its session is asked about");
+    // The proxy's word is there: what is left before the wait for the CA waits for nothing outside.
+    await new Promise((resolve) => setImmediate(resolve));
+    return () => over(work);
+  };
+  return { ...started, rested, prepared };
+}
+
+test("S11: Revoke in the panel also holds for a process whose start was still being prepared, whatever had ended its session before", async () => {
+  for (const before of ["nothing", "a service taken away"]) {
+    const { h, logs, looks, prepared, rested, round, soon, stop } = startsSlowly();
+    const answer = await rested();
+    const first = mock.sessions.length;
+    const answered = await prepared(() => agentProcess(answer));
+    if (before !== "nothing") await takeAway(h);
+    await h.rpc("agentbox.revoke", { projectId: "prj-a" });
+    // The panel reads the status after the press, which tidies up what nobody is known to use.
+    await restartOf(h);
+    const process = await answered();
+    assert.ok(process.env?.AGENT_VAULT_PROXY, "it runs with the session from before the press");
+    const looked = looks();
+    const needed = await restartOf(h);
+    assert.deepEqual([needed?.agents, needed?.waiting], [1, 0], `${before}: only by the button`);
+    if (before === "nothing") assert.equal(needed?.reason, "revoked from the panel");
+    soon();
+    await round();
+    await round();
+    assert.deepEqual([looks(), mock.sessions.length], [looked, first], logs.join("\n"));
+    await process.end();
+    await stop();
+    mock.sessions = [];
+  }
+});
+
+test("S11: a process whose session a change ended while its start was still being prepared gets another by itself, and the panel says why", async () => {
+  const { h, prepared, rested, stop } = startsSlowly();
+  const answer = await rested();
+  const answered = await prepared(() => agentProcess(answer));
+  await takeAway(h);
+  await restartOf(h);
+  const process = await answered();
+  const needed = await restartOf(h);
+  assert.deepEqual([needed?.agents, needed?.waiting], [1, 1]);
+  assert.match(needed?.reason ?? "", /service/, "never that it expired");
+  await process.end();
+  await stop();
+});
+
+test("S11: the panel says that Revoke ended the session of a terminal whose start was still being prepared", async () => {
+  const { h, prepared, rested, stop } = startsSlowly();
+  await rested();
+  const answered = await prepared(() => openTerminal(h));
+  await h.rpc("agentbox.revoke", { projectId: "prj-a" });
+  await restartOf(h);
+  await answered();
+  const needed = await restartOf(h);
+  assert.deepEqual([needed?.terminals, needed?.reason], [1, "revoked from the panel"]);
+  await stop();
+});
+
+test("S11: Revoke in the panel also holds for a process that got no session before, as its time was up, and whose project was known only after the press", async (t) => {
+  const { h, advance, logs, looks, run, soon, stop } = start({ onFailure: "start-without" });
+  const { process, answer } = await run();
+  await process.end();
+  // What the plugin knows of a workspace counts for a minute: the next start reads it anew.
+  advance(60_000);
+  mock.delays[`/api/v1/agent-vault/sessions/${nth(mock.sessions, 0).id}/revoke`] = 1_500;
+  t.after(() => (mock.delays = {}));
+  h.setSettings({ infisicalUrl: mock.url.replace("127.0.0.1", "localhost") });
+  await until(() => mock.calls.some(({ path }) => path.endsWith("/revoke")), "the old session is being revoked");
+  h.late["workspace.refresh"] = true;
+  const reads = () => h.calls.filter(({ op }) => op === "workspace.refresh").length;
+  const readBefore = reads();
+  const running = h.processes.get("a1")!.begin(answer);
+  let over = false;
+  void running.then(() => (over = true));
+  await until(() => (over || advance(500), over), "the process goes on without");
+  assert.equal("AGENT_VAULT_PROXY" in ((await running) as { env: object }).env, false);
+  await until(() => reads() > readBefore, "its project is being read");
+  const lists = () => mock.calls.filter(({ method, path }) => method === "GET" && path.endsWith("/sessions")).length;
+  const before = lists();
+  await until(() => lists() > before, "the new connection is there");
+  await h.rpc("agentbox.revoke", { projectId: "prj-a" });
+  h.late["workspace.refresh"] = false;
+  h.release("workspace.refresh");
+  await until(async () => (await restartOf(h))?.agents === 1, "it is noted once its project is known");
+  assert.equal((await restartOf(h))?.waiting, 0, "only by the button");
+  const looked = looks();
+  const made = mock.sessions.length;
+  soon();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([looks(), mock.sessions.length], [looked, made], logs.join("\n"));
+  await stop();
+});
+
 /** What the panel says of project A's chats that need a restart. */
 const restartOf = async (h: ReturnType<typeof start>["h"]) =>
   (await h.rpc("agentbox.status", { projectId: "prj-a" })).restartNeeded;

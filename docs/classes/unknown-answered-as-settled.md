@@ -33,6 +33,11 @@ Projects Paseo didn't say are `projectUnknown`, never "nothing in the way" or "o
 `server/queue/status.ts`, `tryAgain` in `server/queue/planner.ts`, Q19).
 What Paseo did not say about a start in time is `unclear`, never "no chat" (`server/queue/start.ts`, Q10 and Q11).
 
+Why a session ended stays with the session (`LiveSession.ended`), and whether *Revoke* came after a session or a start
+without one is told from both (`byHand` in `server/sessions.ts`, S11), never from a note kept for whoever is recorded at
+that moment: such a note went before a start that was still being prepared was recorded, and the missing one read as
+"expired", so the agent got another session by itself.
+
 A git command of the app whose workspace could not be looked up gets `unknown` (`workspaceAt` in `server/app-git.ts`,
 BM8), never the null of a folder without a workspace: both run without a session, each with a sentence of its own.
 
@@ -66,6 +71,9 @@ BM8), never the null of a folder without a workspace: both run without a session
   says so when that gets no answer" (`test/plugin.test.ts`)
 - BM8: "the app's git: a list of workspaces that doesn't end or can't be read gives no session, and the answer says so"
   (`test/app-git.test.ts`)
+- S11: "S11: Revoke in the panel also holds for a process whose start was still being prepared, whatever had ended its
+  session before", "S11: Revoke in the panel also holds for a process that got no session before, as its time was up, and
+  whose project was known only after the press" (`test/rejected-sessions.test.ts`)
 - Q1 and Q5 (`test/queue-store.test.ts`, `test/queue-rules.test.ts`, `test/queue-store.properties.test.ts`)
 - Q19 (`test/queue-status.test.ts`, `test/queue-planner.test.ts`)
 - Q10 and Q11 (`test/queue-start.test.ts`, `test/queue-start.properties.test.ts`)
