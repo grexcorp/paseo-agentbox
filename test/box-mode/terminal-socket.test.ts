@@ -2,7 +2,8 @@
 // takes `$TMPDIR/paseo-<uid>`, else `/tmp/paseo-<uid>` with the uid the daemon sees in its namespace. A Paseo of the
 // host user (whose uid can be that uid) may have made `/tmp/paseo-<uid>` first; in the namespace it belongs to uid 0,
 // and every terminal of the daemon failed. The starter gives the daemon a TMPDIR of its own. The patched Paseo starts a
-// terminal only behind a plugin's wrap; a test plugin's wrap starts it as it is, in the daemon.
+// terminal only behind a plugin's wrap; a test plugin's wrap starts it as it is, in the daemon. That TMPDIR, and the git
+// socket in it, is each daemon's own, also with two daemons of one host user.
 // Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, rmdirSync } from "node:fs";
 import { until } from "../harness";
 import { makePluginDir, PASS_THROUGH, pluginConfig } from "./boxwrap";
-import { daemonPids, NS_UID_OF_BOX_USER, sh, startBoxDaemon, type BoxDaemon } from "./daemon";
+import { daemonVariable, NS_UID_OF_BOX_USER, startBoxDaemon, type BoxDaemon } from "./daemon";
 
 /** The folder Paseo falls back to last, as a Paseo of the host user with the daemon's uid makes it. */
 const SHARED = `/tmp/paseo-${NS_UID_OF_BOX_USER}`;
@@ -76,11 +77,10 @@ test("box mode: a terminal starts with a long PASEO_HOME while the host user's /
 
 /** The daemon's temporary folder and the socket the plugin answers git at, from its environment. */
 function ownPaths(d: BoxDaemon): { folder: string; gitSocket: string } {
-  const environ = sh("podman", ["unshare", "cat", `/proc/${daemonPids(d.home)[0]!}/environ`]).split("\0");
   const value = (name: string): string => {
-    const line = environ.find((entry) => entry.startsWith(`${name}=`));
-    assert.ok(line !== undefined, `the daemon has no ${name}`);
-    return line.slice(name.length + 1);
+    const found = daemonVariable(d.home, name);
+    assert.ok(found !== undefined, `the daemon has no ${name}`);
+    return found;
   };
   return { folder: value("TMPDIR"), gitSocket: value("BOX_MODE_GIT_SOCKET") };
 }
