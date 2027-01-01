@@ -80,7 +80,7 @@ interface Wrong {
 type Verdict =
   | { is: "notSetUp"; problems: readonly string[] }
   | { is: "checking"; line: string }
-  | { is: "connected"; services: number; bundles: number; readAt: string }
+  | { is: "connected"; services: number; bundles: number | null; readAt: string }
   | ({ is: "wrong"; label: string } & Wrong);
 
 /** The host of an address, or the address as typed where it is none. */
@@ -135,9 +135,11 @@ function stepReason({ step, field, cause }: FailedStep, at: { infisical: string;
         ? "The daemon can't read the files with the client ID and secret"
         : "Infisical refused this ID and secret; repeated failures lock it for minutes";
     case "clientId":
-      return "This identity has no services; grant it a bundle in Infisical";
+      return "This identity has no services; grant it a bundle or a service in Infisical";
     case null:
-      return step === "session" ? "Only the test session failed; try again, else check the identity's bundles" : WAIT;
+      return step === "session"
+        ? "Only the test session failed; try again, else check what the identity is granted"
+        : WAIT;
   }
 }
 
@@ -187,7 +189,7 @@ function unreadReason(
     case "other-address":
       return as("credentials", "clientSecret", "other-address");
     case "not-granted":
-      return { reason: "A service is no longer granted; grant its bundle again in Infisical", does: read };
+      return { reason: "A service is no longer granted; grant it or its bundle again in Infisical", does: read };
     case "other":
       return { reason: NO_LIST, does: test };
   }
@@ -256,12 +258,15 @@ function verdictOf(
     return { is: "wrong", label: "Can't read the services", ...why, detail: cat.error };
   }
   if (cat.fetchedAt === null) return { is: "checking", line: "Infisical hasn't answered yet" };
-  const bundles = bundleGroups(cat.services).filter((g) => g.bundle !== null).length;
+  const groups = bundleGroups(cat.services);
+  // A service granted by itself is in none of them, so the count of the bundles would say too much.
+  const bundles = groups.some((g) => g.bundle === null) ? null : groups.length;
   return { is: "connected", services: cat.services.length, bundles, readAt: cat.fetchedAt };
 }
 
-/** What is granted to this host, as the status says it. */
-const granted = (services: number, bundles: number) => `${count(services, "service")} in ${count(bundles, "bundle")}`;
+/** What is granted to this host, as the status says it; `bundles` is null where not every service is in one. */
+const granted = (services: number, bundles: number | null) =>
+  count(services, "service") + (bundles === null ? "" : ` in ${count(bundles, "bundle")}`);
 
 /**
  * The connection's state from the service list (`read`, undefined while it is being read), why the plugin could not be

@@ -111,9 +111,10 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   --json -- <prompt>` (`packages/cli/src/commands/schedule`): the prompt after `--` is the prompt whatever it
   starts with; the `--json` output and the error shape `{"error":{"code":…}}`. How the CLI picks its daemon
   (`packages/cli/src/utils/daemon-target.ts`: `PASEO_HOST` before the instance at `PASEO_HOME`, both set
-  refused; `PASEO_AGENT_ID` only for `--target self`) and signs in to a local one with the local credential the
-  daemon writes into `PASEO_HOME` at each start (`packages/server/src/server/local-credential.ts`): the plugin
-  relies on both, since the CLI gets only `PATH`, `HOME` and `PASEO_HOME`. A new variable the CLI needs for these
+  refused; `PASEO_AGENT_ID` only for `--target self`) and reaches a local one as its owner, over the socket the
+  daemon opens for its own user only and names as `ownerEndpoint` in `PASEO_HOME/paseo.pid`
+  (`packages/server/src/server/owner-ipc.ts` and `pid-lock.ts`; an older daemon's credential file only without one): the
+  plugin relies on both, since the CLI gets only `PATH`, `HOME` and `PASEO_HOME`. A new variable the CLI needs for these
   commands is a finding.
 - **Paseo, lists read in pages** (`server/paged-list.ts`: all open agents by `created_at`, all workspaces by
   `project_id`, the agents since a time by `created_at` descending; invariants Q13, BM8, as of 0.23.0)

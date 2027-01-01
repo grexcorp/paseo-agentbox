@@ -34,7 +34,7 @@ export function serviceRows({
       {
         key: "none",
         title: "No services granted yet",
-        line: { text: "Grant this host's machine identity an access bundle in Infisical" },
+        line: { text: "Grant this host's machine identity a bundle or a service in Infisical" },
       },
     ];
   return [

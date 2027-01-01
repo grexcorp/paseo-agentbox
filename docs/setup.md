@@ -75,7 +75,8 @@ have moved since.
 3. **Grant the access bundles.** Under *Access Bundles*, open the menu of each bundle whose services Paseo should
    hand out, choose *Manage Access*, find the identity under *No Access* and click *Grant Access*. Changes save
    automatically. The plugin offers exactly the `http`, `mcp` and `ssh` services in these bundles
-   (for `ssh` see [SSH services](#ssh-services)).
+   (for `ssh` see [SSH services](#ssh-services)), and a service you grant the identity by itself: in Infisical's new UI
+   open it under *All resources → Services* and then *Direct access*.
 4. **Note the project ID and the proxy address.** The project ID is under *Settings → General → Project ID* (and in the
    address bar: `…/projects/agent-vault/<project id>/…`; the form in Paseo takes that whole address too). Under *Infrastructure → Proxies*, check that your proxy is
    *Healthy*. Infisical does not show the proxy's address; it is the host the proxy runs on, port 17323 unless you
@@ -129,12 +130,12 @@ click on it shows the message the daemon got.
 | *This client ID and secret are for another Infisical address* | The Infisical URL was changed since they were entered, and the plugin sends them to no other address | Enter both again, or change the URL back |
 | *This is no client ID* or *client secret* | It holds a space or a line break | Copy it again |
 | *No Agent Vault project with this ID that the identity is a member of* | Wrong project ID, or the identity is not a member of the Agent Vault project | Check the project ID (step 4) and add the identity with the role Member (step 1) |
-| *This identity has no services* | No access bundle is granted to the identity, or the bundles hold no `http`, `mcp` or `ssh` service | Grant a bundle (step 3) |
-| *This identity has more than 1000 services* | The plugin reads no list that is longer ([Limits](limits.md)) | Grant it fewer bundles (step 3) |
+| *This identity has no services* | Neither an access bundle nor a single service is granted to the identity, or none of them is an `http`, `mcp` or `ssh` service | Grant a bundle or a service (step 3) |
+| *This identity has more than 1000 services* | The plugin reads no list that is longer ([Limits](limits.md)) | Grant it fewer bundles or services (step 3) |
 | *The service list can't be read* | Infisical, or a gateway before it, answered with something other than the list; an HTTP status stands beside it | *Try Again* runs the connection test, which goes step by step and names the one that fails |
 | *No Agent Vault proxy answers at …* | Wrong host or port, the proxy is down, or a firewall is in the way; or the address points at something else, such as Infisical itself (HTTP 404 for `/_agent-vault/ca`) | Check the address and that the proxy is *Healthy* |
 | *The last check of the proxy failed* | The daemon asks the proxy for its CA every few hours, and the last time it got none; the services are still there | Check that the proxy is *Healthy*, then *Test* |
-| *Only the test session failed* | Infisical gave no session for the identity's first service, or did not accept its end in time | *Try Again*; if it stays, check the bundles granted to the identity. A test session left over expires after one minute |
+| *Only the test session failed* | Infisical gave no session for the identity's first service, or did not accept its end in time | *Try Again*; if it stays, check what is granted to the identity. A test session left over expires after one minute |
 | *Infisical asks to wait after too many requests* | A rate limit | Wait a minute, then *Try Again* |
 | *The daemon can't read the files with the client ID and secret* | A file does not exist, is empty, or the daemon user may not read it; it holds something other than an Infisical client ID or client secret; or a save of the credentials was cut off | Fix the path or the file's owner and mode, or store the credentials again under *Credentials* |
 | *Files you manage* instead of the fields | The settings name credential files, so the app stores none | Clear both paths under *More settings*; once connected, *Replace* under *Credentials* puts new ones in their place |
@@ -850,7 +851,7 @@ Switchboard part, which does the [messages and scheduled runs](messages.md)) cal
 | `PATH` | To find `paseo`, and the `node` it runs with. |
 | `HOME` | The CLI's default home, `~/.paseo`, when `PASEO_HOME` is not set. In box mode (also one the plugin refuses) always `/nonexistent`, not the daemon's (invariant PC2). |
 | `NODE_DISABLE_COMPILE_CACHE` | Not the daemon's: `1` in box mode (also one the plugin refuses), so the CLI runs no compiled code from `PASEO_HOME` (invariant BM37). |
-| `PASEO_HOME` | The daemon's home: the CLI finds the running daemon there and signs in with the local credential the daemon writes there at each start. |
+| `PASEO_HOME` | The daemon's home: the CLI finds the running daemon there, and the socket by which the daemon lets its own user in without a password (`paseo.pid` names it). |
 
 **What rights it needs.** The daemon looks `paseo` up on its `PATH` itself, takes the first file of that name it
 may run, and starts that file by its path. It needs the same rights as `podman`, and so does every folder of the `PATH` it
@@ -864,7 +865,7 @@ the folder of `node`, the folder of the `paseo` it was given (`--paseo`), `/usr/
 the same `paseo` the daemon runs, also where npm's prefix is not node's.
 
 Left out on purpose: `PASEO_HOST` (it would send the CLI to another daemon, and next to `PASEO_HOME` the CLI
-refuses to run), `PASEO_PASSWORD` (the local credential is enough for the local daemon, so the password stays in
+refuses to run), `PASEO_PASSWORD` (the local daemon lets its own user in without it, so the password stays in
 the daemon), `PASEO_AGENT_ID` and `PASEO_WORKSPACE_ID` (the CLI would act for an agent or in a workspace), and
 everything else, this plugin's variables and proxy settings too.
 
@@ -873,7 +874,7 @@ everything else, this plugin's variables and proxy settings too.
 In box mode the daemon runs as the boxes' user (`box-mode/paseo-daemon.sh`, and
 [Limits](limits.md#box-mode-what-the-kernel-must-offer)), and `PASEO_HOME` belongs to that user. The plugin's own calls
 above do not change: they run inside the daemon, as that user already. Your own `paseo` in a terminal of the host,
-though, cannot read the local credential in `PASEO_HOME` any more. Run it through the wrapper the plugin ships,
+though, reaches neither the daemon's socket nor the file in `PASEO_HOME` that names it. Run it through the wrapper the plugin ships,
 `box-mode/paseo-cli.sh`, and `paseo ls`, `paseo send` and the other commands work as before.
 
 [Box mode's setup](#box-mode-set-up-and-back) copies the wrapper with its second half and `checks.sh` into a folder

@@ -126,6 +126,18 @@ test("after a test that failed at the proxy, the Overview's pill says Not workin
   assert.match(row(CONNECTED, null, passed, SET_UP).line, /^0 services in 0 bundles, test passed at /);
 });
 
+test("the connection names the bundles only while every service is in one: a service granted by itself is in none", () => {
+  const said = (...of: string[][]) => {
+    const services = of.map((bundles, i) => ({ name: `s${i}`, type: "http", bundles }));
+    const cat = { ...CONNECTED, services } as unknown as CatalogResult;
+    return [row(cat, null, null, SET_UP).line, connectionState(cat, null, null, SET_UP).hint.split(",")[0]];
+  };
+  const twice = (line: string) => [line, line];
+  assert.deepEqual(said(["dev"], ["dev"]), twice("2 services in 1 bundle granted to this host"));
+  assert.deepEqual(said([]), twice("1 service granted to this host"));
+  assert.deepEqual(said([], ["dev"], ["dev"]), twice("3 services granted to this host"));
+});
+
 const anyStatus = fc.constantFrom<TestStep["status"]>("ok", "failed", "skipped");
 const anyTest: fc.Arbitrary<ConnectionTestResult | null> = fc.option(
   fc.record({
@@ -337,7 +349,7 @@ test("F19: a failed read of the service list says one plain sentence per kind of
     [
       { kind: "not-granted", status: 400 },
       "Infisical refused GET /api/v1/agent-vault/services: ServiceNotGranted",
-      "A service is no longer granted; grant its bundle again in Infisical",
+      "A service is no longer granted; grant it or its bundle again in Infisical",
       retry,
     ],
     [
@@ -709,12 +721,12 @@ test("Connect: while a step fails nothing is stored or written, and what was typ
     ["login", "infisicalUrl", "No Infisical answers at this address"],
     ["catalog", "infisicalUrl", "No Infisical answers at this address"],
     ["catalog", "projectId", "No Agent Vault project with this ID that the identity is a member of"],
-    ["services", "clientId", "This identity has no services; grant it a bundle in Infisical"],
+    ["services", "clientId", "This identity has no services; grant it a bundle or a service in Infisical"],
     ["credentials", "clientId", "This is no client ID; paste it without spaces or line breaks"],
     ["credentials", "clientSecret", "This is no client secret; paste it without spaces or line breaks"],
     ["login", "clientSecret", "Infisical refused this ID and secret; repeated failures lock it for minutes"],
     ["proxy", "proxyUrl", "No Agent Vault proxy answers at this address"],
-    ["session", null, "Only the test session failed; try again, else check the identity's bundles"],
+    ["session", null, "Only the test session failed; try again, else check what the identity is granted"],
     ["login", null, "Infisical asks to wait after too many requests"],
     ["run", null, "The plugin didn't answer"],
   ];

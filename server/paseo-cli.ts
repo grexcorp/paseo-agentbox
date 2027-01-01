@@ -20,8 +20,8 @@ export const PASEO_PROGRAM = "paseo";
 /**
  * The daemon's variables the CLI gets, when the daemon has them; docs/setup.md gives the reason for
  * each. Only what reaches the local daemon: never `PASEO_HOST` (another daemon) or `PASEO_PASSWORD`
- * (the CLI signs in with the daemon's local credential in `PASEO_HOME`), never `PASEO_AGENT_ID` or
- * `PASEO_WORKSPACE_ID` (the CLI would act for an agent or a workspace), nothing of this plugin.
+ * (the local daemon lets the CLI in over a socket only its own user reaches, which `PASEO_HOME` names),
+ * never `PASEO_AGENT_ID` or `PASEO_WORKSPACE_ID` (the CLI would act for an agent or a workspace), nothing of this plugin.
  */
 const ALLOWED_ENV = ["PATH", "HOME", "PASEO_HOME"] as const;
 
