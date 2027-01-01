@@ -1309,11 +1309,16 @@ export interface ConfirmDialog extends TellingDialog {
   request: TabRequest;
 }
 
-/** The dialog of *Update*, for the box `name`, or of *Update All* (null), and what its verb asks for (B40). */
-export function updateDialog(name: string | null): TellingDialog & { input: BoxUpdateInput } {
+/**
+ * The dialog of *Update*, for the box `name`, or of *Update All* (null), and what its verb asks for (B40). `noImage`: the
+ * boxes' settings can't be read, so *Update All* builds no new image and takes the last one (B53).
+ */
+export function updateDialog(name: string | null, noImage = false): TellingDialog & { input: BoxUpdateInput } {
   const T = BOX_TEXTS.updateAll;
-  if (name === null)
-    return { title: T.dialog, text: T.what, facts: T.facts, confirm: T.confirm, input: { ask: "updateAll" } };
+  if (name === null) {
+    const { what, facts } = noImage ? T.noImage : T;
+    return { title: T.dialog, text: what, facts, confirm: T.confirm, input: { ask: "updateAll" } };
+  }
   return {
     title: BOX_TEXTS.updateTitle(called(name)),
     text: BOX_TEXTS.updateWhat,
@@ -1344,15 +1349,16 @@ export function forceUpdateDialog(
 
 /**
  * The Set Up Again dialog; null for a name that is no box name. It says that the image
- * is built anew first and about how long that takes (B30).
+ * is built anew first and about how long that takes (B30), or with `noImage`, as in `updateDialog`, that none is.
  */
-export function setUpDialog(name: string): ConfirmDialog | null {
+export function setUpDialog(name: string, noImage = false): ConfirmDialog | null {
   const renew = request({ action: "renew", name });
   if (renew === null) return null;
+  const { what, facts } = noImage ? BOX_TEXTS.setUpNoImage : { what: BOX_TEXTS.setUpWhat, facts: BOX_TEXTS.setUpFacts };
   return {
     title: BOX_TEXTS.setUpTitle(called(name)),
-    text: BOX_TEXTS.setUpWhat,
-    facts: BOX_TEXTS.setUpFacts,
+    text: what,
+    facts,
     confirm: BOX_TEXTS.setUpConfirm,
     request: renew,
   };

@@ -190,6 +190,8 @@ export function useBoxWork(
   };
   const boxSettings = useBoxSettings();
   const boxesSet = boxSettings.saved.state === "read" ? boxSettings.saved.value : null;
+  /** The daemon builds no image then, but takes the last one (B53). */
+  const noImage = boxSettings.saved.state === "failed";
   const hostMemory = answer.state === "read" ? answer.value.memory.host : null;
   const view = boxesView(projects, answer, tab, groups, boxesSet);
 
@@ -379,7 +381,7 @@ export function useBoxWork(
         />
       ) : null}
       {dialog?.kind === "setUp" ? (
-        <AskModal dialog={setUpDialog(dialog.name)} {...{ theme, close }} send={(r) => void send(r)} />
+        <AskModal dialog={setUpDialog(dialog.name, noImage)} {...{ theme, close }} send={(r) => void send(r)} />
       ) : null}
       {dialog?.kind === "force" ? (
         <AskModal dialog={forceDialog(dialog.action, dialog.name)} {...{ theme, close }} send={(r) => void send(r)} />
@@ -391,6 +393,7 @@ export function useBoxWork(
         <UpdateModal
           name={dialog.kind === "update" ? dialog.name : null}
           settings={boxesSet}
+          noImage={noImage}
           theme={theme}
           close={close}
           ask={(input) => void ask(input)}
@@ -553,13 +556,14 @@ function ForceUpdateModal({ name, ...props }: AskUpdateProps & { name: string })
   return <AskUpdateModal dialog={forceUpdateDialog(name, useHolds(name, true), Date.now())} {...props} />;
 }
 
-/** *Update* of a box (`name`) or *Update All* (null), whose build loads the languages chosen in `settings` too, null while those aren't read. */
+/** *Update* of a box (`name`) or *Update All* (null), whose build loads the languages chosen in `settings` too, null while those aren't read; `noImage`: as they can't be. */
 function UpdateModal({
   name,
   settings,
+  noImage,
   ...props
-}: AskUpdateProps & { name: string | null; settings: BoxSettings | null }) {
-  const dialog = updateDialog(name);
+}: AskUpdateProps & { name: string | null; settings: BoxSettings | null; noImage: boolean }) {
+  const dialog = updateDialog(name, noImage);
   const facts = afterLoads(dialog.facts, languageLoads(settings?.languages ?? null));
   return <AskUpdateModal dialog={{ ...dialog, facts }} {...props} />;
 }

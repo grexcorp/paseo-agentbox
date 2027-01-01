@@ -4888,8 +4888,10 @@ test("L27: a dialog of the Boxes tab says what happens in at most two sentences,
   const asks = [clearGroupsDialog(), deleteDialog("web-shop", false, "")!, deleteDialog("web-shop", true, "")!];
   const tells = [
     setUpDialog("web-shop")!,
+    setUpDialog("web-shop", true)!,
     updateDialog("web-shop"),
     updateDialog(null),
+    updateDialog(null, true),
     BOX_TEXTS.settings.weeklyDialog,
     { title: BOX_TEXTS.languages.title, text: BOX_TEXTS.languages.what },
     createDialog("p-shop", keptHome("web-shop"), null),

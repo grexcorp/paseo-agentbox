@@ -14,7 +14,7 @@ import {
   withPicked,
 } from "../client/box-languages-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { dialogShown, updateDialog } from "../client/boxes-view";
+import { dialogShown, setUpDialog, updateDialog } from "../client/boxes-view";
 import { sendDialogWrite, type AfterWrite, type DialogWriteState } from "../client/dialog-write";
 import type { Known } from "../client/known";
 import type { ListRow } from "../client/list";
@@ -426,6 +426,29 @@ test("B38 B53: Update and Update All name what the chosen languages load, and wh
       const { facts } = drawn.props.dialog as { facts: unknown };
       assert.deepEqual(facts, afterLoads(updateDialog(name).facts, loads));
     }
+});
+
+test("B53: while the boxes' settings can't be read, Update All and Set Up Again say that no new image is built and the boxes are made anew from the last one, and promise nothing of a build", () => {
+  for (const dialog of [updateDialog(null, true), setUpDialog("web", true)!]) {
+    assert.match(dialog.text, /^The boxes' settings can't be read, so no new box image is built/);
+    assert.match(dialog.text, /set up fresh from the last one\./);
+    const said = [dialog.text, ...dialog.facts.map(({ value }) => value)].join(" ");
+    assert.doesNotMatch(said, /current tools|minutes|internet|GB/, dialog.title);
+    assert.match(said, /reload or reset them at the end of the Boxes tab/);
+    // Nothing is loaded, so nothing is said of what the languages load either.
+    assert.deepEqual(afterLoads(dialog.facts, languageLoads(null)), dialog.facts);
+  }
+  // What the press does, and what stays and goes, is the same.
+  const [all, allUnread, one, oneUnread] = [
+    updateDialog(null),
+    updateDialog(null, true),
+    setUpDialog("web")!,
+    setUpDialog("web", true)!,
+  ];
+  assert.deepEqual([allUnread.title, allUnread.confirm, allUnread.input], [all.title, all.confirm, all.input]);
+  assert.deepEqual([oneUnread.title, oneUnread.confirm, oneUnread.request], [one.title, one.confirm, one.request]);
+  assert.deepEqual(allUnread.facts.slice(-2), all.facts.slice(-2));
+  assert.deepEqual(oneUnread.facts.slice(-2), one.facts.slice(-2));
 });
 
 test("B53: a choice once offered stays in its dialog, whatever a later read of the boxes says", () => {

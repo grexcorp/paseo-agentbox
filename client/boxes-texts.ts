@@ -39,6 +39,14 @@ const BUILD_MINUTES = IMAGE_BUILD_TIMEOUT_MS / 60_000;
 /** How long an image build takes, in the build dialog and the Set Up Again dialog. */
 export const BUILD_TAKES = `About ${IMAGE_BUILD_USUALLY}, at most ${BUILD_MINUTES}`;
 
+/** While the boxes' settings can't be read, none is built: the dialogs of Update All and Set Up Again say it alike (B53). */
+const NO_NEW_IMAGE = "The boxes' settings can't be read, so no new box image is built";
+/** What helps then. */
+const NEW_IMAGE_AGAIN = {
+  label: "New image",
+  value: "Once the settings can be read again: reload or reset them at the end of the Boxes tab",
+};
+
 /** A call that did not work, for a reason the reader can do nothing about but try again. */
 const TRY_AGAIN = "That didn't work. Try again.";
 /** Where the opened row has the technical reason. */
@@ -79,6 +87,12 @@ const ENDS = "Agents at work, terminals, services and every other program in the
 /** What an update of one box, and a force, leave as it is. */
 const STAYS = { label: "Stays", value: "Your files, your chats and the preview address" };
 
+/** What *Set Up Again* leaves as it is. */
+const SET_UP_STAYS = {
+  label: "Stays",
+  value: "Your files, your chats and the preview address, unless another program took its port",
+};
+
 /** The boxes of an *Update All*, by how far they are. */
 type UpdateCount = "updated" | "total" | "waiting" | "failed" | "left";
 
@@ -88,12 +102,13 @@ const OTHER_DEVICES = "Preview on Other Devices…";
 /** What an update takes away: the dialogs of Set Up Again, Update and Update All say it alike. */
 const GOES = { label: "Goes", value: "Programs you installed in the box" };
 
-/** The same of all boxes, with what stays and the disk space: the dialogs of Update All and of the weekly update. */
-const ALL_ANEW = [
-  { label: "Disk space", value: "A few GB more until every box is updated" },
+/** What stays and goes, of all boxes. */
+const KEPT_AND_GONE = [
   { label: "Stays", value: "Your files, your chats and the preview addresses" },
   { label: "Goes", value: "Programs you installed in the boxes" },
 ];
+/** The same with the disk space a new image takes: the dialogs of Update All and of the weekly update. */
+const ALL_ANEW = [{ label: "Disk space", value: "A few GB more until every box is updated" }, ...KEPT_AND_GONE];
 
 /** A refused update call, by the daemon's reason, or `error` when the call itself failed. */
 export type UpdateRefusalReason = Extract<BoxUpdateAnswer, { ok: false }>["reason"] | "error";
@@ -545,6 +560,10 @@ export const BOX_TEXTS = {
     dialog: "Update All Boxes",
     what: "One new box image is built with current tools, then each box is set up fresh from it. A box in use waits until it's free, so no work is cut off.",
     facts: [{ label: "Takes", value: `${BUILD_TAKES}; then seconds for each box` }, LOADS, ...ALL_ANEW],
+    noImage: {
+      what: `${NO_NEW_IMAGE}: each box is set up fresh from the last one. A box in use waits until it's free, so no work is cut off.`,
+      facts: [{ label: "Takes", value: "Seconds for each box" }, NEW_IMAGE_AGAIN, ...KEPT_AND_GONE],
+    },
     confirm: "Update All",
     starting: "Starting…",
     building: "Building the box image",
@@ -589,11 +608,11 @@ export const BOX_TEXTS = {
   setUpWhat:
     "The box image is built anew first, with current tools. The box keeps running meanwhile and is then set up fresh.",
   /** What else it means, one line each under `setUpWhat`. */
-  setUpFacts: [
-    { label: "Takes", value: BUILD_TAKES },
-    { label: "Stays", value: "Your files, your chats and the preview address, unless another program took its port" },
-    GOES,
-  ],
+  setUpFacts: [{ label: "Takes", value: BUILD_TAKES }, SET_UP_STAYS, GOES],
+  setUpNoImage: {
+    what: `${NO_NEW_IMAGE}. The box is set up fresh from the last one.`,
+    facts: [{ label: "Takes", value: "Seconds" }, NEW_IMAGE_AGAIN, SET_UP_STAYS, GOES],
+  },
 
   /** A refused action call, one sentence. */
   refusals: {

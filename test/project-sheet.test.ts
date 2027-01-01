@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { QueryClient, QueryObserver, type QueryObserverOptions } from "@tanstack/react-query";
 import { keep, keptOn, projectWrite } from "../client/box-kept";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { boxesView, dialogShown, NO_TAB_STATE, type RowAct } from "../client/boxes-view";
+import { boxesView, dialogShown, NO_TAB_STATE, setUpDialog, updateDialog, type RowAct } from "../client/boxes-view";
+import { afterLoads, languageLoads } from "../client/box-languages-view";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { statusKey } from "../client/keys";
 import { loaded } from "../client/known";
@@ -222,7 +223,7 @@ function boxWorkOf() {
   const reading = { state: "reading" };
   const none = () => undefined;
   const work = mounted<[object], BoxWork>("client/box-work.tsx", "useBoxWork", {
-    ...{ NONE_FOLDED: new Set(), EMPTY_GROUPS, boxesView, dialogShown, loaded, resetOffered, keep },
+    ...{ NONE_FOLDED: new Set(), EMPTY_GROUPS, boxesView, dialogShown, setUpDialog, loaded, resetOffered, keep },
     ...{
       boxActionRpc: {},
       boxUpdateRpc: {},
@@ -252,6 +253,8 @@ function boxWorkOf() {
       const { asking, dialogs } = now();
       return [asking, (dialogs as unknown as Drawn).children.length];
     },
+    /** The one dialog drawn. */
+    drawn: () => (now().dialogs as unknown as Drawn).children[0]!,
   };
 }
 
@@ -274,6 +277,26 @@ test("B51: the sheet makes room for a box's dialog only while it is drawn: one w
       work.documents[needs].status = "ready";
       assert.deepEqual(work.shown(), [false, 0], "it does not come back unasked");
     }
+});
+
+test("B53: Set Up Again and Update All are told that no image is built only once the boxes' settings can't be read, not while they are still read", () => {
+  for (const [status, noImage] of [
+    ["ready", false],
+    ["loading", false],
+    ["invalid", true],
+    ["error", true],
+  ] as const) {
+    const work = boxWorkOf();
+    work.documents.settings.status = status;
+    work.press({ kind: "setUp", name: "web-shop" });
+    assert.deepEqual(work.drawn().props.dialog, setUpDialog("web-shop", noImage), status);
+    work.press({ kind: "updateAll" });
+    assert.equal(work.drawn().props.noImage, noImage, status);
+    const { dialog } = mounted<[object], Drawn>("client/box-work.tsx", "UpdateModal", {
+      ...{ afterLoads, languageLoads, updateDialog },
+    })({ ...work.drawn().props, settings: null }).props;
+    assert.equal((dialog as { text: string }).text, updateDialog(null, noImage).text);
+  }
 });
 
 test("B51: while a part of a project is written every screen has it as being written; saved from anywhere, the row in Boxes no longer says that it wasn't", async () => {
