@@ -1722,6 +1722,45 @@ test("a box on an old image says Update available in its row's line, and its ope
 });
 
 test("one state of a box's updates: its row's line, its buttons and its opened row say the same, for every box, job, answer and call sent", () => {
+  const agrees = (
+    projects: Parameters<typeof boxesView>[0],
+    boxes: readonly Partial<Box>[],
+    jobs: readonly Partial<BoxJob>[],
+    state: TabState,
+    updates: BoxUpdatesView | null,
+  ) => {
+    const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[], updates }), state);
+    for (const r of [...view.projects, ...view.others]) {
+      const ending = r.line.state?.word === BOX_TEXTS.endingWait;
+      // Forced just now (B316): the line says Updating… as for an update under way, but the opened row still what it waits for.
+      const forcing =
+        r.line.state?.word === BOX_TEXTS.underWay.update &&
+        Object.values(BOX_TEXTS.updateWaitsFor).some((what) => fact(r, BOX_TEXTS.facts.update).includes(what));
+      assert.ok(!forcing || [...state.asked.values()].includes("force"), r.key);
+      const waits = ending || forcing || (r.line.text ?? "").startsWith(BOX_TEXTS.updateWaits);
+      const cannot = BOX_NOT_UPDATABLE.some((why) =>
+        [true, false].some((shared) => fact(r, BOX_TEXTS.facts.update).includes(BOX_TEXTS.updateCannot(why, shared))),
+      );
+      const said = [r.line.look === BOX_TEXTS.updateAvailable, r.line.look === BOX_TEXTS.updateFailed, waits];
+      assert.ok(said.filter(Boolean).length <= 1, r.key);
+      assert.equal(said.some(Boolean) || cannot, fact(r, BOX_TEXTS.facts.update).length === 1, r.key);
+      const words = [...(r.button === null ? [] : [r.button]), ...r.buttons].map((b) => b.label);
+      // A box that waits can only stop waiting, no other can; nothing is offered while it isn't known what waits.
+      assert.equal(words.includes(BOX_TEXTS.stopWaiting), waits, r.key);
+      assert.ok(!(waits && words.includes(BOX_TEXTS.update)), r.key);
+      // What was asked just now can't be asked again, nor taken back before it is known to be taken.
+      if (ending || forcing)
+        for (const { label, act } of r.buttons)
+          if (label === BOX_TEXTS.stopWaiting || label === BOX_TEXTS.forceUpdate) assert.equal(act, null, r.key);
+      if (updates === null) assert.ok(!words.includes(BOX_TEXTS.update), r.key);
+      // One that can't be updated offers none; the row's button may still say that one is under way.
+      if (cannot) assert.ok([r.button, ...r.buttons].every((b) => b?.label !== BOX_TEXTS.update || b.act === null));
+    }
+  };
+  // A box forced just now, which the seed of a pull request's run doesn't draw.
+  const waiting = [{ name: "web-shop", for: "use" as const }];
+  const forced = tab({ asked: new Map([["web-shop", "force" as const]]) });
+  agrees([], [box("web-shop", { imageCurrent: false })], [], forced, { run: null, waiting, cannot: [], failures: [] });
   fc.assert(
     fc.property(
       anyProjects,
@@ -1729,28 +1768,7 @@ test("one state of a box's updates: its row's line, its buttons and its opened r
       fc.array(anyJob, { maxLength: 4 }),
       anyTab,
       anyUpdates,
-      (projects, boxes, jobs, state, updates) => {
-        const view = boxesView(projects, answer(boxes as Box[], { jobs: jobs as BoxJob[], updates }), state);
-        for (const r of [...view.projects, ...view.others]) {
-          const ending = r.line.state?.word === BOX_TEXTS.endingWait;
-          const waits = ending || (r.line.text ?? "").startsWith(BOX_TEXTS.updateWaits);
-          const cannot = BOX_NOT_UPDATABLE.some((why) =>
-            [true, false].some((shared) =>
-              fact(r, BOX_TEXTS.facts.update).includes(BOX_TEXTS.updateCannot(why, shared)),
-            ),
-          );
-          const said = [r.line.look === BOX_TEXTS.updateAvailable, r.line.look === BOX_TEXTS.updateFailed, waits];
-          assert.ok(said.filter(Boolean).length <= 1, r.key);
-          assert.equal(said.some(Boolean) || cannot, fact(r, BOX_TEXTS.facts.update).length === 1, r.key);
-          const words = [...(r.button === null ? [] : [r.button]), ...r.buttons].map((b) => b.label);
-          // A box that waits can only stop waiting, no other can; nothing is offered while it isn't known what waits.
-          assert.equal(words.includes(BOX_TEXTS.stopWaiting), waits, r.key);
-          assert.ok(!(waits && words.includes(BOX_TEXTS.update)), r.key);
-          if (updates === null) assert.ok(!words.includes(BOX_TEXTS.update), r.key);
-          // One that can't be updated offers none; the row's button may still say that one is under way.
-          if (cannot) assert.ok([r.button, ...r.buttons].every((b) => b?.label !== BOX_TEXTS.update || b.act === null));
-        }
-      },
+      agrees,
     ),
     params,
   );
