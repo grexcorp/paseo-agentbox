@@ -21,6 +21,7 @@ import { NO_UNIT } from "../box-fixtures";
 import { until } from "../harness";
 import { tempDir } from "../temp-dir";
 import { BOX_IMAGE_BASE, sh, testPreviewPort } from "./daemon";
+import { ownPodman, removeOwnPodman } from "./own-podman";
 
 const NAMES = [`b214-a-${process.pid}`, `b214-b-${process.pid}`] as const;
 const LIMIT_MS = 180_000;
@@ -31,34 +32,16 @@ const relays: Server[] = [];
 
 before(() => {
   base = tempDir("b214-");
-  const bin = join(base, "bin");
-  mkdirSync(bin);
-  podman = join(bin, "podman");
-  const standIn = join(base, "Containerfile");
-  writeFileSync(
-    standIn,
+  podman = ownPodman(
+    base,
     `FROM ${BOX_IMAGE_BASE}\nRUN mkdir -p /home/node/.claude/projects && date +%N > /home/node/built\nUSER 1000:1000\nWORKDIR /home/node\nCMD ["sleep", "infinity"]\n`,
-  );
-  // The plugin's own calls, on the storage here; only a build's Containerfile is the stand-in's.
-  writeFileSync(
-    podman,
-    `#!/bin/sh
-for a do
-  shift
-  case "$a" in --file=*) a="--file=${standIn}" ;; --pull=newer) a="--pull=missing" ;; esac
-  set -- "$@" "$a"
-done
-exec /usr/bin/podman --root "${join(base, "storage")}" --runroot "${join(base, "run")}" "$@"
-`,
-    { mode: 0o755 },
   );
 });
 
 after(() => {
   for (const child of started) child.kill("SIGKILL");
   for (const relay of relays) relay.close();
-  if (podman !== "") spawnSync(podman, ["rm", "--force", "--time=0", "--ignore", ...NAMES.map(containerName)]);
-  if (base !== "") spawnSync("podman", ["unshare", "rm", "-rf", base]);
+  removeOwnPodman(base, podman, NAMES);
 });
 
 test("B214 with a real Podman: a build leaves nothing to rewrite for the first box, a second build makes the box out of date, and the old image goes with its last box", async () => {

@@ -8,7 +8,8 @@ on:
   # too, under the same name.
   merge_group:
     types: [checks_requested]
-  # Every night, for the stress job (new seeds find failures without any change) and the job paseo-upstream only.
+  # Every night, for the stress job (new seeds find failures without any change) and the jobs paseo-upstream and
+  # box-languages only.
   schedule:
     - cron: "17 3 * * *"
 
@@ -289,6 +290,60 @@ jobs:
         env:
           TAG: ${{ matrix.tag }}
         run: echo "::error title=Paseo $TAG ${PASEO_VERSION:-not found}::the nightly check of box mode's patch and the start variables failed on Paseo's newest $TAG (${PASEO_VERSION:-its version not found}), see the step that failed"
+
+  # The languages of the boxes (server/box-languages.ts) as a host gets them, every night only: the plugin's image with all
+  # five and the kit is built from what their publishers serve that night, and each language server answers once in a
+  # box (test/box-mode/all-languages.ts). A warning, not a gate: it never runs on a pull request, as a file a publisher
+  # took away is not its fault. In the two processors the image has files for: GitHub's ARM runner is free for a public
+  # repository too. A red test names the language and the step in an annotation; what to do then:
+  # .claude/skills/upstream-watch/SKILL.md, "Keeping it current".
+  # About 6 GB in the home and some minutes; the test ends a build after 25 minutes, so that it can say so.
+  box-languages:
+    if: github.event_name == 'schedule'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Podman, if the image lacks it
+        run: command -v podman || { sudo apt-get update && sudo apt-get install -y podman; }
+      - name: What the runner offers
+        run: |
+          podman --version
+          uname -rm
+          free -h
+          df -h "$HOME" /tmp
+      - run: npm run setup
+      # As in the box mode jobs: a box's memory limit needs the runner's user to have its own user manager.
+      - name: A systemd user manager for the runner's user
+        run: |
+          sudo loginctl enable-linger "$USER"
+          runtime="/run/user/$(id -u)"
+          for _ in $(seq 30); do [ -S "$runtime/bus" ] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR="$runtime" systemctl --user show-environment > /dev/null
+      - name: All five languages in one image, each server asked
+        id: languages
+        run: npm run test:box-mode:languages
+      # A failed test names itself above; this one also a run that failed before it.
+      - name: The step of a failed run, as an annotation
+        if: failure()
+        env:
+          RUNNER_LABEL: ${{ matrix.runner }}
+          TESTED: ${{ steps.languages.outcome }}
+        run: |
+          [ "$TESTED" = failure ] && why="the annotation beside this one says which language and step" || why="a step before the build failed"
+          echo "::error title=The boxes' languages on $RUNNER_LABEL::the nightly build of all five languages failed: $why"
 
   # The whole suite in rounds, with new seeds: CONTRIBUTING.md (top) says why and where the seed comes from;
   # docs/invariants.md ("Other seeds and replaying a failure") says how to replay a failure. The number of rounds is

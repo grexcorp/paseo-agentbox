@@ -367,8 +367,10 @@ With [languages](setup.md#box-languages) in the boxes:
   image's label: the app says that the languages are missing.
 - **An app still open with version 1.1.0** doesn't know the setting: when it saves another of the boxes' settings, no language
   is chosen any more.
-- Tried on x86-64 with Podman 5.4 and Claude Code 2.1.358. On ARM, with Podman 4.2 and on another Debian than the image's
-  now nobody has run it: there only the files, their checksums and the instructions were checked.
+- Tried with Claude Code on x86-64 alone, with Podman 5.4 and Claude Code 2.1.358. On ARM only the build and one answer
+  of each language server are tried, every night in CI with the Podman of Ubuntu 26.04, as on x86-64, but not Claude
+  Code with them. With Podman 4.2 and on another Debian than the image's now nobody has run it: there only the files,
+  their checksums and the instructions were checked.
 - **Several users with Paseo on one host:** the preview ports are the host's. While a box stands still, also after its
   idle stop, a box of another user can take its port, and then it doesn't start any more: the start names the port.
   Stop what uses it, then start the box; or choose *Set Up Again…* (*Create Box* where the box is deleted), which gives
