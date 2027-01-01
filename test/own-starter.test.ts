@@ -938,6 +938,48 @@ test("OS4: a starter killed with SIGKILL leaves no session running in the box: i
   assert.deepEqual(kill.argv.slice(0, 3), ["exec", "--user=1000:1000", containerName("shop")]);
 });
 
+/**
+ * A starter of `b` with a terminal as its input, as Paseo starts one: an interactive shell, which ignores TERM, and a
+ * program in it that ignores HUP, as `nohup` has it. Their pids, and the starter's.
+ */
+async function terminalOf(b: Box) {
+  const rc = join(b.dir, "rc");
+  const noted = (name: string) => join(b.dir, name);
+  writeFileSync(rc, `(trap "" HUP; exec sleep 600) & echo $! > ${noted("program")}; echo $$ > ${noted("shell")}\n`);
+  const line = [process.execPath, ...argv(b, ["bash", "--rcfile", rc, "-i"])].map((a) => `'${a}'`).join(" ");
+  const script = spawn("/usr/bin/script", ["-qec", line, "/dev/null"], {
+    env: b.env,
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  const pid = (name: string) => Number(existsSync(noted(name)) ? readFileSync(noted(name), "utf8") : 0);
+  await until(() => pid("shell") > 0, "the shell runs");
+  await until(() => sessions(b).length === 1, "its session file is there");
+  return { script, starter: Number(sessions(b)[0]), pids: [pid("shell"), pid("program")] };
+}
+
+test(
+  "OS4: the shell of a terminal and what ignores HUP in it end at once, without waiting for KILL, at SIGTERM to the starter and at its SIGKILL",
+  { skip: !existsSync("/usr/bin/script") },
+  async () => {
+    for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+      const b = box();
+      const { script, starter, pids } = await terminalOf(b);
+      try {
+        process.kill(starter, signal);
+        await until(() => !pids.some(runs) || b.runs().some((r) => r.argv.at(-1) === "KILL"), `${signal}: an end`, {
+          timeoutMs: 20_000,
+        });
+        assert.deepEqual(pids.filter(runs), [], signal);
+        assert.ok(!b.runs().some((r) => r.argv.at(-1) === "KILL"), `${signal}: before any KILL`);
+        await until(() => sessions(b).length === 0, "the session file goes", { timeoutMs: 20_000 });
+      } finally {
+        for (const pid of pids) if (runs(pid)) process.kill(pid, "SIGKILL");
+        await ended(script);
+      }
+    }
+  },
+);
+
 test("OS4: a starter killed with SIGKILL before the session in the box noted its pid still ends that session: its watcher waits for the pid", async () => {
   const b = box();
   // Noted by Podman, not by the command: the TERM may meet the session between its shell's note and the command.

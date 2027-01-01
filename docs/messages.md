@@ -222,7 +222,9 @@ Paseo lists its target under a name no other project has, with a root path), or 
 gets a short text at the end of its system prompt when Paseo opens it: how it messages another project (only when you
 ask), that a message may start it and how it replies, how it sets up a schedule (only when you ask), the address, the
 headers by their variable names (never the badge or a token) and what the answers mean. The text is the same for every
-such agent and changes only with the address, so a chat keeps its cached prompt and the model's earlier thinking. What its project may do
+such agent and changes only with the address, so a chat keeps its cached prompt and the model's earlier thinking. Only
+what brings a project the text, its first route or allowing it schedules, costs each of its open chats that cache once,
+when Paseo opens the chat again; further routes don't. What its project may do
 stands in two variables:
 
 | Variable | Content |

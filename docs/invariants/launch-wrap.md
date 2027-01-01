@@ -393,6 +393,11 @@ shows the mark: it removed it, wrote its process title over it (as some daemons 
 (`ssh-agent`).
 The terminal of a service gets HUP in place of TERM: an interactive shell ignores TERM, and the service would hold its
 port in the box until the KILL (invariant OS12).
+Any other start with a terminal gets HUP and right after it TERM: HUP ends the shell, TERM what ignores HUP (`nohup`) or
+only reads its settings again at it.
+At a restart the KILL may never come, as Paseo ends the starter 2 s after its TERM and the watcher ends in its wait too:
+a shell left so would keep the box in use for good.
+A start without a terminal, as an agent's, gets TERM alone.
 An end it cannot handle (SIGKILL) its watcher handles: a shell in a session of its own that the starter starts with the
 session, reading a pipe only the starter holds; it ignores the TERM systemd sends to every process of the unit. When the starter's process ends and its session file still names it,
 the watcher ends the session in the box the same way (its TERM waits up to the grace for the shell in the box to note
@@ -402,7 +407,8 @@ its pid) and then removes the file, only while it still names the starter.
 
 - "OS4: SIGTERM to the starter ends the session in the box, and the starter with it", "OS4: a starter whose parent is
   gone ends the session in the box", "OS4: a starter killed with SIGKILL leaves no session running in the box: its
-  watcher ends it and removes the session file", "OS4: a starter killed with SIGKILL before the session in the box
+  watcher ends it and removes the session file", "OS4: the shell of a terminal and what ignores HUP in it end at once,
+  without waiting for KILL, at SIGTERM to the starter and at its SIGKILL", "OS4: a starter killed with SIGKILL before the session in the box
   noted its pid still ends that session: its watcher waits for the pid", "OS4: the watcher of a starter killed hard
   removes only its own session file, never one a later starter of the same pid wrote", "OS4 B161: TERM to the starter,
   Podman's client and the watcher at once, as systemd ends the daemon's unit, ends a session that ignores TERM by KILL,

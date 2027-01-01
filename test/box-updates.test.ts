@@ -69,6 +69,8 @@ function host(names: readonly string[]) {
     /** Holds each build, or each swap, until opened. */
     buildGate: Promise.resolve(),
     swapGate: Promise.resolve(),
+    /** Holds each update that found no session, before it looks any further, until opened. */
+    tryGate: Promise.resolve(),
     mostAtOnce: 0,
     state: (name: string) => join(dir, "boxes", name),
     session: (name: string) => join(dir, "boxes", name, SESSIONS_FOLDER, String(process.pid)),
@@ -127,6 +129,7 @@ async function plugin(h: Host, { wall, hold = false }: { wall?: number; hold?: b
   ): Promise<BoxOutcome> => {
     const held = force ? null : await sessionHolds(h.state(name));
     if (held !== null) return held;
+    await h.tryGate;
     if (!h.boxes.has(name)) return { kind: "failed", failure: "noContainer", reason: outside("no container") };
     if (!h.ca && h.withCa.has(name)) {
       h.noCa++;
@@ -452,6 +455,7 @@ test("B316 B40: a Force Update that still waits for its turn goes with a restart
       await until(() => h.mostAtOnce === 3, "three boxes are being swapped");
       assert.deepEqual(await p.ask(forceOne("d")), { ok: true });
       assert.deepEqual((await p.view()).waiting, [{ name: "d", for: "turn" }], by);
+      assert.deepEqual(await p.ask(forceOne("d")), { ok: true }, `${by}: pressed again, it is kept already`);
     }
     if (by === "restart" || by === "restart while it builds") {
       p.end();
@@ -473,6 +477,63 @@ test("B316 B40: a Force Update that still waits for its turn goes with a restart
     assert.deepEqual((await p.view()).waiting, [{ name: "d", for: "use" }], by);
     p.end();
   }
+});
+
+test("B316 B40: a Force Update pressed while the queue itself tries the box again is kept: it ends what that try finds, and nothing when the try goes through, ends otherwise or the box waits no more", async () => {
+  for (const by of ["a program", "a session", "nothing", "no CA", "Stop Waiting"] as const) {
+    const h = host(["a"]);
+    h.image = 1;
+    if (by === "a session") h.use("a");
+    else h.byHand.add("a");
+    const p = await plugin(h);
+    assert.deepEqual(await p.ask(one("a")), { ok: true });
+    await p.quiet();
+    assert.deepEqual((await p.view()).waiting, [{ name: "a", for: "use" }], by);
+    h.leave("a");
+    const trying = gate();
+    h.tryGate = trying.shut;
+    void p.pass();
+    await until(() => p.running().length === 1, "the queue tries the box again");
+    assert.deepEqual(await p.ask(forceOne("a")), { ok: true }, by);
+    assert.deepEqual(await p.ask(forceOne("a")), { ok: true }, `${by}: pressed again, it is kept already`);
+    if (by === "a session") h.use("a");
+    if (by === "nothing") h.byHand.clear();
+    if (by === "no CA") {
+      h.withCa.add("a");
+      h.ca = false;
+    }
+    if (by === "Stop Waiting") {
+      assert.deepEqual(await p.ask({ ask: "stopWaiting", name: "a" }), { ok: true });
+      assert.deepEqual(await p.ask(one("a")), { ok: true });
+      assert.deepEqual(await p.ask(forceOne("a")), notInUse, "the new click's own try is still to come");
+    }
+    trying.open();
+    await p.quiet();
+    const forced = by === "a program" || by === "a session";
+    assert.deepEqual([h.swaps, h.ended], [forced || by === "nothing" ? ["a"] : [], forced ? ["a"] : []], by);
+    // What the press was for is over: the box's next update ends nothing.
+    h.ca = true;
+    h.byHand.add("a");
+    assert.deepEqual(await p.ask(one("a")), { ok: true });
+    await p.quiet();
+    await p.pass();
+    assert.deepEqual([h.ended.length, (await p.view()).waiting], [forced ? 1 : 0, [{ name: "a", for: "use" }]], by);
+    p.end();
+  }
+
+  // The first try of a box: nobody knows of anything in it yet.
+  const h = host(["a"]);
+  h.image = 1;
+  const trying = gate();
+  h.tryGate = trying.shut;
+  const p = await plugin(h);
+  assert.deepEqual(await p.ask(one("a")), { ok: true });
+  await until(() => p.running().length === 1, "the box is tried");
+  assert.deepEqual(await p.ask(forceOne("a")), notInUse);
+  h.byHand.add("a");
+  trying.open();
+  await p.quiet();
+  assert.deepEqual([h.ended, (await p.view()).waiting], [[], [{ name: "a", for: "use" }]]);
 });
 
 test("B40: Update All names the boxes it can't update, and starts nothing when there is none it can", async () => {

@@ -91,7 +91,7 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    an absolute path the box cannot run (Paseo found it on the host) is taken by its name from the box's `PATH`.
  * 4. It stays the parent. On SIGTERM, SIGINT or SIGHUP, once its parent is gone, or once Podman's exec has ended (the
  *    command ended, or only Podman's client did), it ends every process of the session in the box: TERM (HUP for a
- *    service), KILL after a grace. It exits with the session's code once none runs, or after a fixed limit when Podman
+ *    service, HUP and TERM for any other start with a terminal), KILL after a grace. It exits with the session's code once none runs, or after a fixed limit when Podman
  *    does not answer; its session file goes only when none runs. A watcher of its own (a shell in a session of its own
  *    that ignores TERM and reads a pipe only the starter holds) does the same and removes the file when the starter
  *    ends without having done so (SIGKILL, or Podman did not answer).
@@ -910,12 +910,13 @@ const SESSION_SCRIPT = [
   'case "$1" in /*) if ! { [ -f "$1" ] && [ -x "$1" ]; }; then name=\${1##*/}; shift; set -- "$name" "$@"; fi ;; esac',
   'exec "$@"',
 ].join("\\n");
+const hasTerminal = process.stdin.isTTY === true;
 const child = spawn(
   podman,
   [
     "exec",
     "-i",
-    ...(process.stdin.isTTY === true ? ["-t"] : []),
+    ...(hasTerminal ? ["-t"] : []),
     "--user=" + BOX_USER,
     "--workdir=" + workdir,
     ...options.env.filter((name) => sessionEnv[name] !== undefined).map((name) => "--env=" + name),
@@ -936,10 +937,12 @@ child.on("error", () => fail("podman"));
 // 4. Ends the session in the box, with all it started there, on any end: a signal, its parent gone, the end of Podman's
 // exec (which alone does not end the session) or of the command (whose background commands may run on). A service's
 // shell gets HUP, as from a terminal that closes: an interactive shell ignores TERM, and its service would hold the port
-// in the box until KILL.
-const END_SIGNAL = options.servicePort === null ? "TERM" : "HUP";
+// in the box until KILL. Any other start with a terminal gets HUP too, and TERM right after it, for what ignores HUP
+// (\`nohup\`) or reads its settings again at it: KILL may never come, as Paseo ends the starter 2 s after its TERM and a
+// restart the watcher in its wait.
+const END_SIGNAL = options.servicePort !== null ? "HUP" : hasTerminal ? "HUP TERM" : "TERM";
 // The one script that ends a session, run in the box by the starter and its watcher: LEFT_PROGRAM, file, id, seconds to wait for the
-// shell to note its pid, seconds to wait for the end, signal. Exit 0: nothing of the session runs; 3: something still
+// shell to note its pid, seconds to wait for the end, signals (one after another). Exit 0: nothing of the session runs; 3: something still
 // does; anything else: no answer. The session's processes are the noted one, those with the mark in their environment,
 // and, for one that changed its own, the children of these and the others of their kernel sessions (0: one the box
 // does not see). One whose first thread has ended while others run shows as a zombie with threads, and still runs. As a
@@ -979,7 +982,7 @@ const END_SCRIPT = [
   '  pids=$(left) || exit 4',
   '  if [ -z "$pids" ]; then none=$((none + 1)); [ "$none" -lt 3 ] || break; sleep 0.05; continue; fi',
   '  none=0',
-  '  if [ -z "$sent" ] || [ "$signal" = KILL ]; then kill -s "$signal" $pids 2>/dev/null; sent=1; fi',
+  '  if [ -z "$sent" ] || [ "$signal" = KILL ]; then for one in $signal; do kill -s "$one" $pids 2>/dev/null; done; sent=1; fi',
   '  [ "$(date +%s)" -lt "$last" ] || exit 3',
   '  sleep 0.1',
   'done',

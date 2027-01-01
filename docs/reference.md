@@ -30,8 +30,9 @@
   to a whole bundle in Infisical counts once the plugin has read the service list again: at a start, while the app shows
   the list, or with *Renew Session*. After a revocation or expiry, running agents and terminals of the project lose
   access within about a minute. In either case an agent at rest gets another session by itself, one at work as soon as
-  its turn has ended (after a failed turn once someone has looked at the chat); until then the panel shows *New
-  services* or *No access*. When no session with the added services can be fetched, the agents run on with the one they
+  its turn has ended (after a failed turn once someone has looked at the chat). An agent at rest waits for the others of
+  its workspace too: it gets another session by itself only once none of them works, asks something or shows a failed turn
+  nobody has looked at. Until then the panel shows *New services* or *No access*. When no session with the added services can be fetched, the agents run on with the one they
   have, the panel says why, and it is tried again every five minutes, or once *Renew Session* or a start got one. *Reopen Agents* there doesn't wait: it interrupts
   a running step. A background agent changes over when Paseo ends its process after an hour without work (not with
   `agents.idleRuntimeCleanup` off in Paseo's config), or with *Reopen Agents*. An agent that started without a session,
@@ -564,7 +565,7 @@ instead, never a clear.
 - `agentbox.boxes.update`, input `{ ask, name? }` and no other key: `ask` is `update`, `force` (a box that waits until nothing runs in it is updated all the same, which ends what does) or
   `stopWaiting`, each with a box name, `updateAll` or `stopWaitingAll`. It answers without waiting for a build or a box: `{ ok: true }`, also when the
   box waits already or an *Update All* builds or updates boxes, or `{ ok: false, reason }` with `noRecord` or `noProjectFolder` (the
-  box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notInUse` (a `force` of a box that doesn't wait for what runs in it), `notSaved` (the plugin
+  box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notInUse` (a `force` of a box that doesn't wait for what runs in it and has no `force` kept), `notSaved` (the plugin
   could not keep the request) or `stopping`.
 - `agentbox.boxes.image.build`, no input: starts the build of the box image, with the languages saved in the settings, and
   answers like an action.
