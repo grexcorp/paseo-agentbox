@@ -139,7 +139,8 @@ s): its reads together get that one limit, a deadline (`server/deadline.ts`) on 
 each read no more than its own; once `turnAfterMs` has passed no call begins, read or write, and a read or write that
 would have fails closed without a call (no floor: a read never gets a least amount of time after it), so nothing more is
 decided or written; a write begun before it keeps its own `paseoCallMs`.
-The wait for the part's keys is within that limit too.
+The wait for the part's keys is within that limit too, and so is the one for the run's turn behind a look at it (SR12):
+once it has passed, the handler leaves the run alone, and a later look decides on the end, which is noted before.
 The two together are the handler's own bound at its registration, and with `HOOK_MARGIN_MS` (2 s) its share of the hook,
 both from `hookShares` (RB2), so the part ends before its share runs out.
 The part's RPCs keep to `rpcMs` the same way: after it, no read, write or CLI call begins, also after a wait in the
@@ -156,6 +157,8 @@ keys' queue or for the settings applies.
   turnAfterMs and one write"
 - "an RPC whose wait for the settings applies runs out reads nothing after its limit and stores no token" in
   `test/sb-time-limits.test.ts`
+- "SR8: a turn's end that comes during a look at the run holds Paseo no longer than alone, and a later look decides on it,
+  once" in `test/sb-stage1-background.test.ts`
 - "RB2: each hook handler of the Switchboard part has its own time limit (the turn handler's with one write under way)
   as its bound and the share hookShares gives it, beyond that limit by the margin, and its hook's shares stay within the
   request budget" in `test/call-budget.test.ts`

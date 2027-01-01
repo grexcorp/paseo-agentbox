@@ -230,7 +230,7 @@ export function createSwitchboard(host: PluginHost, deps: SwitchboardDeps): Swit
       await time.deadline.run(Infinity, () => Promise.all([keys, threads]));
       const timed = (api: PaseoCalls) => reads.on(api, time);
       // Neither rejects.
-      await Promise.all([stage1.turnAfter(event, paseo, timed), stage2.turnAfter(event, paseo, timed)]);
+      await Promise.all([stage1.turnAfter(event, paseo, timed, time.deadline), stage2.turnAfter(event, paseo, timed)]);
     } catch (error) {
       log(stage1Text.unexpected(String(event?.agent?.id), error));
     } finally {

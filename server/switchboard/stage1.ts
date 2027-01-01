@@ -1,6 +1,7 @@
 // Stage 1: the `agent.turn.after` hook. The run is decided (`run-decision.ts`) and marked, then acted on;
 // every write decides the run again itself (`writes.ts`). A silent run that still does something in its background waits:
 // it is looked at every minute, and decided again as at a turn's end, until nothing of it runs (invariant SR12).
+import type { Deadline } from "../deadline";
 import type { Registration } from "../lifetime";
 import type { LogText } from "../log-text";
 import type { PaseoCalls } from "../stop";
@@ -98,11 +99,23 @@ export function createStage1(stage: Stage1Deps) {
 
   /**
    * The `agent.turn.after` handler. It never throws; one run is handled at a time. `reads` replaces the deps' reads
-   * for this event: the turn handler's reads under its one time limit.
+   * for this event: the turn handler's reads under `deadline`, its one time limit. The wait for the run's turn is within
+   * it too: behind a look that takes longer the end is left to the next look, which decides on it as noted (`ended`).
    */
-  function turnAfter(event: TurnAfter, paseo: PaseoCalls, reads: RunWriteDeps["reads"] = stage.reads): Promise<void> {
+  async function turnAfter(
+    event: TurnAfter,
+    paseo: PaseoCalls,
+    reads: RunWriteDeps["reads"],
+    deadline: Deadline,
+  ): Promise<void> {
     const runId = event.agent.id;
-    return queue.run(runId, async () => {
+    let state: "queued" | "begun" | "late" = "queued";
+    let begin = () => {};
+    const begun = new Promise<void>((resolve) => (begin = resolve));
+    const done = queue.run(runId, async () => {
+      if (state === "late") return;
+      state = "begun";
+      begin();
       try {
         const run = waiting.get(runId);
         const waited = run === undefined ? null : { ...run.waited, rested: true };
@@ -112,6 +125,9 @@ export function createStage1(stage: Stage1Deps) {
         stage.log(stage1Text.unexpected(runId, error));
       }
     });
+    await deadline.wait(begun, { resolve: undefined });
+    if (state === "queued") state = "late";
+    else await done;
   }
 
   /** Decides a run that waits again, as at the end of its latest turn; none while the part doesn't do the job. */

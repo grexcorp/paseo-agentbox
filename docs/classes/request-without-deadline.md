@@ -43,7 +43,8 @@ already aborted; a floor of 1 ms once let fast reads after `turnAfterMs` decide 
 handler's bound, and the connection test's 500 ms let it fetch a session after its total); its one exception is
 `cleanup`, a fixed time for the revoke of the connection test's session after the total.
 The Switchboard part's turn handler, its RPCs (their reads, writes, CLI calls and the wait for the settings applies),
-its open's instructions, an open's Claude account decision (under what is left of the open's own bound: a time of its own,
+its open's instructions, the turn handler's wait behind a look at the same run (which once held it past its bound), an
+open's Claude account decision (under what is left of the open's own bound: a time of its own,
 begun only once Paseo had named the workspace, once took the open past that bound) and the connection test run on it; the part takes every
 time from the lifetime it is handed (`SwitchboardDeps.stop`: its deadlines, each write's own limit, its dates and
 the retry of a taken port), so it has no clock of its own to replace; the lint rule `invariant/raw-time`
