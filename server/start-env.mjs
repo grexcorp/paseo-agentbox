@@ -115,6 +115,7 @@ export const START_ENV = Object.freeze([
   omitted("PASEO_ACTIVITY_TOKEN", "a token of the daemon"),
   omitted("PASEO_TERMINAL_ACTIVITY_URL", "an address of the host"),
   omitted("PASEO_HOOK_CLI", "a program of the host"),
+  omitted("PASEO_CLI", "a program of the host: Paseo's CLI, for the PATH of its terminals (Paseo 0.23.4)"),
   omitted("NoDefaultCurrentDirectoryInExePath", "Paseo sets it for itself, for Windows"),
   omitted("PWD", "the shell's in the box"),
   omitted("ANTHROPIC_API_KEY", "a key from Paseo's config: the box has its own way to Claude (invariant OS8)"),

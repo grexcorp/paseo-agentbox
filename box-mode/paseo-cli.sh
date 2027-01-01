@@ -1,6 +1,6 @@
 #!/bin/sh
 # Paseo's CLI for the host user in box mode. There PASEO_HOME belongs to the box's uid (box-mode/paseo-daemon.sh), so
-# the host user's own `paseo` cannot read the local credential the daemon writes there. This wrapper runs the real
+# the host user's own `paseo` reaches neither the socket the daemon opens for its user nor the file that names it. This wrapper runs the real
 # `paseo` as that uid instead: it enters the user's own rootless user namespace (`podman unshare`), where
 # paseo-cli-ns.sh derives the uid from the owner of PASEO_HOME and starts `paseo` as it.
 #

@@ -135,9 +135,11 @@ function stepReason({ step, field, cause }: FailedStep, at: { infisical: string;
         ? "The daemon can't read the files with the client ID and secret"
         : "Infisical refused this ID and secret; repeated failures lock it for minutes";
     case "clientId":
-      return "This identity has no services; grant it a bundle in Infisical";
+      return "This identity has no services; grant it a bundle or a service in Infisical";
     case null:
-      return step === "session" ? "Only the test session failed; try again, else check the identity's bundles" : WAIT;
+      return step === "session"
+        ? "Only the test session failed; try again, else check what the identity is granted"
+        : WAIT;
   }
 }
 
@@ -187,7 +189,7 @@ function unreadReason(
     case "other-address":
       return as("credentials", "clientSecret", "other-address");
     case "not-granted":
-      return { reason: "A service is no longer granted; grant its bundle again in Infisical", does: read };
+      return { reason: "A service is no longer granted; grant it or its bundle again in Infisical", does: read };
     case "other":
       return { reason: NO_LIST, does: test };
   }

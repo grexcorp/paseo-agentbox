@@ -559,7 +559,7 @@ daemon's `PATH` finds it, never named by a setting, so whoever changes settings 
 daemon run another program. It runs as the daemon user, without a shell, in the folder `/`, in a process group of its
 own, with only the few variables [Setup](setup.md#paseo-cli) lists: so the CLI never acts for an agent or in a
 workspace, never reaches another daemon, and gets no password and no token, proxy or credential variable of this plugin.
-It signs in with the daemon's local credential and can do what the daemon's owner can. While the job is turned off (the
+The daemon lets it in as its owner, over a socket only the daemon's user can reach, so it can do what the owner can. While the job is turned off (the
 messages document says `activeIn: "not-here"`, invariant MT6), the Switchboard part (the plugin's part for messages and
 scheduled runs) runs only the schedule list, for the owner's schedules screen, never a create or a delete (invariant
 SC2).

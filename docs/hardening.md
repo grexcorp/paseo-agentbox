@@ -262,13 +262,13 @@ Once it runs in box mode:
 
 ### Harden the host identity
 
-The machine identity can open sessions for every service in the bundles granted to it. Whoever holds its client
+The machine identity can open sessions for every service granted to it, in a bundle or by itself. Whoever holds its client
 secret can do the same from anywhere Infisical accepts the login. Keep that reach small:
 
 - **Trusted IPs.** Open the identity, then *Authentication → Universal Auth* and edit it. Set *Client Secret
   Trusted IPs* and *Access Token Trusted IPs* to the address the daemon host reaches Infisical from (a single IP
   or a small range) instead of `0.0.0.0/0`. A copied secret then does not work from anywhere else.
-- **Least-privilege bundles.** Grant the host identity only the bundles its projects need, and prefer small
+- **Least-privilege bundles.** Grant the host identity only the bundles and services its projects need, and prefer small
   bundles of related services over one bundle with everything. Give each host its own identity, so revoking one
   host does not touch the others. Keep read-only and writing services for the same API in separate bundles, so a
   project that only reads does not get write access along with them.
