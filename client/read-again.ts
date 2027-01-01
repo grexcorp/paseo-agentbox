@@ -1,9 +1,10 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { notifyManager, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { useRpc } from "@getpaseo/plugin/client";
-import { catalogRpc, type CatalogResult } from "../shared/rpc";
+import { catalogRpc, type BoxesResult, type CatalogResult } from "../shared/rpc";
+import { boxListRead } from "./box-state";
 import { clock } from "./clock";
-import { CATALOG_KEY } from "./keys";
+import { BOXES_KEY, CATALOG_KEY } from "./keys";
 import type { HeadAction } from "./list";
 import { SUMMARY_TEXTS } from "./ui-texts";
 
@@ -64,7 +65,10 @@ export function readAgainHead({
  */
 export const STAYS_UNREAD = { staysUnread: true } as const;
 
-/** The state of each shown query under `keys`, with the service list's answer for the one that holds it. */
+/**
+ * The state of each shown query under `keys`, with the service list's answer for the one that holds it. `readAt`: when
+ * what it shows was read, 0 while it never was; the service list and the box list can be older than the plugin's answer.
+ */
 function shownReads(client: QueryClient, keys: readonly QueryKey[]) {
   return keys.flatMap((queryKey) =>
     client
@@ -74,17 +78,21 @@ function shownReads(client: QueryClient, keys: readonly QueryKey[]) {
         failed:
           state.status === "error" ||
           (meta?.staysUnread === true && state.dataUpdatedAt === 0 && state.errorUpdateCount > 0),
-        answeredAt: state.dataUpdatedAt,
+        readAt: readAt(queryKey, state.data, state.dataUpdatedAt),
         catalog: queryKey === CATALOG_KEY ? (state.data as CatalogResult | undefined) : undefined,
       })),
   );
 }
 
+function readAt(queryKey: QueryKey, data: unknown, answeredAt: number): number {
+  if (data === undefined) return answeredAt;
+  if (queryKey === CATALOG_KEY) return catalogRead(data as CatalogResult, answeredAt);
+  return queryKey === BOXES_KEY ? boxListRead(data as BoxesResult, answeredAt) : answeredAt;
+}
+
 /** When the oldest answer among the shown queries under `keys` was read; null while one of them never was. */
 export function oldestRead(client: QueryClient, keys: readonly QueryKey[]): number | null {
-  const at = shownReads(client, keys).map(({ catalog, answeredAt }) =>
-    catalog === undefined ? answeredAt : catalogRead(catalog, answeredAt),
-  );
+  const at = shownReads(client, keys).map((read) => read.readAt);
   return at.length === 0 || at.includes(0) ? null : Math.min(...at);
 }
 

@@ -54,6 +54,7 @@ import { SNAPSHOTS_TEXTS } from "./snapshots-view";
 import { RAN_OUT, sentences, SUMMARY_TEXTS } from "./ui-texts";
 import {
   boxLine,
+  boxListRead,
   boxListState,
   imageWorkSince,
   boxNoNetwork,
@@ -201,9 +202,8 @@ export function duringImageWork<T extends Pick<ReadAgainView, "hint" | "at" | "f
   answer: Known<BoxesResult>,
   now: number,
 ): T {
-  const since = imageWorkSince(answer);
-  if (since === undefined || again.hint === null) return again;
-  const at = since === null || again.at === null ? null : Math.min(again.at, Date.parse(since));
+  if (answer.state !== "read" || imageWorkSince(answer) === undefined || again.hint === null) return again;
+  const at = imageWorkSince(answer) === null || again.at === null ? null : boxListRead(answer.value, again.at);
   const read = at === null ? [] : [SUMMARY_TEXTS.updated(clock(at, now))];
   const failed = again.failed ? [SUMMARY_TEXTS.notAllRead] : [];
   return { ...again, at, hint: sentences([...read, ...failed, BOX_TEXTS.imageWork]) };

@@ -202,6 +202,8 @@ the boxes, the groups or the jobs per row, so its work is linear in the projects
   shown", "B319: while the box image is worked on and no list
   was read before, the boxes are being read: no row says that there is none or that it can't be known, and no step says
   that Podman or the image is wrong"
+- "B319: the box list is as old as Podman's answer while the box image is worked on, on every screen that shows it;
+  without a list, and else, as the plugin's" (`test/read-again.test.ts`)
 - "while the list loads every box is being read; a list that can't be read, or no box overview, leaves every box
   unreadable" (`test/box-state.test.ts`)
 - "a box list the app itself could not read is a red step of its own with Try Again: Podman is not blamed, and what the

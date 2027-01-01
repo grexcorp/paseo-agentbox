@@ -242,6 +242,15 @@ export function imageWorkSince(answer: Known<BoxesResult>): string | null | unde
 }
 
 /**
+ * When the box list of an answer that came at `answeredAt` was read: while the box image is worked on, the one it hands
+ * out is from before (`imageWorkSince`).
+ */
+export function boxListRead(list: BoxesResult, answeredAt: number): number {
+  const since = imageWorkSince({ state: "read", value: list });
+  return typeof since === "string" ? Math.min(Date.parse(since), answeredAt) : answeredAt;
+}
+
+/**
  * Each box's state from the box list, the actions this tab sent and the boxes it asked to update: being read while the
  * list loads, unreadable when it can't be read or the host has no box overview.
  */
