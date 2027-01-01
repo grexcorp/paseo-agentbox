@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.0-rc.2
+
+What has changed since 1.2.0-rc.1 (below, with what else comes with 1.2.0), found by its test on a real host. It needs
+**Paseo 0.23.0 or later** too.
+
+### Before you update
+
+- **A chat's cache:** a project's first message route, or allowing it schedules, still costs each of its open chats the cache
+  once; further routes don't ([Messages](docs/messages.md#what-agents-are-told)).
+
+### Fixed
+
+- **A Claude chat of a box could not go on once Paseo had closed it,** after a restart or reload of Paseo or an hour at rest:
+  every message was refused with "EACCES: permission denied", as newer versions of Claude Code close the folder of their
+  chats at each start. The box opens it again now, also for chats closed before this update, and is started for that when it
+  stands still. In the rare case that the message is still refused, send it again ([Limits](docs/limits.md)). Box mode was not
+  affected.
+- **A restart of Paseo left the shells of open terminals running in the boxes,** so such a box counted as in use and its
+  update waited for good. They now end with the restart, with the programs started in them.
+- **Force Update… could say that a box no longer waits although it did,** when it was pressed just as the plugin tried the
+  box again by itself. The press counts now: it ends what that try finds, and nothing if the update goes through without it.
+- **`setup.sh update` names the right button** at its end: *Update…* in the *Boxes* tab, not *Set Up Again*.
+
+Install it with `paseo plugin update agentbox --version 1.2.0-rc.2`; in box mode run
+`~/.local/lib/paseo-box/box-mode/setup.sh update --version 1.2.0-rc.2` instead
+([what it does](docs/setup.md#box-mode-update)). Your boxes then show *Update available* and go on as they are until you
+update them.
+
 ## 1.2.0-rc.1
 
 A prerelease to try what comes with 1.2.0. It needs **Paseo 0.23.0 or later**, as 1.1.0 does.
