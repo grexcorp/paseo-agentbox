@@ -102,7 +102,8 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *
  * That round alone does not do for a chat that goes on after its process has ended: Paseo reads its transcript before it
  * starts the next one, when nobody may have opened it since Claude Code closed it. So at the open of such a chat the plugin
- * runs the same once (`OwnStarter.prepare`, `Boxes.openChats`), in a box that stands still after its start.
+ * runs the same beside the session (`OwnStarter.prepare`, `Boxes.openChats`), in a box that stands still after its start,
+ * and once more as the last step before Paseo reads (`Launches.openAgent`).
  */
 
 /** The starter's file in the plugin's data folder. */
@@ -1137,12 +1138,13 @@ export interface BuiltInStart {
  * Makes the wrap from the final variables of the start; the own starter's throws the account sentence. `inBox`: the
  * command starts in a fresh environment of the box, which has none of the daemon's own variables, so the session's
  * variables must not build on them (Git's numbered entries start at 0). `ask`: where an agent's starter asks for the
- * variables of each start (`OwnStarterStart.ask`). `opened`: ends once Paseo may read the transcript of a Claude chat
- * (`BuiltInStart.chat`), or that failed; never rejects, and is over at once for every other start.
+ * variables of each start (`OwnStarterStart.ask`). `chat`: the opening of a Claude chat's transcript Paseo reads next
+ * (`BuiltInStart.chat`), null for every other start: `opened`, begun with the preparation as it may have to start the box,
+ * ends with whether Paseo may read it; `again` runs the same once more. Neither rejects.
  */
 export type FinishWrap = ((env: Readonly<Record<string, string>>, ask?: string) => PluginLaunchWrap) & {
   readonly inBox: boolean;
-  readonly opened: Promise<void>;
+  readonly chat: { readonly opened: Promise<boolean>; readonly again: () => Promise<boolean> } | null;
 };
 
 export interface OwnStarterOptions {
@@ -1252,7 +1254,7 @@ export class OwnStarter {
    * goes into the neutral box
    * (`NO_BOX`), in its home. A missing box gets the creation job of *Create Box*, and the wrap comes once its mark is
    * written: the own starter waits for the job. A Claude chat Paseo reads next (`BuiltInStart.chat`) is opened for it in the
-   * box meanwhile (`FinishWrap.opened`, outside box mode). Throws
+   * box meanwhile (`FinishWrap.chat`, outside box mode). Throws
    * an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.
    */
   prepare(hook: string, start: BuiltInStart): Promise<FinishWrap> {
@@ -1334,10 +1336,10 @@ export class OwnStarter {
         );
       return ownStarterWrap({ ...fixed, env: names, servicePort: port });
     };
-    const opened =
-      start.chat !== undefined && startOf.kind === "claude" && fixed.transcripts !== null
-        ? boxes.openChats(hook, box, fixed.transcripts, start.chat === "goesOn")
-        : Promise.resolve();
-    return Object.assign(finish, { inBox: true, opened });
+    const { transcripts } = fixed;
+    if (start.chat === undefined || startOf.kind !== "claude" || transcripts === null)
+      return Object.assign(finish, { inBox: true, chat: null });
+    const again = () => boxes.openChats(hook, box, transcripts, start.chat === "goesOn");
+    return Object.assign(finish, { inBox: true, chat: { opened: again(), again } });
   }
 }

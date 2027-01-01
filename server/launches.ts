@@ -339,7 +339,7 @@ export class Launches {
     };
     if (request.purpose === "history") {
       const { wrap, given } = await wrapped(deadline, limit);
-      await lifetime.wait(wrap.opened, limit, { resolve: undefined });
+      if (wrap.chat) await lifetime.wait(wrap.chat.opened, limit, { resolve: false });
       return { ...request, env: given, wrap: wrap(given) };
     }
     const served = agentStarts.serve();
@@ -391,10 +391,7 @@ export class Launches {
       baseOf(deadline, limit).then(async (start) => {
         // The Claude account and the session are decided side by side; neither waits for the other.
         const granted = await session(start, request.reason, limit, null);
-        const env = await variables(start, granted);
-        // Beside the session, so neither takes time from the other; past the budget the chat opens as it is.
-        await lifetime.wait(start.wrap.opened, limit, { resolve: undefined });
-        return { start, granted, env };
+        return { start, granted, env: await variables(start, granted) };
       }),
     ]);
     // Paseo starts the process again without this hook: its starter then asks for the variables of that moment. Also
@@ -417,6 +414,11 @@ export class Launches {
     withOpens = lifetime.time.now() + WITH_OPEN_MS;
     if (opening.status === "rejected") throw opening.reason;
     const { start, granted, env } = opening.value;
+    // The last step before Paseo reads the transcript: another chat's start may have closed the folder since the opening
+    // that ran beside the session and the account. Past the budget the chat opens as it is.
+    const { chat } = start.wrap;
+    if (chat && (await lifetime.wait(chat.opened, limit, { resolve: false })))
+      await lifetime.wait(chat.again, limit, { resolve: false });
     // The agent gets the instructions, the same at every open, when its provider applies appended texts.
     const instructions =
       request.capabilities?.appendSystemPrompt === true

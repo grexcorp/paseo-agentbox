@@ -746,10 +746,10 @@ export class Boxes {
    * Opens the folder `transcripts` in the box `box` for the daemon user's reading (`podmanOpenChatsArgv`), for the open of a
    * chat whose transcript Paseo reads next: Claude Code closed it at its last start. With `starts` the chat goes on in the
    * box: one that stands still, which the own starter would start a moment later, is started now, as *Start* does it
-   * (`BoxActions.bringUp`). Ends within `OPEN_CHATS_MS`; what kept it from opening is one line in the log, as the start may
-   * go on all the same. Never throws.
+   * (`BoxActions.bringUp`). Ends within `OPEN_CHATS_MS` with whether it is open; what kept it from opening is one line in
+   * the log, as the start may go on all the same. Never throws.
    */
-  async openChats(hook: string, box: string, transcripts: string, starts: boolean): Promise<void> {
+  async openChats(hook: string, box: string, transcripts: string, starts: boolean): Promise<boolean> {
     const left = this.command.deadline(OPEN_CHATS_MS);
     const late = logLine`timeout after ${outside(OPEN_CHATS_MS)} ms`;
     const why = await left
@@ -759,6 +759,7 @@ export class Boxes {
       this.options.log(
         logLine`${outside(hook)}: box ${outside(box)}: the chat's transcript could not be opened for Paseo, so the chat may not go on: ${why}`,
       );
+    return why === null;
   }
 
   /** `openChats` within `left`: null once it is done, else why not. */

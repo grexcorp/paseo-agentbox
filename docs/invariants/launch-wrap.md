@@ -262,7 +262,7 @@ a variable or a computed key that is not a literal; none is used.
 Outside box mode Paseo can read a Claude chat of a box once the hook of its open has answered. Paseo reads the transcript
 then, as the daemon user and before it starts a process, and refuses the message when it can't; OS5's round runs only with a
 session, and the last start of Claude Code may have closed the folder after it. So the open of a chat that is there
-already (every `reason` but `create`) opens it once more with the same words as OS5 (`Boxes.openChats`): in the box as its user, never
+already (every `reason` but `create`) opens it with the same words as OS5 (`Boxes.openChats`): in the box as its user, never
 from the host.
 
 - **A box that stands still** is started first when the chat goes on in it, which its own starter would do a moment later: as
@@ -270,16 +270,20 @@ from the host.
 - **Beside another job on the box** no start comes (`BoxActions.bringUp`): the open waits for a job that leaves the box there, such as a
   *Restart*, an update's swap or the stop of an idle box, and for a free one where as many run as may. Behind a *Stop* or a
   *Delete* under way nothing is started.
-- **Time.** It runs beside the session of the start and the hook waits for it within the same budget (RB2), so it takes no
-  time from the session. One that fails, or takes longer (`OPEN_CHATS_MS`), refuses nothing and is one line in the log, with
-  Podman's exit code or the reason of the run.
+- **Twice for a chat that goes on.** The first opening, which may have to start the box, runs beside the session and the
+  Claude account, so it takes no time from them. Another chat's start may close the folder again while the hook waits for
+  these, so the same runs once more as the hook's last step; not after a first one that failed.
+- **Time.** The hook waits for both within the budget of its session (RB2). One that fails, or takes longer
+  (`OPEN_CHATS_MS`), refuses nothing and is one line in the log, with Podman's exit code or the reason of the run. Where the
+  account took the rest of the budget, the first opening stands.
 - **Nobody else pays for it:** not a new chat, which has no transcript yet, another provider's, a terminal, a command, nor
   any start in box mode, where Paseo is the transcripts' owner.
 
 **Test:**
 
 - "LW7: outside box mode the open of a Claude chat that goes on opens its transcript in the box before Paseo reads it, and
-  no other project's", "LW7: a new chat, another provider's, a terminal and a command open nothing and wait for no Podman",
+  no other project's", "LW7: a folder another chat's start closes again while the open waits for its session or its Claude
+  account is open once the hook answers", "LW7: a new chat, another provider's, a terminal and a command open nothing and wait for no Podman",
   "LW7: in a stopped box the open of a chat that goes on starts the box as Start does, once for two chats at once, and
   opens the transcript; a chat only read starts none", "LW7: a box the user stops is not started behind the stop: the
   chat's open goes on and says so once; while the box is restarted it waits for that", "LW7: an opening that fails refuses

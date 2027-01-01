@@ -569,6 +569,7 @@ function launchesIn(
     trackTerminal: () => undefined,
     terminals: new OpenTerminals(() => 0),
   } as unknown as SessionManager;
+  const claude = { seen: () => undefined, accountForOpen: async () => null };
   const launches = new Launches({
     data: folder,
     daemonEnv,
@@ -597,7 +598,7 @@ function launchesIn(
     },
     projects: async (paseo) =>
       (await paseo.projects.list()).projects.map((p) => ({ id: p.projectId, rootPath: p.projectRootPath })),
-    claude: { seen: () => undefined, accountForOpen: async () => null },
+    claude,
     agentStarts: { serve: async () => undefined, hold: () => null, way: () => "asks" },
   });
   if (box) {
@@ -614,7 +615,7 @@ function launchesIn(
     );
   /** The setup tab's lines, as the checklist answers them. */
   const setup = () => checklist.lines(host.paseo as unknown as PaseoCalls);
-  return { host, launches, run, setup, boxes, data, logs, sessions, problems, netGuardPaths };
+  return { host, launches, run, setup, boxes, data, logs, sessions, problems, netGuardPaths, manager, claude };
 }
 
 /** What kind of start `hook` with `request` is (server/start-env.mjs). */
@@ -1549,6 +1550,22 @@ function closedChats(t: TestContext, state: "running" | "exited", clock?: Clock)
 
 const goesOn = (over: Record<string, unknown> = {}) => openRequest({ provider: "claude", reason: "resume", ...over });
 
+/** Holds the next call of `of[name]` until `release`; `asked` ends once it was made. */
+function held<K extends string>(of: Record<K, (...args: any[]) => Promise<any>>, name: K) {
+  const call = of[name];
+  let release = (): void => undefined;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const asked = new Promise<void>((resolve) => {
+    of[name] = async (...args) => {
+      of[name] = call;
+      resolve();
+      await gate;
+      return call(...args);
+    };
+  });
+  return { asked, release };
+}
+
 test("LW7: outside box mode the open of a Claude chat that goes on opens its transcript in the box before Paseo reads it, and no other project's", async (t) => {
   const c = closedChats(t, "running");
   for (const reason of ["resume", "refresh", "import"])
@@ -1557,8 +1574,24 @@ test("LW7: outside box mode the open of a Claude chat that goes on opens its tra
       await c.run("agent.open.before", goesOn({ reason, purpose }));
       assert.ok(c.readable(), `${reason} ${purpose}`);
     }
-  // One opening each, and nothing started.
-  assert.deepEqual(c.asked(), Array(6).fill("find"));
+  // One opening each, one more as the last step where the chat goes on, and nothing started.
+  assert.deepEqual(c.asked(), Array(9).fill("find"));
+  assert.deepEqual(c.notOpened(), []);
+});
+
+test("LW7: a folder another chat's start closes again while the open waits for its session or its Claude account is open once the hook answers", async (t) => {
+  const c = closedChats(t, "running");
+  for (const waits of [() => held(c.manager as any, "acquire"), () => held(c.claude, "accountForOpen")]) {
+    c.close();
+    const wait = waits();
+    const opening = c.run("agent.open.before", goesOn());
+    await wait.asked;
+    await until(c.readable, "the opening beside the wait is over");
+    c.close();
+    wait.release();
+    await opening;
+    assert.ok(c.readable(), c.logs.join("\n"));
+  }
   assert.deepEqual(c.notOpened(), []);
 });
 
@@ -1652,6 +1685,22 @@ test("LW7: an opening that fails refuses no start, and one that hangs holds it n
     "agent.open.before: box a: the chat's transcript could not be opened for Paseo, so the chat may not go on: exit code 125",
   ]);
   assert.equal(c.asked().filter((what) => what === "start").length, 1);
+  // The same for the last one, after the session.
+  rmSync(join(c.dir, "podman-fail"));
+  c.logs.length = 0;
+  const session = held(c.manager as any, "acquire");
+  const last = c.run("agent.open.before", goesOn());
+  await session.asked;
+  await until(c.readable, "the opening beside the session is over");
+  writeFileSync(join(c.dir, "podman-find-hangs"), "");
+  const opens = c.asked().length;
+  session.release();
+  await until(() => c.asked().length > opens, "the last opening hangs");
+  advance(OPEN_CHATS_MS);
+  assert.ok((await last).wrap);
+  await until(() => c.notOpened().length > 0, "the log says so");
+  assert.equal(c.notOpened().length, 1);
+  assert.match(c.notOpened()[0]!, /timeout after/);
 });
 
 test("LW7: in box mode, where Paseo reads the transcripts as their owner, the open of a chat that goes on opens nothing and starts no box", async (t) => {
