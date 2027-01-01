@@ -23,6 +23,8 @@ checked in, so a user runs no build step.
 and helpers the plugin does not set; a string reaches the bundle unchanged.
 Running the text in the plugin (`new Function`) is no way either: the shipped code runs no code made from a text
 (invariant LG3).
+The plugin knows a sentence of the starter's again with `saidByStarter` beside the sentences (`server/own-starter.ts`),
+which knows that a port stands in one: compared with the bare template, one with a port was once taken for Git's error.
 The same holds for box mode's scripts, which run beside the plugin and read what it reads: how Paseo's `config.json`
 is read (a provider's command, `extends`, the old form, box mode's guard, the agent tools, `worktrees.root`) stands
 once in `shared/paseo-config.mjs`; the plugin's server imports it, and box mode's scripts import LIB's copy, which
@@ -41,6 +43,7 @@ once in `server/box-lock.ts` and once in the starter text. A third: the starter'
   starter text holds it once and defines none of its names again" (`test/own-starter.test.ts`)
 - "OS10 B165: the own starter holds server/start-env.mjs as it is, and every row says what it is for"
   (`test/own-starter.test.ts`)
+- "the app's git: a click that cannot run says why, and nothing starts" (`test/app-git.test.ts`), for a sentence with a port
 - "OS12 B160: the own starter holds server/service-forward.mjs as it is, and defines none of its names again"
   (`test/own-starter.test.ts`)
 - "B108: no file of the plugin or of box mode reads a field of Paseo's config but its one reader", "B108: only the
