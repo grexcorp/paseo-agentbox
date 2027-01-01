@@ -252,7 +252,8 @@ workspace is read for it as for every other silent run, and decides alone; it is
 count by then, as Claude Code before 2.1.292 gives one only once some work begins.
 The runs that wait are looked at every `BACKGROUND_LOOK_MS` (`server/switchboard/limits.ts`), one after another with their
 turns' ends, and decided as at the end of their latest turn. The second look in a row that finds one at rest acts, as
-Claude begins a turn of its own only a moment after the work has ended; the end of that turn decides at once.
+Claude begins a turn of its own only a moment after the work has ended; the end of that turn decides at once, or at a later
+look when it waits behind a slow one (SR8).
 Such a turn begins with Paseo's notice of the ended work (`Reads.turnsSince`; Paseo 0.23.0, premise
 `own-turn-begins-with-notice`): when every one of them was silent again or said nothing, the run is archived;
 anything else one of them says leaves the run to its owner, without a push, whatever the later ones say and in whatever
