@@ -224,6 +224,32 @@ export class BoxActions {
     return { ok: true };
   }
 
+  /**
+   * For the open of a chat in the box `name`, in which Podman runs nothing now (`Boxes.openChats`): `started` once *Start*
+   * has run it, `waited` once a job under way has ended that may leave it running, such as another open's *Start* or the
+   * swap of an update. Else why it stays as it is: a job stops or deletes it, as the user wants, and nothing is started
+   * behind that, or beside any other job. Never throws.
+   */
+  async bringUp(name: string): Promise<"started" | "waited" | { why: LogText }> {
+    const entry = this.jobs.get(name);
+    if (entry?.job.state === "running") {
+      const { action } = entry.job;
+      if ((action === "stop" && !entry.idle) || action === "rm" || action === "takeBack")
+        return { why: logLine`the box is being stopped or deleted` };
+      await entry.done;
+      return "waited";
+    }
+    const answer = this.start({ action: "start", name });
+    if (answer.ok) {
+      const own = this.jobs.get(name);
+      await own?.done;
+      return own?.job.state === "done" ? "started" : { why: logLine`the box did not start` };
+    }
+    if (answer.reason !== "full") return { why: logLine`the box could not be started: ${outside(answer.reason)}` };
+    await Promise.race([...this.jobs.values()].filter(({ job }) => job.state === "running").map(({ done }) => done));
+    return "waited";
+  }
+
   /** Whether a job stops the box `name` now. */
   stops(name: string): boolean {
     const job = this.jobs.get(name)?.job;

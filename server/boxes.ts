@@ -37,13 +37,14 @@ import type { SignedIn } from "./box-sign-in";
 import { boxesFolder, boxStateFolder, BuiltInBoxes, inside, OWNERS_MS, type ProjectFolder } from "./built-in-boxes";
 import type { CaFileNow } from "./ca-file";
 import type { DataFolder } from "./data-dir";
+import type { Deadline } from "./deadline";
 import type { HostProfile } from "./host-profile";
 import type { Registrar } from "./lifetime";
 import { worktreesInProject } from "./lock-reader.mjs";
-import { logLine, outside, type LogText } from "./log-text";
+import { failure, logLine, outside, type LogText } from "./log-text";
 import { NewestTools } from "./newest-tools";
 import { OwnFiles } from "./own-files";
-import { PODMAN, podmanOnPath } from "./podman-boxes";
+import { PODMAN, podmanOnPath, podmanOpenChatsArgv } from "./podman-boxes";
 import { podmanScope } from "./podman-scope";
 import { checkProgram } from "./program-check";
 import { wallMs } from "./time";
@@ -80,6 +81,7 @@ export {
   BOX_USER,
   containerName,
   mountable,
+  openChatsWords,
   PODMAN,
   PODMAN_LIST_ARGV,
   PORT_NAMED,
@@ -159,6 +161,12 @@ export type StartRefusal =
   | "notCreated"
   | "imageFailed"
   | "buildNotAllowed";
+
+/**
+ * How long the opening of a chat's transcript may take (`Boxes.openChats`), the start of a stopped box included: after
+ * that its hook has gone on without it.
+ */
+export const OPEN_CHATS_MS = 10_000;
 
 /** What a start for a git command of the app is called (`Launches.appGit`): it is no agent's work. */
 export const APP_GIT = "app git";
@@ -732,5 +740,45 @@ export class Boxes {
     // An agent goes to work: a snapshot of how it finds the box, when they are taken by themselves. The start never waits.
     if (folder !== null && !start.forFile && hook !== APP_GIT) this.snapshots.begun(box);
     return { ok: true, podman: podman.path, startThrough: scope.through, inWorktree };
+  }
+
+  /**
+   * Opens the folder `transcripts` in the box `box` for the daemon user's reading (`podmanOpenChatsArgv`), for the open of a
+   * chat whose transcript Paseo reads next: Claude Code closed it at its last start. With `starts` the chat goes on in the
+   * box: one that stands still, which the own starter would start a moment later, is started now, as *Start* does it
+   * (`BoxActions.bringUp`). Ends within `OPEN_CHATS_MS`; what kept it from opening is one line in the log, as the start may
+   * go on all the same. Never throws.
+   */
+  async openChats(hook: string, box: string, transcripts: string, starts: boolean): Promise<void> {
+    const left = this.command.deadline(OPEN_CHATS_MS);
+    const late = logLine`timeout after ${outside(OPEN_CHATS_MS)} ms`;
+    const why = await left
+      .waitOnce(() => this.openedChats(box, transcripts, starts, left), { resolve: late })
+      .catch((error: unknown) => failure(error));
+    if (why !== null)
+      this.options.log(
+        logLine`${outside(hook)}: box ${outside(box)}: the chat's transcript could not be opened for Paseo, so the chat may not go on: ${why}`,
+      );
+  }
+
+  /** `openChats` within `left`: null once it is done, else why not. */
+  private async openedChats(
+    box: string,
+    transcripts: string,
+    starts: boolean,
+    left: Deadline,
+  ): Promise<LogText | null> {
+    for (let started = false; ;) {
+      const limits = { timeoutMs: left.limit(left.ms), maxBytes: 1024, whenOver: "cut", stderr: false } as const;
+      const ran = await this.command.podman(podmanOpenChatsArgv(box, transcripts), limits);
+      if (!ran.ok) return ran.reason;
+      if (ran.code === 0) return null;
+      const why = logLine`exit code ${outside(ran.code)}`;
+      // From 125 on it is Podman's own: it runs nothing in a box that stands still.
+      if (ran.code < 125 || !starts || started) return why;
+      const up = await this.actions.bringUp(box);
+      if (typeof up === "object") return up.why;
+      started = up === "started";
+    }
   }
 }

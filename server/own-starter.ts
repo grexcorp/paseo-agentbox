@@ -25,6 +25,7 @@ import {
   PORT_NAMED,
   PORT_TAKEN,
   MORE_PREVIEW_PORTS_LABEL,
+  openChatsWords,
   PREVIEW_PORT_LABEL,
   SESSIONS_FOLDER,
   transcriptsInBox,
@@ -94,9 +95,14 @@ import { START_ENV_SOURCE } from "./start-env-source";
  *    does not answer; its session file goes only when none runs. A watcher of its own (a shell in a session of its own
  *    that ignores TERM and reads a pipe only the starter holds) does the same and removes the file when the starter
  *    ends without having done so (SIGKILL, or Podman did not answer).
- * 5. Outside box mode, while the session runs, it opens the transcripts folder of its working folder (the project
- *    folder's, or a worktree's once Claude makes it) and new transcripts in the box for reading (`chmod o+rX` through
- *    `find -P`, in the box, never from the host), so the daemon user reads the history.
+ * 5. Outside box mode, while the session runs, it opens Claude's folder of all chats (that folder itself, which Claude Code
+ *    closes at each start of its process), the transcripts folder of its working folder (the project
+ *    folder's, or a worktree's once Claude makes it) and new transcripts in the box for reading (`openChatsWords`: `chmod
+ *    o+rX` through `find -P`, in the box, never from the host), so the daemon user reads the history.
+ *
+ * That round alone does not do for a chat that goes on after its process has ended: Paseo reads its transcript before it
+ * starts the next one, when nobody may have opened it since Claude Code closed it. So at the open of such a chat the plugin
+ * runs the same once (`OwnStarter.prepare`, `Boxes.openChats`), in a box that stands still after its start.
  */
 
 /** The starter's file in the plugin's data folder. */
@@ -430,6 +436,7 @@ const END_TRIES = 3;
 const END_PAUSE_MS = 500;
 const PARENT_POLL_MS = 1000;
 const TRANSCRIPTS_MS = 3000;
+const OPEN_CHATS = ${JSON.stringify(openChatsWords("<container>", "<transcripts>"))};
 const STEP_MS = 120000;
 const LOOK_MS = 120000;
 const TICKET_ENV = ${JSON.stringify(TICKET_ENV)};
@@ -1070,19 +1077,14 @@ setInterval(() => {
   if (parentGone()) void end(false);
 }, PARENT_POLL_MS);
 
-// 5. New transcripts readable for the daemon user, inside the box (outside box mode only).
+// 5. The chats readable for the daemon user, inside the box (outside box mode only).
 if (transcripts !== null) {
+  const words = OPEN_CHATS.map((word) => (word === "<container>" ? container : word === "<transcripts>" ? transcripts : word));
   let busy = false;
   setInterval(() => {
     if (busy) return;
     busy = true;
-    const find = spawn(
-      podman,
-      ["exec", "--user=" + BOX_USER, container, "find", "-P", transcripts,
-        "(", "!", "-perm", "-o=r", "-o", "-type", "d", "!", "-perm", "-o=x", ")",
-        "-exec", "chmod", "o+rX", "{}", "+"],
-      { env: podmanEnv, stdio: "ignore" },
-    );
+    const find = spawn(podman, words, { env: podmanEnv, stdio: "ignore" });
     find.on("error", () => (busy = false));
     find.on("exit", () => (busy = false));
   }, TRANSCRIPTS_MS);
@@ -1124,16 +1126,23 @@ export interface BuiltInStart {
   startOf: () => Promise<StartOf>;
   /** Paseo's projects, for the creation of a missing box (`BuiltInBoxes.create`). */
   projects: () => Promise<readonly ProjectFolder[]>;
+  /**
+   * The open of a chat there is already, whose transcript Paseo reads once the hook has answered: it `goesOn` in the box, or
+   * is only `read`.
+   */
+  chat?: "goesOn" | "read" | undefined;
 }
 
 /**
  * Makes the wrap from the final variables of the start; the own starter's throws the account sentence. `inBox`: the
  * command starts in a fresh environment of the box, which has none of the daemon's own variables, so the session's
  * variables must not build on them (Git's numbered entries start at 0). `ask`: where an agent's starter asks for the
- * variables of each start (`OwnStarterStart.ask`).
+ * variables of each start (`OwnStarterStart.ask`). `opened`: ends once Paseo may read the transcript of a Claude chat
+ * (`BuiltInStart.chat`), or that failed; never rejects, and is over at once for every other start.
  */
 export type FinishWrap = ((env: Readonly<Record<string, string>>, ask?: string) => PluginLaunchWrap) & {
   readonly inBox: boolean;
+  readonly opened: Promise<void>;
 };
 
 export interface OwnStarterOptions {
@@ -1143,7 +1152,7 @@ export interface OwnStarterOptions {
   /** The host profile: box mode, also one the plugin refuses, and what Podman gets there. */
   profile: HostProfile;
   /** The built-in boxes: whether a box is missing, and a start's preparation, which creates a missing box. */
-  boxes: Pick<Boxes, "missing" | "neutralHeld" | "takeOverFailed" | "prepareStart">;
+  boxes: Pick<Boxes, "missing" | "neutralHeld" | "takeOverFailed" | "prepareStart" | "openChats">;
   log: (line: LogText) => void;
   /** The daemon's Node; `process.execPath` by default. */
   node?: string;
@@ -1242,7 +1251,8 @@ export class OwnStarter {
    * Paseo's attachment folders). A start without a project
    * goes into the neutral box
    * (`NO_BOX`), in its home. A missing box gets the creation job of *Create Box*, and the wrap comes once its mark is
-   * written: the own starter waits for the job. Throws
+   * written: the own starter waits for the job. A Claude chat Paseo reads next (`BuiltInStart.chat`) is opened for it in the
+   * box meanwhile (`FinishWrap.opened`, outside box mode). Throws
    * an `RpcError` with one of `BUILT_IN_REFUSED`'s sentences, so Paseo starts nothing; the log names the hook.
    */
   prepare(hook: string, start: BuiltInStart): Promise<FinishWrap> {
@@ -1324,6 +1334,10 @@ export class OwnStarter {
         );
       return ownStarterWrap({ ...fixed, env: names, servicePort: port });
     };
-    return Object.assign(finish, { inBox: true });
+    const opened =
+      start.chat !== undefined && startOf.kind === "claude" && fixed.transcripts !== null
+        ? boxes.openChats(hook, box, fixed.transcripts, start.chat === "goesOn")
+        : Promise.resolve();
+    return Object.assign(finish, { inBox: true, opened });
   }
 }

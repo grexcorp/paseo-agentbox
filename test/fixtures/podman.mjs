@@ -33,6 +33,8 @@
 // chgrp` ran; and 137 after that with podman-chown-killed. `unshare find -P PATHS -user UID` prints what is left of UID's, ending 1 over those of others. A helper container (`run --rm`, whose volumes all lie on their own paths) runs its `--entrypoint=` with
 // the arguments after the image here, with the image's PATH, ending as it ends and printing only what it prints; 125
 // when its image is no line of podman-images.
+// `exec` of `find` runs it in the folder the container's `/home/node` is (its `mounts` in podman-containers), with the rights
+// that are there; without one it only ends 0. With podman-find-hangs it never ends.
 // `exec` of the program that reads /proc/net/tcp prints the file podman-ports, where there is one.
 // `container inspect --format={{.Name}} {{.State.CgroupPath}}` prints each container's line of the file podman-cgroups
 // (`<container> <path>`), and an `update` that ends 0 writes the limit of its `--memory` (in g) into `memory.max` of that
@@ -372,6 +374,18 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   // Ends 2 as `grep` does without the second list, on a host without IPv6.
   process.stdout.write(read("podman-ports"));
   process.exitCode = 2;
+} else if (args[0] === "exec" && args.includes("find")) {
+  const box = args.find((a) => a.startsWith("paseo-agentbox-"));
+  const home = containers()
+    .find((c) => c.name === box)
+    ?.mounts?.find(({ Destination }) => Destination === "/home/node")?.Source;
+  if (read("podman-find-hangs") !== null) setInterval(() => undefined, 60_000);
+  else if (failing("exec")) process.exitCode = 125;
+  else if (home !== undefined) {
+    const words = args.slice(args.indexOf("find") + 1).map((a) => a.replace(/^\/home\/node(?=\/|$)/, home));
+    process.exitCode =
+      spawnSync("/usr/bin/find", words, { stdio: "ignore", env: { PATH: "/usr/bin:/bin" } }).status ?? 1;
+  }
 } else if (args[0] === "top") {
   if (failing("top") || !containers().some((c) => c.name === args[1] && (c.state ?? "running") === "running"))
     process.exitCode = 125;

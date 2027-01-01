@@ -116,7 +116,8 @@ const FAILED_READ_STANDS_MS = 5_000;
 /**
  * The shares of the request budget (`HookShare`) of the vault's hooks. A launch's hook waits at most
  * `HOOK_BUDGET_MS` for its session and, for an agent, side by side with it, `OPEN_ACCOUNT_MS` for the
- * Claude account (its settings read, workspace lookup, model lookup and checks); its share leaves
+ * Claude account (its settings read, workspace lookup, model lookup and checks), and within the first for the opening of
+ * a closed chat (invariant LW7); its share leaves
  * room beyond both, so the launch's own failure (`onFailure`) and the account decided with what is
  * known still decide. The others only note or forget what they are told; the one that writes a file
  * and Paseo's metadata answers within `NOTE_BOUND_MS` and leaves the writes to run on, counted by the stop.

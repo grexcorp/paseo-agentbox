@@ -448,6 +448,8 @@ export function podmanBuildArgv(folder: string): PodmanArgv {
 /** The box user inside the box, and the box's home there (the image's user 1000 is `node`). */
 export const BOX_USER = "1000:1000";
 export const BOX_HOME = "/home/node";
+/** Claude's folder of all its chats in the box, with a folder in it for each working folder (`transcriptsInBox`). */
+export const CHATS_FOLDER = `${BOX_HOME}/.claude/projects`;
 
 /**
  * The built-in boxes' network: rootless Podman's pasta, which reaches the outside (Infisical, Git, the providers), with
@@ -668,7 +670,8 @@ export function podmanRunArgv(setup: BoxSetup): PodmanArgv {
 /**
  * The box's own setup, once at creation, inside the box as its user: the rights the daemon user reads the history
  * through (home and `~/.claude` 711, `~/.claude/projects` and the project's transcripts folder 755). The folder comes
- * as an argument, never as part of the script. Pure.
+ * as an argument, never as part of the script. Claude Code closes `~/.claude/projects` again (mode 700) at each start of
+ * its process, since 2.1.327 or 2.1.328, so it does not stay: `podmanOpenChatsArgv` opens it from then on. Pure.
  */
 export function podmanRightsArgv(name: string, transcripts: string): PodmanArgv {
   return podman([
@@ -677,10 +680,30 @@ export function podmanRightsArgv(name: string, transcripts: string): PodmanArgv 
     containerName(name),
     "sh",
     "-c",
-    `set -e; mkdir -p -- "$1"; chmod 711 -- ${BOX_HOME} ${BOX_HOME}/.claude; chmod 755 -- ${BOX_HOME}/.claude/projects "$1"`,
+    `set -e; mkdir -p -- "$1"; chmod 711 -- ${BOX_HOME} ${BOX_HOME}/.claude; chmod 755 -- ${CHATS_FOLDER} "$1"`,
     "sh",
     transcripts,
   ]);
+}
+
+/**
+ * Podman's words that open the transcripts folder `transcripts` of the box's `container` for the daemon user's reading:
+ * `chmod o+rX` on Claude's folder of all chats (itself only, never what else is in it), on `transcripts` and on all in
+ * it, where others may not read it yet. In the box as its user and with `find -P`, never from the host: the box may have
+ * put a link anywhere there. The one text of it for the plugin and the own starter, which fills in its own two words. Pure.
+ */
+export function openChatsWords(container: string, transcripts: string): string[] {
+  const closed = ["(", "!", "-perm", "-o=r", "-o", "-type", "d", "!", "-perm", "-o=x", ")"];
+  return [
+    ...["exec", `--user=${BOX_USER}`, container, "find", "-P", CHATS_FOLDER, transcripts],
+    ...["(", "!", "-path", CHATS_FOLDER, "-o", "-prune", ")", ...closed],
+    ...["-exec", "chmod", "o+rX", "{}", "+"],
+  ];
+}
+
+/** `openChatsWords` for the box `name`. Pure. */
+export function podmanOpenChatsArgv(name: string, transcripts: string): PodmanArgv {
+  return podman(openChatsWords(containerName(name), transcripts));
 }
 
 /**

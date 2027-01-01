@@ -97,6 +97,7 @@ import { ProjectRules } from "./project-rules";
 import {
   asideName,
   BOX_HOME,
+  CHATS_FOLDER,
   boxContainers,
   boxPorts,
   podmanBoxContainersArgv,
@@ -345,7 +346,7 @@ export function boxesFolder(data: Pick<DataFolder, "dir">): string {
 /** The transcripts folder of the project folder `project` inside its box; null when Claude's name is too long. */
 export function transcriptsInBox(project: string): string | null {
   const slug = transcriptsSlug(project);
-  return slug.length > SLUG_MAX ? null : `${BOX_HOME}/.claude/projects/${slug}`;
+  return slug.length > SLUG_MAX ? null : `${CHATS_FOLDER}/${slug}`;
 }
 
 /** The two values as a Git configuration file, each quoted, `\` and `"` escaped. */
@@ -1688,11 +1689,7 @@ export class BuiltInBoxes {
     const mark = join(boxStateFolder(data, name), RIGHTS_FILE);
     if (this.boxMode || !(await exists(mark))) return null;
     const history = this.historyLink(name, project);
-    const rights = await this.step(
-      "rights",
-      podmanRightsArgv(name, history?.inBox ?? `${BOX_HOME}/.claude/projects`),
-      left,
-    );
+    const rights = await this.step("rights", podmanRightsArgv(name, history?.inBox ?? CHATS_FOLDER), left);
     if (rights !== null) return rights;
     await data.remove(mark);
     return null;
