@@ -9,11 +9,12 @@
 // `fail` exit 125, `signal` ends by SIGTERM, `hang` never ends, `slow` answers after 300 ms, `big` prints 2 MiB and
 // never ends, `grandchild` starts a program of its own that keeps the output open (its pid in grandchild-ps.pid) and
 // ends, `background` starts one that holds no output (`<its pid> <this pid>` in background-ps.pid) and ends. `image exists TAG` ends 0 when TAG is a line of
-// $XDG_RUNTIME_DIR/podman-images, else 1 (125 when `image` is a line of podman-fail). `build` prints a marker on both outputs and behaves by the file
-// $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `fail-own` so only for a
-// build with a `--build-arg=` (the own image's), `hang` never ends, `gate`
+// $XDG_RUNTIME_DIR/podman-images, else 1 (125 when `image`, or `image TAG`, is a line of podman-fail). `build` prints a marker on both outputs and behaves by the file
+// $XDG_RUNTIME_DIR/podman-build: `fail` exit 125 (as Podman for a broken Containerfile), `fail-own` and
+// `fail-languages` so only for the own image's or the languages' build, by its `--tag=`, `hang` never ends, `gate`
 // waits for the file $XDG_RUNTIME_DIR/podman-build-go and then builds, else it copies the Containerfile its `--file=` names
-// to $XDG_RUNTIME_DIR/podman-built and adds the `--tag=` to podman-images. Any other start prints the marker on both
+// to $XDG_RUNTIME_DIR/podman-built and adds the `--tag=` to podman-images. One on a `--build-arg=BOX_IMAGE=` that is no
+// line of podman-images ends 125. Any other start prints the marker on both
 // outputs and behaves by how its container (the argument that begins `paseo-agentbox-`, the `--name=` of `run`, else the
 // last argument) begins:
 //   paseo-agentbox-refuse   exit 125, as Podman for a container it does not know
@@ -100,19 +101,44 @@ if (args[0] === "info") {
 }
 // The images as Podman keeps them: each line of podman-images is one built then, and only the last line of a name still
 // has it. `ps` with `--format=json` lists `podman-containers`, with a filter `label=` those whose `labels` have that one.
-// `podman-foreign` holds further ones, a JSON array of `{ Id, Names, Created }`; `rmi` notes what it removed in
-// podman-removed. `images` with `--format=json`, such a `ps`, `rmi` and the first container of an image
-// (`--entrypoint=/bin/true`) are noted in podman-upkeep, not in podman-runs: `after` is how many of those came before.
+// Each has the labels of its last stage, by its Containerfile (`labelsBuilt`), and `null` without any; with
+// podman-no-labels the list leaves the field out. `podman-foreign` holds further ones, a JSON array of
+// `{ Id, Names, Created }`; `rmi` notes what it removed in podman-removed. `images` with `--format=json`, such a `ps`,
+// `rmi` and the first container of an image (`--entrypoint=/bin/true`) are noted in podman-upkeep, not in podman-runs:
+// `after` is how many of those came before.
 const imageId = (line) => createHash("sha256").update(line).digest("hex");
+/** The labels each built image has, by its id. */
+const labelsKept = () => JSON.parse(read("podman-labels") ?? "{}");
+/**
+ * The labels of the image the Containerfile `text` makes on `base`: its last stage's, which are those of the stage or
+ * the image it is built on and its own. A COPY from another stage brings none.
+ */
+const labelsBuilt = (text, base) => {
+  const ofImage = (name) => labelsKept()[hostImages().find(({ Names }) => Names?.includes(name))?.Id];
+  const stages = new Map();
+  let last = {};
+  for (const line of text.replaceAll("\\n", " ").split("\n")) {
+    const from = /^\s*FROM\s+(\S+)(?:\s+AS\s+(\S+))?/i.exec(line);
+    const label = /^\s*LABEL\s+([^\s=]+)=(\S*)/i.exec(line);
+    if (from !== null) {
+      const image = from[1].replace("${BOX_IMAGE}", base ?? "");
+      last = { ...(stages.get(image) ?? ofImage(image)) };
+      if (from[2] !== undefined) stages.set(from[2], last);
+    } else if (label !== null) last[label[1]] = label[2];
+  }
+  return last;
+};
 const hostImages = () => {
   const lines = (read("podman-images") ?? "").split("\n").filter(Boolean);
   const removed = (read("podman-removed") ?? "").split("\n");
   const created = Number(read("podman-image-created") ?? Math.floor(Date.now() / 1000));
+  const labels = labelsKept();
   return [
     ...lines.map((tag, i) => ({
       Id: imageId(`${i} ${tag}`),
       Names: lines.lastIndexOf(tag) === i ? [tag] : null,
       Created: created - lines.length + i,
+      ...(read("podman-no-labels") === null ? { Labels: labels[imageId(`${i} ${tag}`)] ?? null } : {}),
     })),
     ...JSON.parse(read("podman-foreign") ?? "[]"),
   ].filter(({ Id }) => !removed.includes(Id));
@@ -420,7 +446,8 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
     process.stdout.write(JSON.stringify(list));
   } else process.stdout.write(read("podman-ps.json") ?? "[]");
 } else if (args[0] === "image" && args[1] === "exists") {
-  const fails = (read("podman-fail") ?? "").split("\n").includes("image");
+  const asked = (read("podman-fail") ?? "").split("\n");
+  const fails = asked.includes("image") || asked.includes(`image ${args[2]}`);
   process.exitCode = fails ? 125 : (read("podman-images") ?? "").split("\n").includes(args[2]) ? 0 : 1;
 } else if (args[0] === "container" && args[1] === "exists") {
   const fails = (read("podman-fail") ?? "").split("\n").includes("container");
@@ -437,13 +464,23 @@ if (args[0] === "ps" && args.some((a) => a.startsWith("label=paseo-agentbox.run=
   process.stdout.write(`${read("podman-build-prints") ?? ""}${MARKER}`);
   process.stderr.write(`${MARKER}\n`);
   const behavior = (read("podman-build") ?? "").trim();
-  if (behavior === "fail" || (behavior === "fail-own" && args.some((a) => a.startsWith("--build-arg=")))) {
+  const base = option("build-arg")?.replace(/^BOX_IMAGE=/, "");
+  const noBase = base !== undefined && !(read("podman-images") ?? "").split("\n").includes(base);
+  const failsOnly = /^fail-(own|languages)$/.exec(behavior)?.[1];
+  const failsThis = failsOnly !== undefined && option("tag").startsWith(`localhost/paseo-agentbox-box-${failsOnly}:`);
+  if (behavior === "fail" || failsThis || noBase) {
     process.exitCode = 125;
   } else if (behavior === "hang") setInterval(() => undefined, 60_000);
   else {
     const build = () => {
       copyFileSync(option("file"), join(dir, "podman-built"));
+      const labels = labelsBuilt(readFileSync(option("file"), "utf8"), base);
       appendFileSync(join(dir, "podman-images"), `${option("tag")}\n`);
+      if (Object.keys(labels).length > 0)
+        writeFileSync(
+          join(dir, "podman-labels"),
+          JSON.stringify({ ...labelsKept(), [imageNamed(option("tag"))]: labels }),
+        );
     };
     if (behavior !== "gate") build();
     else {

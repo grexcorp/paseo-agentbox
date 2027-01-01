@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
+import { KIT, LANGUAGE_PLUGINS, PINS } from "../server/box-languages";
 import { nodesIn, parseSource } from "./source-code";
 import { shippedSources } from "./sources";
 import { tempDir } from "./temp-dir";
@@ -400,6 +401,41 @@ test("the explorer premise (explorer-realpath-then-path): its check by realpath 
 const CHANCES = join(import.meta.dirname, "..", ".claude/skills/upstream-watch/chances.mjs");
 
 /**
+ * Runs Node with `args` and, in the variable `base`, the address of a server that answers `api` (path to JSON or text, or
+ * a status number; anything else 404). Gives the lines it prints and the paths it asked for.
+ */
+async function against(
+  api: Record<string, object | string | number>,
+  args: readonly string[],
+  base: string,
+): Promise<{ out: string[]; asked: string[] }> {
+  const { createServer } = await import("node:http");
+  const { execFile } = await import("node:child_process");
+  const asked: string[] = [];
+  const server = createServer((req, res) => {
+    asked.push(req.url ?? "");
+    const answer = api[req.url ?? ""] ?? 404;
+    res.statusCode = typeof answer === "number" ? answer : 200;
+    res.end(typeof answer === "number" ? "{}" : typeof answer === "string" ? answer : JSON.stringify(answer));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const port = (server.address() as { port: number }).port;
+  try {
+    const stdout = await new Promise<string>((done, fail) =>
+      execFile(
+        process.execPath,
+        [...args],
+        { env: { ...process.env, [base]: `http://127.0.0.1:${port}` }, encoding: "utf8" },
+        (error, out) => (error ? fail(error) : done(out)),
+      ),
+    );
+    return { out: stdout.split("\n").filter(Boolean), asked };
+  } finally {
+    server.close();
+  }
+}
+
+/**
  * Runs chances.mjs as collect.sh runs it, against a fake api.github.com that answers `api` (path to JSON, or a status
  * number), with `before` as state.json (none when undefined). Gives what it prints, the state it hands on and the paths
  * it asked for.
@@ -409,32 +445,17 @@ async function chances(
   api: Record<string, object | number>,
   before?: object,
 ): Promise<{ out: string[]; after: Record<string, unknown>; asked: string[] }> {
-  const { createServer } = await import("node:http");
-  const { execFile } = await import("node:child_process");
-  const asked: string[] = [];
-  const server = createServer((req, res) => {
-    asked.push(req.url ?? "");
-    const answer = api[req.url ?? ""] ?? 404;
-    res.statusCode = typeof answer === "number" ? answer : 200;
-    res.end(typeof answer === "number" ? "{}" : JSON.stringify(answer));
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const port = (server.address() as { port: number }).port;
   const dir = tempDir("av-chances-");
   try {
     if (before !== undefined) writeFileSync(join(dir, "state.json"), JSON.stringify(before));
-    const stdout = await new Promise<string>((done, fail) =>
-      execFile(
-        process.execPath,
-        [CHANCES, join(dir, "state.json"), join(dir, "chances.json"), ...items],
-        { env: { ...process.env, CHANCES_API: `http://127.0.0.1:${port}` }, encoding: "utf8" },
-        (error, out) => (error ? fail(error) : done(out)),
-      ),
+    const { out, asked } = await against(
+      api,
+      [CHANCES, join(dir, "state.json"), join(dir, "chances.json"), ...items],
+      "CHANCES_API",
     );
     const after = JSON.parse(readFileSync(join(dir, "chances.json"), "utf8")) as Record<string, unknown>;
-    return { out: stdout.split("\n").filter(Boolean), after, asked };
+    return { out, after, asked };
   } finally {
-    server.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -568,4 +589,147 @@ test("chances: an upstream title cannot break or turn a CHANCE line (line separa
   assert.equal(out.length, 1);
   const shown = out[0]!.replace("CHANCE getpaseo/paseo#14382 1 new comment: ", "");
   assert.equal(shown, "fix CHANCE fake   evil  zero width " + "x".repeat(65));
+});
+
+/** Runs pins.mjs as collect.sh runs it, against a server that answers `api`, each path with its host in front. */
+const pins = (api: Record<string, object | string | number>) =>
+  against(
+    api,
+    ["--import", "tsx", join(import.meta.dirname, "..", ".claude/skills/upstream-watch/pins.mjs")],
+    "PINS_BASE",
+  );
+
+/** Where Claude Code's official plugins are listed. */
+const OFFICIAL = "/api.github.com/repos/anthropics/claude-plugins-official/contents/.claude-plugin/marketplace.json";
+
+/** That list with `plugins`, each entry with more than what is compared, beside one of no language. */
+const official = (plugins: readonly object[]) => ({
+  plugins: [
+    { name: "frontend-design", source: "./x" },
+    ...plugins.map((one) => ({ ...one, version: "1.0.0", strict: false })),
+  ],
+});
+
+/** Where each publisher lists its versions, and its answer (cut to what is read) when `version` of each is the newest. */
+function publishers(version: Record<string, string>): Record<string, object | string | number> {
+  const npm = (name: string, more: string[]) => ({
+    versions: Object.fromEntries([...more, version[name]!].map((v) => [v, {}])),
+  });
+  return {
+    // Newer than the one taken: TypeScript 7, prereleases, and a list in no order.
+    "/registry.npmjs.org/typescript": npm("typescript", ["6.0.2", "7.1.2", "6.99.0-beta"]),
+    "/registry.npmjs.org/typescript-language-server": npm("typescript-language-server", ["5.10.0"]),
+    "/registry.npmjs.org/pyright": npm("pyright", ["1.1.99"]),
+    "/go.dev/dl/?mode=json": [
+      { version: "go1.26.9", stable: true },
+      { version: `go${version.go}`, stable: true },
+      { version: "go1.99.0", stable: false },
+      { version: "go1.99rc1", stable: false },
+    ],
+    "/proxy.golang.org/golang.org/x/tools/gopls/@latest": { Version: `v${version.gopls}` },
+    "/static.rust-lang.org/dist/channel-rust-stable.toml": `manifest-version = "2"\n\n[pkg.cargo]\nversion = "0.999.0 (a 2026-12-16)"\n\n[pkg.rust]\nversion = "${version.rust} (4fe83d837 2026-12-22)"\n`,
+    "/builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json": {
+      "releases-index": [
+        { "latest-sdk": "99.0.100-preview.1.2" },
+        { "latest-sdk": version["dotnet-sdk"] },
+        { "latest-sdk": "10.0.405" },
+      ],
+    },
+    "/api.nuget.org/v3-flatcontainer/csharp-ls/index.json": {
+      versions: ["0.9.0", version["csharp-ls"], "0.99.0-beta"],
+    },
+    [`/api.github.com/repos/${KIT.repository.split("/").slice(-2).join("/")}/tags?per_page=100`]: [
+      { name: "v2.0.10" },
+      { name: `v${version["lsp-enforcement-kit"]}` },
+      { name: "nightly" },
+    ],
+    [OFFICIAL]: official(LANGUAGE_PLUGINS),
+  };
+}
+
+const samePlugins = LANGUAGE_PLUGINS.map(({ name }) => `PLUGIN ${name} starts its server as the official one`);
+
+test("pins: every version the languages' image pins is looked up at its publisher, each once, and nothing else is asked", async () => {
+  const api = publishers(PINS);
+  const { out, asked } = await pins(api);
+  assert.deepEqual(out, [
+    ...Object.entries(PINS).map(([name, version]) => `PIN ${name} ${version} is the newest`),
+    ...samePlugins,
+  ]);
+  assert.deepEqual(asked.sort(), Object.keys(api).sort());
+});
+
+test("pins: a newer version is one PIN NEWEST line, and TypeScript stays on 6", async () => {
+  const newer = { ...PINS, typescript: "6.0.10", go: "1.28.0", "dotnet-sdk": "11.0.200" };
+  const { out } = await pins(publishers(newer));
+  assert.deepEqual(
+    out.filter((line) => line.startsWith("PIN NEWEST ")),
+    [
+      `PIN NEWEST typescript 6.0.10 (pinned ${PINS.typescript})`,
+      `PIN NEWEST go 1.28.0 (pinned ${PINS.go})`,
+      `PIN NEWEST dotnet-sdk 11.0.200 (pinned ${PINS["dotnet-sdk"]})`,
+    ],
+  );
+  assert.equal(out.length, Object.keys(PINS).length + samePlugins.length);
+});
+
+test("pins: a publisher that gives no answer, or one without a plain version, is a WARN and never the newest", async () => {
+  const { out } = await pins({
+    ...publishers(PINS),
+    "/go.dev/dl/?mode=json": 503,
+    "/proxy.golang.org/golang.org/x/tools/gopls/@latest": { Version: "v1.0.0-pre\nPIN gopls" },
+    "/static.rust-lang.org/dist/channel-rust-stable.toml": "moved",
+    "/api.nuget.org/v3-flatcontainer/csharp-ls/index.json": "<html>",
+    "/registry.npmjs.org/pyright": {},
+  });
+  assert.deepEqual(
+    out.filter((line) => !line.endsWith(" is the newest") && !line.startsWith("PLUGIN ")),
+    [
+      "WARN: pin pyright not read (unexpected answer)",
+      "WARN: pin go not read (HTTP 503)",
+      "WARN: pin gopls not read (no version in the answer)",
+      "WARN: pin rust not read (unexpected answer)",
+      "WARN: pin csharp-ls not read (unexpected answer)",
+    ],
+  );
+  assert.equal(out.length, Object.keys(PINS).length + samePlugins.length);
+});
+
+test("pins: a language's plugin that starts its server otherwise than Claude Code's official one is a PLUGIN CHANGED line, without a text of the answer; a list not read, or without the plugin, is a WARN", async () => {
+  const plugins = async (answer: object | string | number) =>
+    (await pins({ ...publishers(PINS), [OFFICIAL]: answer })).out.filter((line) => !line.startsWith("PIN "));
+  const [typescript, pyright, gopls, ...rest] = LANGUAGE_PLUGINS;
+  const server = { command: "gopls", args: ["CHANGED"], extensionToLanguage: { ".go": "go" } };
+  const reordered = { lspServers: pyright!.lspServers, name: pyright!.name };
+  assert.deepEqual(await plugins(official([reordered, { ...gopls, lspServers: { gopls: server } }, ...rest])), [
+    `WARN: plugin ${typescript!.name} not read (not in the list)`,
+    samePlugins[1],
+    "PLUGIN CHANGED gopls-lsp (the official one starts its server otherwise)",
+    ...samePlugins.slice(3),
+  ]);
+  for (const [answer, reason] of [
+    [503, "HTTP 503"],
+    ["<html>", "unexpected answer"],
+    [{ plugins: { name: "PIN x" } }, "unexpected answer"],
+  ] as const)
+    assert.deepEqual(
+      await plugins(answer),
+      LANGUAGE_PLUGINS.map(({ name }) => `WARN: plugin ${name} not read (${reason})`),
+    );
+});
+
+test("pins: collect.sh runs the look, and names each host it asks", async () => {
+  assert.ok(COLLECT.includes('\n  (cd "$main" && node --import tsx "$skill/pins.mjs")\n'), "collect.sh runs pins.mjs");
+  const network = /^# Network: ([\s\S]*?)^set -u$/m.exec(COLLECT)?.[1] ?? "";
+  const hosts = [...new Set(Object.keys(publishers(PINS)).map((path) => path.split("/")[1]!))];
+  assert.deepEqual(
+    hosts.filter((host) => !network.includes(host)),
+    [],
+    "collect.sh",
+  );
+  assert.deepEqual(
+    hosts.filter((host) => !SKILL.includes(`\`${host}\``)),
+    [],
+    "SKILL.md",
+  );
 });

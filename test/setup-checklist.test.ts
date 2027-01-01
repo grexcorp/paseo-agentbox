@@ -1311,7 +1311,7 @@ function answeringHost({ agreed = false } = {}) {
     data,
     own: {
       read,
-      listContainerfile: read,
+      list: read,
       named: () => true,
       forgetList: () => undefined,
       readInImage: true,

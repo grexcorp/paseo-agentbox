@@ -215,6 +215,8 @@ Paseo does not remove it when you uninstall the plugin.
 - `box-proxy-ca.pem`: the certificates of the CA file set by hand, as built-in boxes outside box mode mount them.
 - `box-image/Containerfile`: the box image's Containerfile, written by a build in built-in mode
   ([Setup](setup.md#built-in-boxes)).
+- `box-image/languages/Containerfile`: the Containerfile of the image with the chosen languages, written by a build that
+  builds it ([Setup](setup.md#box-languages)).
 - `box-image/own/Containerfile`: a copy of the own Containerfile (`AGENTBOX_BOX_CONTAINERFILE`), written by a build
   that builds it ([Setup](setup.md#built-in-boxes-own-containerfile-and-agent-rules)).
 - `boxes/<name>/box.json` (mode 600) and `boxes/<name>/home/`: a built-in box's record (its preview port, its project
@@ -255,7 +257,8 @@ Paseo does not remove it when you uninstall the plugin.
   ([Setup](setup.md#image-build-allowed)).
 - `box-images.json` (mode 600): the ids of the images that have or had one of the plugin's box image names, so it removes the old ones of them
   and no other
-  ([Setup](setup.md#built-in-boxes)), and which versions of Claude Code and Codex npm named as newest when each was built.
+  ([Setup](setup.md#built-in-boxes)), which versions of Claude Code and Codex npm named as newest when each was built, and the
+  name of the image last built or last used for a new box, which a box gets while the chosen languages can't be read.
 - `newest-tools.json` (mode 600): the versions npm named as newest last, and when it was asked: at
   `registry.npmjs.org`, which gets only the names of the two packages ([Setup](setup.md#newer-tools)).
 - `box-updates.json` (mode 600): the boxes that wait for an update, how far the last *Update All* got and each box's
@@ -464,6 +467,11 @@ boxes get isn't known: the app can't tell whether only its own read failed or th
 by box name; a deleted box's stays for the next box of its name), or takes it back to the one for all. Both hold for running
 boxes too, without a restart ([Setup](setup.md#built-in-boxes)).
 
+*Languages* (`languages` in the same document: none, unless set) are the languages whose tools and language servers the
+boxes get: `typescript`, `python`, `go`, `rust` and `csharp`, each once. The document takes no other name, and no version,
+address or path. They hold for each box from its next [update](setup.md#box-languages) on. The row names those chosen that the
+box image lacks, and says when that isn't known.
+
 *Git name and e-mail* (`gitName` and `gitEmail` in the same document, both empty unless set) are the author of commits in the
 boxes, instead of this computer's own Git `user.name` and `user.email`. They hold for new boxes, and for others after *Set
 Up Again…* ([Setup](setup.md#built-in-boxes)). Commits made in Paseo itself, not in a box, don't take them.
@@ -535,6 +543,9 @@ instead, never a clear.
   the weekly update ran last, what became of it, and when it runs next while it is on. `idleStopped` names the boxes that
   stand still since they were stopped as idle, each with when and after how many hours; a restart of the plugin forgets them.
   `caMissing` names the boxes without the proxy's certificate whose project gets services (invariant B29).
+  `image` is the box image and its latest build (every field: `shared/box-image.ts`), `null` without Podman; its
+  `languagesMissing` names the chosen languages the finished image lacks, is `null` while that isn't known, and is left out
+  when none is missing or chosen or the image is not built.
   `imageWork` is there, as `true`, only while the plugin's own work on the box image (a build, the first container of a new
   image, the clean-up of old ones) kept Podman from giving the list within 5 seconds: the answer then holds the last list,
   read at `checkedAt`, or, with `available: false`, none, as there was none to show yet (invariant B3).
@@ -555,7 +566,8 @@ instead, never a clear.
   box waits already or an *Update All* builds or updates boxes, or `{ ok: false, reason }` with `noRecord` or `noProjectFolder` (the
   box can't be updated), `noList` (Podman gave no box list), `noBoxes` (no box can be updated), `notInUse` (a `force` of a box that doesn't wait for what runs in it), `notSaved` (the plugin
   could not keep the request) or `stopping`.
-- `agentbox.boxes.image.build`, no input: starts the build of the box image and answers like an action.
+- `agentbox.boxes.image.build`, no input: starts the build of the box image, with the languages saved in the settings, and
+  answers like an action.
 - `agentbox.setup`, no input: the lines of the [setup checklist](setup.md#setup-checklist) as the daemon judges them now;
   it changes nothing.
 - `agentbox.setup.box-mode`, no input: starts [box mode's setup](setup.md#box-mode-set-up-from-the-app), or answers

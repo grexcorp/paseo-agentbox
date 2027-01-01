@@ -20,8 +20,11 @@ import {
   BUILD_FAILED,
   BUILD_NOT_ALLOWED,
   NO_BOX,
+  LANGUAGES_BUILD_FAILED,
+  LANGUAGES_UNREAD,
   OWN_BUILD_FAILED,
   OWN_CONTAINERFILE_INVALID,
+  OWN_RULES_INVALID,
   PREVIEW_PORT_TAKEN,
   STOPPED_WITH_PLUGIN,
   type HomeChoice,
@@ -75,7 +78,7 @@ import {
   SESSIONS_FOLDER,
 } from "./box-lock";
 import type { BoxCommand, RunFailure, RunLimits, RunResult } from "./box-command";
-import type { BoxImage } from "./box-image";
+import type { BoxImage, FreshImage } from "./box-image";
 import type { BoxLease } from "./box-work";
 import { BOX_TIMEOUT_MS, type BoxSource } from "./box-source";
 import { boxSwapText, parseBoxSwap, SWAP_FILE, type BoxSwap } from "./box-swap";
@@ -221,7 +224,10 @@ export interface BuiltInBoxesOptions {
    * The image line's build, which *Set Up Again* runs first or joins, and *Create Box* when the image is not there yet;
    * and the image a new box starts from.
    */
-  image: Pick<BoxImage, "fresh" | "job" | "target" | "recent" | "ready" | "missed" | "tidy" | "work">;
+  image: Pick<
+    BoxImage,
+    "fresh" | "failedBuild" | "target" | "standIn" | "recent" | "ready" | "missed" | "tidy" | "work"
+  >;
   /** The daemon's environment, for its user's home and Paseo's. */
   daemonEnv: NodeJS.ProcessEnv;
   /** The host profile: box mode with its folders, and the boxes' settings. */
@@ -486,6 +492,9 @@ const BUILD_FAILURES: Record<ImageJobFailure | typeof BUILD_NOT_ALLOWED, RunFail
   [STOPPED_WITH_PLUGIN]: "stopped",
   [OWN_CONTAINERFILE_INVALID]: "ownContainerfile",
   [OWN_BUILD_FAILED]: "ownBuildFailed",
+  [LANGUAGES_BUILD_FAILED]: "languagesBuildFailed",
+  [LANGUAGES_UNREAD]: "languagesUnread",
+  [OWN_RULES_INVALID]: "ownRules",
 };
 
 /**
@@ -494,10 +503,15 @@ const BUILD_FAILURES: Record<ImageJobFailure | typeof BUILD_NOT_ALLOWED, RunFail
  */
 export type RenewImage = "build" | "there" | "recent";
 
-/** An image build that did not end done, as an action's outcome. */
-const buildFailed = (failure: keyof typeof BUILD_FAILURES): Failed => ({
+/** An image that could not be had without a build, as an action's outcome: this one's alone, not a whole *Update All*'s. */
+const withoutBuild = (failure: keyof typeof BUILD_FAILURES): Failed => ({
   kind: "failed",
   failure: BUILD_FAILURES[failure],
+  reason: logLine`image: ${outside(failure)}`,
+});
+/** An image build that did not end done, as an action's outcome. */
+const buildFailed = (failure: keyof typeof BUILD_FAILURES): Failed => ({
+  ...withoutBuild(failure),
   reason: logLine`image build: ${outside(failure)}`,
   build: true,
 });
@@ -2745,9 +2759,10 @@ export class BuiltInBoxes {
   }
 
   /**
-   * The image a new box starts from: this plugin version's, or with an own Containerfile the own image of its text now
-   * (`BoxImage.target`). When it is not there yet it is built first, as *Set Up Again* builds it (`BoxImage.fresh`, a
-   * build under way joined, B150; none before the user agreed to builds, B38): with an own Containerfile both images, also when only the own one is missing. When
+   * The image a new box starts from: this plugin version's, or the last one built on it, with the languages chosen now or
+   * from the own Containerfile's text now (`BoxImage.target`). While the languages can't be read it is the one of the
+   * last finished build, and nothing is built (`BoxImage.standIn`). When it is not there yet it is built first, as *Set Up Again* builds it (`BoxImage.fresh`, a
+   * build under way joined, B150; none before the user agreed to builds, B38): all of them, also when only the last one is missing. When
    * it is there, nothing is built, and it is only made ready for boxes when a build left it without that
    * (`BoxImage.ready`), within a build's limit too. The neutral box joins a build but starts none after a failed one (`Boxes.neutralHeld`
    * says when one does); decided here, right before the build would start, as one under way may fail meanwhile. The
@@ -2759,19 +2774,25 @@ export class BuiltInBoxes {
     left: Deadline,
     lease: BoxLease,
   ): Promise<{ image: string; left: number } | BoxOutcome> {
-    // The plugin's image first: in box mode the own Containerfile is read in a container of it.
+    // The plugin's image first: in box mode the host's own files are read in a container of it.
     const plugin = await this.imageThere(podmanImageExistsArgv(), left);
     if (typeof plugin !== "boolean") return plugin;
     if (plugin) {
       const target = await this.options.image.target(false, left);
-      if (!target.ok) return { kind: "failed", failure: BUILD_FAILURES[target.failure], reason: target.detail };
-      if (target.own === null) return this.readyImage(name, target.image, left, lease);
-      const own = await this.imageThere(podmanImageExistsArgv(target.image), left);
-      if (typeof own !== "boolean") return own;
-      if (own) return this.readyImage(name, target.image, left, lease);
+      if (!target.ok) {
+        const last =
+          target.of === "languages" && target.unread ? await this.options.image.standIn(target.detail, left) : null;
+        if (last !== null) return this.readyImage(name, last, left, lease);
+        // Without the word of a build: an update of this box alone ends, not a whole *Update All*.
+        return { kind: "failed", failure: BUILD_FAILURES[target.failure], reason: target.detail };
+      }
+      if (target.layers.length === 0) return this.readyImage(name, target.image, left, lease);
+      const there = await this.imageThere(podmanImageExistsArgv(target.image), left);
+      if (typeof there !== "boolean") return there;
+      if (there) return this.readyImage(name, target.image, left, lease);
     }
-    const last = this.options.image.job();
-    if (name === NO_BOX && last?.state === "failed" && last.reason !== null) return buildFailed(last.reason);
+    const failed = name === NO_BOX ? this.options.image.failedBuild() : null;
+    if (failed !== null) return buildFailed(failed);
     const ms = left.left();
     const during = this.options.command.deadline(IMAGE_BUILD_TIMEOUT_MS);
     try {
@@ -2813,15 +2834,16 @@ export class BuiltInBoxes {
 
   /**
    * The image line's build (`BoxImage.fresh`) within `left`: a build under way is joined. Ends with the image it made,
-   * or how the job ends, the build's fixed reason as the job's.
+   * or how the job ends, the build's fixed reason as the job's; one that was not begun, as what decides the image could
+   * not be read, ends this box's job alone.
    */
   private async build(left: Deadline, lease: BoxLease): Promise<string | BoxOutcome> {
     lease.pause();
-    const built = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), {
-      resolve: { ok: false, failure: "timed out" } as const,
-    });
+    const late: FreshImage = { ok: false, failure: "timed out" };
+    const built = await left.wait(() => this.options.image.fresh(left.limit(left.ms)), { resolve: late });
     await lease.resume();
-    return built.ok ? built.image : buildFailed(built.failure);
+    if (built.ok) return built.image;
+    return built.unread === true ? withoutBuild(built.failure) : buildFailed(built.failure);
   }
 
   /**

@@ -13,6 +13,7 @@ import {
   type BoxGroups,
   type GroupsChange,
 } from "../shared/box-groups";
+import type { BoxImageLine } from "../shared/box-image";
 import type { BoxSettings } from "../shared/box-settings";
 import type { BoxUpdateAnswer, BoxUpdateInput } from "../shared/box-updates";
 import { agentToolsOffRpc, boxActionRpc, boxImageBuildRpc, boxUpdateRpc, type HomeWithoutRecord } from "../shared/rpc";
@@ -31,6 +32,8 @@ import { useHolds } from "./box-programs-read";
 import { withKeepRunning } from "./box-idle-view";
 import { keep, nextId, useBoxKept } from "./box-kept";
 import { boxSent, useBoxList } from "./box-list";
+import { LanguageOffer, LanguagesModal, useBuildLanguages } from "./box-languages";
+import { afterLoads, languageLoads, missingLanguages } from "./box-languages-view";
 import { MemoryModal } from "./box-memory";
 import { otherDevicesDialog } from "./box-ports-view";
 import { useBoxSettings } from "./box-settings-read";
@@ -111,6 +114,8 @@ type BoxDialog =
   | { kind: "groups" }
   /** Turning off Paseo's agent tools, asked first (what goes, what stays, the way back). */
   | { kind: "agentTools" }
+  /** The languages the boxes get. */
+  | { kind: "languages" }
   /** The Git name and e-mail of commits in the boxes. */
   | { kind: "gitIdentity" }
   | null;
@@ -385,6 +390,7 @@ export function useBoxWork(
       {dialog?.kind === "update" || dialog?.kind === "updateAll" ? (
         <UpdateModal
           name={dialog.kind === "update" ? dialog.name : null}
+          settings={boxesSet}
           theme={theme}
           close={close}
           ask={(input) => void ask(input)}
@@ -437,13 +443,17 @@ export function useBoxWork(
       {dialog?.kind === "image" ? (
         <ImageModal
           theme={theme}
-          own={answer.state === "read" && answer.value.image?.own === true}
+          image={answer.state === "read" ? answer.value.image : null}
           close={close}
+          lines={lines}
           build={() => void sendBuild()}
         />
       ) : null}
       {dialog?.kind === "agentTools" ? (
         <AgentToolsModal theme={theme} close={close} turnOff={() => void sendAgentToolsOff()} />
+      ) : null}
+      {dialog?.kind === "languages" ? (
+        <LanguagesModal missing={missingLanguages(answer)} close={close} lines={lines} theme={theme} />
       ) : null}
       {dialog?.kind === "gitIdentity" ? (
         <GitIdentityModal saved={chosenGit(boxesSet)} write={changeGit} close={close} theme={theme} />
@@ -462,6 +472,7 @@ export function useBoxWork(
     dismissSetup: (of: SetupRequest) => noteAsked(of, asked[of]),
     openImage: () => setDialog({ kind: "image" }),
     openAgentTools: () => setDialog({ kind: "agentTools" }),
+    openLanguages: () => setDialog({ kind: "languages" }),
     openGitIdentity: () => setDialog({ kind: "gitIdentity" }),
     /** How often the boxes are read now, for a read that goes with them. */
     pace,
@@ -542,9 +553,15 @@ function ForceUpdateModal({ name, ...props }: AskUpdateProps & { name: string })
   return <AskUpdateModal dialog={forceUpdateDialog(name, useHolds(name, true), Date.now())} {...props} />;
 }
 
-/** *Update* of a box (`name`) or *Update All* (null). */
-function UpdateModal({ name, ...props }: AskUpdateProps & { name: string | null }) {
-  return <AskUpdateModal dialog={updateDialog(name)} {...props} />;
+/** *Update* of a box (`name`) or *Update All* (null), whose build loads the languages chosen in `settings` too, null while those aren't read. */
+function UpdateModal({
+  name,
+  settings,
+  ...props
+}: AskUpdateProps & { name: string | null; settings: BoxSettings | null }) {
+  const dialog = updateDialog(name);
+  const facts = afterLoads(dialog.facts, languageLoads(settings?.languages ?? null));
+  return <AskUpdateModal dialog={{ ...dialog, facts }} {...props} />;
 }
 
 /** What an update does, then Cancel or the verb; asks for what the dialog said. */
@@ -602,14 +619,38 @@ function OtherDevicesModal({
   );
 }
 
-/** The image build: what it does and about how long it takes, then Cancel or Build Image; only its confirm builds. */
-function ImageModal({ theme, own, close, build }: { theme: PluginTheme; own: boolean; close(): void; build(): void }) {
-  const dialog = imageBuildDialog(own);
+/**
+ * The image build: what it does and about how long it takes, the first time with the languages for the boxes, then Cancel
+ * or Build Image; only its confirm builds, once the choice is saved.
+ */
+function ImageModal({
+  image,
+  close,
+  build,
+  lines,
+  theme,
+}: {
+  image: BoxImageLine | null;
+  close(): void;
+  build(): void;
+  lines: CardLines;
+  theme: PluginTheme;
+}) {
+  const dialog = imageBuildDialog(image?.own);
+  const languages = useBuildLanguages(image, close);
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />
-      <DialogFacts facts={dialog.facts} theme={theme} />
-      <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), build())} close={close} theme={theme} />
+      <DialogFacts facts={afterLoads(dialog.facts, languages.loads)} theme={theme} />
+      <LanguageOffer languages={languages} lines={lines} theme={theme} />
+      <DialogButtons
+        confirm={dialog.confirm}
+        disabled={languages.unread}
+        work={{ word: BOX_TEXTS.languages.working, now: languages.busy }}
+        onConfirm={() => languages.confirm(build)}
+        close={close}
+        theme={theme}
+      />
     </Dialog>
   );
 }

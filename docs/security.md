@@ -173,10 +173,11 @@ and such a setting would let it make the daemon run a program of its choice. Whe
 without a shell, in the folder `/`, and gets only the few variables of the daemon's environment that
 [Setup](setup.md#boxes) lists, so no token, credential path or proxy variable reaches it. Its arguments are fixed, and
 the box name in them matches the box name pattern, so it is never an option (invariant B27); the names and data of the
-*Files* screen are no arguments ([Files of a box](#box-files)). The image build takes no input from the request: the
-Containerfile is part of the plugin, written into the plugin's data folder, and Podman's arguments are fixed, with the
+*Files* screen are no arguments ([Files of a box](#box-files)). The image build takes no input from the request, and of
+the settings only which of five [languages](#box-languages) the image gets: the Containerfile is part of the plugin, written into the plugin's data folder, and Podman's arguments are fixed, with the
 data folder as an absolute path (invariant B28). It downloads the base system and the tools from Docker Hub, Debian's
-package servers and npm at build time; the image is only as trustworthy as those sources. So the plugin builds only
+package servers and npm at build time, and what the chosen languages need from theirs; the image is only as trustworthy as
+those sources. So the plugin builds only
 after the user agreed in a dialog that names them, on record in its data folder; an image that is there is no agreement
 (invariant B38). With *Update boxes automatically* on *Weekly* the plugin downloads and builds a new image from the same
 sources every week, without asking again, and sets the boxes up from it. It is off unless someone turns it on, in a
@@ -188,6 +189,57 @@ say *Update available*. It sends the names of the two packages and nothing about
 sees the host's IP address, as at a build. Of the answer it takes only a version of three numbers, and only to compare it: nothing is
 downloaded or built because of it (invariant B42).
 
+<a id="box-languages"></a>
+
+**Languages in the boxes** (docs: [Setup](setup.md#box-languages); invariant B53). The setting holds up to five fixed names
+and nothing else: no version, address, path or command. Every connected app can write it, also without its dialog, so one
+can have the next build load what stands here, after the user agreed to builds, and no more. Versions, addresses and
+checksums stand in the plugin alone (`server/box-languages.ts`). At each image build Podman downloads, for each chosen
+language, from:
+
+| Language | Hosts |
+| --- | --- |
+| TypeScript and JavaScript | `registry.npmjs.org` |
+| Python | `deb.debian.org`, `registry.npmjs.org` |
+| Go | `go.dev`, which sends it on to `dl.google.com`, `proxy.golang.org`, `sum.golang.org` |
+| Rust | `deb.debian.org`, `static.rust-lang.org` |
+| C# | `deb.debian.org`, `builds.dotnet.microsoft.com`, `api.nuget.org` |
+| Any of them | `github.com`, for the LSP Enforcement Kit |
+
+- **What is checked.** Each file's checksum, `gopls` by the checksum of its module, the kit by its Git commit. Debian's
+  packages have no fixed version and are checked by Debian's signature; the modules `gopls` is built from by Go's checksum
+  database.
+- **Whose code runs in each Claude session** of a box with languages, as the box's user: the hooks of the
+  [LSP Enforcement Kit](https://github.com/nesaminua/claude-code-lsp-enforcement-kit), another author's project, and the
+  language servers, which plugins of our own start and do nothing else. All of it comes with the image and changes only with
+  it: Claude Code loads no plugin for the languages from the internet, and runs these from a folder of root's in the image.
+- **The language servers run code of the project they open**, also as the box's user and without a command of the agent: the
+  TypeScript server starts the project's own `node_modules/typescript` as soon as it runs, `rust-analyzer` build scripts and
+  procedural macros, and the C# server what the project's MSBuild files say. With these languages, looking up code in a
+  foreign repository is enough to run its code in the box.
+- **What loads in a box as it works**, also as the box's user, and from more hosts than these: the language servers and
+  tools fetch what a project names, such as types from npm, .NET packages (`dotnet restore`), crates (Cargo), and Go modules,
+  there also from a module's own host. A box has the internet with or without languages.
+- **The admin's Claude settings win.** Of the file `AGENTBOX_BOX_CLAUDE_SETTINGS` names, the build reads which names stand in
+  `enabledPlugins` and `env`, and which of the plugins are `false`, and leaves out of the image what one of them decides
+  ([which](setup.md#built-in-boxes-own-containerfile-and-agent-rules)). None of the file's text gets into the Containerfile, a log line or an answer. This holds from the next image build on: a
+  plugin of these you turn off there stays on in the boxes until they are updated; a box's own rules file
+  ([Setup](setup.md#built-in-boxes-rules-per-box)) turns it off without a build. The image's settings are root's, so no
+  agent in a box changes them, and they never name `strictKnownMarketplaces`, as Claude Code adds up the lists of all its files.
+- **An admin's `allowManagedHooksOnly` and the plugins.** The image's settings switch its plugins on, so
+  [Claude Code](https://code.claude.com/docs/en/settings-reference#allowmanagedhooksonly) counts their hooks as the admin's. A
+  plugin of Claude Code's official marketplace runs from a copy in the box's home, which every program in the box can change:
+  on a test host, a hook written there ran in later sessions in spite of that setting. This is why the image has plugins of its
+  own and switches none of the official ones on; one that your own managed settings switch on still has that gap.
+  - **What was tried:** fourteen ways to have a hook run through the image's plugins, most of them in a fresh home,
+    after a first chat and after a first session in a terminal: among them a copy of one in the home,
+    changed lists of plugins and marketplaces there, and variables that name another folder for them. None ran. That says
+    nothing of ways nobody tried, or of another version of Claude Code than 2.1.358.
+  - **What a program in the box can still do:** switch the plugins and the kit off, with a broken
+    `~/.claude/plugins/known_marketplaces.json`; so take the kit for a help, not for a rule that holds. And the kit's hooks and
+    the language servers start `node` and their programs by name, so a changed `PATH` in the box's own settings may put
+    another program in their place; that was not tried.
+
 <a id="own-files"></a>
 
 The host's own Containerfile and agent rules for every built-in box (docs: [Setup](setup.md#built-in-boxes-own-containerfile-and-agent-rules))
@@ -198,7 +250,8 @@ as a private key, into every box, or start a build with `RUN` lines of its choic
 change: reached without links, root's or the host user's alone to change with every folder above it (the rule of the
 program check), and neither in Paseo's home, the plugin's data folder nor (box mode) a data root or the box homes'
 folder. The build copies only the Containerfile's text into a folder of its own in the data folder, so `COPY` reaches
-nothing of the host, and it must begin with `ARG BOX_IMAGE` and `FROM ${BOX_IMAGE}`, the plugin's image; what follows is
+nothing of the host, and it must begin with `ARG BOX_IMAGE` and `FROM ${BOX_IMAGE}`, the plugin's image, with the chosen
+languages; what follows is
 the admin's own and not checked. The rules files are mounted
 read-only, so the agents in a box cannot change their own admin's rules (invariants B28 and B29). The rules per box
 (`AGENTBOX_BOX_PROJECT_RULES`, in box mode the starter's argument) come the same way and keep the same rules, for the
@@ -343,7 +396,7 @@ low one can make programs in a box end; neither opens a way out of a box.
 The output of the Podman calls behind the list and the actions never reaches an answer, except the checked fields of the
 box list; what the *Files* screen gets of a box is its own case ([below](#box-files)), and so are the numbers of its
 [snapshots](#box-snapshots) with the names of its worktrees. The daemon log gets why a call failed: Podman's own reason, for the build of the
-plugin's own image also the last lines printed, all short and with what looks like a secret replaced by `***`; of a build
+plugin's own images, that with the languages too, also the last lines printed, all short and with what looks like a secret replaced by `***`; of a build
 of your own Containerfile only the step's number and instruction and the exit code (invariant LG4). The one other place where a box's
 own words get out: in box mode, what Git and a repository's
 hooks print in the box when the app fetches, pulls or pushes goes to the app, and the error of a failed background fetch

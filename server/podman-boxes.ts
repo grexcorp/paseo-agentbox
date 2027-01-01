@@ -13,6 +13,7 @@ import {
   fileTreeSchema,
   fileRefusedSchema,
 } from "../shared/box-files";
+import { BOX_LANGUAGES, type BoxLanguage } from "../shared/box-languages";
 import { BOX_MEMORY, type BoxMemory } from "../shared/box-memory";
 import { BOX_USER_IN_NAMESPACE } from "../shared/box-mode-commands";
 import { CONTAINER_PREFIX, isFirstPreviewPort, PREVIEWS_MAX, previewPorts } from "../shared/box-record";
@@ -22,7 +23,7 @@ import type { PreviewBase } from "../shared/preview-base";
 import { BOX_FILES_SOURCE } from "./box-files-source";
 import { BOX_SNAPSHOTS_SOURCE } from "./box-snapshots-source";
 import type { SnapshotAsk, SnapshotBounds, SnapshotPlace, SnapshotRequest } from "./box-snapshots.mjs";
-import { BOX_IMAGE, BOX_IMAGE_REPOSITORY, boxImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
+import { BOX_IMAGE, BOX_IMAGE_REPOSITORY, boxImageName, layerImageName, OWN_CONTAINERFILE_NAME } from "./box-image";
 import type { SeccompProfilePath } from "./box-seccomp";
 import { BOX_CA_FILE, PROXY_CA_FILE } from "./ca-file";
 
@@ -42,6 +43,12 @@ export const MORE_PREVIEW_PORTS_LABEL = "paseo-agentbox.more-preview-ports";
 
 /** The label with the one `podman run` that made a box's container, so a refused run removes only what it made itself. */
 export const RUN_LABEL = "paseo-agentbox.run";
+/**
+ * The label of an image with the languages the owner chose, their names in the fixed order with a comma between
+ * (`server/box-languages.ts`). It says what is in the image, never whose the image is: another one built on it, or by
+ * hand, carries it too (docs/classes/recognised-by-resemblance.md).
+ */
+export const LANGUAGES_LABEL = "paseo-agentbox.languages";
 /** The label of the plugin's throwaway containers (`hostHelper`, `podmanReadyArgv`), so one never started is found again. */
 export const HELPER_LABEL = "paseo-agentbox.helper";
 
@@ -877,20 +884,21 @@ export function podmanOwnReadArgv(file: string, maxBytes: number): PodmanArgv {
 }
 
 /**
- * Podman's build of the own image `image` (`ownImageName`) from the Containerfile in `folder`, on the image of this
- * plugin version (`--build-arg=BOX_IMAGE`), with the options of the plugin's own build (`podmanBuildArgv`) but for the
- * pull, which takes an image that is here as it is. Pure.
+ * Podman's build of the layer `image` (`ownImageName`, `languagesImageName`) from the Containerfile in `folder`, on the image `base`
+ * (`--build-arg=BOX_IMAGE`; this plugin version's unless said), with the options of the plugin's own build
+ * (`podmanBuildArgv`) but for the pull, which takes an image that is here as it is. Pure.
  */
-export function podmanOwnBuildArgv(folder: string, image: string): PodmanArgv {
+export function podmanOwnBuildArgv(folder: string, image: string, base: string = BOX_IMAGE): PodmanArgv {
   if (!mountable(folder)) throw new Error("not a mountable path");
-  if (image === BOX_IMAGE || !boxImageName(image)) throw new Error("not an own image");
-  // `--pull=missing`: the base is the plugin's image, which lies only here; no registry is asked for it.
+  if (!layerImageName(image)) throw new Error("not an own image");
+  if (base === image || !boxImageName(base)) throw new Error("not a base");
+  // `--pull=missing`: the base is an image of the plugin's, which lies only here; no registry is asked for it.
   return podman([
     "build",
     "--no-cache",
     "--pull=missing",
     `--file=${posix.join(folder, OWN_CONTAINERFILE_NAME)}`,
-    `--build-arg=BOX_IMAGE=${BOX_IMAGE}`,
+    `--build-arg=BOX_IMAGE=${base}`,
     `--tag=${image}`,
     folder,
   ]);
@@ -1079,6 +1087,20 @@ export interface HostImage {
   names: readonly string[];
   /** When it was built, in ms since 1970; null when Podman does not say. */
   createdAt: number | null;
+  /**
+   * The languages in it by its label (`LANGUAGES_LABEL`), in the fixed order: none without that label, also without any;
+   * null when Podman does not say which labels it has.
+   */
+  languages: readonly BoxLanguage[] | null;
+}
+
+/** `HostImage.languages` by an entry's `Labels`: Podman writes null for an image without any, and that is an answer. */
+function languagesOf(labels: unknown): readonly BoxLanguage[] | null {
+  if (labels === null) return [];
+  if (typeof labels !== "object" || Array.isArray(labels)) return null;
+  const said = (labels as Record<string, unknown>)[LANGUAGES_LABEL];
+  const names = typeof said === "string" ? said.split(",") : [];
+  return BOX_LANGUAGES.filter((language) => names.includes(language));
 }
 
 /** The images in the output of `podmanBoxImagesArgv` or `podmanAllImagesArgv`; null when it is no such list. Pure. */
@@ -1087,10 +1109,15 @@ export function hostImages(stdout: string): HostImage[] | null {
   if (entries === null) return null;
   const images: HostImage[] = [];
   for (const entry of entries) {
-    const { Id, Names, Created } = (entry ?? {}) as Record<string, unknown>;
+    const { Id, Names, Created, Labels } = (entry ?? {}) as Record<string, unknown>;
     const names = Names ?? [];
     if (typeof Id !== "string" || !CONTAINER_ID.test(Id) || !Array.isArray(names)) return null;
-    images.push({ id: Id, names: names.map(String), createdAt: typeof Created === "number" ? Created * 1000 : null });
+    images.push({
+      id: Id,
+      names: names.map(String),
+      createdAt: typeof Created === "number" ? Created * 1000 : null,
+      languages: languagesOf(Labels),
+    });
   }
   return images;
 }

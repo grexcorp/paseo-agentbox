@@ -149,7 +149,9 @@ Again*, or by the first box that needs it, the last two only after you agreed to
 
 **To put it right.** Press *Build Image…* in the *Boxes* tab. The image can be built once Podman is as above and, where the daemon's environment names an own
 Containerfile, once the daemon can use that file ([own
-Containerfile](setup.md#built-in-boxes-own-containerfile-and-agent-rules)). The daemon log says what is in the way.
+Containerfile](setup.md#built-in-boxes-own-containerfile-and-agent-rules)). With [languages](setup.md#box-languages) chosen, the
+boxes' settings and this computer's rules for Claude have to be readable too; trouble with them closes no start by itself.
+The daemon log says what is in the way.
 
 <a id="standard-infisical-connection"></a>
 

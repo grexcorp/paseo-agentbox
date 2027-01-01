@@ -763,7 +763,8 @@ the page offers *Undo* for it: always there, never only under the pointer, so it
 aloud in full (*Take stripe from web-shop*). What a finger hits of it makes no row higher; while it takes no press it is
 not disabled, so the keyboard's focus stays on it.
 Where several rows are marked for one press (`RowTick`), each is one checkbox, pressed over its whole line, with the
-tick (`TickBox`) at its end in the chevron's place, so its mark and texts stay where they are. How many are marked and
+tick (`TickBox`) at its end in the chevron's place, so its mark and texts stay where they are; while the dialog it stands
+in saves, it takes no press and says so. How many are marked and
 what can be done with them stands in one row above them.
 What takes a while and was started from a row (a file's download, an entry's deletion) says in that row how far it is, with
 *Cancel* as its button, and under it what became of it. What was started for a folder (an upload, several entries), or from a
@@ -782,7 +783,8 @@ out.
   pill, its button and its chevron, and one main button at most, that of the row the list names", "L26: a list's switch
   stands at the row's end with its full name read aloud, its word once over the column and never read; an explanation
   stands behind the info sign after a section's title", "L26: a row that is marked for what is done with several is one
-  checkbox, its tick at the row's end where a chevron stands else", "L26: a row's cross stands before the chevron, says in
+  checkbox, its tick at the row's end where a chevron stands else", "L26: a tick that can't be changed now, as its dialog
+  saves, takes no press and says so", "L26: a row's cross stands before the chevron, says in
   full what goes, is as big as a finger needs, and keeps the keyboard's focus while it takes no press", "L26: the distance check
   finds a padding, a margin, a gap or a least height a file writes itself, however it is written, and lets SPACE and 0
   pass", "L26: a screen takes its distances from SPACE and writes none of its own",
@@ -825,6 +827,8 @@ the Resources screen and for what the Messages tab says under its switch; a tab 
   "L27: the overview's row for the Claude accounts is short: a quiet line of at most 80 characters; one sentence stands
   without its full stop, two each with it", "L27: a dialog of the Claude accounts tab says what happens in at most two
   sentences; what stays stands under them"
+- In `test/box-languages.view.test.ts`: "L27: the row of the languages is short, whatever is chosen, missing or not read: at
+  most 80 characters, one thought without its full stop, two each with it"
 - In `test/boxes.view.test.ts`: "L27: a row of the Boxes tab is short: a title of its own has at most 40 characters, the
   quiet line at most 80; one sentence stands without its full stop, two each with it", "L27: a dialog of the Boxes tab
   says what happens in at most two sentences, and its title asks only before something is deleted", "a step of the setup

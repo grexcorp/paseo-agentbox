@@ -1,6 +1,7 @@
 # Boxes
 
-Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`,
+Code: `server/boxes.ts`, `shared/boxes.ts`, `shared/box-actions.ts`, `server/box-command.ts`, `server/podman-boxes.ts`, `server/built-in-boxes.ts`, `server/box-image.ts`, `server/box-image-store.ts`, `server/box-work.ts`, `shared/box-image.ts`,
+`server/box-languages.ts`, `shared/box-languages.ts`, `client/box-languages-view.ts`, `client/box-languages.tsx`, `server/box-source.ts`, `server/box-actions.ts`, `server/box-updates.ts`, `shared/box-updates.ts`,
 `server/box-memory.ts`, `server/box-cgroup.ts`, `shared/box-memory.ts`, `server/box-idle.ts`, `shared/box-idle.ts`, `server/program-check.ts`,
 `server/box-ports.ts`, `shared/box-ports.ts`, `client/box-ports-view.ts`, `client/box-ports-read.ts`,
 `server/box-programs.ts`, `shared/box-programs.ts`, `client/box-programs-view.ts`, `client/box-programs-read.ts`,
@@ -602,15 +603,16 @@ without a log line and an action fails as *could not start*.
 
 The box image of the built-in Podman way (`server/box-image.ts`). Its name is `localhost/paseo-agentbox-box:` with
 the plugin version as the tag (`shared/plugin-version.ts`, held equal to `package.json`'s by the first test below;
-characters a tag cannot hold become `-`). A box is up to date
-exactly when its container's image id (`ImageID` in Podman's list) is the one this name means now, so after a build
+characters a tag cannot hold become `-`). On it a build makes up to two more, the one with the chosen languages (B53) and
+the own Containerfile's (below); boxes start from the last. A box is up to date
+exactly when its container's image id (`ImageID` in Podman's list) is the one that image's name means now, so after a build
 every box not made from it is out of date; so is every box while npm has newer tools (B42). The Containerfile is part of the server bundle and copies nothing of the host in.
 A build starts through `agentbox.boxes.image.build`, which the tab sends only from its build dialog, and, once the user
 agreed (B38), through *Set Up Again* (B30) and through the making of a box while the image is missing (B29). The call
 answers at once: one build at a time (`busy`), none once the stop has begun. The build writes the Containerfile into `box-image/` of the plugin's data folder (0644) and
 runs exactly `build --no-cache --pull=newer --file=<folder>/Containerfile --tag=<image> <folder>` through B27's runner,
 for at most 30 minutes (`IMAGE_BUILD_TIMEOUT_MS`, which the tab's texts name); Podman's exit 0 is `done`, every other end is `failed` with one of `IMAGE_JOB_FAILURES`, and the
-log line names the runner's reason, or the exit code with the step and, for the plugin's own image, Podman's reason (LG4). The boxes answer's `image` is null
+log line names the runner's reason, or the exit code with the step and, for the plugin's own images, Podman's reason (LG4). The boxes answer's `image` is null
 without Podman; else `present` from exactly `image exists <image>` (0 yes, 1 no, else null), `askFirst` (B38) and the
 latest build. The *Boxes* tab shows the image only in its setup (no card of its own, F13): while it is missing as a step
 with its build button, once it is there as a fact of the opened last row, with the same button at its end, one word for
@@ -634,10 +636,11 @@ An image that is there without it (a build cut off, an own Containerfile taken a
 and only while no such action and no build is under way (`BoxImageStore.tidy`): exactly
 `rmi <id>`, never with `--force` and never a general prune, for each image the plugin noted by its id
 (`box-images.json` in the data folder: whatever has one of the plugin's image names before a build or at a clean-up)
-that no container uses, also none that is no box, that has no name but the plugin's, and that is not the present one
-(the plugin's and, with an own Containerfile, the own one). Podman removes with it the unnamed images only it was
-built on, such as an earlier base system. Nothing goes while the present image is not there, so the
-agreement to builds (B38) never goes with an image, nor while the own Containerfile can't be read or Podman gives no list.
+that no container uses, also none that is no box, that has no name but the plugin's, and that is not a present one
+(the plugin's, and each built on it for the languages and the own Containerfile as they are now). Podman removes with it the
+unnamed images only it was built on, such as an earlier base system, and refuses one another image is built on. Nothing
+goes while the present image is not there, so the agreement to builds (B38) never goes with an image, nor while the own
+Containerfile or the languages (B53) can't be read or Podman gives no list.
 
 **Helper containers left behind** go first at each such clean-up, as they keep their image: when a helper's call ends at
 its limit while Podman is busy, Podman still makes the container afterwards but never starts it, so `--rm` does not
@@ -647,15 +650,17 @@ One left behind by the build itself goes with a later clean-up, and so do the re
 
 With an own Containerfile (`AGENTBOX_BOX_CONTAINERFILE` of the daemon, `server/own-files.ts`; docs/setup.md,
 "Built-in boxes: own Containerfile and agent rules") a build that made the plugin's image reads it now (B29's path
-rules; in box mode through a helper container) and builds a second image on it: its first two instructions, after
+rules; in box mode through a helper container) and builds an image on it, or on the one with the chosen languages (B53),
+called the base here: its first two instructions, after
 blank lines and comments, have to be `ARG BOX_IMAGE` and `FROM ${BOX_IMAGE}`, else nothing of it is built and the job
 fails as `own Containerfile not usable`, the log naming the path and why, never the text. The text goes as
 `box-image/own/Containerfile` of the data folder (0644), and exactly `build --no-cache --pull=missing
---file=<folder>/Containerfile --build-arg=BOX_IMAGE=<plugin image> --tag=<own image> <folder>` runs within what is left
-of the same 30 minutes (`--pull=missing`: the base is the plugin's image, which lies only on this host, so no
+--file=<folder>/Containerfile --build-arg=BOX_IMAGE=<base> --tag=<own image> <folder>` runs within what is left
+of the same 30 minutes (`--pull=missing`: the base is an image of the plugin's, which lies only on this host, so no
 registry is asked for it; the real Podman test builds so on a `localhost/` base); an exit other than 0 fails as `own
 build failed`. The own image is
-`localhost/paseo-agentbox-box-own:<plugin tag>-<first 12 hex of the text's sha256>`, so boxes start from it and a
+`localhost/paseo-agentbox-box-own:<plugin tag>-<first 12 hex of the text's sha256>` (on the image with languages the sha256 of
+that one's name, a zero byte and the text), so boxes start from it and a
 box is up to date exactly when it runs from the present own image of the file's text now (in box mode read for the list at
 most every 30 s, and anew once a build has made the plugin's image).
 While that file cannot be read (it is not there, its folder is closed, or its helper container fails or gets no answer),
@@ -757,9 +762,9 @@ ends the job `failed` as `chat history name of another box's project` with nothi
 again on the chain that writes records, so two creations at once never both take the name); no history
 link is made where another box's project has its name, at *Set Up Again* either (a log line); a start in a worktree
 whose working folder has such a name starts nothing (LW3).
-Then, in this order: exactly `image exists <image>` and, with an own Containerfile, when that ends 0, exactly
-`image exists <own image>`; exit 1 of either (the image is not there) has B30's build run first, once the user agreed to builds (B38), as the image line's
-job (a build under way is joined; with an own Containerfile both of B28's builds, also when only the own image is
+Then, in this order: exactly `image exists <image>` and, with languages (B53) or an own Containerfile, when that ends 0,
+exactly `image exists <the last image built on it>`; exit 1 of either (the image is not there) has B30's build run first, once the user agreed to builds (B38), as the image line's
+job (a build under way is joined; all of B28's builds, also when only the last image is
 missing), and the box start from the image it made; a build that does not end done ends the job
 `failed` with its fixed reason (B30's) before anything of the box is made (B150). The build has the image build's
 limit of its own; the steps after it get what was left of the creation's limit when it began, so a creation takes at
@@ -781,7 +786,7 @@ earlier one was cut off in its `run`, before the port is chosen `ps --all --quie
 for what it names, `rm --force --ignore <id>`, B33),
 the fixed options, the box's memory (B44), `--publish=127.0.0.1:<port>:<port>`, `PREVIEW_URL` (`<base>:<port>`, B34) and `HOME`, the project folder on itself, the home
 as `/home/node`, Paseo's uploads folder (below) and the certificates of the launches' CA file, when there are any, read-only on their own paths,
-the project folder as working folder and the plugin's image; then one `exec` as the box user that sets the rights of
+the project folder as working folder and that image; then one `exec` as the box user that sets the rights of
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
 of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
 daemon user's history link, which is made only where nothing else is. Delete runs exactly
@@ -1116,7 +1121,8 @@ folder, one of the daemon's own, or one that is, holds or lies in another box's 
 with nothing run. Then, in this order: the image
 built anew as the image line's job (B28's exact `build`; a build under way is joined, never a second one started
 beside it), which, unless done, ends the job `failed` with its fixed reason (`build failed` for an exit other than 0)
-and leaves the box as it was (with an own Containerfile both of B28's builds). The caller may ask for the image that
+and leaves the box as it was (with languages or an own Containerfile all of B28's builds; while what the languages need
+can't be read none, but the image of the last finished build, B53). The caller may ask for the image that
 is there instead (`RenewImage`; the tab's *Set Up Again* always builds): `there` builds only while it is missing, as
 B29 does, `recent` also when it was built 24 hours ago or earlier; from here on the box is held alone (B32); in box mode B29's copy of the CA,
 which, unless it ends 0, ends the job `refused` with the box left as it was; B29's agent rules, read anew and in box
@@ -1572,6 +1578,10 @@ What stays open is in docs/security.md, "Box overview and actions".
 The plugin downloads software for the box image only after the user of the host agreed once (tickets B191, B240). They agree by the
 confirmed dialog of *Build Image…* (`agentbox.boxes.image.build`), whether or not that build ends well, or of *Set Up Box Mode…*, noted before the setup starts, as
 it copies the data folder; both dialogs name what is downloaded from where and that later builds run by themselves.
+What the chosen languages load belongs to it: every dialog that says what an image downloads names their hosts too, those
+that offer the choice for what is ticked in them (B53). While the boxes' settings aren't read it says that what the languages
+load isn't known. A language chosen later asks for no agreement of its own: *Choose
+Languages* names its hosts.
 The note is `image-build-allowed.json` in the data folder (0600, `server/build-consent.ts`). Nothing else is an agreement: not a box image that is there,
 of whatever version, and not a note that cannot be read or says something else.
 `setup.sh on` in a terminal is none: it asks nothing and names no
@@ -1700,7 +1710,8 @@ takes the image that is there, also one that waits for days. The queue starts ea
   on without the CA, as someone chose it.
 - **Failures.** A box's failed update stays with its reason and time until an update or *Set Up Again* of it succeeds, and
   is not tried again by itself. A build that failed, or an own Containerfile that is not usable, ends the run with that one
-  reason, and no further box is touched but one that waited before it.
+  reason, and no further box is touched but one that waited before it. Chosen languages that can't be read are no failed
+  build: each box then ends for itself (B53).
 - **Ending the waiting** of one box or all leaves them as they are; an update under way ends as it would. A deleted box
   leaves the queue, and one made with its name inherits nothing. An update never makes a container where there is none
   (`BuiltInBoxes.renew`, decided under the box's lock): one that comes for a deleted box after all ends there and the
@@ -1814,7 +1825,8 @@ rules.
   that agreement.
 - **A run that failed,** also for want of a box list or of a box that can be updated, waits for the next week. While an
   *Update All* builds or swaps no second begins, and that week is dealt with; one that only waits gives way (B40).
-- **In the app** *Weekly* asks in a dialog first, which says that each week an image is downloaded and built; *Off* is
+- **In the app** *Weekly* asks in a dialog first, which says that each week an image is downloaded and built, and from where
+  the languages chosen now come (B53); *Off* is
   saved at once. Under the setting stand the last time with what became of it and the next, given by the daemon as
   instants and written in the reader's time zone ([daemon-time-zone](../classes/daemon-time-zone.md)).
 
@@ -2598,3 +2610,155 @@ the boxes answer): the user's, the box's, partly, or another user's.
 - "B52: Take Project Back gives back what the box's user owns, also in folders nobody may enter, follows no link and
   leaves another user's file theirs"
 - "B52: a file of the user's own with another of his groups refuses the change of owner until it has his own group, and what follows goes on past it" (`test/box-mode/project-owners.test.ts`)
+
+### B53
+
+The languages whose tools and language servers the boxes get: TypeScript and JavaScript, Python, Go, Rust and C#, none
+unless chosen (`languages` of the `boxes` settings). They are one image for all boxes, built on the plugin's and under the
+own Containerfile's (B28), with plugins of our own for Claude Code that start the language servers, the LSP Enforcement
+Kit, and settings that switch them on.
+
+- **Names only.** The setting takes the five names (`shared/box-languages.ts`), each once. Versions, addresses, checksums and
+  commands stand in `server/box-languages.ts` alone, and every download is checked there; only Debian's packages have no
+  version. The hosts the app names are those of the build. The Containerfile has only `ARG`, `FROM`, `USER`, `ENV`, `RUN` and
+  `LABEL` and no heredoc, as Podman 4.2 knows no more.
+- **The name says the content.** The image is `localhost/paseo-agentbox-box-languages:<plugin tag>-<first 12 hex of its
+  Containerfile's sha256>`, built from `box-image/languages/` with the own build's exact call, with the plugin's image as its
+  base. So another choice, a new version's steps or an admin's settings that leave out something else make another
+  image: every box is out of date, and nothing builds or starts for it. No box starts from the plugin's image while the one with the languages is not
+  built. A build that fails here ends as `languages build failed`, builds nothing after it and leaves the boxes and their image.
+- **Without a language** Podman gets the calls it got before there were any, in the same order, and nothing of the admin's is
+  read for it. Only the choice itself is read before each build and box.
+- **Not read is never "none".** While the choice can't be read nothing is built, no box is out of date, no image goes, and a
+  box that is there starts. What needs an image (*Create Box*, a missing box's start, *Set Up Again*, an update) takes the one of
+  the last finished build (`last` in `box-images.json`), of whatever plugin version, or on a host that never chose any the one
+  without; only where there is none does that one box end, as `chosen languages not read`. A box made from an image that was
+  already there moves `last` too, so after a change of the choice and back it can be the image of the choice between; the next
+  update once the choice is read puts the box right. *Build Image…* ends so before Podman
+  builds, and that holds the box `none` back no longer than it lasts.
+- **How long it is waited for.** The box list goes by the choice read last while the settings stay unchanged, else waits
+  `LANGUAGES_LIST_MS`; a build or a box's job waits as long as its own time lasts, so a late read delays that box alone.
+- **Claude Code's plugins run from root's folder.** The marketplace `paseo-agentbox` in the image
+  (`/usr/local/share/paseo-agentbox/marketplace`) has one plugin for each chosen language, which only starts its server, and
+  the kit. Claude Code has them from the first chat on, without the network, and no program of a box can write there. The plugins have
+  the names of the official ones (`gopls-lsp@paseo-agentbox`), so with both on one server runs. None of the official ones is
+  switched on: those run from a copy in the box's home, where a hook written into it runs in spite of an admin's
+  `allowManagedHooksOnly`.
+- **The kit knows the official names alone.** `LSP_KIT_MANAGED_DIR` in the image's settings names a folder of root's, whose
+  `managed-settings.json` has the official names of exactly the languages whose plugin the image switches on; Claude Code
+  reads neither. An own kit of the admin's gets it too.
+- **The admin's own Claude settings win** (`AGENTBOX_BOX_CLAUDE_SETTINGS`, B29). Claude Code reads the image's file,
+  `/etc/claude-code/managed-settings.d/10-agentbox-languages.json`, after the admin's, so the build leaves out what theirs
+  decide: a language's plugin at any value of `<name>@paseo-agentbox`, or at `false` of `<name>@claude-plugins-official`
+  (`true` there changes nothing); the kit and its download at any key that begins with `lsp-enforcement-kit@`; and
+  `LSP_KIT_MANAGED_DIR` with its folder when their `env` names it. The marketplace is there while one plugin of it is on. None
+  of the file's text gets into the Containerfile. It never writes `strictKnownMarketplaces`, as Claude Code adds up those lists. A
+  change there counts from the next image build on, and makes another image only when it changes what is left out: `false` to
+  `true` does at an official plugin's name, not at one of ours or the kit's. A box's own file (`50-<box>.json`, B35)
+  overrules the image's without a build. The file is read only while a language is chosen. Not read, no box is out of date,
+  no image goes and nothing is built, as while the choice isn't read (in box mode, where a container of the plugin's image
+  reads it, once that was built, and a build whose own time was over by then has failed). But no box is made without its
+  rules: a new box and *Set Up Again* end as `agent rules not usable` (B29), and outside box mode Podman refuses to start
+  a stopped box while the file is not there, as the box mounts the file itself. Read and no JSON object, or outside box mode not readable
+  by others, the build ends as `agent rules not usable` and no box is up to date.
+- **What the boxes lack is read from the finished image**, by its label `paseo-agentbox.languages`, never from the own
+  Containerfile's text: one whose last stage is built on another base than `BOX_IMAGE` drops them all. The image line names
+  the missing ones; not told by Podman in time, or not asked while the plugin's own work holds it (B3), it says so
+  (`languagesMissing: null`), never that none is missing. The label says what is in an image, never whose it is.
+- **Where they are chosen.** In the boxes' settings (*Choose Languages*), and in the dialogs that build the image first
+  (*Build Image…*, *Set Up Box Mode…*): while the user has yet to agree to builds (B38), or after a failed build while there is no
+  image, never on a host that only waits for a new version's. There the choice is saved, then one build is sent; a save
+  that fails, or *Cancel* while it runs, sends none. Settings that can't be read hold the button back only where the choice is
+  offered. An unchanged choice writes nothing. Trouble with the languages closes no start.
+
+**Test:**
+
+- "B53: every file a build of the languages downloads comes over https from an address with its pinned version, and
+  the next line checks its checksum, for each processor", "B53: what comes without a download line is pinned too:
+  gopls by the checksum of its module, Go's modules from its proxy alone, the kit by its commit", "B53: the hosts the
+  app names for each language are those its build downloads from", "B53: docs/security.md names the hosts each
+  language's build downloads from, and no other", "B53: the languages' Containerfile has only ARG, FROM, USER, ENV,
+  RUN and LABEL and no heredoc, which Podman 4.2 does not know, and ends as the box user", "B53: Debian's packages
+  are installed without a version, libicu by a pattern, and only those of the chosen languages", "B53: the order and
+  doubles of the choice change nothing; the label names the languages in the fixed order", "B53: Claude's settings in
+  the image switch on our own plugin of each chosen language and the kit, from root's folder in the image, which
+  never updates itself: no official plugin and nothing from the network", "B53: the image has a plugin of our own for
+  each chosen language alone, a folder with its plugin.json, which starts the language server the build installs",
+  "B53: the kit is told the official names of exactly the languages whose plugin the image switches on, in a file
+  only it reads", "B53: the admin's plugins win: ours is left out when their settings name it, whatever the value, or
+  say false of the official one", "B53: the admin's kit wins: with a key of the kit from any marketplace the image
+  has no kit and no download of it; the languages' plugins stay", "B53: the admin's variable wins: who names the
+  kit's folder keeps theirs, and the image has none", "B53: nothing else in the admin's settings changes the image",
+  "B53: whatever the admin's settings say, the Containerfile has only the plugin's own lines, its settings only the
+  three keys, never strictKnownMarketplaces, and every plugin switched on is in the marketplace", "B53: the setting
+  takes the five names, each once, and nothing else: no version, path or address; a document from before it has no
+  language" (`test/box-languages.test.ts`)
+- "B53: a build makes the plugin's image, the languages on it and the own image on those, in that order and with fixed
+  arguments, and one first container, of the last", "B53: a box is never started from the plugin's image while the one
+  with the languages is not built: Create Box builds it, and until then the line says there is no image", "B53:
+  another choice makes the boxes out of date and builds or starts nothing, also one made while a build runs", "B53
+  B214: the languages' old images go once no box uses them, the one an own image is built on stays with it, and one
+  that is not the plugin's stays", "B53: a build of the languages that fails ends with its own fixed reason, builds
+  nothing after it and leaves the box and its image; the log names the step and why", "B53: without a language Podman
+  gets the same calls in the same order as without the setting, with and without an own Containerfile, in and out of
+  box mode", "B53: while the choice can't be read, a host that never chose a language makes a box from the image that
+  is there, sets one up again and builds nothing, also with an own Containerfile", "B53: while the choice can't be
+  read, a new box, a missing one and Set Up Again take the image of the last finished build, with the languages, also
+  after a restart and a plugin update, and nothing is built", "B53: a host whose first build with languages did not
+  end gives no box the plugin's image alone: while the choice can't be read, that one box ends with its fixed reason
+  and without a build", "B53: while the choice can't be read no box is out of date and no image goes, the log says so
+  once, and the build dialog's build ends before Podman builds", "B53: the list waits a second for the choice and no
+  longer; a new box waits as long as its own time lasts", "B53 B40: a choice that is not read in time for one box of
+  an Update All delays that box alone and fails it once its own time is over: the others are updated", "B53 B40:
+  Update All goes on while the choice can't be read: the boxes get the image of the last finished build, and without
+  one each box says why by itself", "B53: a box that joins the build dialog's build, which ends as the choice can't be
+  read, gets the image of the last finished build", "B53 B150: a build that ended as the choice could not be read
+  holds the box none back no longer than that: its next start makes it", "B53 B150: in box mode a build that ended as
+  the admin's Claude settings could not be read holds the box none back no longer than that, whether the dialog or
+  that box itself began it; one whose own time was over then does", "B53: what a box takes while the choice can't
+  be read follows the choice read last once its old image went; a note of the builds that can't be read gives none",
+  "B53 B246: a read of the choice that hangs holds no list up: that goes by the choice read last while the settings
+  stay as they are, and by a read of its own after a change", "B53: the admin's own Claude settings win: a plugin they
+  turn off is not turned on by the build, another key there makes the boxes out of date, and another change of the
+  file does not, in and out of box mode", "B53: while the admin's Claude settings can't be read, no box is out of
+  date, no image goes, a box that is there starts, nothing is built outside box mode, and an Update All is not ended
+  by it, in and out of box mode", "B53: Claude settings of the admin's that are no JSON object build no languages: the
+  build says that the rules are not usable, the log names the file, and the boxes are out of date, as with an own
+  Containerfile", "B53: without a language the admin's Claude settings are read for no image, and with one the box
+  list reads them in box mode at most every 30 seconds", "B53: the image line names the chosen languages the finished
+  image lacks, by its label and never by the own Containerfile's text: with a last stage on another base all, on
+  BOX_IMAGE none, also over a named stage or with files copied from another one", "B53: an image without any label
+  lacks every chosen language; a list that says nothing of labels, or gives none in time, is not read, and while the
+  plugin works on its image nobody is asked" (`test/box-languages-image.test.ts`)
+- "B53: whatever is ticked first, the choice stands in the fixed order, and one that says the same as the saved one
+  changes nothing", "B53: the row says which languages are chosen and names those the box image lacks, and never takes
+  an image not read for one that has them all", "B53: the dialog names every host the ticked languages load from and
+  no other, what they take on the disk and of the memory, and nothing of it while none is ticked", "B53: what the
+  languages load stands right after what the image loads, and in no dialog that loads nothing", "B53: the dialog of
+  the languages goes when the settings can't be read any more, as it would save over what nobody sees", "B53: a choice
+  that is not changed writes nothing and is done all the same, also on a host nothing was ever saved on", "B53: a
+  changed choice is saved once in the fixed order, leaves the other settings as they are by then, and the boxes are
+  read again", "B53: until something is ticked the dialog follows the saved choice, and confirming it then never
+  writes over another app's", "B53: a choice that can't be saved keeps the dialog and its ticks and says so once",
+  "B53: while the settings are read or can't be read there is no choice to confirm, and none is shown as empty", "B53:
+  the picker is one list with a tick per language, and no tick can be pressed while the choice is being saved", "B53:
+  Choose Languages says what the languages are, when the boxes get them and what the box image lacks, and Save waits
+  until the settings are read", "B53: the choice is offered where the box image is built first: until the first
+  agreement, or after a build that failed while there is no image; never on a host that agreed and waits for a new
+  version's", "B53: the dialog that builds the image first saves the choice, then sends one build; a save that fails,
+  or Cancel while it runs, sends none", "B53: with nothing ticked on a host nothing was ever saved on, nothing is
+  written and the build starts", "B53: settings that can't be read hold the build back only where the choice is
+  offered; elsewhere it starts at once and the dialog says what the saved languages load", "B38 B53: Update and
+  Update All name what the chosen languages load, and while the settings aren't read that this isn't known", "B53: a
+  choice once offered stays in its dialog, whatever a later read of the boxes says", "B53: the build dialog and box mode's say first what
+  they do, with what the saved languages load, then offer the languages with what those ticked mean, and wait with
+  them" (`test/box-languages.view.test.ts`)
+- "B53 with a real Podman: the languages' image builds, its server answers in a box of the plugin's, the label says
+  what an own Containerfile's last stage lacks, and the old images go with their last box"
+  (`test/box-mode/languages.test.ts`)
+- "B53 B39: through the plugin, a settings document that can't be read or is not valid makes a new box from the last
+  build's image with the chosen languages, builds nothing and calls no box out of date; readable again, all is as
+  before", "B53: through the plugin, the languages saved right before the first build are in it: one job builds the
+  plugin's image and the languages, and one first container runs, of the last" (`test/boxes-interface.test.ts`)
+- "B28 B76: without languages the own image's name is the plugin's tag and the hash of the Containerfile's text alone"
+  (`test/own-files.test.ts`)

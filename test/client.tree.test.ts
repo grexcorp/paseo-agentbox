@@ -210,7 +210,12 @@ test("the tabs and the overview read the box list through one hook: one query, o
     );
   assert.deepEqual(calling("useRpc", named("boxesRpc")), ["box-list.ts"]);
   assert.deepEqual(calling("useQuery", keyed), ["box-list.ts"]);
-  assert.deepEqual(calling("useBoxList"), ["box-work.tsx", "connections-page.tsx", "overview.tsx"]);
+  assert.deepEqual(calling("useBoxList"), [
+    "box-mode-screen.tsx",
+    "box-work.tsx",
+    "connections-page.tsx",
+    "overview.tsx",
+  ]);
 });
 
 test("one home per text: Add an account, the Claude accounts title and Services are each written once", () => {

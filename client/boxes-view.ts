@@ -340,7 +340,7 @@ export const NO_GROUPS_STATE: GroupsState = {
 
 /**
  * The dialog that is drawn, null for none: the Clear Groups dialog only while the offer to clear the groups holds, and
- * one that changes a document (the groups, or a box's memory in the boxes' settings) only while that is readable. Once
+ * one that changes a document (the groups, or a box's memory or the languages in the boxes' settings) only while that is readable. Once
  * that is over (the groups cleared, a read that failed, or written by another app) the dialog is dropped, also when it
  * unmounted during its own write and never closed itself, and it never reopens unasked later. Any other dialog stays.
  */
@@ -355,6 +355,7 @@ export function dialogShown<D extends { kind: string }>(
     case "groups":
       return groups === null ? null : dialog;
     case "memory":
+    case "languages":
       return settings === null ? null : dialog;
     default:
       return dialog;

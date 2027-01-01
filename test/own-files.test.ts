@@ -2,6 +2,7 @@ import { logLine } from "../server/log-text";
 import { test } from "node:test";
 import { hostProfile } from "../server/host-profile";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -29,6 +30,8 @@ import {
   BOX_LABEL,
   containerName,
   COPY_SCRIPT,
+  type PodmanArgv,
+  podmanOwnBuildArgv,
   podmanProjectRulesCopyArgv,
   podmanProjectRulesPruneArgv,
   podmanProjectRulesReadArgv,
@@ -191,6 +194,27 @@ test("B76: the own Containerfile has to begin with ARG BOX_IMAGE and FROM ${BOX_
   // The name carries the plugin's tag and the text's hash: another text is another image.
   assert.match(ownImageName(OWN), /^localhost\/paseo-agentbox-box-own:[A-Za-z0-9_.-]+-[0-9a-f]{12}$/);
   assert.notEqual(ownImageName(OWN), ownImageName(`${OWN}RUN true\n`));
+});
+
+test("B28 B76: without languages the own image's name is the plugin's tag and the hash of the Containerfile's text alone", () => {
+  const hash = createHash("sha256").update(OWN, "utf8").digest("hex").slice(0, 12);
+  const tag = BOX_IMAGE.slice("localhost/paseo-agentbox-box:".length);
+  assert.equal(ownImageName(OWN), `localhost/paseo-agentbox-box-own:${tag}-${hash}`);
+});
+
+test("B28 B76: an own image on another base than the plugin's image has another name, and its build takes no other name than an own one's, no base that is no box image, and never its own name as its base", () => {
+  const base = ownImageName("another base");
+  const image = ownImageName(OWN, base);
+  assert.notEqual(image, ownImageName(OWN));
+  assert.notEqual(image, ownImageName(OWN, ownImageName("a third base")));
+  assert.equal(ownImageName(OWN, BOX_IMAGE), ownImageName(OWN));
+  const baseOf = (argv: PodmanArgv) => argv.filter((arg) => arg.startsWith("--build-arg="));
+  assert.deepEqual(baseOf(podmanOwnBuildArgv("/data/own", image)), [`--build-arg=BOX_IMAGE=${BOX_IMAGE}`]);
+  assert.deepEqual(baseOf(podmanOwnBuildArgv("/data/own", image, base)), [`--build-arg=BOX_IMAGE=${base}`]);
+  for (const target of [BOX_IMAGE, "docker.io/library/debian:13", "--tag=x"])
+    assert.throws(() => podmanOwnBuildArgv("/data/own", target, base), /not an own image/, target);
+  for (const other of ["docker.io/library/debian:13", "localhost/other:1", "", `${base} --privileged`, image])
+    assert.throws(() => podmanOwnBuildArgv("/data/own", image, other), /not a base/, other);
 });
 
 test("B28 B76: a build builds the plugin's image, then the own one on it with fixed arguments; the line says so", async () => {

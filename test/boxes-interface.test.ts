@@ -22,6 +22,7 @@ import { UPDATE_LOOK_MS } from "../server/box-updates";
 import { weeklyAfter } from "../server/box-weekly";
 import { IDLE_LOOK_MS } from "../server/box-idle";
 import { MEMORY_LOOK_MS } from "../server/box-memory";
+import { BUILD_CONSENT_FILE } from "../server/build-consent";
 import { GB } from "../shared/box-memory";
 import { boxSettingsSchema } from "../shared/box-settings";
 import { SESSIONS_FOLDER } from "../server/box-lock";
@@ -1185,6 +1186,75 @@ test("B197: the setting's number is checked on the daemon: a box gets what is sa
   }
 });
 
+test("B53 B39: through the plugin, a settings document that can't be read or is not valid makes a new box from the last build's image with the chosen languages, builds nothing and calls no box out of date; readable again, all is as before", async () => {
+  for (const unread of ["invalid", "throws"] as const) {
+    const dir = runDir();
+    writeFileSync(join(dir, "podman-images"), `${BOX_IMAGE}\n`);
+    writeFileSync(join(dir, "podman-ps.json"), "live");
+    const { h, stop, logs } = startPlugin({ ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") });
+    const says = (more: Record<string, unknown>) => h.setBoxSettings({ languages: ["go"], ...more });
+    says({});
+    const create = async (name: string) => {
+      const rootPath = join(dir, name);
+      mkdirSync(rootPath);
+      h.projects.set(`prj-${name}`, { projectId: `prj-${name}`, name, rootPath });
+      const input = { action: "new", name, project: `prj-${name}` };
+      assert.deepEqual(await h.rpc("agentbox.boxes.action", input), { ok: true });
+      const { jobs, boxes } = await untilIdle(h);
+      const job = jobs.find((one) => one.name === name);
+      assert.deepEqual([job?.state, job?.reason], ["done", null], `${unread}: ${logs.join("\n")}`);
+      const run = podmanRuns(dir).findLast(({ argv }) => argv[0] === "run" && argv[1] === "--detach")!;
+      return { image: run.argv.at(-1)!, current: boxes.map(({ imageCurrent }) => imageCurrent) };
+    };
+    const builds = () => podmanRuns(dir).filter(({ argv }) => argv[0] === "build").length;
+    const first = await create("web");
+    assert.match(first.image, /^localhost\/paseo-agentbox-box-languages:/, "a box with Go");
+    assert.deepEqual([first.current, builds()], [[true], 2]);
+
+    if (unread === "invalid") says({ previews: 0 });
+    else h.fail["settings.read"] = true;
+    assert.deepEqual(await create("api"), { image: first.image, current: [true, true] }, unread);
+    assert.equal(builds(), 2, "nothing was built");
+
+    h.fail["settings.read"] = false;
+    says({ languages: ["go", "python"] });
+    const { boxes } = await untilIdle(h);
+    assert.deepEqual(
+      boxes.map(({ imageCurrent }) => imageCurrent),
+      [false, false],
+    );
+    await stop();
+  }
+});
+
+test("B53: through the plugin, the languages saved right before the first build are in it: one job builds the plugin's image and the languages, and one first container runs, of the last", async () => {
+  const dir = runDir();
+  const { h, stop, logs } = startPlugin({ ...env(dir), HOME: dir, PASEO_HOME: join(dir, "paseo") });
+  // A host whose user was never asked.
+  rmSync(join(h.dir, "data", BUILD_CONSENT_FILE));
+  const image = async () => boxesRpc.output.parse(await h.rpc("agentbox.boxes", {})).image;
+  assert.deepEqual([(await image())?.present, (await image())?.askFirst], [false, true]);
+  h.setBoxSettings({ languages: ["python", "go"] });
+  assert.deepEqual(await h.rpc("agentbox.boxes.image.build", {}), { ok: true });
+  await until(async () => (await image())?.job?.state !== "running", "the build is over");
+  const line = await image();
+  await stop();
+  assert.deepEqual([line?.job?.state, line?.present, line?.askFirst], ["done", true, false], logs.join("\n"));
+  assert.equal(line?.languagesMissing, undefined);
+  const runs = podmanRuns(dir).map(({ argv }) => argv);
+  const tags = runs.flatMap((argv) =>
+    argv[0] === "build" ? [argv.find((a) => a.startsWith("--tag="))!.slice(6)] : [],
+  );
+  assert.equal(tags.length, 2);
+  assert.equal(tags[0], BOX_IMAGE);
+  assert.match(tags[1]!, /^localhost\/paseo-agentbox-box-languages:/);
+  const first = notes<{ argv: string[] }>(join(dir, "podman-upkeep")).filter(({ argv }) => argv[0] === "run");
+  assert.deepEqual(
+    first.map(({ argv }) => argv.at(-1)),
+    [tags[1]],
+  );
+});
+
 test("B45: through the plugin, what the host and the running boxes use comes from the kernel's files; Podman only says which run", async () => {
   const dir = runDir();
   const [web, api] = [containerName("web"), containerName("api")];
@@ -2138,6 +2208,7 @@ test("B41: a settings document from before the weekly update is valid and has it
     idleHours: 24,
     keepRunning: {},
     fileLimitMb: 100,
+    languages: [],
     gitName: "",
     gitEmail: "",
   });

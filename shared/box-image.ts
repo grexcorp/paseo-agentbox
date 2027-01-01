@@ -1,5 +1,14 @@
 import { z } from "zod";
-import { BUILD_FAILED, OWN_BUILD_FAILED, OWN_CONTAINERFILE_INVALID, STOPPED_WITH_PLUGIN } from "./box-actions";
+import {
+  BUILD_FAILED,
+  LANGUAGES_BUILD_FAILED,
+  LANGUAGES_UNREAD,
+  OWN_BUILD_FAILED,
+  OWN_CONTAINERFILE_INVALID,
+  OWN_RULES_INVALID,
+  STOPPED_WITH_PLUGIN,
+} from "./box-actions";
+import { BOX_LANGUAGES } from "./box-languages";
 
 /*
  * The box image of the built-in Podman way, as the boxes answer shows it: whether the image of this plugin version
@@ -23,6 +32,9 @@ export const IMAGE_JOB_FAILURES = [
   STOPPED_WITH_PLUGIN,
   OWN_CONTAINERFILE_INVALID,
   OWN_BUILD_FAILED,
+  LANGUAGES_BUILD_FAILED,
+  LANGUAGES_UNREAD,
+  OWN_RULES_INVALID,
 ] as const;
 export type ImageJobFailure = (typeof IMAGE_JOB_FAILURES)[number];
 
@@ -41,12 +53,16 @@ export type ImageJob = z.output<typeof imageJobSchema>;
  * The image line of the boxes answer, only in built-in mode with Podman on the PATH: `present` whether the image boxes
  * start from exists (null when Podman could not say), `own` whether that is the image of the host's own Containerfile
  * built on the plugin's, `askFirst` whether the user has yet to agree to builds on this host, so only the build dialog
- * builds, whether or not the image is there (false while `present` is null, invariant B38), `job` the latest build since the plugin started.
+ * builds, whether or not the image is there (false while `present` is null, invariant B38), `job` the latest build since
+ * the plugin started, `languagesMissing` the chosen languages the finished image lacks, by its label: null when that, or
+ * what decides which image it is, could not be read; left out when it lacks none, when none is chosen, and while the
+ * image is not built.
  */
 export const boxImageSchema = z.object({
   present: z.boolean().nullable(),
   own: z.boolean(),
   askFirst: z.boolean(),
   job: imageJobSchema.nullable(),
+  languagesMissing: z.array(z.enum(BOX_LANGUAGES)).max(BOX_LANGUAGES.length).nullable().optional(),
 });
 export type BoxImageLine = z.output<typeof boxImageSchema>;

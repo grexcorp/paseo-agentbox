@@ -33,8 +33,8 @@ computer and the other projects stay as they are. It has no root rights there; s
 of your own](../setup.md#built-in-boxes-own-containerfile-and-agent-rules), a Containerfile.
 
 All boxes are furnished from one *box image*, which is built on your computer, and again for each new version of the
-plugin. What an agent finds in its box: the project, a home of its own for logins and chats, the tools of the box image,
-and the files you attach in Paseo. Your own home is not in there. A
+plugin. What an agent finds in its box: the project, a home of its own for logins and chats, the tools of the box image
+([with those of the languages you tick](../setup.md#box-languages)), and the files you attach in Paseo. Your own home is not in there. A
 start that belongs to no project uses the *shared box*, which holds none of your projects.
 
 <picture>

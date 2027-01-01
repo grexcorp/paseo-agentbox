@@ -116,8 +116,8 @@ A Podman run of the box list, of an image build or of a step of a box action tha
 logged with its exit code and why (`server/podman-exit.ts`): Podman's last `Error:` with what follows it, else the last 3
 lines of its error output, at most 300 characters.
 A build's line also names the step it failed at by its number and instruction, never its text.
-Only for the plugin's own Containerfile, which is public, it has Podman's reason and the last 3 lines of each output
-since that step began, at most 200 characters of each.
+Only for the plugin's own Containerfiles, its image's and that of the chosen languages (B53), which are public, it
+has Podman's reason and the last 3 lines of each output since that step began, at most 200 characters of each.
 For the host's own Containerfile the step and the exit code are all: what its commands print cannot be told apart from
 Podman's reason for sure.
 The error output of a program in a box (`podman exec`) is never read, and of a step that goes through a box's files
@@ -144,5 +144,7 @@ None of this reaches an answer: the app keeps its fixed texts.
   (`test/own-files.test.ts`)
 - "B29 B150: a Podman step that fails ends the job refused with the step as its reason, its exit code and Podman's reason
   only in the log line" (`test/built-in-boxes.test.ts`)
+- "B53: a build of the languages that fails ends with its own fixed reason, builds nothing after it and leaves the box
+  and its image; the log names the step and why" (`test/box-languages-image.test.ts`)
 - "B221 with a real Podman: a failed build says its step, Podman's reason and the step's last lines, never the step's text"
   (`test/box-mode/image-build.test.ts`)

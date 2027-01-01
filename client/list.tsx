@@ -97,6 +97,8 @@ export interface RowCross {
 /** Whether a row is marked for what is done with several at once: a tick at its end, in the chevron's place. */
 export interface RowTick {
   on: boolean;
+  /** Not to be changed now, such as while its dialog saves. */
+  disabled?: boolean;
   onToggle(): void;
 }
 
@@ -701,8 +703,9 @@ function Row({
             ref={row.press}
             accessibilityRole="checkbox"
             accessibilityLabel={row.title}
-            accessibilityState={{ checked: tick.on }}
+            accessibilityState={{ checked: tick.on, disabled: tick.disabled === true }}
             aria-checked={tick.on}
+            disabled={tick.disabled}
             onPress={tick.onToggle}
             style={press}
           />

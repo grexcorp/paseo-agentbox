@@ -49,11 +49,16 @@ const notedSchema = z.object({
   newest: toolVersionsSchema.optional(),
 });
 type Noted = z.output<typeof notedSchema>;
-const noteSchema = z.object({ images: z.array(notedSchema.extend({ id: idSchema })) });
 
 /** Whether `name` is one a build of the plugin gave, of any version. */
 const pluginName = (name: string): boolean =>
   BOX_IMAGE_REPOSITORIES.some((repository) => name.startsWith(`${repository}:`));
+
+const noteSchema = z.object({
+  images: z.array(notedSchema.extend({ id: idSchema })),
+  /** What `last` answers; left out for undefined. */
+  last: z.string().refine(pluginName).nullable().optional(),
+});
 
 /** Gets why Podman gave no list, and whether it was that its time ran out. */
 export type ReadFailed = (why: LogText, late: boolean) => void;
@@ -68,6 +73,8 @@ export interface BoxImageStoreOptions {
 export class BoxImageStore {
   /** The plugin's images by id; read from the note once, then kept here. */
   private noted: Promise<Map<string, Noted>> | null = null;
+  /** What `last` answers, once the note is read. */
+  private finishedLast: string | null | undefined;
 
   constructor(private readonly options: BoxImageStoreOptions) {}
 
@@ -96,6 +103,32 @@ export class BoxImageStore {
     await this.save(known);
   }
 
+  /**
+   * The name of the image boxes start from by the last build that finished, or by the last box made since: what a box
+   * gets while the chosen languages can't be read (`BoxImage.standIn`). Undefined when none was noted and no build with
+   * languages ever began, null when one began and none has finished, or the note can't be read. Never throws.
+   */
+  async last(): Promise<string | null | undefined> {
+    await this.known();
+    return this.finishedLast;
+  }
+
+  /** Notes `name` as `last`: boxes start from it at once. Never throws. */
+  async finished(name: string): Promise<void> {
+    const known = await this.known();
+    if (this.finishedLast === name) return;
+    this.finishedLast = name;
+    await this.save(known);
+  }
+
+  /** Notes that a build with languages begins: from now on the plugin's image alone may lack them. Never throws. */
+  async beginsWithLanguages(): Promise<void> {
+    const known = await this.known();
+    if (this.finishedLast !== undefined) return;
+    this.finishedLast = null;
+    await this.save(known);
+  }
+
   /** Whether any image's versions at its build are noted; asks Podman nothing. Never throws. */
   async anyNewestAtBuild(): Promise<boolean> {
     return [...(await this.known()).values()].some(({ newest }) => newest !== undefined);
@@ -120,8 +153,8 @@ export class BoxImageStore {
   }
 
   /**
-   * Removes the noted images no container uses, but for those with a name in `keep` and those that somebody gave a name
-   * of their own; first the helper containers left behind, which would keep theirs. Nothing goes while this version's image is not there, whose name also says that builds are allowed
+   * Removes the noted images no container uses, but for those with a name in `keep`, whose last is the one boxes start
+   * from now, and those that somebody gave a name of their own; first the helper containers left behind, which would keep theirs. Nothing goes while this version's image is not there, whose name also says that builds are allowed
    * (B38). Podman itself refuses an image a container uses or another image is built on, so one that came into use
    * meanwhile stays, for the next time. Never throws.
    */
@@ -140,9 +173,12 @@ export class BoxImageStore {
       .filter(({ names }) => !names.some((name) => keep.includes(name)))
       // The newest first: an own image goes before the plugin's it was built on.
       .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-    for (const { id } of old) {
+    for (const { id, names } of old) {
       if (command.stopping) return;
       const run = await command.podman(podmanRemoveImageArgv(id), REMOVE_LIMITS);
+      // Gone, and no box can take it any more.
+      if (run.ok && run.code <= 1 && names.some((name) => name === this.finishedLast))
+        await this.finished(keep.at(-1)!);
       // 0 gone, 1 gone before (with the image built on it), 2 in use.
       if (run.ok && run.code <= 2) continue;
       if (!command.stopping)
@@ -217,13 +253,23 @@ export class BoxImageStore {
   /** A note that is not there or cannot be read names no image: its old images then stay. */
   private known(): Promise<Map<string, Noted>> {
     return (this.noted ??= readFile(this.path, "utf8")
-      .then((text) => new Map(noteSchema.parse(JSON.parse(text)).images.map(({ id, ...noted }) => [id, noted])))
-      .catch(() => new Map<string, Noted>()));
+      .then((text) => {
+        const { images, last } = noteSchema.parse(JSON.parse(text));
+        this.finishedLast = last;
+        return new Map(images.map(({ id, ...noted }) => [id, noted]));
+      })
+      .catch((error: unknown) => {
+        // Not there: no build was ever noted. Not readable: which one was the last is not known.
+        this.finishedLast = (error as NodeJS.ErrnoException | null)?.code === "ENOENT" ? undefined : null;
+        return new Map<string, Noted>();
+      }));
   }
 
   /** Writes the note; when that fails, what this plugin knows still holds until it ends. */
   private async save(known: ReadonlyMap<string, Noted>): Promise<void> {
-    const note = { images: [...known].map(([id, noted]) => ({ id, ...noted })) } satisfies z.output<typeof noteSchema>;
+    const images = [...known].map(([id, noted]) => ({ id, ...noted }));
+    const last = this.finishedLast;
+    const note = { images, ...(last === undefined ? {} : { last }) } satisfies z.output<typeof noteSchema>;
     try {
       await this.options.data.write(this.path, `${JSON.stringify(note)}\n`, 0o600);
     } catch (error) {

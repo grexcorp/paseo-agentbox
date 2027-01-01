@@ -4,8 +4,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { openExternalUrl, useRpc, type PluginScreenProps } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
+import type { BoxImageLine } from "../shared/box-image";
 import type { BoxModePlace, TypedFolders } from "../shared/box-mode-commands";
 import { boxModePlaceRpc, boxModeSetupRpc, type SetupResult } from "../shared/rpc";
+import { LanguageOffer, useBuildLanguages } from "./box-languages";
+import { afterLoads } from "./box-languages-view";
+import { useBoxList } from "./box-list";
 import { BOX_MODE_TEXTS } from "./box-mode-texts";
 import {
   boxModeDialog,
@@ -78,6 +82,8 @@ function BoxModePage({ theme, host, layout }: PluginScreenProps) {
       ? { state: "read", value: read.value.checks }
       : checks.answer;
   const place: Known<BoxModePlace | null> = read.state === "read" ? { state: "read", value: read.value.place } : read;
+  // Whether the box image was ever built here, so the setup's dialog offers the boxes' languages with the first build.
+  const { answer: boxes } = useBoxList(host.id);
   const { projects } = useTabProjects(host.id);
   const setUpBoxMode = useRpc(boxModeSetupRpc);
   const again = useReadAgain(KEYS);
@@ -200,7 +206,13 @@ function BoxModePage({ theme, host, layout }: PluginScreenProps) {
       ) : null}
       {command === null ? null : <CommandModal dialog={command} copy={copyAsked} close={close} theme={theme} />}
       {asked?.kind === "setUp" ? (
-        <SetUpModal unit={unitOf(answer)} setUp={() => void sendSetUp()} close={close} theme={theme} />
+        <SetUpModal
+          unit={unitOf(answer)}
+          image={boxes.state === "read" ? boxes.value.image : null}
+          setUp={() => void sendSetUp()}
+          close={close}
+          theme={theme}
+        />
       ) : null}
     </ScrollView>
   );
@@ -289,24 +301,38 @@ function CommandModal({
   );
 }
 
-/** Box mode's setup, asked first: what box mode is, that Paseo restarts, the service it stops and how to go back. */
+/**
+ * Box mode's setup, asked first: what box mode is, that Paseo restarts, the service it stops and how to go back; where it
+ * builds the first box image also the languages for the boxes, saved before the setup starts.
+ */
 function SetUpModal({
   unit,
+  image,
   setUp,
   close,
   theme,
 }: {
   unit: string | null;
+  image: BoxImageLine | null;
   setUp(): void;
   close(): void;
   theme: PluginTheme;
 }) {
   const dialog = boxModeDialog(unit);
+  const languages = useBuildLanguages(image, close);
   return (
     <Dialog title={dialog.title} close={close}>
       <DialogText text={dialog.text} theme={theme} />
-      <DialogFacts facts={dialog.facts} theme={theme} />
-      <DialogButtons confirm={dialog.confirm} onConfirm={() => (close(), setUp())} close={close} theme={theme} />
+      <DialogFacts facts={afterLoads(dialog.facts, languages.loads)} theme={theme} />
+      <LanguageOffer languages={languages} lines="strong" theme={theme} />
+      <DialogButtons
+        confirm={dialog.confirm}
+        disabled={languages.unread}
+        work={{ word: BOX_TEXTS.languages.working, now: languages.busy }}
+        onConfirm={() => languages.confirm(setUp)}
+        close={close}
+        theme={theme}
+      />
     </Dialog>
   );
 }

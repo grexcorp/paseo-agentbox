@@ -97,6 +97,7 @@ const DOCUMENTS = {
       "idleHours",
       "keepRunning",
       "fileLimitMb",
+      "languages",
     ],
   },
   queue: { schema: queueSettingsSchema, others: ["on", "projectId", "model", "mode", "chats", "memoryGb"] },

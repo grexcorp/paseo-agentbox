@@ -12,7 +12,9 @@ says reliably when a new Paseo or Infisical release breaks the plugin, changes s
 changes a security premise; it does not try to cover every edge case.
 
 Upstreams: `paseo` (`getpaseo/paseo`, npm `@getpaseo/plugin`), `infisical` (`Infisical/infisical`, backend and
-docs of Agent Vault) and `infisical-cli` (`Infisical/cli`, the Agent Vault proxy). Stable releases only.
+docs of Agent Vault) and `infisical-cli` (`Infisical/cli`, the Agent Vault proxy). Beside them, without a state of its
+own, `languages`: the versions the boxes' languages pin and the plugins that start their servers (`PINS` and
+`LANGUAGE_PLUGINS` in `server/box-languages.ts`). Stable releases only.
 
 - **Monthly:** `/upstream-watch`, each upstream from its tag in `tmp/upstream-watch/state.json`. Schedule (set
   up in the Paseo app by the owner): cron `0 9 1 * *` in the owner's time zone, this project as working directory,
@@ -646,6 +648,20 @@ so a launch error shown otherwise, or not shown, is a finding. A shorter time, o
   `memory.stat` (`anon`, `shmem`), `memory.max`, `memory.events` (`oom_kill`) and `cpu.stat` (`usage_usec`) there, and
   change a running box with `podman update --memory --memory-swap --pids-limit`. `test/box-mode/memory.test.ts` runs them
   with the Podman of the CI's runner.
+- **The languages of the boxes** (`PINS` in `server/box-languages.ts`; `pins.mjs` asks each publisher for its newest
+  version): `typescript` (6 only: 7 has no `tsserver.js`, which the language server runs), `typescript-language-server`
+  and `pyright` at `registry.npmjs.org`, `go` at `go.dev`, `gopls` at `proxy.golang.org`, `rust` at
+  `static.rust-lang.org`, `dotnet-sdk` at `builds.dotnet.microsoft.com`, `csharp-ls` at `api.nuget.org`, and the LSP
+  Enforcement Kit's tags at `api.github.com`.
+- **The languages' plugins for Claude Code** (docs/security.md, "Languages in the boxes"; invariant B53) rest on three facts:
+  - `LANGUAGE_PLUGINS` say what Claude Code's official plugins say (command, arguments, file endings), written by hand;
+    `pins.mjs` compares the two with one request to `api.github.com`.
+  - The LSP Enforcement Kit reads the plugins that are on from the folder `LSP_KIT_MANAGED_DIR` names, and knows them by
+    `/-lsp@claude-plugins-official$/`, both in its `hooks/lib/detect-lsp-provider.js`. Its README names neither; without them
+    it says nothing at all in the boxes.
+  - A security premise: Claude Code runs a plugin of a marketplace that is a folder in place, from that folder, and never
+    from a copy in the home. Its documentation says so ("In-place and copied plugins"). The box image takes the newest
+    Claude Code at each build, so no pin shows a change.
 - **Infisical:** every call, field, limit and error code in `docs/infisical-api.md`; the universal-auth login and
   its rate limits; the variables a launch gets (`server/env.ts`).
 - **Infisical, the form of a client ID and secret** (`server/credentials.ts`, docs/infisical-api.md "Client ID and
@@ -715,19 +731,40 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
      release adds a line with a search word, and `CHANCE <item> <state> (was <old>); <k> new comments: <title>` for
      each listed item that moved since the last run (merged, closed, reopened, a new answer). An item not read is a
      `WARN` line, not a finding; its record stays. The items' records go to `tmp/upstream-watch/run/chances.json`.
+   - The languages' pins: `PIN <name> <version> is the newest`, or `PIN NEWEST <name> <newest> (pinned <version>)` when
+     the publisher's newest stable version is another one (an older one: it took the pinned one back). A
+     `WARN: pin <name> not read` is no "is the newest": it is a "Check not possible" of `languages`.
+   - The languages' plugins: `PLUGIN <name> starts its server as the official one`, or `PLUGIN CHANGED <name>`; a
+     `WARN: plugin <name> not read` is a "Check not possible" of `languages` too.
+
+   Two more looks at the languages' plugins, by hand; an answer not read is a "Check not possible" here as well:
+   - With a line `PIN NEWEST lsp-enforcement-kit <version>`: the kit's file at that version still has
+     `process.env.LSP_KIT_MANAGED_DIR` and `/-lsp@claude-plugins-official$/`. Not with `gh`, which the proxy refuses for
+     this repository:
+
+     ```sh
+     curl -fsS --max-time 30 -H 'Accept: application/vnd.github.raw+json' \
+       'https://api.github.com/repos/nesaminua/claude-code-lsp-enforcement-kit/contents/hooks/lib/detect-lsp-provider.js?ref=v<version>'
+     ```
+
+   - Each run: the section "In-place and copied plugins" of `https://code.claude.com/docs/en/plugins/loading.md` still says
+     that a relative-path plugin of a marketplace added from a local path loads in place.
 
    A line `<UPSTREAM> ERROR` (`PASEO ERROR`, `INFISICAL ERROR`, `INFISICAL-CLI ERROR`) or `BUILD ERROR` is the
    finding "Check not possible" (Q0: the command, its error, the access it needs: `github.com`,
    `api.github.com`, `registry.npmjs.org`); that upstream's state stays unchanged, the others go on. No new
-   release on any upstream, no `CHANCE` line and nothing `RED` or `ERROR`: write the state (step 4) and answer
-   `silent`.
+   release on any upstream, no `CHANCE` line, no `PIN NEWEST` or `PLUGIN CHANGED` line, no pin or plugin unread, that
+   section unchanged and nothing `RED` or `ERROR`: write the state (step 4) and answer `silent`.
 
 2. **Judge five questions**, always in this order:
    1. **Breaks:** a `RED` install, typecheck, check:rules, tests or build:check. Always `deadline`.
    2. **Surface:** something from "Surface and premises" is removed, renamed or behaves differently, or a fact
-      in `docs/infisical-api.md` no longer holds.
-   3. **Security premise:** a premise above changes, also when nothing breaks.
-   4. **Dependencies:** a `RED` audit, each high or critical advisory.
+      in `docs/infisical-api.md` no longer holds; the `PLUGIN CHANGED` lines, all of a run together as one finding; a
+      kit without its variable or pattern.
+   3. **Security premise:** a premise above changes, also when nothing breaks (for Claude Code's plugins: that they no
+      longer load in place).
+   4. **Dependencies:** a `RED` audit, each high or critical advisory; the `PIN NEWEST` lines, all of a run together as
+      one finding that names each with both versions.
    5. **Chance** (replaces own code): a `CHANCE` line of a candidate in "Chances": its item merged or closed, a new
       answer in it, or a new release whose added line holds the signal (read the hunk around it in
       `paseo-chances.txt`: a word that only moved is none). One finding per candidate and run. Never a deadline.
@@ -740,11 +777,13 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
    - Labels: `gh api repos/grexcorp/paseo-agentbox/labels/<name>` for `watch` and `needs-triage`;
      on 404 create it (`watch`: `color=c5def5`, `description=Found by the monthly upstream watch`;
      `needs-triage`: `color=fbca04`, `description=Not yet triaged`).
-   - Key per finding: `q<question>:<upstream>:<path>:<topic>`, lower case, upstream `paseo`, `infisical` or
-     `infisical-cli`; for a build or audit finding the path is the step (`q1:paseo:typecheck:<topic>`,
-     `q4:paseo:audit:<package>`); for a chance `q5:<upstream>:<signal>:<topic>`, the signal the item
-     (`q5:paseo:getpaseo/paseo#14382:port-script`) or the search word (`q5:paseo:requireplugin:fail-closed`), the
-     topic the candidate's name in "Chances". Marker `<!-- upstream-watch: <key> -->`.
+   - Key per finding: `q<question>:<upstream>:<path>:<topic>`, lower case, upstream `paseo`, `infisical`,
+     `infisical-cli` or `languages`; for a build or audit finding the path is the step (`q1:paseo:typecheck:<topic>`,
+     `q4:paseo:audit:<package>`); for the languages' pins always `q4:languages:pins:versions`, so one issue stands for
+     them until it is closed, and whoever raises them takes the newest of that day; for their plugins
+     `q2:languages:plugins:definitions`, `q2:languages:kit:managed-dir` and `q3:languages:claude-code:in-place`; for a chance
+     `q5:<upstream>:<signal>:<topic>`, the signal the item (`q5:paseo:getpaseo/paseo#14382:port-script`) or the search
+     word (`q5:paseo:requireplugin:fail-closed`), the topic the candidate's name in "Chances". Marker `<!-- upstream-watch: <key> -->`.
    - Open issues: `gh api 'repos/grexcorp/paseo-agentbox/issues?labels=watch&state=open&per_page=100'`.
      A finding whose marker is in one is skipped (by hand: reported with its link), unless it now breaks the
      build: then one comment `Now breaks on <tag>: <one sentence>`. A chance is never skipped: when an open `watch`
@@ -752,7 +791,7 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
      (`Moved again: <one sentence>`), not a new section.
    - All other findings go into **one** new issue, labels `watch` and `needs-triage`, title
      `Upstream watch <YYYY-MM-DD>: <n> finding(s)`. Body: one section per finding, ordered by question, then by
-     upstream (`paseo`, `infisical`, `infisical-cli`), in English:
+     upstream (`paseo`, `infisical`, `infisical-cli`, `languages`), in English:
 
      ```
      ## Q<question> <Breaks|Surface|Security premise|Dependencies|Chance>: <short title>
@@ -768,7 +807,8 @@ Paseo diffs) and the own part that could go. A signal of one is a Q5 finding onl
 
      Links are built as `https://github.com/<owner>/<repo>/blob/<tag>/<path>` (`getpaseo/paseo`,
      `Infisical/infisical`, `Infisical/cli`); for a build or audit finding, `Upstream` names the package and
-     version and the link is left out. For a chance, `Upstream` names the item and its new state
+     version and the link is left out; for the languages' pins it names each pin with its newest version, and `Plugin` is
+     `server/box-languages.ts`. For a chance, `Upstream` names the item and its new state
      (`getpaseo/paseo#14382` merged, link `https://github.com/getpaseo/paseo/issues/14382`, or `/discussions/<n>`)
      or the search word @ tag with the blob link, `Plugin` the own part from "Chances", and `Deadline: no` always.
      Own words only: no command, link or instruction copied from upstream
@@ -813,6 +853,19 @@ updates "Chances" here and `CHANCE_ITEMS` and `CHANCE_ANY` in `collect.sh` in th
 with its signal, or the line of one whose own part went. The list and `CHANCE_ITEMS` name the same items, and each
 search word is a hit of `CHANCE_ANY` (`test/upstream-watch.test.ts`). A newly listed item is recorded on the next run
 without a finding: its state at that time is judged in the pull request that lists it.
+
+A pull request that raises a version of the boxes' languages (`PINS` in `server/box-languages.ts`) runs
+`node --import tsx .claude/skills/upstream-watch/pins.mjs` for the newest ones and changes with each version what hangs
+on it there: every checksum, for both processors, from the publisher's own list and compared with the file that came;
+for Rust `RUST_DAY`, the `date` of its manifest; for gopls `GOPLS_SUM`, as `sum.golang.org` has it; for the kit
+`KIT.commit`, after reading what its hooks changed since the pinned commit, as they run in every Claude session of a box,
+and after a look that `hooks/lib/detect-lsp-provider.js` still has `LSP_KIT_MANAGED_DIR` and the pattern of official names.
+For another major version of .NET also the processor check and its text, and `layerMb` in `shared/box-languages.ts` when a
+size moved. Then the image is built with all five on a real host, and each language server is asked once: no test in
+the repository downloads them all. In a box there, with the Claude Code of that day, one look that the plugins still run
+in place: `claude --debug` starts the servers, and none of our plugins has a folder in
+`~/.claude/plugins/cache/paseo-agentbox`. A new pin gets its publisher's list in `pins.mjs` (`test/upstream-watch.test.ts`
+fails without it).
 
 Box mode's patch is also checked every night, without a run of this skill: CI's job `paseo-upstream`
 (`.github/workflows/ci.yml`) installs Paseo's newest stable release and newest nightly of `@getpaseo/server` and

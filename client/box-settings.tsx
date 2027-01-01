@@ -7,6 +7,7 @@ import type { BoxSettings } from "../shared/box-settings";
 import { SNAPSHOT_LIMITS_GB } from "../shared/box-snapshots";
 import { FILE_LIMIT_OPTIONS, fileLimitIn } from "./box-files-view";
 import { IDLE_OPTIONS, idleHoursIn } from "./box-idle-view";
+import { afterLoads, languageLoads, languagesHint, type MissingLanguages } from "./box-languages-view";
 import { memoryChoices } from "./box-memory-view";
 import type { useBoxSettings } from "./box-settings-read";
 import { BOX_TEXTS } from "./boxes-texts";
@@ -18,6 +19,7 @@ import { SettingsRow, SettingsSelect } from "./paseo-rows";
 import { RemoveRow } from "./remove-row";
 import { resetAndSay } from "./settings-update";
 import { SNAPSHOT_SPACES, SNAPSHOTS_TEXTS } from "./snapshots-view";
+import { LIST_TEXTS } from "./ui-texts";
 import { AttentionCard, Button, Dialog, DialogButtons, DialogFacts, DialogText } from "./visuals";
 
 const UPDATES = (["off", "weekly"] as const).map((value) => ({
@@ -42,6 +44,8 @@ export function BoxSettingsSection({
   updatesHint,
   hostMemory,
   memorySaved,
+  languagesMissing,
+  changeLanguages,
   changeGit,
   theme,
 }: ReturnType<typeof useBoxSettings> & {
@@ -51,6 +55,10 @@ export function BoxSettingsSection({
   hostMemory: number | null;
   /** Called once a new limit is saved, which the daemon gives the running boxes. */
   memorySaved(): void;
+  /** The chosen languages the box image lacks, as far as that is known. */
+  languagesMissing: MissingLanguages;
+  /** Opens the dialog that chooses the boxes' languages. */
+  changeLanguages(): void;
   /** Opens the dialog that takes the boxes' Git name and e-mail. */
   changeGit(): void;
   theme: PluginTheme;
@@ -90,7 +98,7 @@ export function BoxSettingsSection({
     const snapshotGb = SNAPSHOT_LIMITS_GB.find((gb) => String(gb) === value);
     if (snapshotGb !== undefined) void choose({ snapshotGb });
   };
-  if (saved.state === "reading") return <ReadingSection title={T.title} rows={8} lines="strong" theme={theme} />;
+  if (saved.state === "reading") return <ReadingSection title={T.title} rows={9} lines="strong" theme={theme} />;
   return (
     <Section title={T.title} theme={theme}>
       <AttentionCard lines="strong" theme={theme}>
@@ -156,8 +164,27 @@ export function BoxSettingsSection({
               options={SNAPSHOT_SPACES}
               onValueChange={chooseSpace}
             />,
+            <SettingsRow
+              key="languages"
+              label={BOX_TEXTS.languages.row}
+              hint={languagesHint(saved.value.languages, languagesMissing)}
+            >
+              <Button
+                size="small"
+                label={BOX_TEXTS.languages.change}
+                accessibilityLabel={LIST_TEXTS.actionOn(BOX_TEXTS.languages.change, BOX_TEXTS.languages.row)}
+                onPress={changeLanguages}
+                theme={theme}
+              />
+            </SettingsRow>,
             <SettingsRow key="git" label={BOX_TEXTS.git.row} hint={gitHint(chosenGit(saved.value))}>
-              <Button size="small" label={BOX_TEXTS.git.change} onPress={changeGit} theme={theme} />
+              <Button
+                size="small"
+                label={BOX_TEXTS.git.change}
+                accessibilityLabel={LIST_TEXTS.actionOn(BOX_TEXTS.git.change, BOX_TEXTS.git.row)}
+                onPress={changeGit}
+                theme={theme}
+              />
             </SettingsRow>,
           ]
         ) : (
@@ -175,10 +202,10 @@ export function BoxSettingsSection({
           />
         ) : null}
       </AttentionCard>
-      {asking === "updates" ? (
+      {asking === "updates" && saved.state === "read" ? (
         <TurnOn
           texts={T.weeklyDialog}
-          facts={T.weeklyDialog.facts}
+          facts={afterLoads(T.weeklyDialog.facts, languageLoads(saved.value.languages))}
           write={() => choose({ updates: "weekly" })}
           close={() => setAsking(null)}
           theme={theme}

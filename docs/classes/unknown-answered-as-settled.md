@@ -24,8 +24,8 @@ never no boxes and never a broken Podman; the automatic snapshots get null for i
 `server/boxes.ts`, B46).
 An answer Podman did not give in time has a value of its own in the setup checklist (`late`, `server/setup-facts.ts`),
 never that of a missing image or an incomplete setup; it closes starts all the same (LW2).
-An own Containerfile that could not be read has one too in the box list (`CONTAINERFILE_UNREAD`, `server/box-image.ts`),
-so no box is called out of date for it (B28).
+What decides the image and could not be read, an own Containerfile or the chosen languages, has one too in the box list
+(`TARGET_UNREAD`, `server/box-image.ts`), so no box is called out of date for it (B28).
 
 A queue file that is there and cannot be read is `unreadable`, never an empty queue (`server/queue/store.ts`, Q1), and
 a question about room that has no answer is `unknown`, which starts nothing (`noRoom` in `server/queue/rules.ts`, Q5).
@@ -48,6 +48,11 @@ BM8), never the null of a folder without a workspace: both run without a session
   isn't answering, also when the start's own time ends first; the next start asks anew" (`test/setup-checklist.test.ts`)
 - B28: "B28 B76: an own Containerfile that cannot be read just now makes no box out of date, and the log says so once; one
   that was read and is not usable does" (`test/own-files.test.ts`)
+- B53: "B53: while the choice can't be read no box is out of date and no image goes, the log says so once, and the build
+  dialog's build ends before Podman builds" and "B53: an image without any label lacks every chosen language; a list that says
+  nothing of labels, or gives none in time, is not read, and while the plugin works on its image nobody is asked"
+  (`test/box-languages-image.test.ts`), "B53: the row says which languages are chosen and names those the box image lacks, and
+  never takes an image not read for one that has them all" (`test/box-languages.view.test.ts`)
 - SC6: "right after a start with the job here and a listen target, setting the token waits for the first bind and
   stores it", "right after a restart, the settings screen's delete waits for the first bind and deletes"
 - the request model (`test/sb-request.model.test.ts`), which sets the token right at each start

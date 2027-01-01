@@ -4,6 +4,7 @@ import { View } from "react-native";
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { useOpenedRow } from "./box-programs-read";
+import { missingLanguages } from "./box-languages-view";
 import { BoxSettingsSection } from "./box-settings";
 import { useBoxWork } from "./box-work";
 import { BOX_MODE_TEXTS } from "./box-mode-texts";
@@ -210,6 +211,8 @@ function Boxes({ theme, host }: PluginSurfaceProps) {
         updatesHint={(updates) => weeklyHint(updates, answer)}
         hostMemory={work.hostMemory}
         memorySaved={work.readMemory}
+        languagesMissing={missingLanguages(answer)}
+        changeLanguages={work.openLanguages}
         changeGit={work.openGitIdentity}
         theme={theme}
       />

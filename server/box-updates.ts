@@ -677,7 +677,8 @@ export class BoxUpdates {
           const { run } = state;
           if (run?.id !== id || run.phase !== "build") return state;
           const waited = new Map<string, Click>();
-          if (built.ok) return { ...state, run: { ...run, phase: "swap", waited } };
+          // The choice of languages not read is no build that failed: each box asks again and ends for itself (B53).
+          if (built.ok || built.unread === true) return { ...state, run: { ...run, phase: "swap", waited } };
           // What waited before the run goes on waiting: a week without a network ends no click, and leaves no finished image.
           const goOn = [...run.waited].filter(([name]) => run.boxes.get(name) === "waiting");
           const clicks = new Map([...state.clicks, ...goOn]);
