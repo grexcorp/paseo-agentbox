@@ -10,8 +10,6 @@ exclusively, so they wait for launches under way and never interleave with them 
 Per project, decisions and fetches run one at a time and read the connection when their turn comes; a panel revoke,
 assignment changes and catalog reads revoke in that same turn, so a panel revoke waits only for its own project.
 A launch uses the one connection its session came with.
-A renewal in the background looks in its turn whether the session it was to replace is still there (`renew` in
-`server/sessions.ts`, S11): queued behind a *Revoke*, it once fetched one nobody needed.
 Shared reads (catalog, proxy CA) never report a read that began before they were asked for (`server/shared-read.ts`).
 A login reads the client ID and secret as one pair (`readCredentials` in `server/infisical.ts`), so a credential save
 that lands meanwhile gives it the old pair, the new one or a refusal, never one of each.
