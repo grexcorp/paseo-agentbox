@@ -1,8 +1,8 @@
 #!/bin/sh
 # Paseo's CLI for the host user in box mode. There PASEO_HOME belongs to the box's uid (box-mode/paseo-daemon.sh), so
-# the host user's own `paseo` reaches neither the socket the daemon opens for its user nor the file that names it. This wrapper runs the real
-# `paseo` as that uid instead: it enters the user's own rootless user namespace (`podman unshare`), where
-# paseo-cli-ns.sh derives the uid from the owner of PASEO_HOME and starts `paseo` as it.
+# the host user's own `paseo` reaches neither the socket the daemon opens for its user nor the file that names it. This
+# wrapper runs the real `paseo` as that uid instead: it enters the user's own rootless user namespace (`podman
+# unshare`), where paseo-cli-ns.sh derives the uid from the owner of PASEO_HOME and starts `paseo` as it.
 #
 # Usage: paseo-cli.sh <paseo's arguments>, or linked or copied as `paseo` first in PATH (paseo-cli-ns.sh and checks.sh
 # beside it).

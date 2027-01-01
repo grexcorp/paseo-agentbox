@@ -874,7 +874,7 @@ everything else, this plugin's variables and proxy settings too.
 In box mode the daemon runs as the boxes' user (`box-mode/paseo-daemon.sh`, and
 [Limits](limits.md#box-mode-what-the-kernel-must-offer)), and `PASEO_HOME` belongs to that user. The plugin's own calls
 above do not change: they run inside the daemon, as that user already. Your own `paseo` in a terminal of the host,
-though, cannot read the local credential in `PASEO_HOME` any more. Run it through the wrapper the plugin ships,
+though, reaches neither the daemon's socket nor the file in `PASEO_HOME` that names it. Run it through the wrapper the plugin ships,
 `box-mode/paseo-cli.sh`, and `paseo ls`, `paseo send` and the other commands work as before.
 
 [Box mode's setup](#box-mode-set-up-and-back) copies the wrapper with its second half and `checks.sh` into a folder

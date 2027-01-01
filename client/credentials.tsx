@@ -670,7 +670,7 @@ function pairLines(
 
 /** What the form that connects says of Infisical: first what has to be there, then at each value where it stands. */
 const CONNECT_TEXTS = {
-  lead: "You need three things in Infisical first: an Agent Vault project, a running proxy, and a machine identity with access to a bundle.",
+  lead: "You need three things in Infisical first: an Agent Vault project, a running proxy, and a machine identity with access to a bundle or a service.",
   /** The Project ID's quiet line in the form, which takes the project's address too. */
   projectId: "The ID, or the address of the project in Infisical",
   /** That of both fields a pasted address filled in. */
@@ -683,7 +683,7 @@ const CONNECT_TEXTS = {
     projectId:
       "It stands on the project's Settings page. Or copy the address of any page of the project and paste it here, which fills in the URL too.",
     clientId:
-      "Open the machine identity on the project's Access Control page, then Universal Auth. It needs the role Member and access to a bundle.",
+      "Open the machine identity on the project's Access Control page, then Universal Auth. It needs the role Member and access to a bundle or a service.",
     clientSecret: "In the same place, press Add Client Secret. Infisical shows it only once.",
     proxyUrl:
       "The computer your proxy runs on, with port 17323 unless you changed it. Infisical's Proxies page says whether it runs, not its address.",
