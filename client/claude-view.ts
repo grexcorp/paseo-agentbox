@@ -1,5 +1,5 @@
 import { entryLabel, NOT_GRANTED } from "../shared/assignment";
-import { tokenExpiry, usedTone, type AccountState, type WindowReading } from "../shared/claude-model";
+import { getsAnother, tokenExpiry, usedTone, type AccountState, type WindowReading } from "../shared/claude-model";
 import type { ClaudeStatus, SwitchEvent } from "../shared/claude-rpc";
 import {
   ACCOUNT_ENV,
@@ -163,9 +163,7 @@ function viewsIn(words: MeterWords, settings: ClaudeSettings, status: ClaudeStat
         ? { text: `Token ${tokenText(expiry.expiresAt, expiry.daysLeft, now, utcDay)}`, tone: expiry.tone }
         : { text: "Token date not set: add it to see when the token ends", tone: "ok" },
       line: lineOf(state, now, checkedAt),
-      behind: (status?.agents ?? []).filter(
-        (a) => a.account === account.name && a.expected !== null && a.expected !== a.account,
-      ).length,
+      behind: (status?.agents ?? []).filter((a) => a.account === account.name && getsAnother(a)).length,
       projects: projects.get(account.name) ?? 0,
     };
   });

@@ -1936,7 +1936,15 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "previewsOf",
       "safePreview",
     ],
-    "shared/claude-model.ts": ["AccountState", "Place", "WindowReading", "homeAccount", "tokenExpiry", "usedTone"],
+    "shared/claude-model.ts": [
+      "AccountState",
+      "Place",
+      "WindowReading",
+      "getsAnother",
+      "homeAccount",
+      "tokenExpiry",
+      "usedTone",
+    ],
     "shared/claude-rpc.ts": ["ClaudeStatus", "SwitchEvent", "claudeBackRpc", "claudeCheckRpc", "claudeReopenRpc"],
     "shared/claude-settings.ts": [
       "ACCOUNT_ENV",

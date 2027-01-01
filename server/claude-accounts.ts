@@ -10,6 +10,7 @@ import {
   classify,
   decideSwitch,
   failedCheck,
+  getsAnother,
   hasRoom,
   homeAccount,
   limitChecks,
@@ -1632,7 +1633,8 @@ export function createClaudeAccounts(host: PluginHost, deps: ClaudeDeps) {
     seen(paseo);
     await ready;
     const ids = [...agents]
-      .filter(([id, r]) => accountOf(id, r) !== expectedFor(id, r) && (!account || r.account === account))
+      .filter(([id, r]) => getsAnother({ account: accountOf(id, r), expected: expectedFor(id, r) }))
+      .filter(([, r]) => !account || r.account === account)
       .map(([id]) => id);
     let failed = 0;
     await Promise.all(

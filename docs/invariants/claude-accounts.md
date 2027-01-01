@@ -679,10 +679,14 @@ variables differs at each load (`AGENTBOX_LOADED`, for Paseo alone): its process
 Which account an agent has is noted only from what a start was given. From the end of its process to the next start it has
 none (`AgentRecord.ended`): the tab then counts it with what it would get, and a turn that fails is the plugin's doing.
 The usage card shows that account, not the one in the variables of the open.
+*Reopen Now* opens again the agents the account's row counts, those that would get another account (`getsAnother` in
+`shared/claude-model.ts`, for both). One that would get none keeps its own.
 The way to the gateway goes with a cache of an hour for the chat, not for its subagents.
 
 **Test:**
 
+- "C18: Reopen Now leaves an agent that would get no account now with the one it has, as its account's row doesn't count
+  it" (`test/claude.plugin.test.ts`)
 - In `test/agent-starts.test.ts`, with Paseo's own Claude provider:
   "C18: a chat that stops at the limit goes on with the next account in a new process, with no reload and no failure
   of its own", "C18: a chat whose limit was reached with work still in its background is reloaded by Paseo, as its

@@ -335,6 +335,14 @@ export function hasRoom(state: AccountState): boolean {
   return usedTone(used * 100) === "ok" && state.lastsUntil === null;
 }
 
+/**
+ * Whether an agent would get another account if it opened now: those an account's row counts are those *Reopen Now* opens
+ * again. One that would get none keeps its account.
+ */
+export function getsAnother({ account, expected }: { account: string; expected: string | null }): boolean {
+  return expected !== null && expected !== account;
+}
+
 /** A token's end: one year after `claude setup-token` made it. Null when the date is not known. */
 export function tokenExpiry(
   tokenCreated: string,
