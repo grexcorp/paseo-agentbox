@@ -14,7 +14,7 @@ const SESSIONS = ["s1", "s2", "s3"];
 function world() {
   let now = 0;
   let made = 0;
-  const terminals = new OpenTerminals(() => now);
+  const terminals = new OpenTerminals<string>(() => now);
   /** Told of and not in Paseo's list yet, with the last moment it may come there. */
   const coming: Array<{ session: string | null; until: number }> = [];
   const open = new Map<string, string | null>();
@@ -28,7 +28,7 @@ function world() {
     list,
     listed: (answer: TerminalList) => terminals.listed("w", answer),
     begin: (session: string | null, before: TerminalList | null) => {
-      const of = session === null ? null : { projectId: projectOf(session), sessionId: session };
+      const of = session === null ? null : { projectId: projectOf(session), session };
       terminals.starts("w", of, before);
       coming.push({ session, until: now + APPEARS_MS - 1 });
     },

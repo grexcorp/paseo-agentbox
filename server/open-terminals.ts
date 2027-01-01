@@ -25,15 +25,16 @@ export interface TerminalList {
   readonly asked: Asked;
 }
 
-interface Started {
+/** A start with a session, in whatever form the sessions' keeper knows it (`S`). */
+interface Started<S> {
   readonly projectId: string;
-  readonly sessionId: string;
+  readonly session: S;
 }
 
 /** Starts of which each may be any of the same terminals; most hold one start and its one terminal. */
-interface Batch {
+interface Batch<S> {
   /** What each start got; null for one without a session, or whose session was dismissed. */
-  starts: Array<Started | null>;
+  starts: Array<Started<S> | null>;
   /** Their terminals that are in the list. */
   open: Set<string>;
   /** How many of their terminals were ever in the list. */
@@ -42,21 +43,21 @@ interface Batch {
   after: Asked;
 }
 
-interface Workspace {
-  batches: Batch[];
+interface Workspace<S> {
+  batches: Array<Batch<S>>;
   /** The terminals of the last list taken; null before the first, which so may name older ones. */
   known: ReadonlySet<string> | null;
   /** The turn of the last list taken. */
   turn: number;
 }
 
-const waits = (batch: Batch): boolean => batch.seen < batch.starts.length;
+const waits = (batch: Batch<unknown>): boolean => batch.seen < batch.starts.length;
 /** How many of a batch's terminals may be open: those in the list, and those that were not in one yet. */
-const openIn = (batch: Batch): number => batch.open.size + Math.max(0, batch.starts.length - batch.seen);
-const hasSession = (batch: Batch): boolean => batch.starts.some((start) => start !== null);
+const openIn = (batch: Batch<unknown>): number => batch.open.size + Math.max(0, batch.starts.length - batch.seen);
+const hasSession = (batch: Batch<unknown>): boolean => batch.starts.some((start) => start !== null);
 
-export class OpenTerminals {
-  private readonly workspaces = new Map<string, Workspace>();
+export class OpenTerminals<S> {
+  private readonly workspaces = new Map<string, Workspace<S>>();
   private turn = 0;
 
   constructor(private readonly now: () => number) {}
@@ -70,7 +71,7 @@ export class OpenTerminals {
    * A terminal of the workspace is about to start, with the session `of` or without one (null). `before`: the list asked
    * for before that, null when it could not be read.
    */
-  starts(workspaceId: string, of: Started | null, before: TerminalList | null): void {
+  starts(workspaceId: string, of: Started<S> | null, before: TerminalList | null): void {
     this.tidy();
     const workspace = this.workspaces.get(workspaceId) ?? { batches: [], known: null, turn: 0 };
     if (before) this.take(workspace, before);
@@ -96,7 +97,7 @@ export class OpenTerminals {
     }
   }
 
-  private take(workspace: Workspace, { ids, asked }: TerminalList): void {
+  private take(workspace: Workspace<S>, { ids, asked }: TerminalList): void {
     // An answer to an earlier question that came later.
     if (asked.turn <= workspace.turn) return;
     workspace.turn = asked.turn;
@@ -120,19 +121,19 @@ export class OpenTerminals {
   }
 
   /** How many terminals of the project may be open whose session `which` picks: at least as many as there are. */
-  count(projectId: string, which: (sessionId: string) => boolean): number {
+  count(projectId: string, which: (session: S) => boolean): number {
     let count = 0;
     for (const batch of this.batches()) {
-      const picked = batch.starts.filter((of) => of?.projectId === projectId && which(of.sessionId)).length;
+      const picked = batch.starts.filter((of) => of?.projectId === projectId && which(of.session)).length;
       count += Math.min(picked, openIn(batch));
     }
     return count;
   }
 
   /** The sessions of the project's terminals that may be open. */
-  sessions(projectId: string): Set<string> {
+  sessions(projectId: string): Set<S> {
     const starts = [...this.batches()].flatMap((batch) => batch.starts);
-    return new Set(starts.flatMap((of) => (of?.projectId === projectId ? [of.sessionId] : [])));
+    return new Set(starts.flatMap((of) => (of?.projectId === projectId ? [of.session] : [])));
   }
 
   /** The workspaces with such terminals. */
@@ -143,19 +144,19 @@ export class OpenTerminals {
   }
 
   /** Counts the project's terminals whose session `which` picks no more. */
-  forget(projectId: string, which: (sessionId: string) => boolean): void {
+  forget(projectId: string, which: (session: S) => boolean): void {
     for (const batch of this.batches())
-      batch.starts = batch.starts.map((of) => (of?.projectId === projectId && which(of.sessionId) ? null : of));
+      batch.starts = batch.starts.map((of) => (of?.projectId === projectId && which(of.session) ? null : of));
     this.tidy();
   }
 
-  private *batches(): Iterable<Batch> {
+  private *batches(): Iterable<Batch<S>> {
     for (const { batches } of this.workspaces.values()) yield* batches;
   }
 }
 
 /** The starts of `waiting` as one batch with the terminals `fresh`, all of which are theirs only where that is `sure`. */
-function joined(waiting: readonly Batch[], fresh: readonly string[], sure: boolean): Batch {
+function joined<S>(waiting: ReadonlyArray<Batch<S>>, fresh: readonly string[], sure: boolean): Batch<S> {
   return {
     starts: waiting.flatMap(({ starts }) => starts),
     open: new Set([...waiting.flatMap(({ open }) => [...open]), ...fresh]),
@@ -171,7 +172,7 @@ function joined(waiting: readonly Batch[], fresh: readonly string[], sure: boole
 export async function listTerminals(
   paseo: PaseoCalls,
   workspaceId: string,
-  terminals: Pick<OpenTerminals, "asked">,
+  terminals: Pick<OpenTerminals<unknown>, "asked">,
   lifetime: Pick<Registration, "within">,
 ): Promise<TerminalList | null> {
   const asked = terminals.asked();

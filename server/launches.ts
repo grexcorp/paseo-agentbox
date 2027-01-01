@@ -16,7 +16,7 @@ import { failure, logLine, outside, type LogText } from "./log-text";
 import { listTerminals } from "./open-terminals";
 import { BUILT_IN_REFUSED, OwnStarter, TICKET_ENV, withClaudeRoute, type FinishWrap } from "./own-starter";
 import { runsClaude } from "./paseo-providers";
-import type { Granted as VaultGranted, SessionManager, LiveSession } from "./sessions";
+import type { Granted as VaultGranted, SessionManager, LiveSession, Without } from "./sessions";
 import { VaultUnavailableError } from "./sessions";
 import type { SetupChecklist } from "./setup-checklist";
 import { errorText, RpcError, type PaseoCalls } from "./stop";
@@ -104,7 +104,6 @@ export interface LaunchesOptions {
 interface Granted {
   env: Record<string, string>;
   session: LiveSession;
-  projectId: string;
 }
 
 /** How long after an open its account still is that of the process Paseo starts with it: a box may be made or started first. */
@@ -352,18 +351,18 @@ export class Launches {
       within: Deadline,
       by: AgentProcess | null,
     ): Promise<Granted | null> => {
-      let without: string | null = null;
+      let without: Without | null = null;
       let over = false;
+      const since = vault.manager.revokes;
       const none = (projectId: string) => {
-        if (over) vault.manager.noteWithout(request.agentId, by, projectId);
-        else without = projectId;
+        const of: Without = { id: null, projectId, since };
+        if (over) vault.manager.noteWithout(request.agentId, by, of);
+        else without = of;
       };
       const granted = await this.grant(paseo, request.workspaceId, given, within, wrap.inBox, by?.gone, none);
       if (by?.gone.aborted) throw new Error("its process is gone");
       this.logStart(logLine`agent ${outside(request.agentId)} (${outside(what)})`, granted?.session ?? null);
-      const projectId = granted?.projectId ?? without;
-      const of = projectId === null ? null : { projectId, sessionId: granted?.session.id ?? null };
-      vault.manager.trackAgent(request.agentId, by, of);
+      vault.manager.trackAgent(request.agentId, by, granted?.session ?? without);
       over = true;
       return granted;
     };
@@ -656,7 +655,7 @@ export class Launches {
       if (!result) return without();
       const { built } = result;
       if (built.warning) vault.manager.recordError(result.projectId, built.warning);
-      return { env: built.env, session: result.session, projectId: result.projectId };
+      return { env: built.env, session: result.session };
     } catch (error) {
       if (gone?.aborted) throw error;
       if (projectId) vault.manager.recordError(projectId, errorText(error));

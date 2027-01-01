@@ -437,7 +437,11 @@ session *Renew Session* replaced or lacks a service added since, in the settings
 bundle in Infisical. For an added service a session with it is fetched first; while there is none, the agent keeps the
 one it has. *Renew Session* reads the service list anew before it fetches; when either fails, nothing changes. After
 *Revoke* in the panel nothing gives it access back but *Reopen Agents*, or the next start of its process; that also
-holds for one whose session had ended before. Pressed while a session for agents is fetched, or before its turn comes, it
+holds for one whose session had ended before, and for a process whose start was still being prepared but had its session
+already, or had begun and gets none. A start that still asks for its session at the press, while its workspace is read or
+the proxy is asked about the session from before, counts as the next start: it gets a new one. So why a session
+ended stays with the session itself, and each session and each start without one knows which presses came before it
+(`byHand` in `server/sessions.ts`): no clean-up can lose either. Pressed while a session for agents is fetched, or before its turn comes, it
 ends that one too, and no further one is fetched until a start or an agent needs it.
 A start of the project that got no session is noted too: without services, before Agent Vault was connected, while it gave
 none, or when its time was up before its project was known. Once the project has services that fit into a session, the agent
@@ -486,7 +490,13 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
   proxy to send a session to, or services that clash", "S11: an agent whose process got no session as its time was up
   before its project was known gets one by itself", "S11: an agent is never opened again while it or anything it started
   still works", "S11: after Revoke in the panel nothing gives agents their access back but someone's press", "S11:
-  Revoke in the panel also holds for an agent whose session had ended before, by itself or by a change", "S11: an agent
+  Revoke in the panel also holds for an agent whose session had ended before, by itself or by a change", "S11: Revoke in
+  the panel also holds for a process whose start was still being prepared, whatever had ended its session before", "S11:
+  Revoke in the panel also holds for a process that got no session before, as its time was up, and whose project was
+  known only after the press", "S11: a process whose start still asks for its session at Revoke in the panel counts as
+  the next start and gets a new one", "S11: a process whose session a change ended while its start was still being prepared gets
+  another by itself, and the panel says why", "S11: the panel says that Revoke ended the session of a terminal whose
+  start was still being prepared", "S11: an agent
   changes over while any of its processes has an ended session, whatever session another one got", "S11: without a
   session to be had no agent is opened again, and it is tried again five minutes later", "S11: a reload that fails, or
   changes nothing, is not repeated at every round", "S11: an agent whose session expired is opened again by itself",
@@ -499,7 +509,8 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
   project without one until a start asks", "S11: once a session with what was added is there, whoever fetched it, no
   agent waits for the end of the five minutes", "S11: nor does an agent without access, once there is a session for it",
   "S11: a session that is there but can't be used, as there is no proxy, is not tried again before the five minutes end", "S11: a session for an added service whose turn comes only after Revoke in the
-  panel is not fetched", "S11: an agent whose session still works keeps it while Infisical gives none with a service
+  panel is not fetched", "S11: a renewal of the session in use whose turn comes only after Revoke in the
+  panel fetches none", "S11: an agent whose session still works keeps it while Infisical gives none with a service
   assigned meanwhile", "S11: an agent whose
   session still works keeps it while Infisical gives none without a service taken away meanwhile"
 - In `test/agent-starts.test.ts`, with Paseo's own Claude client: "S11: at rest the chat's process is ended by itself,
