@@ -1,11 +1,11 @@
 // Waits for a pull request and says how it ended, so a chat starts one background command and ends its turn:
 // `node scripts/wait-pr.mjs ci <n>` for the checks of the commit checked out here, right after its push;
 // `node scripts/wait-pr.mjs merge <n>` once it is in the merge queue;
-// `node scripts/wait-pr.mjs main <n>` after the merge, for the run of its commit on `main`, with the stress job no
-// pull request runs; without a number for the commit checked out here, as the publish workflow asks. The exit code is the answer
-// (`CODES`), so no pipe may follow it. `gh pr checks --watch` is not enough: right after a push it shows the last
-// commit's checks or none, a job that needs others is listed only once they ended, and nothing of it tells when the
-// queue drops a pull request.
+// `node scripts/wait-pr.mjs main <n>` after the merge, for the run of its commit on `main`, with the stress job no pull
+// request runs; without a number for the commit checked out here, as the publish workflow asks. The exit code is the
+// answer (`CODES`), so no pipe may follow it. `gh pr checks --watch` is not enough: right after a push it shows the
+// last commit's checks or none, a job that needs others is listed only once they ended, and nothing of it tells when
+// the queue drops a pull request.
 import { spawnSync } from "node:child_process";
 
 /**
