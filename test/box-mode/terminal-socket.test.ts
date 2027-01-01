@@ -2,7 +2,8 @@
 // takes `$TMPDIR/paseo-<uid>`, else `/tmp/paseo-<uid>` with the uid the daemon sees in its namespace. A Paseo of the
 // host user (whose uid can be that uid) may have made `/tmp/paseo-<uid>` first; in the namespace it belongs to uid 0,
 // and every terminal of the daemon failed. The starter gives the daemon a TMPDIR of its own. The patched Paseo starts a
-// terminal only behind a plugin's wrap; a test plugin's wrap starts it as it is, in the daemon.
+// terminal only behind a plugin's wrap; a test plugin's wrap starts it as it is, in the daemon. That TMPDIR, and the git
+// socket in it, is each daemon's own, also with two daemons of one host user.
 // Not part of `npm test`: `npm run test:box-mode`, and CI's job `box-mode-tests`.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,12 +11,13 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, rmdirSync } from "node:fs";
 import { until } from "../harness";
 import { makePluginDir, PASS_THROUGH, pluginConfig } from "./boxwrap";
-import { NS_UID_OF_BOX_USER, startBoxDaemon, type BoxDaemon } from "./daemon";
+import { daemonVariable, NS_UID_OF_BOX_USER, startBoxDaemon, type BoxDaemon } from "./daemon";
 
 /** The folder Paseo falls back to last, as a Paseo of the host user with the daemon's uid makes it. */
 const SHARED = `/tmp/paseo-${NS_UID_OF_BOX_USER}`;
 
 let daemon: BoxDaemon | undefined;
+let second: BoxDaemon | undefined;
 let madeShared = false;
 let pluginDir = "";
 
@@ -37,6 +39,7 @@ before(async () => {
 });
 
 after(async () => {
+  await second?.stop();
   await daemon?.stop();
   spawnSync("rm", ["-rf", pluginDir]);
   if (madeShared) rmdirSync(SHARED);
@@ -70,4 +73,28 @@ test("box mode: a terminal starts with a long PASEO_HOME while the host user's /
   const shared = lstatSync(SHARED);
   assert.equal(shared.uid, process.getuid?.());
   assert.equal(shared.mode & 0o777, 0o700);
+});
+
+/** The daemon's temporary folder and the socket the plugin answers git at, from its environment. */
+function ownPaths(d: BoxDaemon): { folder: string; gitSocket: string } {
+  const value = (name: string): string => {
+    const found = daemonVariable(d.home, name);
+    assert.ok(found !== undefined, `the daemon has no ${name}`);
+    return found;
+  };
+  return { folder: value("TMPDIR"), gitSocket: value("BOX_MODE_GIT_SOCKET") };
+}
+
+test("box mode: two daemons of one host user have a temporary folder and a git socket each, and a restart keeps them", async () => {
+  const first = ownPaths(daemon!);
+  second = await startBoxDaemon("b98");
+  const other = ownPaths(second);
+  assert.notEqual(other.folder, first.folder);
+  assert.notEqual(other.gitSocket, first.gitSocket);
+  for (const { folder, gitSocket } of [first, other]) {
+    assert.match(folder, /^\/tmp\/pb-[0-9a-f]{12}$/, "the folder the starter names, not mktemp's");
+    assert.equal(gitSocket, `${folder}/agentbox-git.sock`);
+  }
+  await second.restart();
+  assert.deepEqual(ownPaths(second), other);
 });

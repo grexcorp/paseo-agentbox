@@ -390,6 +390,15 @@ export function daemonPids(home: string): string[] {
   });
 }
 
+/** The value of `name` in the environment of the daemon at `home`; undefined when none runs or it has no such variable. */
+export function daemonVariable(home: string, name: string): string | undefined {
+  const [pid] = daemonPids(home);
+  if (pid === undefined) return undefined;
+  const environ = spawnSync("podman", ["unshare", "cat", `/proc/${pid}/environ`], { encoding: "utf8" });
+  const line = environ.stdout.split("\0").find((entry) => entry.startsWith(`${name}=`));
+  return line?.slice(name.length + 1);
+}
+
 /**
  * Room Paseo's terminal worker needs under PASEO_HOME for its socket, `terminal-worker/sock/tw-<16 hex>-<pid, up to 7
  * digits>-<uuid>.sock`, within a socket path's 107 bytes. With a longer PASEO_HOME Paseo falls back to the daemon's
@@ -523,10 +532,13 @@ export async function startBoxDaemon(name: string, setup: Setup = {}): Promise<B
   const stop = async () => {
     await client?.close().catch(() => {});
     relay?.end();
+    // The daemon's temporary folder, which the starter made for this PASEO_HOME alone.
+    const folder = daemonVariable(home, "TMPDIR");
     daemon?.kill("SIGTERM");
     service?.kill("SIGTERM");
     spawnSync("podman", ["rm", "-f", "-t", "0", box]);
-    spawnSync("podman", ["unshare", "rm", "-rf", base, home]);
+    const own = folder !== undefined && /^\/tmp\/pb-[^/]+$/.test(folder) ? [folder] : [];
+    spawnSync("podman", ["unshare", "rm", "-rf", base, home, ...own]);
   };
   const launch = (): ChildProcess => {
     const started = spawn(
