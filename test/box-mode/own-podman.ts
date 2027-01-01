@@ -3,7 +3,7 @@
 // nightly test/box-mode/all-languages.ts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BoxCommand } from "../../server/box-command";
 import { BoxImage } from "../../server/box-image";
@@ -16,6 +16,15 @@ import { BOX_USER, containerName } from "../../server/podman-boxes";
 import type { BoxLanguage } from "../../shared/box-languages";
 import { NO_UNIT } from "../box-fixtures";
 import { testPreviewPort } from "./daemon";
+
+/** What the latest build of `ownPodman(base)` printed, kept as it runs: a build ended at its limit tells the plugin nothing. */
+const printedFile = (base: string) => join(base, "build-printed");
+
+/** The last step that build began, as `6/12 RUN`; empty when it began none. */
+export function lastStep(base: string): string {
+  const steps = readFileSync(printedFile(base), "utf8").matchAll(/^STEP (\d+\/\d+): ([A-Z]+)/gm);
+  return [...steps].at(-1)?.slice(1).join(" ") ?? "";
+}
 
 /**
  * Writes `bin/podman` below `base` and returns its path: the real one on a storage in `base`, for the plugin's own
@@ -34,10 +43,15 @@ export function ownPodman(base: string, standIn?: string): string {
   set -- "$@" "$a"
 done
 `;
+  const code = join(base, "build-code");
   writeFileSync(
     podman,
     `#!/bin/sh
-${standIn === undefined ? "" : replaced}exec /usr/bin/podman --root "${join(base, "storage")}" --runroot "${join(base, "run")}" "$@"
+${standIn === undefined ? "" : replaced}command=$1
+set -- --root "${join(base, "storage")}" --runroot "${join(base, "run")}" "$@"
+[ "$command" = build ] || exec /usr/bin/podman "$@"
+{ /usr/bin/podman "$@"; echo $? > "${code}"; } | tee "${printedFile(base)}"
+exit "$(cat "${code}")"
 `,
     { mode: 0o755 },
   );

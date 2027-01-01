@@ -12,7 +12,7 @@ import { BOX_LANGUAGES, LANGUAGES, type BoxLanguage } from "../../shared/box-lan
 import { tempDir } from "../temp-dir";
 import { sh } from "./daemon";
 import { askServer, writeSample } from "./language-servers";
-import { ownPodman, pluginOn, removeOwnPodman } from "./own-podman";
+import { lastStep, ownPodman, pluginOn, removeOwnPodman } from "./own-podman";
 
 const NAME = `b53-${process.pid}`;
 const BUILD_MS = 25 * 60_000;
@@ -31,14 +31,20 @@ function steps(languages: readonly BoxLanguage[]): string[] {
   return all.slice(all.findIndex((text) => text.startsWith("FROM ")));
 }
 
-/** Whose step the build that logged `line` failed at, by the instruction only one language's own Containerfile has. */
+/**
+ * Whose step the build that logged `line` failed at, by the instruction only one language's own Containerfile has; with
+ * the step where the line has none, as the build was ended at its limit.
+ */
 function failedAt(line: string): string {
-  const [, layer, number] = /failed \((languages image: )?step (\d+)(?:\/\d+)? /.exec(line) ?? [];
+  const [, layer, end] = /failed \((languages image: )?(step \d+|timeout after )/.exec(line) ?? [];
+  const last = end === "timeout after " ? lastStep(base) : "";
+  const number = /\d+/.exec(last || (end ?? ""))?.[0];
   if (number === undefined) return "";
-  if (layer === undefined) return "the plugin's image: ";
+  const at = last === "" ? ": " : `, step ${last}: `;
+  if (layer === undefined) return `the plugin's image${at}`;
   const text = steps(BOX_LANGUAGES)[Number(number) - 1];
   const whose = BOX_LANGUAGES.filter((language) => text !== undefined && steps([language]).includes(text));
-  return whose.length === 1 ? `${LANGUAGES[whose[0]!].label}: ` : "a step for several languages: ";
+  return whose.length === 1 ? `${LANGUAGES[whose[0]!].label}${at}` : `a step for several languages${at}`;
 }
 
 test("B53 with every language: the plugin's image with all five builds, and in a box of the plugin's each language server answers", async (t) => {
