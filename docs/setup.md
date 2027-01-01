@@ -319,7 +319,8 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   A build cut off, at its 30 minutes or as Paseo stops, can also leave its unfinished container: `podman ps --all --external`
   lists it with the command `buildah`, `podman rm --force <id>` removes it. After a step back to version 1.1.0, which knows no [languages](#box-languages), the images with them stay: once
   every box was updated there, `podman rmi $(podman images --quiet localhost/paseo-agentbox-box-languages)` removes them, and the
-  first change of a boxes' setting there forgets the choice. The exact calls: invariant B28.
+  first change of a boxes' setting there forgets the choice. If a box says there that a container of its name is already
+  there, press *Set Up Again…*: its creation was cut off before the step back. The exact calls: invariant B28.
 - <a id="image-build-allowed"></a>**The first build on a host waits for you,** as it downloads software: until you agree
   once, nothing is built. While the image is missing, no agent, terminal or command starts then, and *Create Box…* opens the
   build dialog; so do *Update…*, *Update All…* and *Set Up Again…*, also while an image is there. You agree by
