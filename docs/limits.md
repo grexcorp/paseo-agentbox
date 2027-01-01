@@ -308,6 +308,11 @@ A built-in box runs with a seccomp profile that blocks new namespaces ([Security
   itself for a while, at least until the answer it waits for is there. Paseo shows the chat as closed meanwhile, and
   *Set Up Again…* says that the box is in use. Wait a few minutes before you go on with that chat. A normal restart of
   Paseo ends it at once.
+- Outside box mode Paseo can read a Claude chat only after the box has opened it, as Claude Code closes its folder of all
+  chats at each start. The plugin has the box do that when you go on with a closed chat, and starts a stopped box for it.
+  Where that fails or takes longer than about ten seconds, or another chat of the box starts in that very moment, Paseo
+  refuses the message with "EACCES: permission denied": send it again. The daemon log says what failed. A stopped box
+  is not started for an archived chat: where Paseo has not kept its history itself, start the box to see it. In box mode none of this applies.
 - Chromium's sandbox is unchecked (Chromium is not in the box image); it most likely runs only with `--no-sandbox`.
 - Codex's own sandbox on Linux is unchecked in a box.
 - Processes, threads (Python, Node workers) and `npm` run as before (measured, and checked by invariant B31's test).

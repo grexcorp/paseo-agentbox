@@ -58,7 +58,7 @@ server/plugin.ts, server/host-lock.ts, server/leftovers.ts,
 server/connection.ts, server/stop.ts, server/data-dir.ts) is built so that these classes cannot occur by
 structure.
 Every start runs behind the plugin's own starter (server/launches.ts, server/own-starter.ts, server/setup-checklist.ts;
-invariants LW2 to LW6 and OS1 to OS12). In box mode (box-mode/, the invariants with BM) the daemon itself runs in the
+invariants LW2 to LW7 and OS1 to OS12). In box mode (box-mode/, the invariants with BM) the daemon itself runs in the
 host user's rootless namespace.
 The box overview and actions (behind one interface, server/boxes.ts: server/box-command.ts,
 server/box-source.ts, server/box-actions.ts, server/podman-boxes.ts, server/built-in-boxes.ts; with

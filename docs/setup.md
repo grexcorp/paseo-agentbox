@@ -387,7 +387,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
     never changes owners or rights there until you [take the project back](#take-a-project-back), but for the rights of what you
     [restore from a snapshot](#snapshots). *Create Box…* says so first while the files are not the box's yet; the first
     start of an agent makes the box without asking, and the project's sheet then says whose the files are. The box gives its home and `~/.claude` mode 711 and `~/.claude/projects`
-    and the project's transcripts folder 755 itself, with one `podman exec` right after its start.
+    and the project's transcripts folder 755 itself, with one `podman exec` right after its start. Claude Code closes
+    `~/.claude/projects` again each time it starts: the plugin opens that folder and the project's chats in it the same way while a
+    session runs, and once more when you go on with a closed chat.
     Files of yours with a group of another program or team (`docker`, `www-data`) get your own group first, as Podman can't
     give them otherwise. What belongs to another user of the computer stays theirs, and the box can't write it.
   - **Fixed options:** `--init --network=pasta:--map-guest-addr,none,--map-host-loopback,none --pull=never

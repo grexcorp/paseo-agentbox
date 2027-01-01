@@ -315,7 +315,8 @@ no longer warns of another owner (invariant B52).
 
 While the box is there the plugin changes no owner and no rights in its folders, so a link the box puts in place of a folder cannot lead it into the daemon user's files
 (a [restored snapshot](#box-snapshots) brings back a file's rights too, as the box's user in a container that has nothing of the host's). The rights the
-daemon user reads the history through the box sets itself, from inside. Deleting a box with its chats removes its
+daemon user reads the history through the box sets itself, from inside, also each time the plugin has it open the chats
+Claude Code closed (invariants OS5 and LW7). Deleting a box with its chats removes its
 home with `rm -rf`, which removes a link and never what it points to, and each history link (the project folder's and
 one per worktree a start ran in) only while it points into that home; the project folder is never deleted (what is in it
 can be, from inside the box, on the [*Files* screen](#box-files)). Of the daemon

@@ -14,7 +14,14 @@ import type { HostProfile } from "./host-profile";
 import type { Lifetime } from "./lifetime";
 import { failure, logLine, outside, type LogText } from "./log-text";
 import { listTerminals } from "./open-terminals";
-import { BUILT_IN_REFUSED, OwnStarter, TICKET_ENV, withClaudeRoute, type FinishWrap } from "./own-starter";
+import {
+  BUILT_IN_REFUSED,
+  OwnStarter,
+  TICKET_ENV,
+  withClaudeRoute,
+  type BuiltInStart,
+  type FinishWrap,
+} from "./own-starter";
 import { runsClaude } from "./paseo-providers";
 import type { Granted as VaultGranted, SessionManager, LiveSession, Without } from "./sessions";
 import { VaultUnavailableError } from "./sessions";
@@ -325,11 +332,14 @@ export class Launches {
     const kind = this.agentKind(request.provider);
     /** Every open is wrapped, whatever its reason or purpose; a refused starter throws here, so nothing opens. */
     const wrapped = async (by: Deadline, within: Deadline) => {
-      const wrap = await this.wrapOf("agent.open.before", by, within, paseo, request, () => kind);
+      // A new chat has no transcript yet; of each other Paseo reads it once this hook has answered.
+      const chat = request.reason === "create" ? undefined : request.purpose === "history" ? "read" : "goesOn";
+      const wrap = await this.wrapOf("agent.open.before", by, within, paseo, request, () => kind, chat);
       return { wrap, given: this.startEnv(request.env, wrap) };
     };
     if (request.purpose === "history") {
       const { wrap, given } = await wrapped(deadline, limit);
+      if (wrap.chat) await lifetime.wait(wrap.chat.opened, limit, { resolve: false });
       return { ...request, env: given, wrap: wrap(given) };
     }
     const served = agentStarts.serve();
@@ -404,6 +414,11 @@ export class Launches {
     withOpens = lifetime.time.now() + WITH_OPEN_MS;
     if (opening.status === "rejected") throw opening.reason;
     const { start, granted, env } = opening.value;
+    // The last step before Paseo reads the transcript: another chat's start may have closed the folder since the opening
+    // that ran beside the session and the account. Past the budget the chat opens as it is.
+    const { chat } = start.wrap;
+    if (chat && (await lifetime.wait(chat.opened, limit, { resolve: false })))
+      await lifetime.wait(chat.again, limit, { resolve: false });
     // The agent gets the instructions, the same at every open, when its provider applies appended texts.
     const instructions =
       request.capabilities?.appendSystemPrompt === true
@@ -512,6 +527,7 @@ export class Launches {
     paseo: PaseoCalls,
     request: { workspaceId: string | null; cwd: string; wrap?: PluginLaunchWrap | undefined },
     kind: () => Promise<StartKind>,
+    chat?: BuiltInStart["chat"],
   ): Promise<FinishWrap> {
     const { checklist, lifetime, log } = this.options;
     await checklist.gate(hook, limit, paseo);
@@ -529,6 +545,7 @@ export class Launches {
       startOf: async () => ({ kind: await kind(), workspace: Boolean(request.workspaceId) }),
       project: () => this.projectOf(hook, paseo, request.workspaceId),
       projects: () => this.options.projects(paseo),
+      chat,
     });
     // Past the bound the start is refused; what the preparation ends with then is no one's to hear.
     prepared.catch(() => undefined);

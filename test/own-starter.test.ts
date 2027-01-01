@@ -13,6 +13,8 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -22,7 +24,12 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { containerName, MORE_PREVIEW_PORTS_LABEL, PREVIEW_PORT_LABEL } from "../server/podman-boxes";
+import {
+  containerName,
+  MORE_PREVIEW_PORTS_LABEL,
+  podmanOpenChatsArgv,
+  PREVIEW_PORT_LABEL,
+} from "../server/podman-boxes";
 import { BUILT_IN_NEW_TIMEOUT_MS } from "../server/box-actions";
 import {
   CREATE_IMAGE_FAILED,
@@ -1230,44 +1237,45 @@ test("OS4 B161: while Podman does not answer, the starter still ends, well below
   assert.deepEqual(s.pids.filter(runs), []);
 });
 
-test("OS5: outside box mode the starter opens the transcripts folder and new transcripts in the box for reading while the session runs", async () => {
+test("OS5: outside box mode the starter opens Claude's chats folder, the start's own folder in it and new transcripts in the box for reading while the session runs, and no other project's", async () => {
   const b = box();
   const go = join(b.dir, "go");
   const inBox = "/home/node/.claude/projects/-p-shop";
+  const home = join(b.dir, "box-home");
+  const at = (path: string) => join(home, ".claude", "projects", path);
+  // As Claude Code leaves them at its start: every folder closed to others, a new transcript too.
+  const other = at("-p-other");
+  for (const folder of [at("-p-shop/chat/subagents"), other]) mkdirSync(folder, { recursive: true });
+  const files = [at("-p-shop/chat.jsonl"), at("-p-shop/chat/subagents/agent-1.jsonl"), join(other, "chat.jsonl")];
+  for (const file of files) writeFileSync(file, "{}\n", { mode: 0o600 });
+  // A link in the folder leads nowhere, and neither does one in its place.
+  const outside = join(b.dir, "outside");
+  mkdirSync(outside, { mode: 0o700 });
+  symlinkSync(outside, at("-p-shop/link"));
+  const closed = [at(""), at("-p-shop"), at("-p-shop/chat"), at("-p-shop/chat/subagents"), other];
+  for (const folder of closed) chmodSync(folder, 0o700);
+  const forOthers = (path: string) => statSync(path).mode & 0o007;
   const child = spawn(
     process.execPath,
     argv(b, ["sh", "-c", `while [ ! -e ${go} ]; do sleep 0.05; done`], { transcripts: inBox }),
     { env: b.env, stdio: "ignore" },
   );
-  await until(() => b.runs().some((r) => r.argv.includes("find")), "the transcripts are opened", { timeoutMs: 10_000 });
-  writeFileSync(go, "");
-  await ended(child);
+  try {
+    await until(() => forOthers(at("")) !== 0, "the chats folder is opened", { timeoutMs: 10_000 });
+    await until(() => forOthers(files[1]!) !== 0, "the transcripts are opened", { timeoutMs: 10_000 });
+    for (const folder of closed.slice(0, 4)) assert.equal(forOthers(folder), 5, folder);
+    for (const file of files.slice(0, 2)) assert.equal(forOthers(file), 4, file);
+    for (const path of [other, files[2]!, outside]) assert.equal(forOthers(path), 0, path);
+    // Another start of Claude closes the chats folder again.
+    chmodSync(at(""), 0o700);
+    await until(() => forOthers(at("")) === 5, "the chats folder is opened again", { timeoutMs: 10_000 });
+  } finally {
+    writeFileSync(go, "");
+    await ended(child);
+  }
   const find = b.runs().find((r) => r.argv.includes("find"))!.argv;
-  assert.deepEqual(find, [
-    "exec",
-    "--user=1000:1000",
-    containerName("shop"),
-    "find",
-    "-P",
-    // The folder itself too: Claude makes a worktree's when it writes its first transcript there.
-    inBox,
-    "(",
-    "!",
-    "-perm",
-    "-o=r",
-    "-o",
-    "-type",
-    "d",
-    "!",
-    "-perm",
-    "-o=x",
-    ")",
-    "-exec",
-    "chmod",
-    "o+rX",
-    "{}",
-    "+",
-  ]);
+  assert.deepEqual(find, [...podmanOpenChatsArgv("shop", inBox)]);
+  assert.deepEqual(find.slice(0, 5), ["exec", "--user=1000:1000", containerName("shop"), "find", "-P"]);
 });
 
 test("OS6: the variables passed by name: the plugin's list only, present ones only, Git's entries up to their count, the account name only checked", () => {

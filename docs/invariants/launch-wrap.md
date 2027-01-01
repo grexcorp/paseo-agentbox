@@ -257,6 +257,41 @@ a variable or a computed key that is not a literal; none is used.
   reported", "LW6: a server module other than the setup checklist that imports its readers is reported", "LW6: server/plugin.ts uses
   none of a start's building blocks and none of the checklist's readers" (`test/launch-wrap-lint.test.ts`)
 
+### LW7
+
+Outside box mode Paseo can read a Claude chat of a box once the hook of its open has answered. Paseo reads the transcript
+then, as the daemon user and before it starts a process, and refuses the message when it can't; OS5's round runs only with a
+session, and the last start of Claude Code may have closed the folder after it. So the open of a chat that is there
+already (every `reason` but `create`) opens it with the same words as OS5 (`Boxes.openChats`): in the box as its user, never
+from the host.
+
+- **A box that stands still** is started first when the chat goes on in it, which its own starter would do a moment later: as
+  the job *Start*, one for several opens at once. A chat only read (`purpose` `history`: an archived one) starts none.
+- **Beside another job on the box** no start comes (`BoxActions.bringUp`): the open waits for a job that leaves the box there, such as a
+  *Restart*, an update's swap or the stop of an idle box, and for a free one where as many run as may. Behind a *Stop* or a
+  *Delete* under way nothing is started.
+- **Twice for a chat that goes on.** The first opening, which may have to start the box, runs beside the session and the
+  Claude account, so it takes no time from them. Another chat's start may close the folder again while the hook waits for
+  these, so the same runs once more as the hook's last step; not after a first one that failed.
+- **Time.** The hook waits for both within the budget of its session (RB2). One that fails, or takes longer
+  (`OPEN_CHATS_MS`), refuses nothing and is one line in the log, with Podman's exit code or the reason of the run. Where the
+  account took the rest of the budget, the first opening stands.
+- **Nobody else pays for it:** not a new chat, which has no transcript yet, another provider's, a terminal, a command, nor
+  any start in box mode, where Paseo is the transcripts' owner.
+
+**Test:**
+
+- "LW7: outside box mode the open of a Claude chat that goes on opens its transcript in the box before Paseo reads it, and
+  no other project's", "LW7: a folder another chat's start closes again while the open waits for its session or its Claude
+  account is open once the hook answers", "LW7: a new chat, another provider's, a terminal and a command open nothing and wait for no Podman",
+  "LW7: in a stopped box the open of a chat that goes on starts the box as Start does, once for two chats at once, and
+  opens the transcript; a chat only read starts none", "LW7: a box the user stops is not started behind the stop: the
+  chat's open goes on and says so once; while the box is restarted it waits for that", "LW7: an opening that fails refuses
+  no start, and one that hangs holds it no longer than the hook's own time; each is one line in the log", "LW7: in box
+  mode, where Paseo reads the transcripts as their owner, the open of a chat that goes on opens nothing and starts no
+  box", "LW7: beside another job on the box no start of it comes: one that leaves the box there is waited for, as is a
+  free job; one that stops or deletes it is not" (`test/launch-wrap.test.ts`), with a real Podman OS5's
+
 ### OS1
 
 The own starter runs the command in the box as `podman exec -i [-t] --user=1000:1000 --workdir=<folder> --env=NAME…
@@ -386,15 +421,20 @@ its pid) and then removes the file, only while it still names the starter.
 
 ### OS5
 
-Outside box mode, while the session runs, the own starter opens new transcripts in the box for reading: `find -P` on
-the transcripts folder of the start's working folder in the box (the project folder's; in a worktree the working
-folder's, once Claude makes it), the folder itself included, `chmod o+rX` on what others cannot read (folders they
-cannot enter), run in the box as its user, never from the host.
+Outside box mode, while the session runs, the own starter opens the chats in the box for reading, every few seconds:
+`find -P` on `~/.claude/projects` (that folder itself, which Claude Code closes with mode 700 at each start of its
+process since 2.1.327 or 2.1.328; never what else is in it) and on the transcripts folder of the start's working folder (the project folder's; in a worktree
+the working folder's, once Claude makes it) with all in it, `chmod o+rX` on what others cannot read (folders they
+cannot enter), run in the box as its user, never from the host (`openChatsWords`, server/podman-boxes.ts, also LW7's). Another
+project's folder there stays as it is; its name shows, as with the mode 755 the box's creation gives `~/.claude/projects` (B29).
 
 **Test:**
 
-- "OS5: outside box mode the starter opens the transcripts folder and new transcripts in the box for reading while the
-  session runs" (`test/own-starter.test.ts`)
+- "OS5: outside box mode the starter opens Claude's chats folder, the start's own folder in it and new transcripts in the
+  box for reading while the session runs, and no other project's" (`test/own-starter.test.ts`)
+- "OS5 LW7 with a real Podman: a chat whose folder Claude Code closed is readable for the daemon user again, by the round
+  of a running session and by the open of a closed chat, in a running box and in a stopped one, and no other project's
+  is" (`test/box-mode/closed-chats.test.ts`)
 
 ### OS6
 

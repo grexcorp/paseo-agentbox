@@ -801,7 +801,8 @@ as `/home/node`, Paseo's uploads folder (below) and the certificates of the laun
 the project folder as working folder and that image; then one `exec` as the box user that sets the rights of
 the home, `~/.claude`, `~/.claude/projects` and the project's transcripts folder (its path an argument, never part
 of the script; for a project folder whose name Claude would shorten, `~/.claude/projects` alone, and no link), and the
-daemon user's history link, which is made only where nothing else is. Delete runs exactly
+daemon user's history link, which is made only where nothing else is. Claude Code closes `~/.claude/projects` again at each of its
+starts; OS5 and LW7 open it from then on. Delete runs exactly
 `container exists paseo-agentbox-<name>.old`, then
 `rm --force --ignore paseo-agentbox-<name> paseo-agentbox-<name>.old` (the second one is put aside by B30; when Podman
 refuses it, B30's look at the box's containers comes after it, B33). Where one lies aside, B30's look says first whose it

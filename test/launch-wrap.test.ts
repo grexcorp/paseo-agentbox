@@ -11,6 +11,7 @@ import {
   readlinkSync,
   realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -26,7 +27,8 @@ import {
   type LaunchesOptions,
   type LaunchHook,
 } from "../server/launches";
-import { Boxes } from "../server/boxes";
+import { BoxActions } from "../server/box-actions";
+import { Boxes, OPEN_CHATS_MS } from "../server/boxes";
 import { makeConnection, type Vault } from "../server/connection";
 import { DataFolder } from "../server/data-dir";
 import { HostLock } from "../server/host-lock";
@@ -37,6 +39,7 @@ import type { PaseoCalls } from "../server/stop";
 import type { ClaudeSettings } from "../shared/claude-settings";
 import { settingsSchema } from "../shared/settings";
 import { Lifetime } from "../server/lifetime";
+import type { Clock } from "../server/time";
 import { hostProfile } from "../server/host-profile";
 import { agentToolsOffRpc, boxesRpc, setupRpc } from "../shared/rpc";
 import {
@@ -63,7 +66,7 @@ import { holderOf } from "../server/lock-reader.mjs";
 import { SERVICE_PORTS } from "../server/service-forward.mjs";
 import { isServiceStart } from "../server/start-env.mjs";
 import { worktreesHash } from "../server/worktrees-hash.mjs";
-import { transcriptsSlug } from "../server/built-in-boxes";
+import { transcriptsSlug, type BoxOutcome } from "../server/built-in-boxes";
 import { BOX_LABEL, containerName } from "../server/podman-boxes";
 import { DATA_ROOTS_VAR, NO_BOX_HOMES } from "../server/host-profile";
 import { BOX_IMAGE } from "../server/box-image";
@@ -81,7 +84,7 @@ import { tempDir } from "./temp-dir";
 import { LOCAL_HOST } from "./local-host";
 
 /*
- * Invariants LW2 to LW5: the start preparation (server/launches.ts), in built-in mode with the stand-in for Podman
+ * Invariants LW2 to LW5 and LW7: the start preparation (server/launches.ts), in built-in mode with the stand-in for Podman
  * (test/fixtures/podman.mjs) on the PATH, and without Podman. The starts go to the start module alone (`launchesIn`)
  * with the fake Paseo host's `PaseoCalls`; only a test that shows the plugin's own part in a start goes through the
  * plugin (`start`, `builtIn`), and says why in its first lines. The tab's own tests read it through the plugin too.
@@ -477,6 +480,7 @@ function launchesIn(
     netGuard = true,
     now = Date.now,
     agreed = true,
+    clock,
   }: {
     box?: boolean;
     env?: NodeJS.ProcessEnv;
@@ -487,6 +491,8 @@ function launchesIn(
     now?: () => number;
     /** Whether the user agreed to the image build (`agreeToBuilds`). */
     agreed?: boolean;
+    /** The clock of the hook's bound and of Podman's runs; the real one by default. */
+    clock?: Clock;
   } = {},
 ) {
   const host = createHost();
@@ -497,7 +503,7 @@ function launchesIn(
   const profile = hostProfile(daemonEnv);
   const logs: string[] = [];
   const log = (line: string) => logs.push(line);
-  const lifetime = new Lifetime();
+  const lifetime = new Lifetime(clock === undefined ? {} : { clock });
   const data = join(host.dir, "data");
   const folder = new DataFolder(data, lifetime);
   if (agreed) agreeToBuilds(data);
@@ -563,6 +569,7 @@ function launchesIn(
     trackTerminal: () => undefined,
     terminals: new OpenTerminals(() => 0),
   } as unknown as SessionManager;
+  const claude = { seen: () => undefined, accountForOpen: async () => null };
   const launches = new Launches({
     data: folder,
     daemonEnv,
@@ -591,7 +598,7 @@ function launchesIn(
     },
     projects: async (paseo) =>
       (await paseo.projects.list()).projects.map((p) => ({ id: p.projectId, rootPath: p.projectRootPath })),
-    claude: { seen: () => undefined, accountForOpen: async () => null },
+    claude,
     agentStarts: { serve: async () => undefined, hold: () => null, way: () => "asks" },
   });
   if (box) {
@@ -608,7 +615,7 @@ function launchesIn(
     );
   /** The setup tab's lines, as the checklist answers them. */
   const setup = () => checklist.lines(host.paseo as unknown as PaseoCalls);
-  return { host, launches, run, setup, boxes, data, logs, sessions, problems, netGuardPaths };
+  return { host, launches, run, setup, boxes, data, logs, sessions, problems, netGuardPaths, manager, claude };
 }
 
 /** What kind of start `hook` with `request` is (server/start-env.mjs). */
@@ -1492,6 +1499,297 @@ test("LW3: in built-in mode a start in a worktree links the history of its worki
     transcriptsSlug(`${worktrees}/feature`),
     transcriptsSlug(`${worktrees}/fix`),
   ]);
+});
+
+/**
+ * The project's box as a closed chat leaves it: its home with the chat's transcript and another project's, every folder
+ * and file closed to others, as Claude Code makes them at its start; the container in `state`, which Podman holds to
+ * (podman-strict). Paseo reads the transcript as another user, so what others may do is what counts.
+ */
+function closedChats(t: TestContext, state: "running" | "exited", clock?: Clock) {
+  const dir = tempDir("av-lw-chats-");
+  const made = launchesIn(t, { env: { XDG_RUNTIME_DIR: dir }, ...(clock ? { clock } : {}) });
+  const home = join(made.data, "boxes", "a", "home");
+  const top = join(home, ".claude", "projects");
+  const own = [join(top, "-projects-a"), join(top, "-projects-a", "chat.jsonl")] as const;
+  const other = [join(top, "-projects-b"), join(top, "-projects-b", "chat.jsonl")] as const;
+  for (const [folder, file] of [own, other]) {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(file, "{}\n");
+  }
+  const close = () => {
+    for (const [folder, file] of [own, other]) {
+      chmodSync(folder, 0o700);
+      chmodSync(file, 0o600);
+    }
+    chmodSync(top, 0o700);
+  };
+  close();
+  writeFileSync(join(dir, "podman-strict"), "");
+  const box = { name: "paseo-agentbox-a", state, mounts: [{ Source: home, Destination: "/home/node" }] };
+  writeFileSync(join(dir, "podman-containers"), `${JSON.stringify(box)}\n`);
+  const forOthers = (path: string) => statSync(path).mode & 0o007;
+  return {
+    ...made,
+    dir,
+    close,
+    /** Whether Paseo can read the chat now; fails when another project's folder or file is open too. */
+    readable: () => {
+      for (const path of other) assert.equal(forOthers(path), 0, path);
+      return forOthers(top) === 5 && forOthers(own[0]) === 5 && forOthers(own[1]) === 4;
+    },
+    state: () => notes<{ state: string }>(join(dir, "podman-containers"))[0]!.state,
+    /** What Podman was started with for the box: `start`, `stop`, and `find` for an opening. */
+    asked: () =>
+      notes<{ argv: string[] }>(join(dir, "podman-runs"))
+        .map(({ argv }) => (argv.includes("find") ? "find" : argv[0]))
+        .filter((what) => ["start", "stop", "find"].includes(String(what))),
+    notOpened: () => made.logs.filter((line) => line.includes("could not be opened for Paseo")),
+  };
+}
+
+const goesOn = (over: Record<string, unknown> = {}) => openRequest({ provider: "claude", reason: "resume", ...over });
+
+/** Holds the next call of `of[name]` until `release`; `asked` ends once it was made. */
+function held<K extends string>(of: Record<K, (...args: any[]) => Promise<any>>, name: K) {
+  const call = of[name];
+  let release = (): void => undefined;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const asked = new Promise<void>((resolve) => {
+    of[name] = async (...args) => {
+      of[name] = call;
+      resolve();
+      await gate;
+      return call(...args);
+    };
+  });
+  return { asked, release };
+}
+
+test("LW7: outside box mode the open of a Claude chat that goes on opens its transcript in the box before Paseo reads it, and no other project's", async (t) => {
+  const c = closedChats(t, "running");
+  for (const reason of ["resume", "refresh", "import"])
+    for (const purpose of ["interactive", "history"]) {
+      c.close();
+      await c.run("agent.open.before", goesOn({ reason, purpose }));
+      assert.ok(c.readable(), `${reason} ${purpose}`);
+    }
+  // One opening each, one more as the last step where the chat goes on, and nothing started.
+  assert.deepEqual(c.asked(), Array(9).fill("find"));
+  assert.deepEqual(c.notOpened(), []);
+});
+
+test("LW7: a folder another chat's start closes again while the open waits for its session or its Claude account is open once the hook answers", async (t) => {
+  const c = closedChats(t, "running");
+  for (const waits of [() => held(c.manager as any, "acquire"), () => held(c.claude, "accountForOpen")]) {
+    c.close();
+    const wait = waits();
+    const opening = c.run("agent.open.before", goesOn());
+    await wait.asked;
+    await until(c.readable, "the opening beside the wait is over");
+    c.close();
+    wait.release();
+    await opening;
+    assert.ok(c.readable(), c.logs.join("\n"));
+  }
+  assert.deepEqual(c.notOpened(), []);
+});
+
+test("LW7: a new chat, another provider's, a terminal and a command open nothing and wait for no Podman", async (t) => {
+  const c = closedChats(t, "exited");
+  await c.run("agent.open.before", goesOn({ reason: "create" }));
+  await c.run("agent.open.before", goesOn({ provider: "codex" }));
+  await c.run("terminal.create.before", terminal());
+  await c.run("command.run.before", command());
+  assert.deepEqual(c.asked(), []);
+  assert.equal(c.state(), "exited");
+});
+
+test("LW7: in a stopped box the open of a chat that goes on starts the box as Start does, once for two chats at once, and opens the transcript; a chat only read starts none", async (t) => {
+  const c = closedChats(t, "exited");
+  await c.run("agent.open.before", goesOn({ purpose: "history" }));
+  assert.equal(c.state(), "exited", "nothing starts in the box after such an open");
+  assert.equal(c.notOpened().length, 1, c.logs.join("\n"));
+  c.logs.length = 0;
+  await Promise.all([
+    c.run("agent.open.before", goesOn({ agentId: "one" })),
+    c.run("agent.open.before", goesOn({ agentId: "two" })),
+  ]);
+  assert.ok(c.readable(), c.logs.join("\n"));
+  assert.equal(c.state(), "running");
+  assert.equal(c.asked().filter((what) => what === "start").length, 1);
+  assert.deepEqual(
+    c.logs.filter((line) => line.startsWith("box action")),
+    ["box action: start a: done"],
+  );
+  assert.deepEqual(c.notOpened(), []);
+});
+
+test("LW7: a box the user stops is not started behind the stop: the chat's open goes on and says so once; while the box is restarted it waits for that", async (t) => {
+  const c = closedChats(t, "running");
+  const noProjects = async () => [];
+  // A test that fails leaves no stop under way.
+  t.after(() => writeFileSync(join(c.dir, "podman-stop-go"), ""));
+  const stopping = async (action: "stop" | "restart") => {
+    for (const file of ["podman-stop-go", "podman-stop-gate"]) rmSync(join(c.dir, file), { force: true });
+    writeFileSync(join(c.dir, "podman-stop-gate"), "");
+    assert.deepEqual(c.boxes.act({ action, name: "a" }, noProjects), { ok: true });
+    await until(() => c.asked().at(-1) === "stop", "Podman stops the box");
+    // As Podman has it while the box goes down: it takes no command any more.
+    const [box] = notes<Record<string, unknown>>(join(c.dir, "podman-containers"));
+    writeFileSync(join(c.dir, "podman-containers"), `${JSON.stringify({ ...box, state: "stopping" })}\n`);
+  };
+  await stopping("stop");
+  const out = await c.run("agent.open.before", goesOn());
+  assert.equal(out.wrap[1], join(c.data, OWN_STARTER_FILE), "the start itself is the starter's to refuse");
+  assert.equal(c.notOpened().length, 1, c.logs.join("\n"));
+  assert.ok(!c.asked().includes("start"));
+  writeFileSync(join(c.dir, "podman-stop-go"), "");
+  await until(() => c.logs.includes("box action: stop a: done"), "the stop ends");
+  assert.equal(c.state(), "exited");
+  await c.run("agent.open.before", goesOn());
+  assert.equal(c.state(), "running");
+
+  c.logs.length = 0;
+  c.close();
+  await stopping("restart");
+  const opens = c.asked().length;
+  const waits = c.run("agent.open.before", goesOn());
+  await until(() => c.asked().length > opens, "the open has asked Podman");
+  writeFileSync(join(c.dir, "podman-stop-go"), "");
+  await waits;
+  assert.ok(c.readable(), c.logs.join("\n"));
+  assert.deepEqual(c.notOpened(), []);
+});
+
+test("LW7: an opening that fails refuses no start, and one that hangs holds it no longer than the hook's own time; each is one line in the log", async (t) => {
+  const { clock, advance } = manualClock();
+  const c = closedChats(t, "running", clock);
+  writeFileSync(join(c.dir, "podman-find-hangs"), "");
+  let out: { wrap: string[]; env: Record<string, string> } | null = null;
+  const opening = c.run("agent.open.before", goesOn()).then((ready) => (out = ready));
+  await until(() => c.asked().includes("find") && c.sessions.length === 1, "the opening hangs beside the session");
+  assert.equal(out, null);
+  advance(OPEN_CHATS_MS);
+  await opening;
+  assert.equal(out!.wrap[1], join(c.data, OWN_STARTER_FILE));
+  assert.ok(out!.env.AGENT_VAULT_PROXY, "with its session");
+  await until(() => c.notOpened().length > 0, "the log says so");
+  assert.match(c.notOpened()[0]!, /timeout after/);
+  rmSync(join(c.dir, "podman-find-hangs"));
+  c.logs.length = 0;
+  // Podman starts the box, which takes no command all the same: no second start.
+  writeFileSync(join(c.dir, "podman-fail"), "exec\n");
+  assert.ok((await c.run("agent.open.before", goesOn())).wrap);
+  assert.deepEqual(c.notOpened(), [
+    "agent.open.before: box a: the chat's transcript could not be opened for Paseo, so the chat may not go on: exit code 125",
+  ]);
+  assert.equal(c.asked().filter((what) => what === "start").length, 1);
+  // The same for the last one, after the session.
+  rmSync(join(c.dir, "podman-fail"));
+  c.logs.length = 0;
+  const session = held(c.manager as any, "acquire");
+  const last = c.run("agent.open.before", goesOn());
+  await session.asked;
+  await until(c.readable, "the opening beside the session is over");
+  writeFileSync(join(c.dir, "podman-find-hangs"), "");
+  const opens = c.asked().length;
+  session.release();
+  await until(() => c.asked().length > opens, "the last opening hangs");
+  advance(OPEN_CHATS_MS);
+  assert.ok((await last).wrap);
+  await until(() => c.notOpened().length > 0, "the log says so");
+  assert.equal(c.notOpened().length, 1);
+  assert.match(c.notOpened()[0]!, /timeout after/);
+});
+
+test("LW7: in box mode, where Paseo reads the transcripts as their owner, the open of a chat that goes on opens nothing and starts no box", async (t) => {
+  const root = tempDir("av-lw-owner-");
+  const env = { AGENTBOX_BOX_HOMES: join(root, "box-homes"), PASEO_HOME: join(root, "paseo"), XDG_RUNTIME_DIR: root };
+  for (const folder of [env.AGENTBOX_BOX_HOMES, env.PASEO_HOME]) mkdirSync(folder);
+  const { run } = launchesIn(t, { env: { ...env, HOME: env.PASEO_HOME, BOX_MODE_FILES_VERSION: PLUGIN_VERSION } });
+  assert.ok((await run("agent.open.before", goesOn())).wrap);
+  const asked = notes<{ argv: string[] }>(join(root, "podman-runs")).filter(
+    ({ argv }) => argv.includes("find") || argv[0] === "start",
+  );
+  assert.deepEqual(asked, []);
+});
+
+test("LW7: beside another job on the box no start of it comes: one that leaves the box there is waited for, as is a free job; one that stops or deletes it is not", async () => {
+  const jobs: string[] = [];
+  let end: (outcome: BoxOutcome) => void = () => undefined;
+  const job = (what: string) => () => {
+    jobs.push(what);
+    return new Promise<BoxOutcome>((resolve) => (end = resolve));
+  };
+  const actions = new BoxActions({
+    command: { stopping: false } as never,
+    source: {} as never,
+    builtIn: {
+      renew: job("renew"),
+      remove: job("remove"),
+      setState: (action: string) => job(action)(),
+    } as never,
+    stateFolder: () => tempDir("av-lw-state-"),
+    log: () => undefined,
+    limit: 2,
+  });
+  const begun = (what: string, n = 1) => until(() => jobs.filter((j) => j === what).length === n, `${what} ${n}`);
+  const answer = (name = "a") => {
+    const state = { done: null as Awaited<ReturnType<BoxActions["bringUp"]>> | null };
+    const asked = actions.bringUp(name).then((done) => void (state.done = done));
+    return { state, asked };
+  };
+
+  // An update, and the stop of an idle box, behind which the own starter starts the box again itself.
+  for (const [begins, what] of [
+    [() => actions.update("a", "there"), "renew"],
+    [() => actions.stopIdle("a"), "stop"],
+  ] as const) {
+    assert.deepEqual(begins(), { ok: true });
+    await begun(what);
+    const waits = answer();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(waits.state.done, null, what);
+    end({ kind: "done" });
+    await waits.asked;
+    assert.equal(waits.state.done, "waited", what);
+  }
+  assert.ok(!jobs.includes("start"));
+
+  for (const [input, what, n] of [
+    [{ action: "stop", name: "a" }, "stop", 2],
+    [{ action: "rm", name: "a" }, "remove", 1],
+  ] as const) {
+    assert.deepEqual(actions.start(input), { ok: true });
+    await begun(what, n);
+    assert.deepEqual(await actions.bringUp("a"), { why: "the box is being stopped or deleted" });
+    end({ kind: "done" });
+    await actions.settled();
+  }
+  assert.ok(!jobs.includes("start"));
+
+  // No job on the box, but as many under way as may run at once.
+  actions.start({ action: "renew", name: "b" });
+  const endB = end;
+  actions.start({ action: "renew", name: "c" });
+  const endC = end;
+  const full = answer();
+  endB({ kind: "done" });
+  await full.asked;
+  assert.equal(full.state.done, "waited");
+  const started = answer();
+  await begun("start");
+  end({ kind: "done" });
+  await started.asked;
+  assert.equal(started.state.done, "started");
+  const fails = answer();
+  await begun("start", 2);
+  end({ kind: "failed", failure: "timeout", reason: logLine`timeout` });
+  await fails.asked;
+  assert.deepEqual(fails.state.done, { why: "the box did not start" });
+  endC({ kind: "done" });
+  await actions.settled();
 });
 
 test("LW3: in built-in mode a worktree start while its box is missing takes the worktrees folder its creation mounts, and no other", async (t) => {

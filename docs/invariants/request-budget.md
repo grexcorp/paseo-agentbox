@@ -53,6 +53,8 @@ exactly the budget, so raising either fails the part's registration at start.
 An agent's open decides its Claude account within `OPEN_ACCOUNT_MS` (12 s) from its start, the read of the settings
 and what the open waited for before it asked for the account included: once it has passed, the account is decided with what is known (no account while the settings are not read or
 the workspace not told), and nothing of that open runs later, so what its lookups answer afterwards changes no record.
+The openings of a closed chat's transcript (LW7), beside the session and as the last step, are waited for within
+`HOOK_BUDGET_MS` too.
 So all of the plugin's handlers of one hook answer within the budget, and a slow one (the Claude accounts' on a failed
 turn, which answers within 3 s of its 5 s share of `agent.turn.after`, its checks and a switch running on after it)
 never keeps Paseo from calling the next (the Switchboard part's stage 1, with its own share of 20 s).

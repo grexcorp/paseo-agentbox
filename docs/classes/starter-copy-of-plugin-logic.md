@@ -15,6 +15,9 @@ Today that is how a lock file is read: `server/lock-reader.mjs` (`HOLDER`, `STAR
 `server/start-env.mjs` (`START_ENV`, `startEnvRow`, `startEnvFits`); and which port of a service is forwarded, and how:
 `server/service-forward.mjs` (`servicePort`, `forwardService`, `serviceRelayInBox`), whose text is also the helper's
 program in the box.
+Fixed words for Podman need no module: the starter's text holds them as JSON, made by the plugin's own function
+(`PODMAN_LIST_ARGV`, and `openChatsWords` in server/podman-boxes.ts, which opens the chats for Paseo, with the starter's own
+container and folder filled in).
 The texts reach the starter through `LOCK_READER_SOURCE` in `server/lock-reader-source.ts`,
 `NET_GUARD_READER_SOURCE` in `server/net-guard-reader-source.ts`, `START_ENV_SOURCE` in `server/start-env-source.ts` and
 `SERVICE_FORWARD_SOURCE` in `server/service-forward-source.ts`, made by `node scripts/starter-sources.mjs` and
@@ -46,6 +49,8 @@ once in `server/box-lock.ts` and once in the starter text. A third: the starter'
 - "the app's git: a click that cannot run says why, and nothing starts" (`test/app-git.test.ts`), for a sentence with a port
 - "OS12 B160: the own starter holds server/service-forward.mjs as it is, and defines none of its names again"
   (`test/own-starter.test.ts`)
+- "OS5: outside box mode the starter opens Claude's chats folder, the start's own folder in it and new transcripts in the
+  box for reading while the session runs, and no other project's" (`test/own-starter.test.ts`): the words are the plugin's
 - "B108: no file of the plugin or of box mode reads a field of Paseo's config but its one reader", "B108: only the
   named users import Paseo's config reader" (`test/paseo-config-one-home.tree.test.ts`), with the reader's table against
   Paseo's own reading (`test/paseo-config.test.ts`)

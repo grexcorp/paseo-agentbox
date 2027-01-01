@@ -7,7 +7,8 @@
 // while it brings a box up. `exec [options]
 // CONTAINER COMMAND…` runs COMMAND here, without a shell of its own, with only PATH and the variables of its
 // `--env=NAME` options, taken from its own environment; an `-i` exec runs it in a process group of its own, as the
-// session in a box is, and ends as it ends. `find` is only noted. An argument beginning with the starter's pid file
+// session in a box is, and ends as it ends. `find` is only noted, but with the folder $XDG_RUNTIME_DIR/box-home, which
+// then stands for the box's /home/node, it runs there. An argument beginning with the starter's pid file
 // prefix in the box (`/tmp/agentbox-session-`) is moved into $XDG_RUNTIME_DIR, so the tests touch no shared /tmp.
 // The starter's look at the box's routes is not noted: it answers $XDG_RUNTIME_DIR/podman-routes, else ends 125.
 // `ps` answers $XDG_RUNTIME_DIR/podman-ps, else ends 125. The helper of a service's port (server/service-forward.mjs)
@@ -18,7 +19,7 @@
 // An `-i` exec waits first while $XDG_RUNTIME_DIR/podman-exec-hold exists, as a session whose shell in the box has not
 // yet noted its pid, and notes the pid of what it runs in $XDG_RUNTIME_DIR/podman-exec-pid. Any other exec does not
 // answer, and ignores TERM, when $XDG_RUNTIME_DIR/podman-silent exists.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -60,7 +61,12 @@ if (args[0] === "ps") {
         readFileSync(join(dir, "podman-port"), "utf8"),
       ),
     );
-  if (program === "find") process.exit(0);
+  if (program === "find") {
+    const home = join(dir, "box-home");
+    if (!existsSync(home)) process.exit(0);
+    const words = rest.map((a) => a.replace(/^\/home\/node(?=\/|$)/, home));
+    process.exit(spawnSync("/usr/bin/find", words, { stdio: "ignore", env: { PATH: "/usr/bin:/bin" } }).status ?? 1);
+  }
   const stubborn = join(dir, "podman-node");
   if (rest.at(-1)?.includes("\nserviceRelayInBox(") && existsSync(stubborn)) {
     writeFileSync(`${stubborn}-pid`, String(process.pid));

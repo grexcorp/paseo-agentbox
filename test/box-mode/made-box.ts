@@ -88,5 +88,5 @@ export async function madeBox(base: string, name: string, image: string) {
   /** What `script` prints in the box, run as its user. */
   const inBox = (script: string) =>
     sh("podman", ["exec", "--user=1000:1000", containerName(name), "sh", "-c", script]).trim();
-  return { boxes, command, project, state, port, log, said, now, inBox };
+  return { boxes, command, data, daemonEnv, profile, project, state, port, log, said, now, inBox };
 }
