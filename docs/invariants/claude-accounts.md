@@ -546,7 +546,7 @@ last else.
 With accounts but none of them active nothing works by itself, so the overview says *Needs a look*,
 also while an agent waits; else it takes the active account's word where that one runs low or is at its limit.
 Of an agent left waiting the tab and the overview promise only what the daemon does (C7): that it goes on by itself
-while switching is on, else once it is on again.
+while switching is on and a usable gateway address is set (C17), else once that is so again.
 
 **Test:**
 

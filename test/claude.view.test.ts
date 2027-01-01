@@ -940,6 +940,17 @@ test("waiting agents: each one's line, and the overview's Claude row says how ma
   );
   const none = settings({ autoSwitch: true, activeAccount: "" });
   assert.match(waitingLine(none, waiting[0]!, NOW), / It goes on by itself once it has an account with room\.$/);
+  // C17: nor does it while no account can be checked for room.
+  for (const gatewayUrl of ["", "http://no-place-for-the-account.example.com"]) {
+    const unset = settings({ autoSwitch: true, gatewayUrl });
+    assert.match(waitingLine(unset, waiting[0]!, NOW), / It goes on once a valid gateway address is set\.$/);
+    assert.equal(tile(unset).line, "1 agent waits. It goes on once a valid gateway address is set.");
+    assert.deepEqual([tile(unset).tone, tile(unset).pill], ["warning", "Needs a look"], "someone has to set it");
+    assert.equal(
+      tile(settings({ autoSwitch: false, gatewayUrl })).line,
+      "1 agent waits. It goes on once a valid gateway address is set and automatic switching is on again.",
+    );
+  }
 });
 
 test("C10: further windows show as meters, and a model at its own limit as a line of its own", () => {
