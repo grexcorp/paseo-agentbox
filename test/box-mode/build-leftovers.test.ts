@@ -58,9 +58,20 @@ test("B28 with a real Podman, also over its socket: an image on the plugin's own
       .filter((line) => line !== "");
   for (const [way, daemonEnv] of [
     ["direct", { ...env, PATH: `${join(base, "bin")}:/usr/bin:/bin` }],
-    ["socket", { ...env, PATH: "/usr/bin:/bin", CONTAINER_HOST: `unix://${socket}` }],
+    // The plugin hands Podman the socket in box mode only, which the box homes' folder tells.
+    [
+      "socket",
+      {
+        ...env,
+        PATH: "/usr/bin:/bin",
+        CONTAINER_HOST: `unix://${socket}`,
+        AGENTBOX_BOX_HOMES: join(base, "box-homes"),
+      },
+    ],
   ] as const) {
-    const command = new BoxCommand({ daemonEnv, profile: hostProfile(daemonEnv), lifetime: new Lifetime() });
+    const profile = hostProfile(daemonEnv);
+    assert.equal(profile.kind, way === "socket" ? "boxMode" : "host");
+    const command = new BoxCommand({ daemonEnv, profile, lifetime: new Lifetime() });
     for (const [what, text, code] of [
       ["fails", FAILS, 7],
       ["stages", STAGES, 0],
