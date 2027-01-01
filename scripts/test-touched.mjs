@@ -4,9 +4,9 @@
 // two runs' output joined into one list. Runs as many files at once as the free memory holds: the tree checks
 // gather the files that each build a TypeScript program, and too many of them side by side are killed for memory. Outside CI it
 // refuses to start with too little memory at all (scripts/many-tests-guard.mjs).
-// `npm run test:before-push` runs the named files alone (`--one-at-a-time`), for a machine others share: one file after
-// the other, which takes no more memory than its largest file, and without the tree checks, which CI runs on every pull
-// request.
+// `npm run test:before-push` (`--one-at-a-time`) is for a machine others share: one file after the other, which takes
+// no more memory than its largest file, and of the tree checks only the files named `.tree`, which hold nothing else
+// and take a few seconds each. CI runs the others on every pull request.
 import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { posix } from "node:path";
@@ -30,11 +30,7 @@ if (!oneAtATime) refuseOnLowMemory();
 const concurrency = oneAtATime
   ? 1
   : Math.max(1, Math.min(Math.floor(freeMemory() / PER_RUN), availableParallelism() - 1));
-if (oneAtATime && touched.length === 0) {
-  console.log("No test file named, nothing to run: CI runs the tree checks and the full suite.");
-  process.exit(0);
-}
-const trees = oneAtATime ? [] : treeChecks();
+const trees = treeChecks().filter((file) => !oneAtATime || file.endsWith(".tree.test.ts"));
 const files = [...new Set([...touched, ...trees])].sort();
 console.log(`${touched.length} touched, ${trees.length} tree checks, ${files.length} files, ${concurrency} at once`);
 const { pass, outputs } = runSplit(

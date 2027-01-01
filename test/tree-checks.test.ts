@@ -74,7 +74,7 @@ test("a new test file that uses a function of a helper listing folders (in test/
 test("the tree checks of this repo include the fixed waits, the test names in the docs, the import allowlist and this file", () => {
   const found = treeChecks();
   for (const file of [
-    "test/harness.test.ts",
+    "test/fixed-waits.tree.test.ts",
     "test/doc-test-names.test.ts",
     "test/import-allowlist.test.ts",
     "test/tree-checks.test.ts",

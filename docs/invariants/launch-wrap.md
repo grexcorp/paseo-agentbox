@@ -544,7 +544,7 @@ a network, *Stop*, *Start*, *Restart* and *Set Up Again* take the mark away.
   reason and nothing changed; Stop still works", "B154: a user service counts whatever its name, and with a cgroup of
   its own below it", "B154: Stop, Start, Restart and Set Up Again each take the mark of a box without a network
   away"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-ports.test.ts`)
 - "B154: a start in a systemd user unit gets its scope in the wrap, elsewhere none; in a unit without systemd-run it is
   refused with the sentence and nothing is created", "B154: the list names a running box the own starter found without a
   network; one that stopped is not named" (`test/boxes-interface.test.ts`)

@@ -28,11 +28,11 @@ setup.sh, `checks.sh` or a program they run comes through as it is. An end witho
 **Covered by:**
 
 - The typecheck: a `refused` outcome without its step and why does not compile.
-- B27, B29 and B30 (`test/built-in-boxes.test.ts`, `test/boxes-interface.test.ts`): each refused job's reason and log
+- B27, B29 and B30 (`test/built-in-boxes*.test.ts`, `test/boxes-interface.test.ts`): each refused job's reason and log
   line, and B19 (`test/boxes.view.test.ts`) the step at *Last error* in the opened row.
 - The typecheck: a `ProgramAnswer` read without the case `refused` does not compile (B153,
   `test/setup-checklist.test.ts`).
-- B26 (`test/setup-checklist.test.ts`, `test/box-mode-from-app.test.ts`, `test/built-in-boxes.test.ts`): each program of
+- B26 (`test/setup-checklist.test.ts`, `test/box-mode-from-app.test.ts`, `test/built-in-boxes-ports.test.ts`): each program of
   box mode's line refused alone, and Git refused at *Create Box* and *Set Up Again*.
 - B175 (`test/box-mode-setup-from-app.test.ts`): a refusal of each script the setup runs, a step put back and one that
   could not be; with a real systemd in `test/box-mode/setup.test.ts`.

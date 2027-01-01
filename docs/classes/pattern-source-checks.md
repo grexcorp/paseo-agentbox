@@ -58,7 +58,7 @@ namespace's members, re-exports and other client files, and a member or destruct
 keeps a More line's measures to `client/visuals.tsx` and a pill's and an account mark's to the building blocks, so a
 view sized as a More line anywhere else is refused by its import (`test/import-allowlist.test.ts`); TH3's check of the
 threads screen's registration in `index.client.tsx` (`test/sb-threads-view.test.ts`); the count of fixed waits in the
-tests (`test/harness.test.ts`, the forms it sees and misses in the comment of `fixedWaits`); L1's shape of a jump line
+tests (`test/fixed-waits.tree.test.ts`, the forms it sees and misses in the comment of `fixedWaits`); L1's shape of a jump line
 and its check that a More line is read as `spokenLine` words it, worked out once for the wide and the stacked line
 (`test/look.test.ts`); N8's check that the Connections page is divided by one call, N12's checks of the frame behind its
 cards and the check of what the project's sheet writes for it (`test/connections-page.test.ts`); the check that the tabs and the
@@ -161,4 +161,4 @@ Claude accounts texts avoid by `invariant/claude-accounts-words`
   another atom, and passes the linear ones" (`test/regex-source.test.ts`)
 - "a fixed sleep is counted whatever the timer runs, one whose time is named or measured is not, and code in a string
   or a comment is no sleep", "a polling loop is counted like a fixed sleep: any for, while or do with a call of
-  setTimeout or a sleep helper inside, however it ends; until's own is not" (`test/harness.test.ts`)
+  setTimeout or a sleep helper inside, however it ends; until's own is not" (`test/fixed-waits.tree.test.ts`)
