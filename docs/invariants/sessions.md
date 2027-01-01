@@ -437,7 +437,9 @@ session *Renew Session* replaced or lacks a service added since, in the settings
 bundle in Infisical. For an added service a session with it is fetched first; while there is none, the agent keeps the
 one it has. *Renew Session* reads the service list anew before it fetches; when either fails, nothing changes. After
 *Revoke* in the panel nothing gives it access back but *Reopen Agents*, or the next start of its process; that also
-holds for one whose session had ended before, and for a process whose start was still being prepared. So why a session
+holds for one whose session had ended before, and for a process whose start was still being prepared but had its session
+already, or had begun and gets none. A start that still asks for its session at the press, while its workspace is read or
+the proxy is asked about the session from before, counts as the next start: it gets a new one. So why a session
 ended stays with the session itself, and each session and each start without one knows which presses came before it
 (`byHand` in `server/sessions.ts`): no clean-up can lose either. Pressed while a session for agents is fetched, or before its turn comes, it
 ends that one too, and no further one is fetched until a start or an agent needs it.
@@ -491,7 +493,8 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
   Revoke in the panel also holds for an agent whose session had ended before, by itself or by a change", "S11: Revoke in
   the panel also holds for a process whose start was still being prepared, whatever had ended its session before", "S11:
   Revoke in the panel also holds for a process that got no session before, as its time was up, and whose project was
-  known only after the press", "S11: a process whose session a change ended while its start was still being prepared gets
+  known only after the press", "S11: a process whose start still asks for its session at Revoke in the panel counts as
+  the next start and gets a new one", "S11: a process whose session a change ended while its start was still being prepared gets
   another by itself, and the panel says why", "S11: the panel says that Revoke ended the session of a terminal whose
   start was still being prepared", "S11: an agent
   changes over while any of its processes has an ended session, whatever session another one got", "S11: without a

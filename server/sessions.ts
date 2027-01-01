@@ -156,7 +156,8 @@ interface ProjectState {
   older: Set<string>;
   /**
    * The press on *Revoke* in the panel that last ended the project's sessions, by its number (`SessionManager.revokes`);
-   * 0 before the first. Nothing gives access back by itself to what began before it (`byHand`).
+   * 0 before the first. Nothing gives access back by itself to what had its session before it, or began before it and
+   * got none (`byHand`).
    */
   revokedAt: number;
 }
@@ -702,8 +703,9 @@ export class SessionManager {
   /**
    * Revokes a project's sessions in the project's turn, so a session being fetched for it now is
    * revoked too; other projects are not held up. Running launches with them lose access within
-   * about a minute. Sessions of the project already queued are revoked with them, but not counted. Whatever began
-   * before it stays without one (`byHand`): also agents whose session had ended before, or that had none.
+   * about a minute. Sessions of the project already queued are revoked with them, but not counted. Whatever had
+   * its session before it stays without one (`byHand`): also agents whose session had ended before, or that had none. A
+   * start that still asks for its session then counts as the next one and gets a new one.
    */
   async revokeProject(projectId: string): Promise<{ revoked: number; failed: number }> {
     const state = this.projects.get(projectId);

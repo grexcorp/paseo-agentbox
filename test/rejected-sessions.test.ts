@@ -581,6 +581,38 @@ test("S11: Revoke in the panel also holds for a process whose start was still be
   }
 });
 
+test("S11: a process whose start still asks for its session at Revoke in the panel counts as the next start and gets a new one", async () => {
+  for (const waits of ["for its workspace", "for the proxy's word on the session from before"]) {
+    let ask: ((answer: "accepted") => void) | null = null;
+    const askProxy = () => new Promise<"accepted">((resolve) => (ask = resolve));
+    const { h, advance, run, stop } = start({}, { askProxy });
+    const { process, answer } = await run();
+    await process.end();
+    const reads = () => h.calls.filter(({ op }) => op === "workspace.refresh").length;
+    const before = reads();
+    if (waits === "for its workspace") {
+      // What the plugin knows of a workspace counts for a minute: the next start reads it anew.
+      advance(60_000);
+      h.late["workspace.refresh"] = true;
+    } else advance(ASK_AT_START_MS);
+    const starting = agentProcess(answer);
+    await until(() => ask !== null || reads() > before, `it waits ${waits}`);
+    assert.deepEqual(await h.rpc("agentbox.revoke", { projectId: "prj-a" }), { revoked: 1, failed: 0 });
+    h.late["workspace.refresh"] = false;
+    h.release("workspace.refresh");
+    (ask as ((answer: "accepted") => void) | null)?.("accepted");
+    const next = await starting;
+    const [old, fetched, ...more] = mock.sessions;
+    assert.equal(token(next.env as Record<string, string>), fetched?.token, `${waits}: not the one that was revoked`);
+    assert.ok(old?.revokedAt, waits);
+    assert.deepEqual([fetched?.revokedAt, more.length], [null, 0], waits);
+    assert.equal(await restartOf(h), null, waits);
+    await next.end();
+    await stop();
+    mock.sessions = [];
+  }
+});
+
 test("S11: a process whose session a change ended while its start was still being prepared gets another by itself, and the panel says why", async () => {
   const { h, prepared, rested, stop } = startsSlowly();
   const answer = await rested();
