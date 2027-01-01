@@ -37,13 +37,13 @@ background or with a long timeout, and put the commands of one step into one cal
 (`scripts/locked.sh bash -c '...'`), so they wait once; they share one time limit. The full suite, the build check and the stress run
 are left to CI: on every pull request it runs each part of `npm run check` in one of several parallel jobs (each half
 of `npm test` alone, the one without cost checks in parts; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
-agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode-tests` runs it on every pull request, on
-`ubuntu-26.04`, and beside it the job `box-mode-moved` runs `npm run test:box-mode:moved`; so can a host with rootless
+agent's box (no Podman, no `newuidmap`, no securityfs): CI's jobs `box-mode-tests-part` run it in parts on every pull request, on
+`ubuntu-26.04`, and beside them the job `box-mode-moved` runs `npm run test:box-mode:moved`; so can a host with rootless
 Podman, a systemd user manager, the npm registry in reach and the kernel features in docs/limits.md ("Box mode: what the
 kernel must offer"), `test:box-mode` only
 with box mode's network guard on, sudo without a password and no Tailscale running (`test/box-mode/network.test.ts`
 puts a stand-in at Tailscale's addresses). `main` takes pull requests
-through its merge queue only: every job of a pull request (each a required check of the ruleset, the jobs `test-others-part` through `test-others`) is green on the pull
+through its merge queue only: every job of a pull request (each a required check of the ruleset, the jobs `test-others-part` through `test-others`, `box-mode-tests-part` through `box-mode-tests`) is green on the pull
 request, then runs again under the same name in the queue's run (the event `merge_group`, on the pull request on top
 of `main` and of the pull requests queued before it), and the queue squashes each into one commit. A pull request that
 is merely behind `main` needs nothing: the queue's run tests it on the newest `main`. Only a conflict with `main` (`gh
