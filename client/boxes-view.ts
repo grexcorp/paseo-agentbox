@@ -38,7 +38,7 @@ import type { ClaudeSettings } from "../shared/claude-settings";
 import type { ProjectOwner } from "../shared/project-owner";
 import type { BoxesResult, HomeWithoutRecord, ProjectStatus } from "../shared/rpc";
 import type { ResetOffer } from "./settings-update";
-import { BOX_TEXTS, IMAGE_UNSURE, type CallRefusalReason, type UpdateRefusalReason } from "./boxes-texts";
+import { BOX_TEXTS, type CallRefusalReason, type UpdateRefusalReason } from "./boxes-texts";
 import { projectHomes } from "./order-view";
 import { previewFacts, tailnetPorts, type RowFact } from "./box-ports-view";
 import { programsLine } from "./box-programs-view";
@@ -1320,10 +1320,6 @@ export type NextImage = "new" | "last" | "unsure";
 export const nextImage = (saved: Known<BoxSettings>, resetOffer: ResetOffer | null): NextImage =>
   saved.state !== "failed" ? "new" : resetOffer !== null ? "last" : "unsure";
 
-/** `facts`, and while it is unsure whether an image is built, that, before what stays and what goes. */
-const withImage = (facts: TellingDialog["facts"], image: NextImage): TellingDialog["facts"] =>
-  image === "unsure" ? [...facts.slice(0, -2), IMAGE_UNSURE, ...facts.slice(-2)] : facts;
-
 /**
  * The dialog of *Update*, for the box `name`, or of *Update All* (null), and what its verb asks for (B40), with the
  * `image` it takes.
@@ -1331,21 +1327,18 @@ const withImage = (facts: TellingDialog["facts"], image: NextImage): TellingDial
 export function updateDialog(name: string | null, image: NextImage = "new"): TellingDialog & { input: BoxUpdateInput } {
   const T = BOX_TEXTS.updateAll;
   if (name === null) {
-    const { what, facts } = image === "last" ? T.noImage : T;
-    return {
-      title: T.dialog,
-      text: what,
-      facts: withImage(facts, image),
-      confirm: T.confirm,
-      input: { ask: "updateAll" },
-    };
+    const { what, facts } = { new: T, last: T.noImage, unsure: T.unsure }[image];
+    return { title: T.dialog, text: what, facts, confirm: T.confirm, input: { ask: "updateAll" } };
   }
-  const { what, facts } =
-    image === "last" ? BOX_TEXTS.updateNoImage : { what: BOX_TEXTS.updateWhat, facts: BOX_TEXTS.updateFacts };
+  const { what, facts } = {
+    new: { what: BOX_TEXTS.updateWhat, facts: BOX_TEXTS.updateFacts },
+    last: BOX_TEXTS.updateNoImage,
+    unsure: BOX_TEXTS.updateUnsure,
+  }[image];
   return {
     title: BOX_TEXTS.updateTitle(called(name)),
     text: what,
-    facts: withImage(facts, image),
+    facts,
     confirm: BOX_TEXTS.updateConfirm,
     input: { ask: "update", name },
   };
@@ -1362,14 +1355,15 @@ export function forceUpdateDialog(
   image: NextImage = "new",
 ): TellingDialog & { input: BoxUpdateInput } {
   const holds = known.state === "read" ? known.value : null;
-  const { what, facts } =
-    image === "last"
-      ? BOX_TEXTS.forceUpdateNoImage
-      : { what: BOX_TEXTS.forceUpdateWhat, facts: BOX_TEXTS.forceUpdateFacts };
+  const { what, facts } = {
+    new: { what: BOX_TEXTS.forceUpdateWhat, facts: BOX_TEXTS.forceUpdateFacts },
+    last: BOX_TEXTS.forceUpdateNoImage,
+    unsure: BOX_TEXTS.forceUpdateUnsure,
+  }[image];
   return {
     title: BOX_TEXTS.forceUpdateTitle(called(name)),
     text: what,
-    facts: withImage(facts(holds === null ? null : programsLine(holds, now)), image),
+    facts: facts(holds === null ? null : programsLine(holds, now)),
     confirm: BOX_TEXTS.forceUpdateConfirm,
     input: { ask: "force", name },
   };
@@ -1382,12 +1376,15 @@ export function forceUpdateDialog(
 export function setUpDialog(name: string, image: NextImage = "new"): ConfirmDialog | null {
   const renew = request({ action: "renew", name });
   if (renew === null) return null;
-  const { what, facts } =
-    image === "last" ? BOX_TEXTS.setUpNoImage : { what: BOX_TEXTS.setUpWhat, facts: BOX_TEXTS.setUpFacts };
+  const { what, facts } = {
+    new: { what: BOX_TEXTS.setUpWhat, facts: BOX_TEXTS.setUpFacts },
+    last: BOX_TEXTS.setUpNoImage,
+    unsure: BOX_TEXTS.setUpUnsure,
+  }[image];
   return {
     title: BOX_TEXTS.setUpTitle(called(name)),
     text: what,
-    facts: withImage(facts, image),
+    facts,
     confirm: BOX_TEXTS.setUpConfirm,
     request: renew,
   };

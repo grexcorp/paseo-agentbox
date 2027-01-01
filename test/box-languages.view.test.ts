@@ -479,6 +479,9 @@ test("B53: after a failed read of the boxes' settings, Update, Force Update, Upd
   ];
   const read = all();
   for (const [i, dialog] of all("unsure").entries()) {
+    // Neither that one is built nor that none is.
+    assert.match(dialog.text, /from a new box image, or from the last one where none is built\./);
+    assert.match(dialog.facts.find(({ label }) => label === "Takes")!.value, /^Seconds.* where a new image is built/);
     const more = dialog.facts.filter(({ label }) => read[i]!.facts.every((fact) => fact.label !== label));
     assert.deepEqual(
       more.map(({ label }) => label),
@@ -486,8 +489,9 @@ test("B53: after a failed read of the boxes' settings, Update, Force Update, Upd
       dialog.title,
     );
     assert.match(more[0]!.value, /^Only if Paseo can read the boxes' settings, which the app couldn't\. Reload them /);
-    assert.doesNotMatch(more[0]!.value, /reset/);
-    assert.deepEqual({ ...dialog, facts: dialog.facts.filter((fact) => !more.includes(fact)) }, read[i]);
+    assert.doesNotMatch([dialog.text, ...dialog.facts.map(({ value }) => value)].join(" "), /current tools|reset/);
+    const rest = ({ title, confirm, facts }: typeof dialog) => [title, confirm, facts.slice(-2)];
+    assert.deepEqual(rest(dialog), rest(read[i]!));
   }
 });
 

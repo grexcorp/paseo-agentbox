@@ -1132,7 +1132,7 @@ const ALLOWED: Readonly<Record<Group, Readonly<Record<string, readonly string[]>
       "within",
     ],
     "client/box-work.tsx": ["BoxWork", "useBoxWork"],
-    "client/boxes-texts.ts": ["BOX_TEXTS", "BUILD_TAKES", "CallRefusalReason", "IMAGE_UNSURE", "UpdateRefusalReason"],
+    "client/boxes-texts.ts": ["BOX_TEXTS", "BUILD_TAKES", "CallRefusalReason", "UpdateRefusalReason"],
     "client/boxes-view.ts": [
       "ALL_BOXES",
       "BoxRow",

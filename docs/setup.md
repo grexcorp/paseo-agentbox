@@ -306,7 +306,7 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
   - **When the build fails at them**, the setup says so, the boxes stay as they are, and the daemon log names the step and
     why.
   - **While the boxes' settings can't be read**, nothing is built, no box shows *Update available* and no old image goes. A
-    new box, *Set Up Again* and every update (their dialogs say so) then take the image last built or last
+    new box, *Set Up Again* and every update (their dialogs say so, or what it hangs on) then take the image last built or last
     used for a new box, so after a changed choice maybe one with other languages; the next *Update…* once they can be read
     puts that right. Where there is none, they fail with *chosen languages not
     read*. *Build Image…* builds again once you reload or reset the settings at the end of the tab.

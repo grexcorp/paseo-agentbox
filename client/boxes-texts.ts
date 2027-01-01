@@ -46,11 +46,13 @@ const NEW_IMAGE_AGAIN = {
   label: "New image",
   value: "Once the settings can be read again: reload or reset them at the end of the Boxes tab",
 };
-/** While only the app knows that its read failed: the daemon may read them, or build nothing (`NextImage`). */
-export const IMAGE_UNSURE = {
+/** After a failed read of the app, which doesn't tell whether the daemon can read them and builds (`NextImage`). */
+const IMAGE_UNSURE = {
   label: "New image",
   value: "Only if Paseo can read the boxes' settings, which the app couldn't. Reload them at the end of the Boxes tab",
 };
+/** What a box is set up from then, in the sentence of each dialog. */
+const NEW_OR_LAST = "from a new box image, or from the last one where none is built";
 
 /** A call that did not work, for a reason the reader can do nothing about but try again. */
 const TRY_AGAIN = "That didn't work. Try again.";
@@ -439,7 +441,7 @@ export const BOX_TEXTS = {
       later: "You can change this later in the settings of the Boxes tab.",
     },
     /** In the picker's place while the boxes' settings can't be read. */
-    unread: "The boxes' settings can't be read, so this can't start. Reload or reset them at the end of the Boxes tab.",
+    unread: "The boxes' settings can't be read, so this can't start. The end of the Boxes tab says what helps.",
     confirm: "Save",
     working: "Saving…",
   },
@@ -545,6 +547,15 @@ export const BOX_TEXTS = {
     what: `${NO_NEW_IMAGE}: the box is set up fresh from the last one. If something runs in it, the update waits until it's free.`,
     facts: [{ label: "Takes", value: "Seconds" }, NEW_IMAGE_AGAIN, STAYS, GOES],
   },
+  updateUnsure: {
+    what: `The box is set up fresh, ${NEW_OR_LAST}. If something runs in it, the update waits until it's free.`,
+    facts: [
+      { label: "Takes", value: `Seconds, or ${IMAGE_BUILD_USUALLY} where a new image is built first` },
+      IMAGE_UNSURE,
+      STAYS,
+      GOES,
+    ],
+  },
   updateConfirm: "Update",
   /** An update that ends what it would else wait for (B316); its dialog names the programs where they are known. */
   forceUpdate: "Force Update…",
@@ -570,6 +581,19 @@ export const BOX_TEXTS = {
       GOES,
     ],
   },
+  forceUpdateUnsure: {
+    what: `Everything that runs in the box ends, also an agent in the middle of its work. Then the box is set up fresh, ${NEW_OR_LAST}.`,
+    facts: (programs: string | null) => [
+      { label: "Ends", value: programs ?? ENDS },
+      {
+        label: "Takes",
+        value: `Seconds, or ${IMAGE_BUILD_USUALLY} where a new image is built first; nothing ends before it's ready`,
+      },
+      IMAGE_UNSURE,
+      STAYS,
+      GOES,
+    ],
+  },
   forceUpdateConfirm: "Force Update",
   /** *Update All*: its dialog, and its row while it is under way and after it (B40). */
   updateAll: {
@@ -583,6 +607,15 @@ export const BOX_TEXTS = {
     noImage: {
       what: `${NO_NEW_IMAGE}: each box is set up fresh from the last one. A box in use waits until it's free, so no work is cut off.`,
       facts: [{ label: "Takes", value: "Seconds for each box" }, NEW_IMAGE_AGAIN, ...KEPT_AND_GONE],
+    },
+    unsure: {
+      what: `Each box is set up fresh, ${NEW_OR_LAST}. A box in use waits until it's free, so no work is cut off.`,
+      facts: [
+        { label: "Takes", value: `Seconds for each box, after ${IMAGE_BUILD_USUALLY} where a new image is built` },
+        IMAGE_UNSURE,
+        LOADS,
+        ...ALL_ANEW,
+      ],
     },
     confirm: "Update All",
     starting: "Starting…",
@@ -632,6 +665,15 @@ export const BOX_TEXTS = {
   setUpNoImage: {
     what: `${NO_NEW_IMAGE}. The box is set up fresh from the last one.`,
     facts: [{ label: "Takes", value: "Seconds" }, NEW_IMAGE_AGAIN, SET_UP_STAYS, GOES],
+  },
+  setUpUnsure: {
+    what: `The box is set up fresh, ${NEW_OR_LAST}. It keeps running while one is built.`,
+    facts: [
+      { label: "Takes", value: `Seconds, or ${IMAGE_BUILD_USUALLY} where a new image is built first` },
+      IMAGE_UNSURE,
+      SET_UP_STAYS,
+      GOES,
+    ],
   },
 
   /** A refused action call, one sentence. */
