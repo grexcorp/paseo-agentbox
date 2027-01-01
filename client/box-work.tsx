@@ -387,7 +387,13 @@ export function useBoxWork(
         <AskModal dialog={forceDialog(dialog.action, dialog.name)} {...{ theme, close }} send={(r) => void send(r)} />
       ) : null}
       {dialog?.kind === "forceUpdate" ? (
-        <ForceUpdateModal name={dialog.name} theme={theme} close={close} ask={(input) => void ask(input)} />
+        <ForceUpdateModal
+          name={dialog.name}
+          noImage={noImage}
+          theme={theme}
+          close={close}
+          ask={(input) => void ask(input)}
+        />
       ) : null}
       {dialog?.kind === "update" || dialog?.kind === "updateAll" ? (
         <UpdateModal
@@ -551,9 +557,9 @@ interface AskUpdateProps {
   ask(input: BoxUpdateInput): void;
 }
 
-/** *Force Update* of the box `name`: what runs in it now and ends, then Cancel or the verb. */
-function ForceUpdateModal({ name, ...props }: AskUpdateProps & { name: string }) {
-  return <AskUpdateModal dialog={forceUpdateDialog(name, useHolds(name, true), Date.now())} {...props} />;
+/** *Force Update* of the box `name`: what runs in it now and ends, then Cancel or the verb; `noImage` as in `UpdateModal`. */
+function ForceUpdateModal({ name, noImage, ...props }: AskUpdateProps & { name: string; noImage: boolean }) {
+  return <AskUpdateModal dialog={forceUpdateDialog(name, useHolds(name, true), Date.now(), noImage)} {...props} />;
 }
 
 /** *Update* of a box (`name`) or *Update All* (null), whose build loads the languages chosen in `settings` too, null while those aren't read; `noImage`: as they can't be. */

@@ -2652,8 +2652,8 @@ Kit, and settings that switch them on.
   update once the choice is read puts the box right. *Build Image…* ends so before Podman
   builds, and that holds the box `none` back no longer than it lasts.
   The setup tells such a build as past, as it stays there also once the settings are read again.
-  The dialogs of *Update All* and *Set Up Again* say so once the app can't read the settings either: no new image, each box
-  made anew from the last one. Both stay offered.
+  The dialogs of *Update*, *Force Update*, *Update All* and *Set Up Again* say so once the app can't read the settings either:
+  no new image, each box made anew from the last one. All stay offered.
 - **How long it is waited for.** The box list goes by the choice read last while the settings stay unchanged, else waits
   `LANGUAGES_LIST_MS`; a build or a box's job waits as long as its own time lasts, so a late read delays that box alone.
 - **Claude Code's plugins run from root's folder.** The marketplace `paseo-agentbox` in the image
@@ -2768,7 +2768,7 @@ Kit, and settings that switch them on.
   written and the build starts", "B53: settings that can't be read hold the build back only where the choice is
   offered; elsewhere it starts at once and the dialog says what the saved languages load", "B38 B53: Update and
   Update All name what the chosen languages load, and while the settings aren't read that this isn't known", "B53: while
-  the boxes' settings can't be read, Update All and Set Up Again say that no new image is built and the boxes are made
+  the boxes' settings can't be read, Update, Force Update, Update All and Set Up Again say that no new image is built and the boxes are made
   anew from the last one, and promise nothing of a build", "B53: a
   choice once offered stays in its dialog, whatever a later read of the boxes says", "B53: the build dialog and box mode's say first what
   they do, with what the saved languages load, then offer the languages with what those ticked mean, and wait with
@@ -2778,7 +2778,7 @@ Kit, and settings that switch them on.
   (`test/box-mode/languages.test.ts`)
 - "B53: a build that ended as the boxes' settings couldn't be read is told as past, so it holds also once they are read
   again" (`test/boxes.view.test.ts`)
-- "B53: Set Up Again and Update All are told that no image is built only once the boxes' settings can't be read, not while
+- "B53: Set Up Again, Update, Force Update and Update All are told that no image is built only once the boxes' settings can't be read, not while
   they are still read" (`test/project-sheet.test.ts`)
 - every night in CI, from the files the publishers serve: "B53 with every language: the plugin's image with all five
   builds, and in a box of the plugin's each language server answers" in `test/box-mode/all-languages.ts`

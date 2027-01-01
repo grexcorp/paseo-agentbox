@@ -5,7 +5,15 @@ import assert from "node:assert/strict";
 import { QueryClient, QueryObserver, type QueryObserverOptions } from "@tanstack/react-query";
 import { keep, keptOn, projectWrite } from "../client/box-kept";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { boxesView, dialogShown, NO_TAB_STATE, setUpDialog, updateDialog, type RowAct } from "../client/boxes-view";
+import {
+  boxesView,
+  dialogShown,
+  forceUpdateDialog,
+  NO_TAB_STATE,
+  setUpDialog,
+  updateDialog,
+  type RowAct,
+} from "../client/boxes-view";
 import { afterLoads, languageLoads } from "../client/box-languages-view";
 import { CONNECTION_TEXTS } from "../client/connections-texts";
 import { statusKey } from "../client/keys";
@@ -279,7 +287,7 @@ test("B51: the sheet makes room for a box's dialog only while it is drawn: one w
     }
 });
 
-test("B53: Set Up Again and Update All are told that no image is built only once the boxes' settings can't be read, not while they are still read", () => {
+test("B53: Set Up Again, Update, Force Update and Update All are told that no image is built only once the boxes' settings can't be read, not while they are still read", () => {
   for (const [status, noImage] of [
     ["ready", false],
     ["loading", false],
@@ -290,12 +298,23 @@ test("B53: Set Up Again and Update All are told that no image is built only once
     work.documents.settings.status = status;
     work.press({ kind: "setUp", name: "web-shop" });
     assert.deepEqual(work.drawn().props.dialog, setUpDialog("web-shop", noImage), status);
-    work.press({ kind: "updateAll" });
-    assert.equal(work.drawn().props.noImage, noImage, status);
-    const { dialog } = mounted<[object], Drawn>("client/box-work.tsx", "UpdateModal", {
-      ...{ afterLoads, languageLoads, updateDialog },
-    })({ ...work.drawn().props, settings: null }).props;
-    assert.equal((dialog as { text: string }).text, updateDialog(null, noImage).text);
+    /** The text of the dialog that `act` opens, which the modal `name` draws. */
+    const text = (act: RowAct, name: string) => {
+      work.press(act);
+      const { dialog } = mounted<[object], Drawn>("client/box-work.tsx", name, {
+        ...{ afterLoads, languageLoads, updateDialog, forceUpdateDialog },
+        useHolds: () => ({ state: "failed" }),
+      })({ ...work.drawn().props, settings: null }).props;
+      return (dialog as { text: string }).text;
+    };
+    assert.equal(text({ kind: "updateAll" }, "UpdateModal"), updateDialog(null, noImage).text, status);
+    assert.equal(
+      text({ kind: "update", name: "web-shop" }, "UpdateModal"),
+      updateDialog("web-shop", noImage).text,
+      status,
+    );
+    const forced = forceUpdateDialog("web-shop", { state: "failed" }, 0, noImage);
+    assert.equal(text({ kind: "forceUpdate", name: "web-shop" }, "ForceUpdateModal"), forced.text, status);
   }
 });
 

@@ -14,7 +14,7 @@ import {
   withPicked,
 } from "../client/box-languages-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { dialogShown, setUpDialog, updateDialog } from "../client/boxes-view";
+import { dialogShown, forceUpdateDialog, setUpDialog, updateDialog } from "../client/boxes-view";
 import { sendDialogWrite, type AfterWrite, type DialogWriteState } from "../client/dialog-write";
 import type { Known } from "../client/known";
 import type { ListRow } from "../client/list";
@@ -428,9 +428,10 @@ test("B38 B53: Update and Update All name what the chosen languages load, and wh
     }
 });
 
-test("B53: while the boxes' settings can't be read, Update All and Set Up Again say that no new image is built and the boxes are made anew from the last one, and promise nothing of a build", () => {
-  for (const dialog of [updateDialog(null, true), setUpDialog("web", true)!]) {
-    assert.match(dialog.text, /^The boxes' settings can't be read, so no new box image is built/);
+test("B53: while the boxes' settings can't be read, Update, Force Update, Update All and Set Up Again say that no new image is built and the boxes are made anew from the last one, and promise nothing of a build", () => {
+  const forced = (noImage?: boolean) => forceUpdateDialog("web", { state: "failed" }, 0, noImage);
+  for (const dialog of [updateDialog(null, true), setUpDialog("web", true)!, updateDialog("web", true), forced(true)]) {
+    assert.match(dialog.text, /(^|\. )The boxes' settings can't be read, so no new box image is built/);
     assert.match(dialog.text, /set up fresh from the last one\./);
     const said = [dialog.text, ...dialog.facts.map(({ value }) => value)].join(" ");
     assert.doesNotMatch(said, /current tools|minutes|internet|GB/, dialog.title);
@@ -449,6 +450,16 @@ test("B53: while the boxes' settings can't be read, Update All and Set Up Again 
   assert.deepEqual([oneUnread.title, oneUnread.confirm, oneUnread.request], [one.title, one.confirm, one.request]);
   assert.deepEqual(allUnread.facts.slice(-2), all.facts.slice(-2));
   assert.deepEqual(oneUnread.facts.slice(-2), one.facts.slice(-2));
+  for (const [read, unread] of [
+    [updateDialog("web"), updateDialog("web", true)],
+    [forced(), forced(true)],
+  ] as const) {
+    assert.deepEqual([unread.title, unread.confirm, unread.input], [read.title, read.confirm, read.input]);
+    assert.deepEqual(unread.facts.slice(-2), read.facts.slice(-2));
+  }
+  // What a force ends is said first all the same.
+  assert.match(forced(true).text, /^Everything that runs in the box ends, also an agent in the middle of its work\. /);
+  assert.deepEqual(forced(true).facts[0], forced().facts[0]);
 });
 
 test("B53: a choice once offered stays in its dialog, whatever a later read of the boxes says", () => {

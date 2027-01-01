@@ -1311,7 +1311,7 @@ export interface ConfirmDialog extends TellingDialog {
 
 /**
  * The dialog of *Update*, for the box `name`, or of *Update All* (null), and what its verb asks for (B40). `noImage`: the
- * boxes' settings can't be read, so *Update All* builds no new image and takes the last one (B53).
+ * boxes' settings can't be read, so the update builds no new image and takes the last one (B53).
  */
 export function updateDialog(name: string | null, noImage = false): TellingDialog & { input: BoxUpdateInput } {
   const T = BOX_TEXTS.updateAll;
@@ -1319,10 +1319,13 @@ export function updateDialog(name: string | null, noImage = false): TellingDialo
     const { what, facts } = noImage ? T.noImage : T;
     return { title: T.dialog, text: what, facts, confirm: T.confirm, input: { ask: "updateAll" } };
   }
+  const { what, facts } = noImage
+    ? BOX_TEXTS.updateNoImage
+    : { what: BOX_TEXTS.updateWhat, facts: BOX_TEXTS.updateFacts };
   return {
     title: BOX_TEXTS.updateTitle(called(name)),
-    text: BOX_TEXTS.updateWhat,
-    facts: BOX_TEXTS.updateFacts,
+    text: what,
+    facts,
     confirm: BOX_TEXTS.updateConfirm,
     input: { ask: "update", name },
   };
@@ -1330,18 +1333,22 @@ export function updateDialog(name: string | null, noImage = false): TellingDialo
 
 /**
  * The dialog of *Force Update* for the box `name`, which waits until nothing runs in it (B316): what ends, named as far as
- * `known` says what holds the box, and what its verb asks for.
+ * `known` says what holds the box, and what its verb asks for; `noImage` as in `updateDialog`.
  */
 export function forceUpdateDialog(
   name: string,
   known: Known<BoxHolds | null>,
   now: number,
+  noImage = false,
 ): TellingDialog & { input: BoxUpdateInput } {
   const holds = known.state === "read" ? known.value : null;
+  const { what, facts } = noImage
+    ? BOX_TEXTS.forceUpdateNoImage
+    : { what: BOX_TEXTS.forceUpdateWhat, facts: BOX_TEXTS.forceUpdateFacts };
   return {
     title: BOX_TEXTS.forceUpdateTitle(called(name)),
-    text: BOX_TEXTS.forceUpdateWhat,
-    facts: BOX_TEXTS.forceUpdateFacts(holds === null ? null : programsLine(holds, now)),
+    text: what,
+    facts: facts(holds === null ? null : programsLine(holds, now)),
     confirm: BOX_TEXTS.forceUpdateConfirm,
     input: { ask: "force", name },
   };

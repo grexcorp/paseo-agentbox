@@ -39,7 +39,7 @@ const BUILD_MINUTES = IMAGE_BUILD_TIMEOUT_MS / 60_000;
 /** How long an image build takes, in the build dialog and the Set Up Again dialog. */
 export const BUILD_TAKES = `About ${IMAGE_BUILD_USUALLY}, at most ${BUILD_MINUTES}`;
 
-/** While the boxes' settings can't be read, none is built: the dialogs of Update All and Set Up Again say it alike (B53). */
+/** While the boxes' settings can't be read, none is built: the dialogs of the updates and Set Up Again say it alike (B53). */
 const NO_NEW_IMAGE = "The boxes' settings can't be read, so no new box image is built";
 /** What helps then. */
 const NEW_IMAGE_AGAIN = {
@@ -536,6 +536,10 @@ export const BOX_TEXTS = {
     STAYS,
     GOES,
   ],
+  updateNoImage: {
+    what: `${NO_NEW_IMAGE}: the box is set up fresh from the last one. If something runs in it, the update waits until it's free.`,
+    facts: [{ label: "Takes", value: "Seconds" }, NEW_IMAGE_AGAIN, STAYS, GOES],
+  },
   updateConfirm: "Update",
   /** An update that ends what it would else wait for (B316); its dialog names the programs where they are known. */
   forceUpdate: "Force Update…",
@@ -551,6 +555,16 @@ export const BOX_TEXTS = {
     STAYS,
     GOES,
   ],
+  forceUpdateNoImage: {
+    what: `Everything that runs in the box ends, also an agent in the middle of its work. ${NO_NEW_IMAGE}: the box is then set up fresh from the last one.`,
+    facts: (programs: string | null) => [
+      { label: "Ends", value: programs ?? ENDS },
+      { label: "Takes", value: "Seconds" },
+      NEW_IMAGE_AGAIN,
+      STAYS,
+      GOES,
+    ],
+  },
   forceUpdateConfirm: "Force Update",
   /** *Update All*: its dialog, and its row while it is under way and after it (B40). */
   updateAll: {
