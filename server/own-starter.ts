@@ -374,6 +374,14 @@ export const OWN_STARTER_SENTENCES = Object.freeze({
     "box mode's network guard is off, set up for another user, or could not be read, so nothing starts without the plugin's hook. Turn it on with sudo ~/.local/lib/paseo-box/box-mode/net-guard.sh on --user <you> (docs/setup.md, \"Box mode: the network guard\").",
 });
 
+const SAID: ReadonlySet<string> = new Set(
+  Object.values(OWN_STARTER_SENTENCES).map((sentence) => `Agentbox: ${sentence}`),
+);
+
+/** Whether `text` is one whole sentence as the starter printed it: a port stands there where `<port>` stands above. */
+export const saidByStarter = (text: string) =>
+  SAID.has(text.replace(/^Agentbox: port \d{1,5}\b/, "Agentbox: port <port>"));
+
 /** The starter's program text, as written to `OWN_STARTER_FILE`. */
 export const OWN_STARTER_SOURCE = `// The own starter of the Paseo plugin "Agentbox", written by the plugin (server/own-starter.ts).
 // Changes here are lost: the plugin writes this file anew when it is not as it should be.
