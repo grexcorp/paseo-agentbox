@@ -861,11 +861,18 @@ for Rust `RUST_DAY`, the `date` of its manifest; for gopls `GOPLS_SUM`, as `sum.
 `KIT.commit`, after reading what its hooks changed since the pinned commit, as they run in every Claude session of a box,
 and after a look that `hooks/lib/detect-lsp-provider.js` still has `LSP_KIT_MANAGED_DIR` and the pattern of official names.
 For another major version of .NET also the processor check and its text, and `layerMb` in `shared/box-languages.ts` when a
-size moved. Then the image is built with all five on a real host, and each language server is asked once: no test in
-the repository downloads them all. In a box there, with the Claude Code of that day, one look that the plugins still run
-in place: `claude --debug` starts the servers, and none of our plugins has a folder in
-`~/.claude/plugins/cache/paseo-agentbox`. A new pin gets its publisher's list in `pins.mjs` (`test/upstream-watch.test.ts`
-fails without it).
+size moved. Then, before the merge, `npm run test:box-mode:languages` on a real host with rootless Podman: it builds the
+image with all five and asks each language server once, which CI does only every night (below). In a box there, with the
+Claude Code of that day, one look that the plugins still run in place: `claude --debug` starts the servers, and none of
+our plugins has a folder in `~/.claude/plugins/cache/paseo-agentbox`. A new pin gets its publisher's list in `pins.mjs`
+(`test/upstream-watch.test.ts` fails without it).
+
+That test also runs every night, without a run of this skill: CI's job `box-languages` (`.github/workflows/ci.yml`), on
+x86-64 and on ARM, with the pins as they are. It is a warning, not a gate: no pull request waits for it. A red run names
+the language and the step in an annotation. One red night can be an outage of a publisher's. Red the next night too,
+look at the cause: a file that is gone or has another checksum, a package Debian renamed or a server that no longer
+answers needs a pull request, mostly with a newer pin as above, as no host can build that language's image until then.
+Another checksum at the same address is never taken over before it is known why the file changed.
 
 Box mode's patch is also checked every night, without a run of this skill: CI's job `paseo-upstream`
 (`.github/workflows/ci.yml`) installs Paseo's newest stable release and newest nightly of `@getpaseo/server` and

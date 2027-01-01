@@ -12,6 +12,7 @@ npm run test:touched -- test/<file>.test.ts ...  # those files and every tree ch
 npm run test:before-push -- test/<file>.test.ts ...  # those files alone, one at a time, under the lock, for a machine others share; CI runs the tree checks
 npm run test:box-mode # the real daemon in box mode, and a built-in box's seccomp profile, against a real rootless Podman (test/box-mode/); CI's job box-mode-tests, not npm test
 npm run test:box-mode:moved # the same daemon tests of PN01 to PN05 on a host box mode's setup moved (setup.sh on), then off and the old daemon's start (scripts/box-mode-moved.sh); CI's job box-mode-moved
+npm run test:box-mode:languages # the boxes' image with all five languages from their publishers, each language server asked once in a box (test/box-mode/all-languages.ts); about 6 GB in the home; CI's job box-languages, every night
 npm run build:check   # compiles the package files as npm publishes them (scripts/package-copy.mjs); installs Paseo's compiler once into ~/.cache/paseo-compiler
 npm run smoke         # compiles as build:check does, then runs the server bundle with Paseo's loader against the fake Infisical (offline)
 npm run check         # format:check, typecheck, lint, test and smoke (smoke holds the build check); CI runs the same parts in parallel jobs
@@ -54,7 +55,10 @@ each push to `main` and every night, not on pull requests (the job `stress` in
 there is rarely the pull request's fault, and every merge would wait for it. A red stress run on `main` becomes a
 backlog ticket ([docs/agents/issue-tracker.md](docs/agents/issue-tracker.md)) naming its seed. The job `paseo-upstream` also runs only
 every night: it checks box mode's patch against Paseo's newest release and nightly, a warning and not a gate
-(`.claude/skills/upstream-watch/SKILL.md`, "Keeping it current", says what a red run asks for). So every random test
+(`.claude/skills/upstream-watch/SKILL.md`, "Keeping it current", says what a red run asks for). So does the job
+`box-languages`: it builds the boxes' image with all five languages and the kit from what their publishers serve that
+night, on x86-64 and on ARM, and asks each language server once in a box; that page says what a red one asks for too.
+With the rounds of the stress job every random test
 (each reads `FC_SEED` through `propertyOptions` in `test/property.ts`) runs on new
 inputs, and every test that depends on timing is repeated, with no list of files to keep. The seed is drawn from the
 range `propertyOptions` takes (`randomSeed`, in the same module) and named in the log and in a notice of the run as

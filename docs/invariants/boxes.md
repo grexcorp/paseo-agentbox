@@ -2756,6 +2756,8 @@ Kit, and settings that switch them on.
 - "B53 with a real Podman: the languages' image builds, its server answers in a box of the plugin's, the label says
   what an own Containerfile's last stage lacks, and the old images go with their last box"
   (`test/box-mode/languages.test.ts`)
+- every night in CI, from the files the publishers serve: "B53 with every language: the plugin's image with all five
+  builds, and in a box of the plugin's each language server answers" in `test/box-mode/all-languages.ts`
 - "B53 B39: through the plugin, a settings document that can't be read or is not valid makes a new box from the last
   build's image with the chosen languages, builds nothing and calls no box out of date; readable again, all is as
   before", "B53: through the plugin, the languages saved right before the first build are in it: one job builds the
