@@ -37,8 +37,8 @@ background or with a long timeout, and put the commands of one step into one cal
 (`scripts/locked.sh bash -c '...'`), so they wait once; they share one time limit. The full suite, the build check and the stress run
 are left to CI: on every pull request it runs each part of `npm run check` in one of several parallel jobs (each half
 of `npm test` alone, the one without cost checks in parts; `.github/workflows/ci.yml` says which part runs where), and the build check. `npm run test:box-mode` does not run in the
-agent's box (no Podman, no `newuidmap`, no securityfs): CI's job `box-mode-tests` runs it on every pull request, on
-`ubuntu-26.04`, and beside it the job `box-mode-moved` runs `npm run test:box-mode:moved`; so can a host with rootless
+agent's box (no Podman, no `newuidmap`, no securityfs): CI's jobs `box-mode-tests-part` run it in parts on every pull request, on
+`ubuntu-26.04`, and beside them the job `box-mode-moved` runs `npm run test:box-mode:moved`; so can a host with rootless
 Podman, a systemd user manager, the npm registry in reach and the kernel features in docs/limits.md ("Box mode: what the
 kernel must offer"), `test:box-mode` only
 with box mode's network guard on, sudo without a password and no Tailscale running (`test/box-mode/network.test.ts`

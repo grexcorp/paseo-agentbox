@@ -19,7 +19,7 @@ The daemon itself, in a real rootless Podman box and spoken to with Paseo's own 
 `test/box-mode/paseo-update.test.ts`, `test/box-mode/terminal-socket.test.ts`, `test/box-mode/node-paths.test.ts`
 and `test/box-mode/network.test.ts`
 (setup in
-`test/box-mode/daemon.ts`): they run in CI's job `box-mode-tests` and with `npm run test:box-mode`, not in `npm test`;
+`test/box-mode/daemon.ts`): they run in CI's jobs `box-mode-tests-part` and with `npm run test:box-mode`, not in `npm test`;
 the first six run a second time on a host box mode's setup moved (BM24), in CI's job `box-mode-moved`.
 The patched Paseo's terminal hook and worktree commands, imported from a patched copy of the devDependency, in
 `test/box-mode-apply-patch.test.ts`.
@@ -1098,7 +1098,7 @@ its musl or translated "unrecognized option" message), with the same in one sent
 - "BM36 box mode: a built-in box reaches none of the daemon's listeners, TCP on loopback, the host's addresses,
   host.containers.internal and its address, nor its Unix sockets, and still reaches the outside" in
   `test/box-mode/network.test.ts`; "BM36 box mode: at Tailscale's service addresses, IPv4 and IPv6, a built-in box and
-  the host user reach DNS on port 53 and nothing else" there (CI's job `box-mode-tests` loads the guard with sudo before it, and removes it after)
+  the host user reach DNS on port 53 and nothing else" there (CI's jobs `box-mode-tests-part` load the guard with sudo before it, and remove it after)
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder
   on itself, the home, uploads and CA read-only and a preview port on 127.0.0.1" (the argv with `BOX_NETWORK`) in
   `test/built-in-boxes.test.ts`

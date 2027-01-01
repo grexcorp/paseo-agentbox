@@ -132,6 +132,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Another number of parts changes each entry's `/2`.
           - check: box-mode-tests-part (1)
             script: test:box-mode -- --part=1/2
           - check: box-mode-tests-part (2)
