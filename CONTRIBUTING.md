@@ -43,7 +43,7 @@ Podman, a systemd user manager, the npm registry in reach and the kernel feature
 kernel must offer"), `test:box-mode` only
 with box mode's network guard on, sudo without a password and no Tailscale running (`test/box-mode/network.test.ts`
 puts a stand-in at Tailscale's addresses). `main` takes pull requests
-through its merge queue only: every job of a pull request (each a required check of the ruleset, the jobs `test-others-part` through `test-others`) is green on the pull
+through its merge queue only: every job of a pull request (each a required check of the ruleset, the jobs `test-others-part` through `test-others`, `box-mode-tests-part` through `box-mode-tests`) is green on the pull
 request, then runs again under the same name in the queue's run (the event `merge_group`, on the pull request on top
 of `main` and of the pull requests queued before it), and the queue squashes each into one commit. A pull request that
 is merely behind `main` needs nothing: the queue's run tests it on the newest `main`. Only a conflict with `main` (`gh
