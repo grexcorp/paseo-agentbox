@@ -10,12 +10,13 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, mkdirSync, rmdirSync } from "node:fs";
 import { until } from "../harness";
 import { makePluginDir, PASS_THROUGH, pluginConfig } from "./boxwrap";
-import { NS_UID_OF_BOX_USER, startBoxDaemon, type BoxDaemon } from "./daemon";
+import { daemonPids, NS_UID_OF_BOX_USER, sh, startBoxDaemon, type BoxDaemon } from "./daemon";
 
 /** The folder Paseo falls back to last, as a Paseo of the host user with the daemon's uid makes it. */
 const SHARED = `/tmp/paseo-${NS_UID_OF_BOX_USER}`;
 
 let daemon: BoxDaemon | undefined;
+let second: BoxDaemon | undefined;
 let madeShared = false;
 let pluginDir = "";
 
@@ -37,6 +38,7 @@ before(async () => {
 });
 
 after(async () => {
+  await second?.stop();
   await daemon?.stop();
   spawnSync("rm", ["-rf", pluginDir]);
   if (madeShared) rmdirSync(SHARED);
@@ -70,4 +72,29 @@ test("box mode: a terminal starts with a long PASEO_HOME while the host user's /
   const shared = lstatSync(SHARED);
   assert.equal(shared.uid, process.getuid?.());
   assert.equal(shared.mode & 0o777, 0o700);
+});
+
+/** The daemon's temporary folder and the socket the plugin answers git at, from its environment. */
+function ownPaths(d: BoxDaemon): { folder: string; gitSocket: string } {
+  const environ = sh("podman", ["unshare", "cat", `/proc/${daemonPids(d.home)[0]!}/environ`]).split("\0");
+  const value = (name: string): string => {
+    const line = environ.find((entry) => entry.startsWith(`${name}=`));
+    assert.ok(line !== undefined, `the daemon has no ${name}`);
+    return line.slice(name.length + 1);
+  };
+  return { folder: value("TMPDIR"), gitSocket: value("BOX_MODE_GIT_SOCKET") };
+}
+
+test("box mode: two daemons of one host user have a temporary folder and a git socket each, and a restart keeps them", async () => {
+  const first = ownPaths(daemon!);
+  second = await startBoxDaemon("b98");
+  const other = ownPaths(second);
+  assert.notEqual(other.folder, first.folder);
+  assert.notEqual(other.gitSocket, first.gitSocket);
+  for (const { folder, gitSocket } of [first, other]) {
+    assert.match(folder, /^\/tmp\/pb-[0-9a-f]{12}$/, "the folder the starter names, not mktemp's");
+    assert.equal(gitSocket, `${folder}/agentbox-git.sock`);
+  }
+  await second.restart();
+  assert.deepEqual(ownPaths(second), other);
 });
