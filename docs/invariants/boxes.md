@@ -638,9 +638,8 @@ and only while no such action and no build is under way (`BoxImageStore.tidy`): 
 (`box-images.json` in the data folder: whatever has one of the plugin's image names before a build or at a clean-up)
 that no container uses, also none that is no box, that has no name but the plugin's, and that is not a present one
 (the plugin's, and each built on it for the languages and the own Containerfile as they are now). Podman removes with it the
-unnamed images only it was built on, such as an earlier base system, and refuses one it knows another image is built on.
-Of an image built with `--layers=false` in more than one step it does not know that: the one below may then go first, and
-its layers stay as long as the other. Nothing
+unnamed images only it was built on, such as an earlier base system, and refuses one a container uses. An image
+another one is built on can go first: its layers stay as long as the other. Nothing
 goes while the present image is not there, so the agreement to builds (B38) never goes with an image, nor while the own
 Containerfile or the languages (B53) can't be read or Podman gives no list.
 
