@@ -337,9 +337,15 @@ With [languages](setup.md#box-languages) in the boxes:
   TypeScript and 1.9 GB for Go; the box's memory limit holds for all of them together.
 - **Each new image loads them again**, as a build takes nothing from the one before, and one language that fails to load or
   build fails the whole build: the boxes then stay as they are.
-- **The LSP Enforcement Kit refuses** a `grep` for a symbol in the shell until Claude has asked the language server in that
-  session, and lets it through after the second refusal. It also refuses the first read of a large file as a whole; the same
+- **The LSP Enforcement Kit refuses** a `grep` for a symbol in the shell until Claude has loaded its LSP tool or asked the
+  language server in that session, and lets it through after the second refusal. The kit tells Claude at the start to load
+  that tool; a session that does so sees no refusal. It also refuses the first read of a large file as a whole; the same
   call goes through the second time.
+- **In a terminal Claude Code may offer its official plugin** for a language the box has, such as `gopls-lsp` after the first
+  edit of a `.go` file: it goes by the program in the image and doesn't count ours. Choose *Not now* or *Never for this plugin*:
+  the language server runs already.
+- **Right after its start** a language server may find nothing yet, or only the import: Rust and TypeScript gave the right
+  place at the second question.
 - **The kit goes by the image, not by a box's own settings.** Where the file of a
   [single box](setup.md#built-in-boxes-rules-per-box) turns one of the languages' plugins off, the kit should still refuse those
   two `grep` in each session of a project in that language (by its code, not tried): turn it off there too. An official

@@ -231,7 +231,8 @@ language, from:
   plugin of Claude Code's official marketplace runs from a copy in the box's home, which every program in the box can change:
   on a test host, a hook written there ran in later sessions in spite of that setting. This is why the image has plugins of its
   own and switches none of the official ones on; one that your own managed settings switch on still has that gap.
-  - **What was tried:** ten ways to have a hook run through the image's plugins, among them a copy of one in the home,
+  - **What was tried:** fourteen ways to have a hook run through the image's plugins, most of them in a fresh home,
+    after a first chat and after a first session in a terminal: among them a copy of one in the home,
     changed lists of plugins and marketplaces there, and variables that name another folder for them. None ran. That says
     nothing of ways nobody tried, or of another version of Claude Code than 2.1.358.
   - **What a program in the box can still do:** switch the plugins and the kit off, with a broken

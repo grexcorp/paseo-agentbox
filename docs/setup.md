@@ -313,7 +313,9 @@ then on. Press *Restart* there; the plugin never restarts it itself, as other ag
 - **Old box images go by themselves** after a build, a *Set Up Again* and a *Delete*, also those of earlier plugin versions,
   once no container uses them. The present one stays, and so does every image that is not the plugin's or that you gave a name of your
   own. Images an earlier plugin version left behind without a name are not recognized: `podman image prune` removes
-  them once. After a step back to version 1.1.0, which knows no [languages](#box-languages), the images with them stay: once
+  them once. A build that fails leaves what it had made until then on the disk, also without a name: with languages up to some
+  GB for each try. So does a good build of an own Containerfile with several stages. The same command removes that too, and
+  with it your own images without a name. After a step back to version 1.1.0, which knows no [languages](#box-languages), the images with them stay: once
   every box was updated there, `podman rmi $(podman images --quiet localhost/paseo-agentbox-box-languages)` removes them, and the
   first change of a boxes' setting there forgets the choice. The exact calls: invariant B28.
 - <a id="image-build-allowed"></a>**The first build on a host waits for you,** as it downloads software: until you agree
@@ -643,7 +645,8 @@ connected app may change, see [Security](security.md#own-files)). Each is option
   ([which](security.md#own-files)). Outside box mode the box reads a rules file itself, so it has to be readable by
   others (`chmod o+r`; the folders above it may stay closed). Otherwise *Create Box* and *Set Up Again* start no box and
   fail with a fixed reason (*own Containerfile not usable*, *agent rules not usable*); the daemon log names the
-  variable, the path and why, never the file's text. Claude Code's file must be a JSON object: Claude Code does not
+  variable, the path and why, never the file's text. Outside box mode a stopped box doesn't start either while a rules file is
+  not there, as it mounts the file itself; running boxes go on. Claude Code's file must be a JSON object: Claude Code does not
   start with one it cannot read. Codex's file is not checked. Codex's `/etc/codex/managed_config.toml` is not offered: a
   user can change those defaults during a run.
 - **When its build fails**, the daemon log names the step (its number and instruction, not its text) and the exit code,

@@ -2655,10 +2655,12 @@ Kit, and settings that switch them on.
   of the file's text gets into the Containerfile. It never writes `strictKnownMarketplaces`, as Claude Code adds up those lists. A
   change there counts from the next image build on, and makes another image only when it changes what is left out: `false` to
   `true` does at an official plugin's name, not at one of ours or the kit's. A box's own file (`50-<box>.json`, B35)
-  overrules the image's without a build. The file is read only while a language is chosen. Not read, it holds as the choice
-  not read does (in box mode, where a container of the plugin's image reads it, once that was built, and a build whose own time was over by then has
-  failed); read and no JSON object, the build ends as `agent
-  rules not usable` and no box is up to date.
+  overrules the image's without a build. The file is read only while a language is chosen. Not read, no box is out of date,
+  no image goes and nothing is built, as while the choice isn't read (in box mode, where a container of the plugin's image
+  reads it, once that was built, and a build whose own time was over by then has failed). But no box is made without its
+  rules: a new box and *Set Up Again* end as `agent rules not usable` (B29), and outside box mode Podman refuses to start
+  a stopped box while the file is not there, as the box mounts the file itself. Read and no JSON object, or outside box mode not readable
+  by others, the build ends as `agent rules not usable` and no box is up to date.
 - **What the boxes lack is read from the finished image**, by its label `paseo-agentbox.languages`, never from the own
   Containerfile's text: one whose last stage is built on another base than `BOX_IMAGE` drops them all. The image line names
   the missing ones; not told by Podman in time, or not asked while the plugin's own work holds it (B3), it says so
