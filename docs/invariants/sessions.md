@@ -499,7 +499,8 @@ for itself ends with its process, as nothing the plugin can read tells of it; Pa
   project without one until a start asks", "S11: once a session with what was added is there, whoever fetched it, no
   agent waits for the end of the five minutes", "S11: nor does an agent without access, once there is a session for it",
   "S11: a session that is there but can't be used, as there is no proxy, is not tried again before the five minutes end", "S11: a session for an added service whose turn comes only after Revoke in the
-  panel is not fetched", "S11: an agent whose session still works keeps it while Infisical gives none with a service
+  panel is not fetched", "S11: a renewal of the session in use whose turn comes only after Revoke in the
+  panel fetches none", "S11: an agent whose session still works keeps it while Infisical gives none with a service
   assigned meanwhile", "S11: an agent whose
   session still works keeps it while Infisical gives none without a service taken away meanwhile"
 - In `test/agent-starts.test.ts`, with Paseo's own Claude client: "S11: at rest the chat's process is ended by itself,

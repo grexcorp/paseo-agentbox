@@ -1046,6 +1046,37 @@ test("S11: a session for an added service whose turn comes only after Revoke in 
   await stop();
 });
 
+test("S11: a renewal of the session in use whose turn comes only after Revoke in the panel fetches none", async () => {
+  const { advance, agent, h, logs, looks, run, soon, stop } = start();
+  await run();
+  agent().running = true;
+  await h.rpc("agentbox.renew", { projectId: "prj-a" });
+  // The agent at work still has to change over, and the session it would get is past half its time.
+  advance(13 * 3_600_000);
+  let answer: (() => void) | null = null;
+  mock.atSession = () => {
+    mock.atSession = null;
+    return new Promise((resolve) => (answer = resolve));
+  };
+  const renewed = h.rpc("agentbox.renew", { projectId: "prj-a" });
+  await until(() => answer !== null, "Renew Session asks for a session and holds the project's turn");
+  const revoked = h.rpc("agentbox.revoke", { projectId: "prj-a" });
+  const began = performance.now();
+  const before = looks();
+  agent().running = false;
+  await h.runHook("agent.turn.after", { agent: { id: "a1" }, turnId: null, outcome: { kind: "completed" } });
+  soon();
+  await until(() => looks() > before, "a round begins");
+  await waitAsLongAgain(performance.now() - began, { times: 2, atLeastMs: 30 });
+  answer!();
+  await renewed;
+  assert.equal((await revoked).revoked, 3);
+  await waitAsLongAgain(performance.now() - began);
+  assert.equal(logs.filter((l) => l.includes("fetched session")).length, 3, "none for nobody");
+  assert.equal((await h.rpc("agentbox.status", { projectId: "prj-a" })).liveSessions, 0);
+  await stop();
+});
+
 /** Presses Renew Session after `failed` was said in the log, and lets a round begin at once. */
 async function renewedAfter(started: ReturnType<typeof start>, failed: string) {
   const { h, logs } = started;

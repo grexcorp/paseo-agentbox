@@ -475,9 +475,10 @@ export class SessionManager {
         const entries = assignedServices(connection.settings, projectId);
         if (entries.length === 0) return;
         const current = state.current;
+        // It ended before this turn, such as by *Revoke*: the next start, or an agent that waits, fetches its own.
+        if (!current) return;
         const reach = this.reach(connection, projectId);
         if (
-          current &&
           reach !== null &&
           this.fits(current, connection, reach) &&
           !this.needsRenewal(current) &&
