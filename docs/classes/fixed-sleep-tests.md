@@ -50,7 +50,7 @@ Fixed waits that remain are counted per file of the tests and their helpers (`te
 in `test/fixtures/`), and the count only goes down: a fixed sleep, and a polling loop (any `for`, `while` or `do` loop
 with a call of `setTimeout` or a sleep helper inside, however it ends: a count written or named, counted up or down, a
 break, or the clock; only the loop of `until` itself is none), as a test waits with `until` instead; which forms the
-count sees and which it misses is in the comment of `fixedWaits` (`test/harness.test.ts`).
+count sees and which it misses is in the comment of `fixedWaits` (`test/fixed-waits.tree.test.ts`).
 
 **Covered by:**
 
@@ -59,5 +59,5 @@ count sees and which it misses is in the comment of `fixedWaits` (`test/harness.
 - "no new fixed waits in the tests: they wait until what they assert holds", "a fixed sleep is counted whatever the
   timer runs, one whose time is named or measured is not, and code in a string or a comment is no sleep" and "a
   polling loop is counted like a fixed sleep: any for, while or do with a call of setTimeout or a sleep helper inside,
-  however it ends; until's own is not" in `test/harness.test.ts`
+  however it ends; until's own is not" in `test/fixed-waits.tree.test.ts`
 - The fixed waits counted there remain until their tests are changed

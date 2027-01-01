@@ -626,14 +626,14 @@ its next run: through `dayClock` in the reader's zone, never cut from its text; 
   hour and day"
 - "N16: no file but shared/paseo-values.ts splits or joins a model reference: no split, search or cut at a slash and no
   `${a}/${b}` in the app, the shared code and the Switchboard part, but the listed slashes that are no model reference"
-  (source check, `test/paseo-values.test.ts`), with its own test "N16: the model reference check finds a split, a search
+  (source check, `test/paseo-values.tree.test.ts`), with its own test "N16: the model reference check finds a split, a search
   and a cut at a slash and a join, in every form, and none in the module"
 - "a row's last run at a time Paseo gives with an offset reads as the same instant; one that cannot be read is not
   known, never a number" (`test/sb-runs-view.test.ts`), and the source check "N16: no file but shared/paseo-values.ts
   reads a point in time Paseo gives: no Date.parse or new Date of a schedule's or an agent's time in the app, the shared
   code and the Switchboard part" with its own test "N16: the time check finds a Paseo time read by Date.parse or new
   Date, directly or through a function's parameter, and leaves the plugin's own times and the module"
-  (`test/paseo-values.test.ts`)
+  (`test/paseo-values.tree.test.ts`)
 
 ### N17
 

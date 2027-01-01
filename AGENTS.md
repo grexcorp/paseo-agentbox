@@ -28,9 +28,10 @@ Paseo plugin "Agentbox".
   (`scripts/locked.sh bash -c '...'`), so they wait once.
   Before each push, a ticket chat runs `npm run format`, the typecheck, the lint and
   `npm run test:before-push -- test/<file>.test.ts ...` with the test files it changed and those of the code it changed.
-  The tree checks (test files that read the repo's folders) run in CI on every pull request; one that turns red there is
-  fixed and run alone. Two quick checks go along before the push: `test/doc-test-names.test.ts` after a changed test title
-  or invariant, `test/import-allowlist.test.ts` after a new import or a new file in `client/`.
+  It adds the tree checks named `.tree` (test files that read the repo's folders). The slow ones without that name run
+  in CI on every pull request; one that turns red there is fixed and run alone. Two of them go along before the push:
+  `test/doc-test-names.test.ts` after a changed test title or invariant, `test/import-allowlist.test.ts` after a new
+  import or a new file in `client/`.
   While building, one test file alone:
   `scripts/locked.sh node --import tsx --test test/<file>.test.ts`. Never `npm run test:touched` or `npm test`: they
   take the memory every session shares; the full suite runs in CI. Do not wait at the lock for another long local run

@@ -5,11 +5,11 @@ nvm use               # the Node version in .nvmrc, the one CI uses
 npm run setup         # installs the locked dependencies (npm ci)
 npm run format        # Prettier writes the formatting of the code, JSON and YAML (.prettierrc.json, .prettierignore)
 npm run format:check  # checks the formatting without writing
-npm run typecheck
+npm run typecheck     # keeps what it knows in node_modules/.cache/, so a run after a small edit takes seconds
 npm run lint          # ESLint (eslint.config.mjs) over every script file, its typed rules over the files the typecheck sees
 npm test              # every test file (scripts/test.mjs): first the files without a cost check, several at once, then those with one, alone; -- --half=others or --half=costs runs one of the two, --half=others --part=1/3 one of three parts of the first
 npm run test:touched -- test/<file>.test.ts ...  # those files and every tree check, under the lock, one line per file, then the failures; for a machine with memory to spare
-npm run test:before-push -- test/<file>.test.ts ...  # those files alone, one at a time, under the lock, for a machine others share; CI runs the tree checks
+npm run test:before-push -- test/<file>.test.ts ...  # those files and the tree checks named .tree, one at a time, under the lock, for a machine others share; CI runs the others
 npm run test:box-mode # the real daemon in box mode, and a built-in box's seccomp profile, against a real rootless Podman (test/box-mode/); CI's job box-mode-tests, not npm test
 npm run test:box-mode:moved # the same daemon tests of PN01 to PN05 on a host box mode's setup moved (setup.sh on), then off and the old daemon's start (scripts/box-mode-moved.sh); CI's job box-mode-moved
 npm run test:box-mode:languages # the boxes' image with all five languages from their publishers, each language server asked once in a box (test/box-mode/all-languages.ts); about 6 GB in the home; CI's job box-languages, every night
@@ -20,8 +20,8 @@ npm run check         # format:check, typecheck, lint, test and smoke (smoke hol
 
 Locally, run `npm run format`, `npm run typecheck` and `npm run lint` after each change, and before a push
 `npm run test:before-push -- test/<file>.test.ts ...` with the test files you changed and those of the code you changed:
-it runs them one at a time, without the tree checks, which CI runs on every pull request; one that turns red there is
-fixed and run alone. On a machine with memory to spare (never in the agent's box, which every session shares),
+it runs them one at a time, and with them the tree checks named `.tree`, a few seconds each. CI runs every tree check on
+each pull request; one that turns red there is fixed and run alone. On a machine with memory to spare (never in the agent's box, which every session shares),
 `npm run test:touched` runs the files and every tree check, several at once. A tree check is a test
 file that reads the repo's folders rather than one module (the fixed waits, the test names in the docs, the
 import allowlist and the others of that kind), so a change anywhere can break it. `scripts/tree-checks.mjs` finds
@@ -423,7 +423,7 @@ one class meet in a line only when they change the same sentence.
   `SwitchboardKeys.open`.
 - [assumed-paseo-format](docs/classes/assumed-paseo-format.md): a value format assumed from Paseo; enforced by `solid`
   in `client/colors.ts`, `pushStatus` in `server/switchboard/writes.ts`, `shared/paseo-values.ts`, and the source checks
-  in `test/visuals.test.ts` and `test/paseo-values.test.ts`.
+  in `test/visuals.test.ts` and `test/paseo-values.tree.test.ts`.
 - [label-casing-drift](docs/classes/label-casing-drift.md): a label's casing drifting per screen; enforced by
   `titleCase` and `asWritten` in `client/ui-texts.ts`, checked by `test/ui-texts.test.ts` (L6).
 - [secrets-in-messages](docs/classes/secrets-in-messages.md): secrets in errors, logs or RPC answers; enforced by
@@ -454,7 +454,7 @@ one class meet in a line only when they change the same sentence.
   original took; enforced by `approvalKey` in `shared/switchboard/settings.ts`; SB1 and RW1.
 - [fixed-sleep-tests](docs/classes/fixed-sleep-tests.md): tests that sleep a fixed time and then assert; enforced by
   `until` and `waitAsLongAgain` in `test/harness.ts`, the manual clock in `test/manual-clock.ts` (the plugin's one time
-  dependency, `PluginDeps.time`), the count of fixed waits in `test/harness.test.ts`.
+  dependency, `PluginDeps.time`), the count of fixed waits in `test/fixed-waits.tree.test.ts`.
 - [free-port-race](docs/classes/free-port-race.md): a port a test found free, bound in a later step; enforced by
   `listenOnFreePort`, `startOnFreePort`, `bindOnFreePort`, `heldPort` and `handedOverPort` in
   `test/switchboard/stage2.ts`, whose settings type refuses a port of the caller's.

@@ -49,7 +49,7 @@ premise names the files in Paseo's repository it rests on, each of them diffed b
   and the schedule is an agent schedule" (`test/sb-stage3-marks.test.ts`)
 - "create keeps the name and the prompt trimmed at both ends and otherwise as given; a blank name is none"
   (`test/sb-fake-paseo.test.ts`)
-- N16 (`test/connections.sheet.test.ts`, `test/paseo-values.test.ts`), with the source check "N16: no file but
+- N16 (`test/connections.sheet.test.ts`, `test/paseo-values.test.ts`, `test/paseo-values.tree.test.ts`), with the source check "N16: no file but
   shared/paseo-values.ts splits or joins a model reference: no split, search or cut at a slash and no `${a}/${b}` in
   the app, the shared code and the Switchboard part, but the listed slashes that are no model reference" and its own
   test "N16: the model reference check finds a split, a search and a cut at a slash and a join, in every form, and
