@@ -267,6 +267,8 @@ A turn of its own that says nothing, whatever tools it used, changes nothing.
 A run somebody wrote to since the wait began (`lastUserMessageAt`, a turn that begins with anything else, or another
 agent's message within one) is left to its owner, and so is one whose own turn failed or was canceled, whatever a later
 one says, or that asks something.
+The record of a run that waited and is left alone holds the time of its first read, so that one archived by hand meanwhile
+is not shown as archived before it was read.
 No run is archived on the end of a turn that is not its last: the end of a turn is noted before anything is read
 (`ended` in `stage1.ts`). One that comes while the run is being decided, for the first time too, keeps it from being
 archived on the end before. It is decided on next unless the run record is being written by then: one that comes later,
@@ -314,5 +316,7 @@ A report waits for nothing: it is told at once and never archived.
   random work, turns and looks a run is never archived while something of it runs, and always once two looks found it
   at rest" in `test/sb-stage1-background.test.ts`; there too "docs/messages.md names the time between two looks at a
   run that waits"
+- "a silent run that waited for its background work and is archived by hand was not archived before it was read" in
+  `test/sb-schedule-list.test.ts`
 - "every change after any read of a run that says …" in `test/sb-stage1-interleave.test.ts`, whose changes hold work and
   a subagent that begin in the run's background

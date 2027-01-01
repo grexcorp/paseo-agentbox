@@ -42,10 +42,11 @@ export function createStage1(stage: Stage1Deps) {
     const { waited } = deps;
     /** A turn that ended while the run was decided is its latest then. */
     const wait = (now: Waited) => waiting.set(runId, { event: handled.get(runId)?.event ?? event, paseo, waited: now });
+    const readAt = deps.now().toISOString();
     const marked = await markRun(deps, event, paseo);
     if (marked.kind === "waits") {
       const { lastUserMessageAt, rested } = marked;
-      const since = waited ?? { turnId: event.turnId, lastUserMessageAt };
+      const since = waited ?? { turnId: event.turnId, lastUserMessageAt, readAt };
       wait({ ...since, rested });
       lookLater();
       return waited === null ? stage1Text.waits(runId, marked.scheduleId) : null;
