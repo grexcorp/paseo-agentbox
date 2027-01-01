@@ -9,6 +9,7 @@ import {
   boxesView,
   dialogShown,
   forceUpdateDialog,
+  nextImage,
   NO_TAB_STATE,
   setUpDialog,
   updateDialog,
@@ -231,7 +232,17 @@ function boxWorkOf() {
   const reading = { state: "reading" };
   const none = () => undefined;
   const work = mounted<[object], BoxWork>("client/box-work.tsx", "useBoxWork", {
-    ...{ NONE_FOLDED: new Set(), EMPTY_GROUPS, boxesView, dialogShown, setUpDialog, loaded, resetOffered, keep },
+    ...{
+      NONE_FOLDED: new Set(),
+      EMPTY_GROUPS,
+      boxesView,
+      dialogShown,
+      nextImage,
+      setUpDialog,
+      loaded,
+      resetOffered,
+      keep,
+    },
     ...{
       boxActionRpc: {},
       boxUpdateRpc: {},
@@ -250,7 +261,7 @@ function boxWorkOf() {
     useBoxKept: keptOn,
     useSettings: () => documents.groups,
     useTabProjects: () => ({ projects: [PROJECT], refs: undefined }),
-    useBoxSettings: () => ({ saved: loaded(documents.settings) }),
+    useBoxSettings: () => ({ saved: loaded(documents.settings), resetOffer: resetOffered(documents.settings) }),
   });
   const now = () => work({ hostId: "host-work", theme: {} });
   return {
@@ -287,34 +298,39 @@ test("B51: the sheet makes room for a box's dialog only while it is drawn: one w
     }
 });
 
-test("B53: Set Up Again, Update, Force Update and Update All are told that no image is built only once the boxes' settings can't be read, not while they are still read", () => {
-  for (const [status, noImage] of [
-    ["ready", false],
-    ["loading", false],
-    ["invalid", true],
-    ["error", true],
+test("B53: Set Up Again, Update, Force Update and Update All are told that no image is built only while the boxes' settings are invalid, and that it is unsure only after a failed read", () => {
+  const says = ({ text, facts }: Pick<ReturnType<typeof updateDialog>, "text" | "facts">) => ({
+    text,
+    facts: afterLoads(facts, languageLoads(null)),
+  });
+  for (const [status, image] of [
+    ["ready", "new"],
+    ["loading", "new"],
+    ["invalid", "last"],
+    ["error", "unsure"],
   ] as const) {
     const work = boxWorkOf();
     work.documents.settings.status = status;
     work.press({ kind: "setUp", name: "web-shop" });
-    assert.deepEqual(work.drawn().props.dialog, setUpDialog("web-shop", noImage), status);
-    /** The text of the dialog that `act` opens, which the modal `name` draws. */
-    const text = (act: RowAct, name: string) => {
+    assert.deepEqual(work.drawn().props.dialog, setUpDialog("web-shop", image), status);
+    /** What the dialog says that `act` opens, which the modal `name` draws. */
+    const told = (act: RowAct, name: string) => {
       work.press(act);
       const { dialog } = mounted<[object], Drawn>("client/box-work.tsx", name, {
         ...{ afterLoads, languageLoads, updateDialog, forceUpdateDialog },
         useHolds: () => ({ state: "failed" }),
       })({ ...work.drawn().props, settings: null }).props;
-      return (dialog as { text: string }).text;
+      const { text, facts } = dialog as ReturnType<typeof updateDialog>;
+      return { text, facts };
     };
-    assert.equal(text({ kind: "updateAll" }, "UpdateModal"), updateDialog(null, noImage).text, status);
-    assert.equal(
-      text({ kind: "update", name: "web-shop" }, "UpdateModal"),
-      updateDialog("web-shop", noImage).text,
+    assert.deepEqual(told({ kind: "updateAll" }, "UpdateModal"), says(updateDialog(null, image)), status);
+    assert.deepEqual(
+      told({ kind: "update", name: "web-shop" }, "UpdateModal"),
+      says(updateDialog("web-shop", image)),
       status,
     );
-    const forced = forceUpdateDialog("web-shop", { state: "failed" }, 0, noImage);
-    assert.equal(text({ kind: "forceUpdate", name: "web-shop" }, "ForceUpdateModal"), forced.text, status);
+    const forced = forceUpdateDialog("web-shop", { state: "failed" }, 0, image);
+    assert.deepEqual(told({ kind: "forceUpdate", name: "web-shop" }, "ForceUpdateModal"), says(forced), status);
   }
 });
 

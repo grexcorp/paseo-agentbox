@@ -14,7 +14,7 @@ import {
   withPicked,
 } from "../client/box-languages-view";
 import { BOX_TEXTS } from "../client/boxes-texts";
-import { dialogShown, forceUpdateDialog, setUpDialog, updateDialog } from "../client/boxes-view";
+import { dialogShown, forceUpdateDialog, setUpDialog, updateDialog, type NextImage } from "../client/boxes-view";
 import { sendDialogWrite, type AfterWrite, type DialogWriteState } from "../client/dialog-write";
 import type { Known } from "../client/known";
 import type { ListRow } from "../client/list";
@@ -428,9 +428,14 @@ test("B38 B53: Update and Update All name what the chosen languages load, and wh
     }
 });
 
-test("B53: while the boxes' settings can't be read, Update, Force Update, Update All and Set Up Again say that no new image is built and the boxes are made anew from the last one, and promise nothing of a build", () => {
-  const forced = (noImage?: boolean) => forceUpdateDialog("web", { state: "failed" }, 0, noImage);
-  for (const dialog of [updateDialog(null, true), setUpDialog("web", true)!, updateDialog("web", true), forced(true)]) {
+test("B53: while the boxes' settings are invalid, Update, Force Update, Update All and Set Up Again say that no new image is built and the boxes are made anew from the last one, and promise nothing of a build", () => {
+  const forced = (image?: NextImage) => forceUpdateDialog("web", { state: "failed" }, 0, image);
+  for (const dialog of [
+    updateDialog(null, "last"),
+    setUpDialog("web", "last")!,
+    updateDialog("web", "last"),
+    forced("last"),
+  ]) {
     assert.match(dialog.text, /(^|\. )The boxes' settings can't be read, so no new box image is built/);
     assert.match(dialog.text, /set up fresh from the last one\./);
     const said = [dialog.text, ...dialog.facts.map(({ value }) => value)].join(" ");
@@ -442,24 +447,48 @@ test("B53: while the boxes' settings can't be read, Update, Force Update, Update
   // What the press does, and what stays and goes, is the same.
   const [all, allUnread, one, oneUnread] = [
     updateDialog(null),
-    updateDialog(null, true),
+    updateDialog(null, "last"),
     setUpDialog("web")!,
-    setUpDialog("web", true)!,
+    setUpDialog("web", "last")!,
   ];
   assert.deepEqual([allUnread.title, allUnread.confirm, allUnread.input], [all.title, all.confirm, all.input]);
   assert.deepEqual([oneUnread.title, oneUnread.confirm, oneUnread.request], [one.title, one.confirm, one.request]);
   assert.deepEqual(allUnread.facts.slice(-2), all.facts.slice(-2));
   assert.deepEqual(oneUnread.facts.slice(-2), one.facts.slice(-2));
   for (const [read, unread] of [
-    [updateDialog("web"), updateDialog("web", true)],
-    [forced(), forced(true)],
+    [updateDialog("web"), updateDialog("web", "last")],
+    [forced(), forced("last")],
   ] as const) {
     assert.deepEqual([unread.title, unread.confirm, unread.input], [read.title, read.confirm, read.input]);
     assert.deepEqual(unread.facts.slice(-2), read.facts.slice(-2));
   }
   // What a force ends is said first all the same.
-  assert.match(forced(true).text, /^Everything that runs in the box ends, also an agent in the middle of its work\. /);
-  assert.deepEqual(forced(true).facts[0], forced().facts[0]);
+  assert.match(
+    forced("last").text,
+    /^Everything that runs in the box ends, also an agent in the middle of its work\. /,
+  );
+  assert.deepEqual(forced("last").facts[0], forced().facts[0]);
+});
+
+test("B53: after a failed read of the boxes' settings, Update, Force Update, Update All and Set Up Again say what a new image hangs on, and offer no reset", () => {
+  const all = (image?: NextImage) => [
+    updateDialog(null, image),
+    updateDialog("web", image),
+    forceUpdateDialog("web", { state: "failed" }, 0, image),
+    setUpDialog("web", image)!,
+  ];
+  const read = all();
+  for (const [i, dialog] of all("unsure").entries()) {
+    const more = dialog.facts.filter(({ label }) => read[i]!.facts.every((fact) => fact.label !== label));
+    assert.deepEqual(
+      more.map(({ label }) => label),
+      ["New image"],
+      dialog.title,
+    );
+    assert.match(more[0]!.value, /^Only if Paseo can read the boxes' settings, which the app couldn't\. Reload them /);
+    assert.doesNotMatch(more[0]!.value, /reset/);
+    assert.deepEqual({ ...dialog, facts: dialog.facts.filter((fact) => !more.includes(fact)) }, read[i]);
+  }
 });
 
 test("B53: a choice once offered stays in its dialog, whatever a later read of the boxes says", () => {

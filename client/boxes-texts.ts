@@ -39,12 +39,17 @@ const BUILD_MINUTES = IMAGE_BUILD_TIMEOUT_MS / 60_000;
 /** How long an image build takes, in the build dialog and the Set Up Again dialog. */
 export const BUILD_TAKES = `About ${IMAGE_BUILD_USUALLY}, at most ${BUILD_MINUTES}`;
 
-/** While the boxes' settings can't be read, none is built: the dialogs of the updates and Set Up Again say it alike (B53). */
+/** While the boxes' settings are invalid, none is built: the dialogs of the updates and Set Up Again say it alike (B53). */
 const NO_NEW_IMAGE = "The boxes' settings can't be read, so no new box image is built";
 /** What helps then. */
 const NEW_IMAGE_AGAIN = {
   label: "New image",
   value: "Once the settings can be read again: reload or reset them at the end of the Boxes tab",
+};
+/** While only the app knows that its read failed: the daemon may read them, or build nothing (`NextImage`). */
+export const IMAGE_UNSURE = {
+  label: "New image",
+  value: "Only if Paseo can read the boxes' settings, which the app couldn't. Reload them at the end of the Boxes tab",
 };
 
 /** A call that did not work, for a reason the reader can do nothing about but try again. */
