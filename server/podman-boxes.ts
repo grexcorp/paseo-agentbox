@@ -424,7 +424,8 @@ function namedOnly(container: unknown, name: string): boolean {
 
 /**
  * Builds this plugin version's image (`BOX_IMAGE`) from the Containerfile in the absolute folder `folder`, with fresh
- * layers and a fresh base, so a build again brings current tools; the folder holds only the Containerfile. Pure.
+ * layers and a fresh base, so a build again brings current tools; the folder holds only the Containerfile. Without
+ * `--layers=false` (`podmanOwnBuildArgv`): with it Podman no longer removes the old base system along with the old image. Pure.
  */
 export function podmanBuildArgv(folder: string): PodmanArgv {
   if (!posix.isAbsolute(folder)) throw new Error("not an absolute folder");
@@ -886,7 +887,8 @@ export function podmanOwnReadArgv(file: string, maxBytes: number): PodmanArgv {
 /**
  * Podman's build of the layer `image` (`ownImageName`, `languagesImageName`) from the Containerfile in `folder`, on the image `base`
  * (`--build-arg=BOX_IMAGE`; this plugin version's unless said), with the options of the plugin's own build
- * (`podmanBuildArgv`) but for the pull, which takes an image that is here as it is. Pure.
+ * (`podmanBuildArgv`) but for the pull, which takes an image that is here as it is, and `--layers=false`, so that
+ * neither a build that fails nor one of several stages leaves images without a name. Pure.
  */
 export function podmanOwnBuildArgv(folder: string, image: string, base: string = BOX_IMAGE): PodmanArgv {
   if (!mountable(folder)) throw new Error("not a mountable path");
@@ -896,6 +898,7 @@ export function podmanOwnBuildArgv(folder: string, image: string, base: string =
   return podman([
     "build",
     "--no-cache",
+    "--layers=false",
     "--pull=missing",
     `--file=${posix.join(folder, OWN_CONTAINERFILE_NAME)}`,
     `--build-arg=BOX_IMAGE=${base}`,

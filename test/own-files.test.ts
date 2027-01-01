@@ -234,6 +234,7 @@ test("B28 B76: a build builds the plugin's image, then the own one on it with fi
       [
         "build",
         "--no-cache",
+        "--layers=false",
         "--pull=missing",
         `--file=${join(ownFolder, "Containerfile")}`,
         `--build-arg=BOX_IMAGE=${BOX_IMAGE}`,
