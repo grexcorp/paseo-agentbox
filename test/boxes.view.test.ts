@@ -1736,7 +1736,7 @@ test("one state of a box's updates: its row's line, its buttons and its opened r
       const forcing =
         r.line.state?.word === BOX_TEXTS.underWay.update &&
         Object.values(BOX_TEXTS.updateWaitsFor).some((what) => fact(r, BOX_TEXTS.facts.update).includes(what));
-      assert.ok(!forcing || [...state.asked.values()].includes("force"), r.key);
+      assert.ok(!forcing || (r.name !== null && state.asked.get(r.name) === "force"), r.key);
       const waits = ending || forcing || (r.line.text ?? "").startsWith(BOX_TEXTS.updateWaits);
       const cannot = BOX_NOT_UPDATABLE.some((why) =>
         [true, false].some((shared) => fact(r, BOX_TEXTS.facts.update).includes(BOX_TEXTS.updateCannot(why, shared))),
