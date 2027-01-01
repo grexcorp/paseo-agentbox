@@ -791,7 +791,7 @@ with Paseo's agent tools off behind the wrap (invariant BM26).
   nor followed nor changed, one log line each", "B29 box mode: before each start the attachment folders get mode 0300
   back with a log line, and one made anew since the box was set up asks for Set Up Again in the log and the tab",
   "B29: outside box mode no box can list Paseo's uploads: group and others lose the list when a box is made and before
-  each start, and nothing else changes" in `test/built-in-boxes.test.ts`
+  each start, and nothing else changes" in `test/built-in-boxes-mounts.test.ts`
 - "LW3: in box mode every start in a built-in box sets Paseo's attachment folders back to mode 0300 first, and the tab
   names a box that does not mount them as they are", "LW3: in box mode a start while its box is being created does not
   check the attachment folders, which the creation sets up itself", "LW3: outside box mode the tab names no box to set up again for
@@ -1115,11 +1115,11 @@ its musl or translated "unrecognized option" message), with the same in one sent
 - "B105: setup on ends with the one root step left, the network guard, while its unit is not active" in
   `test/box-mode-setup.test.ts`
 - "B105: a box run that pasta refuses as too old ends the job failed with the fixed reason naming pasta and its least
-  release, and the creation mark says so to the starters" in `test/built-in-boxes.test.ts`; "B105: a creation that
+  release, and the creation mark says so to the starters" in `test/built-in-boxes-ports.test.ts`; "B105: a creation that
   pasta refused as too old refuses the start with the sentence naming pasta and its least release" in
   `test/own-starter.test.ts`
 - "B129: pasta too old is read from each way it says so: the new release's remap refusal, and the option it does not
-  know in glibc's, musl's or a translated getopt message; no other pasta error" in `test/built-in-boxes.test.ts`
+  know in glibc's, musl's or a translated getopt message; no other pasta error" in `test/built-in-boxes-ports.test.ts`
 - "B129: a start without the hook in box mode runs only while the network guard covers the host user: missing, for
   another uid or unreadable, it starts nothing" and "B129: the own starter holds server/net-guard-reader.mjs as it is:
   NET_GUARD_READER_SOURCE is that file's text, the starter text holds it once and defines none of its names again",

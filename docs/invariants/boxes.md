@@ -511,7 +511,7 @@ A dead link and a folder boxes write have reasons of their own (`START_FILE_REFU
   offers nothing; the log names program, path and why, the line and the report no path"
   (`test/box-mode-from-app.test.ts`)
 - "B153: a Git the program check refuses is said as refused with its path and why at Create Box and at Set Up Again,
-  never as not set or not readable" (`test/built-in-boxes.test.ts`)
+  never as not set or not readable" (`test/built-in-boxes-ports.test.ts`)
 - "B26, PC8: a program behind a symlink starts as the checked file and gets the path as written, or as found on the
   PATH, as its argv[0]: an absolute path and a name on the PATH" (`test/child-run.test.ts`)
 - "B26: a login shell's start file passes when nobody else may change it on the whole way, or make it where it is
@@ -581,7 +581,7 @@ without a log line and an action fails as *could not start*.
   else the old box is back at its own", "B314 B30: a swap whose new container Podman made only after the old port was back in
   the record ends with the port of the container that is there, also with a note that can't be read", "B314 B33: a Create Box
   cut off in its run at the new port keeps both ports for the box; the next one goes back to the port people know or says the
-  new address, a start's to that port alone" (`test/built-in-boxes.test.ts`)
+  new address, a start's to that port alone" (`test/built-in-boxes-ports.test.ts`)
 - "B314 B30 B33 box mode: Set Up Again of a box that is stopped whose preview port is taken, cut off after any of its steps,
   leaves the record at the port the box has, and the next press says every new address" (also outside box mode, and the same
   for *Create Box* of a box deleted without its data and of one that takes over the home from outside box mode): each cut with
@@ -708,7 +708,7 @@ build dialog says so.
   while its image is made ready does not cost the box that image", "B214: a failed first container holds the neutral
   box back only while boxes would start from that image", "B214: a list of images Podman does not give is no
   list of boxes, never boxes out of date", "B214: after a failed first container the neutral box does not try it again by itself"
-  (`test/built-in-boxes.test.ts`, `test/own-files.test.ts`)
+  (`test/built-in-boxes-swap.test.ts`, `test/own-files.test.ts`)
 - "B214: the first container of an image waits for the steps under way, not for an action that waits for the image, and
   actions that begin wait for it", "B214: old images go only once no action is under way" (`test/box-work.test.ts`)
 - "B214 with a real Podman: a build leaves nothing to rewrite for the first box, a second build makes the box out of date,
@@ -930,7 +930,7 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   uploads folder too; a link in its place is neither followed nor changed nor mounted", "B29: outside box mode a start
   leaves a link in place of Paseo's uploads folder as it is, and the log says so; where there is none, it makes none",
   "B29: outside box mode the log says that every box can list Paseo's uploads where the folder keeps its mode"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29 with a real Podman: outside box mode a box opens a file attached in Paseo by its path, and can't list what else is
   attached" (`test/box-mode/set-up-again.test.ts`)
 - "B29: Create Box gives the box's folders to its user once, then runs it with the fixed options, the project folder on
@@ -967,7 +967,7 @@ there, as above); *Set Up Again* runs it from the own image its build made.
 - "B29 box mode: Create Box of a box that ran puts no Git identity into a home its user emptied" (also outside box mode)
   (`test/box-cut-off.test.ts`)
 - "B29: Delete Box without data removes only the container; Create Box again keeps the home and the port"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-ports.test.ts`)
 - "B29: Create Box for another project of the same folder name never takes the home a deleted box kept: it fails as
   another project's box data with nothing run or changed, also in box mode", "B29: a kept home whose record is
   unreadable or gone is never handed to a project either: Create Box fails as another project's box data, in box
@@ -975,7 +975,7 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   project also when its record names the folder through a link", "B29: Create Box refuses a project folder Claude
   names as another box's (`a-b` and `a/b`): nothing run, the other box's history link left, also when that box was
   deleted without data, and also in box mode", "B29: two boxes of project folders Claude names alike, created at
-  once: at most one is made, and it alone has the history link" (`test/built-in-boxes.test.ts`)
+  once: at most one is made, and it alone has the history link" (`test/built-in-boxes-mounts.test.ts`)
 - "B169 box mode: a home without a record becomes the project's box's only when Create Box says so, with its login and
   chats, and from then on is the project's", "B169 box mode: Create Box told not to take the home puts it aside whole,
   under a name no box has, and the box begins empty", "B169 box mode: neither choice touches a home while a container
@@ -984,7 +984,7 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   aside comes back when no box can be made, and is refused once the home is the project's", "B169 box mode: without a choice a home that appears while the image is looked at is not taken either, and one
   that is no folder is not asked about", "B169 box mode: the homes
   without a record name neither the shared box's, nor a folder put aside, nor a copy under way"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B169: where a home without a record is there, Create Box asks whose it is and sends nothing before a choice; other
   rows create at once" (`test/boxes.view.test.ts`)
 - "B29: a start takes the box whose record names its project folder through a link, and refuses a box another project
@@ -993,60 +993,60 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   order of Create Box, Delete Box with or without data and starts, for project folders of one name or one chat history
   name, no project gets another's home, history link or port" (`test/box-ownership.test.ts`)
 - "B29: a link in place of a folder leads to nothing: Delete Box with data removes the box's own files only, and a
-  folder of the user's own stays in place of the history link" (`test/built-in-boxes.test.ts`)
+  folder of the user's own stays in place of the history link" (`test/built-in-boxes-ports.test.ts`)
 - "B29: a project folder that holds or lies in another box's project folder fails as no project folder with nothing
   run, whichever box came first, also in box mode", "B29: another box's project folder counts as it really is: one
   reached through a link in its record still holds the new box's", "B29: two boxes of nested project folders created
   at once: at most one is made", "B29: a worktrees folder in another box's project folder is not mounted, and a project
   folder that holds another box's worktrees folder fails as no project folder", "B29: a box whose worktrees folder
   lies in another box's project folder, both created at once: the folders the made boxes mount never nest, and a
-  worktrees folder dropped says so" (`test/built-in-boxes.test.ts`)
+  worktrees folder dropped says so" (`test/built-in-boxes-mounts.test.ts`)
 - "B29: in built-in mode a box is made only for a Paseo project: Create Box without one is refused, and a project that is
   gone, of another folder name or behind a link fails as no project folder with nothing run"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29: a missing Git value gets no entry and a log line; a value is quoted and escaped, never a line of its own"
-  (`test/built-in-boxes.test.ts`)
-- "B29 B150: a Podman step that fails ends the job refused with the step as its reason, its exit code and Podman's reason only in the log line" (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-ports.test.ts`)
+- "B29 B150: a Podman step that fails ends the job refused with the step as its reason, its exit code and Podman's reason only in the log line" (`test/built-in-boxes-ports.test.ts`)
 - "B29: through the plugin, Create Box makes the box for the project Paseo lists under that id"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29: a step that outlasts the job's limit ends it as timed out, and no step starts after it"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B150: Create Box without the image builds it first, as Set Up Again does, then makes the box; with the image there
-  no build runs" (`test/built-in-boxes.test.ts`)
+  no build runs" (`test/built-in-boxes-mounts.test.ts`)
 - "B150 B76 box mode: on a host without the plugin's image, which reads the own Containerfile, the image counts as
   buildable and Create Box builds both images, then makes the box from the own one" (`test/own-files.test.ts`)
 - "B150 B33: the neutral box's creation never starts a build after a failed one, also when that fails while the creation
-  is under way; a project's box does" (`test/built-in-boxes.test.ts`)
+  is under way; a project's box does" (`test/built-in-boxes-swap.test.ts`)
 - "B150: a build that fails ends Create Box failed with the build's reason, and nothing of the box is made"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B150: a build that outlasts its own limit ends Create Box as timed out, and no step starts after it"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B150: Create Box keeps a creation's limit; a build it runs first has its own, and the creation's steps get what was
-  left when it began" (`test/built-in-boxes.test.ts`)
+  left when it began" (`test/built-in-boxes-swap.test.ts`)
 - "B29: a step that failed is made up for on the next Create Box: the home still the daemon user's is given then"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29: a project folder that is the daemon user's home, Paseo's home or the plugin's data folder, or lies above one,
-  fails as no project folder with nothing run" (`test/built-in-boxes.test.ts`)
+  fails as no project folder with nothing run" (`test/built-in-boxes-mounts.test.ts`)
 - "B29: the daemon's own folders count as they really are: a home reached through a link, and a project folder inside
-  an own folder, fail as no project folder" (`test/built-in-boxes.test.ts`)
+  an own folder, fail as no project folder" (`test/built-in-boxes-mounts.test.ts`)
 - "B29: in the daemon user's home a project folder may lie anywhere but in a hidden folder directly in it"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29: the answer names the boxes without the proxy's CA whose project gets services, not while a new box would get none
   either" (`test/boxes-interface.test.ts`), "B29: a box without the proxy's certificate says on its row that it reaches no
   service, and to set it up again" (`test/boxes.view.test.ts`), "F23: boxes that reach no service make the Boxes row say
   so, also beside a step that is only worth doing" (`test/overview.view.test.ts`)
 - "B29: a box record that is not one of the plugin's ends the job, never leaves it running"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: Create Box makes the home in the box homes' folder itself and runs no unshare and no rights step;
-  Podman gets CONTAINER_HOST and HOME" (`test/built-in-boxes.test.ts`)
+  Podman gets CONTAINER_HOST and HOME" (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: of PASEO_HOME a box mounts only Paseo's two attachment folders, read-only on their own paths, and no
-  CA file in it" (`test/built-in-boxes.test.ts`)
+  CA file in it" (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: Paseo's worktrees folder is mounted only where the data roots' rules hold: in a data root
   (nosymfollow), never in Paseo's home or the box homes' folder" (`test/built-in-boxes.test.ts`)
 - "B29 box mode: the proxy's CA reaches the box as a copy the host user's helper container makes beside the Podman
-  socket, read-only on the path the launches name" (`test/built-in-boxes.test.ts`)
+  socket, read-only on the path the launches name" (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: a helper container that fails ends Create Box refused before the box runs, and Set Up Again with the
-  box left as it was" (`test/built-in-boxes.test.ts`)
+  box left as it was" (`test/built-in-boxes-mounts.test.ts`)
 - "B29 B76: Create Box mounts the agent rules read-only where Claude Code and Codex read them; a Claude file that is
   no JSON object starts nothing" (`test/own-files.test.ts`)
 - "B29 B76: a rules file or Containerfile whose path breaks a rule starts nothing; the log names only the path and
@@ -1060,29 +1060,29 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   user can change, reach the daemon's half", "starter B76: a ... that is ... refuses the start with exit 78 and its
   sentence, nothing started", "starter B76: ... given twice refuses the start, nothing started"
 - "B29 box mode: without a folder for the CA's copy outside Paseo's home and the data roots, the box gets no CA and no
-  helper runs" (`test/built-in-boxes.test.ts`)
+  helper runs" (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: a socket reached through a link into Paseo's home or a data root gives no folder for the CA's copy,
-  already at the first Create Box" (`test/built-in-boxes.test.ts`)
+  already at the first Create Box" (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: a CA file larger than 64 KiB, without a certificate, with another block, or a FIFO, is not copied and the
-  box gets none" (`test/built-in-boxes.test.ts`)
+  box gets none" (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: a CA file reached through a link is copied from where it really lies, and refused when that lies
-  where a box writes" (`test/built-in-boxes.test.ts`)
+  where a box writes" (`test/built-in-boxes-mounts.test.ts`)
 - "B29: a CA setting that names another file of the host brings nothing of it into a box, in box mode and outside it"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29: a CA file with text between its certificates, as curl's cacert.pem and openssl x509 -text have it, gives the box
-  exactly its certificates" (`test/built-in-boxes.test.ts`)
+  exactly its certificates" (`test/built-in-boxes-mounts.test.ts`)
 - "B29: of a CA file a box gets only its certificates, written anew, without its comments; outside box mode as a copy in
-  the data folder" (`test/built-in-boxes.test.ts`)
+  the data folder" (`test/built-in-boxes-mounts.test.ts`)
 - "B29: a CA setting that names a file in the plugin's data folder, also through a link, gives the box no CA"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29: outside box mode a box mounts the CA the plugin fetched itself, so a renewed one reaches it with its next start"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29: outside box mode a CA copy that can't be written ends Set Up Again with the box left as it was"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29: outside box mode a CA file larger than 64 KiB is taken, one larger than 1 MiB is not"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: Delete Box with data removes the home itself, never through a link, and runs no unshare"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B166 box mode: Set Up Again that takes over the home from outside box mode, cut off after any of its steps, leaves no
   moment without a history link, and the next start leads each to the home of the box" (also *Create Box*),
   "B166 box mode: Set Up Again that takes over the home from outside box mode, cut off after any of its steps, and then
@@ -1101,7 +1101,7 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   the old home leaves nothing the next Create Box takes over, and the next one removes the rest", "B166 box mode: a
   copy of the neutral box's old home that failed says so, for the upkeep ticks not to try it again, until a try
   succeeds", "B157 box mode: Delete Box with data of a box made outside box mode removes its old home in the plugin's
-  data folder too, and every history link into it" (`test/built-in-boxes.test.ts`)
+  data folder too, and every history link into it" (`test/built-in-boxes-mounts.test.ts`)
 - "B166: in box mode a copy of the neutral box's old home that failed is not tried again by the upkeep ticks"
   (`test/launch-wrap.test.ts`)
 - "B166: a copied tree keeps modes, times, bytes and names, copies links as links and leaves sockets and pipes out",
@@ -1109,19 +1109,19 @@ there, as above); *Set Up Again* runs it from the own image its build made.
   something that is there leaves that", "B166: a folder is moved only to where nothing is, also not over an empty
   folder" (`test/data-dir.test.ts`)
 - "B29 box mode: a project folder outside every data root, or in the box homes' folder, fails as no project folder
-  with nothing run" (`test/built-in-boxes.test.ts`)
+  with nothing run" (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: a box homes' folder that is no absolute folder reached without links, lies in or above Paseo's home
-  or another data root, makes nothing and runs nothing" (`test/built-in-boxes.test.ts`)
+  or another data root, makes nothing and runs nothing" (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: Delete Box with data removes a home with read-only folders in it, as Go's module cache leaves them"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: Delete Box with data under a box homes' folder that is not one removes nothing and runs nothing"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: a CA file in a data root or in the box homes' folder is not mounted, as a box could change it"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: Set Up Again under a box homes' folder that names the projects' root mounts no project folder as the
-  home and runs nothing" (`test/built-in-boxes.test.ts`)
+  home and runs nothing" (`test/built-in-boxes-swap.test.ts`)
 - "B29: CONTAINER_HOST and HOME reach the built-in Podman way only in box mode, and only with CONTAINER_HOST as
-  unix:// with an absolute path" (`test/built-in-boxes.test.ts`)
+  unix:// with an absolute path" (`test/built-in-boxes-mounts.test.ts`)
 - "B29: in built-in mode, Delete's option names the box's chats and settings, and with it on the dialog says the project
   folder stays" (`test/boxes.view.test.ts`)
 
@@ -1199,25 +1199,25 @@ the note of a run (B33) ends as done: only what ended an earlier cut was cut off
 **Test:**
 
 - "B214: a box is set on the image that is there without a build; a recent one is taken, one of a day ago is built anew"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-swap.test.ts`)
 - "B30: Set Up Again builds the image anew, then replaces the box with the same port, folders and history link and
   writes the Git identity again inside the box, changing no owner and no right", "B298: the Git name of the settings goes
   into a new box and into one that is there with Set Up Again; one that isn't chosen comes from the computer's Git, and
-  settings that can't be read leave a box as it is" (`test/built-in-boxes.test.ts`), "B298: the Git dialog saves what is
+  settings that can't be read leave a box as it is" (`test/built-in-boxes-ports.test.ts`), "B298: the Git dialog saves what is
   typed without the blanks around it, names what is wrong at its field, and takes both empty only to go back to the
   computer's own" (`test/boxes.view.test.ts`)
 - "B29 B76: Create Box and Set Up Again start from the own image; a changed own Containerfile makes every box Update
   available" (`test/own-files.test.ts`)
 - "B29 box mode: a helper container that fails ends Create Box refused before the box runs, and Set Up Again with the
-  box left as it was" (`test/built-in-boxes.test.ts`)
+  box left as it was" (`test/built-in-boxes-mounts.test.ts`)
 - "B29 box mode: the proxy's CA reaches the box as a copy the host user's helper container makes beside the Podman
-  socket, read-only on the path the launches name" (`test/built-in-boxes.test.ts`)
+  socket, read-only on the path the launches name" (`test/built-in-boxes-mounts.test.ts`)
 - "B30: a build that fails ends Set Up Again failed as build failed and leaves the box as it was; a later step that
-  fails ends it refused" (`test/built-in-boxes.test.ts`)
+  fails ends it refused" (`test/built-in-boxes-swap.test.ts`)
 - "B30: a Set Up Again whose run Podman refuses, as for a taken preview port, brings the old box back as it was, running
-  or stopped, and ends with the reason" (`test/built-in-boxes.test.ts`)
+  or stopped, and ends with the reason" (`test/built-in-boxes-swap.test.ts`)
 - "B30 box mode: a Set Up Again cut off by the daemon's end after any of its steps leaves one usable box, by the plugin's next
-  start or the next start in the box, and none makes a box beside it" (also outside box mode) (`test/built-in-boxes.test.ts`)
+  start or the next start in the box, and none makes a box beside it" (also outside box mode) (`test/built-in-boxes-mounts.test.ts`)
 - "B30 B33 B40 box mode: Set Up Again of a box that runs, cut off after any of its steps, leaves the project its home and
   a box that runs or comes back with one try" (also outside box mode, and the same for *Create Box*, a stopped box's *Set Up Again*,
   *Update All* and *Delete Box*): each action runs once and is cut after each
@@ -1242,49 +1242,49 @@ the note of a run (B33) ends as done: only what ended an earlier cut was cut off
   remove nothing and end with that"
   (all also outside box mode) (`test/box-cut-off.test.ts`)
 - "B30 box mode: a swap cut off once the copied home is in place, before the new container runs, gives the home back
-  too" (`test/built-in-boxes.test.ts`)
+  too" (`test/built-in-boxes-mounts.test.ts`)
 - "B30: an old container that can't be brought back leaves the box missing with home and project, and the next start
-  tries again and makes none; one that is gone has the box made anew" (`test/built-in-boxes.test.ts`)
+  tries again and makes none; one that is gone has the box made anew" (`test/built-in-boxes-swap.test.ts`)
 - "B30: an old container Podman does not remove once the new one runs is a log line, and goes with the next Set Up Again
-  or Delete Box, which takes one put aside too" (`test/built-in-boxes.test.ts`)
+  or Delete Box, which takes one put aside too" (`test/built-in-boxes-swap.test.ts`)
 - "B30 box mode: a swap whose note can't be written or removed once the new container runs is never undone later, so what
   the box wrote since stays", "B30 box mode: a swap whose note can neither be written nor removed once the new container
   runs fails and keeps every start out until it is ended", "B30: a swap whose note had to be removed, as it can't be
   written, leaves a box to start when the daemon ends or the plugin stops after that", "B30 box mode: a copied home whose
   note can't be written goes with the swap, so a full disk has its space back", "B30 box mode: a home that came to the box's place meanwhile
   is not the swap's own: a Set Up Again that fails at it leaves it as it is", "B30 box mode: the old box is back before
-  the copied home is removed, however long that takes" (`test/built-in-boxes.test.ts`)
+  the copied home is removed, however long that takes" (`test/built-in-boxes-swap.test.ts`)
 - "B30: a stopped box is stopped again when a step after its run uses the job's time up, and when the daemon ends in that
   step", "B30: a new container that runs stays the box, also when its run was cut off and the old one can't be removed",
   "B30: Set Up Again of a paused box lets it go on first, as a paused one can't be stopped, and the new one runs", "B30: a
   box's folders count without a gap while its swap ends or begins between two looks at its state folder"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-swap.test.ts`)
 - "B30: a Set Up Again that fails without an old container leaves the box marked missing, the shared box too; one cut off
-  once its new container runs does not" (`test/built-in-boxes.test.ts`)
+  once its new container runs does not" (`test/built-in-boxes-swap.test.ts`)
 - "B30 with a real Podman: Set Up Again swaps the container and removes the old one; with a preview port taken the old one
   runs again at an update, and a press gives the box the next free ports; a stopped box stays stopped, one in which a program started by hand runs stays as it is" (`test/box-mode/set-up-again.test.ts`)
 - "B30: Set Up Again of a box without its record, or whose project folder is gone or behind a link now, fails as no
-  project folder with nothing run" (`test/built-in-boxes.test.ts`)
+  project folder with nothing run" (`test/built-in-boxes-swap.test.ts`)
 - "B30: Set Up Again checks the project folder against the other boxes' anew: a box whose folder holds or lies in
   another's fails as no project folder with nothing run", "B30: Set Up Again that moves the box's worktrees folder
   into a folder a box made meanwhile takes: never both, the folders the boxes mount never nest", "B30: while Set
   Up Again swaps the box, both its worktrees folders count as the box's; one whose run fails leaves the record with the
   folder the old box mounts"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B30: a build under way is joined, never a second one started, and Set Up Again goes on once it is done"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-swap.test.ts`)
 - "B30: a build that outlasts Set Up Again's limit ends it as timed out, and no step starts after it"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-swap.test.ts`)
 - "B30: Set Up Again in built-in mode may take the image build's limit and then a set up's"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-swap.test.ts`)
 - "B30: a Git value that cannot be read, or that the box would not take, leaves the box's own as it is"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-swap.test.ts`)
 - "B30: Set Up Again mounts Paseo's worktrees folder as it is now, and the record names it"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-swap.test.ts`)
 - "B30: Set Up Again of a box whose creation failed at the rights step runs that step in the box and adds the history
-  link; a box with both keeps them as they are" (`test/built-in-boxes.test.ts`)
+  link; a box with both keeps them as they are" (`test/built-in-boxes-swap.test.ts`)
 - "B30: Set Up Again adds a missing history link of a box made whole, leaves a thing at its place that is no link, and
-  runs no rights step; each link it cannot make is a log line, as at creation" (`test/built-in-boxes.test.ts`)
+  runs no rights step; each link it cannot make is a log line, as at creation" (`test/built-in-boxes-swap.test.ts`)
 - "B30: in built-in mode, the Set Up Again dialog says the image is built anew first and about how long that takes; a
   failed build is told by its fixed reason" (`test/boxes.view.test.ts`)
 
@@ -1415,7 +1415,7 @@ the container's name, has written the record.
   can't be read; a foreign container of its name is not the box" (also outside box mode), "B33: a start that found the box
   missing just before another start's creation ended goes into that box and makes none, the shared box too; one of
   another project is refused"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-swap.test.ts`)
 - After each of its steps: B30's tests in `test/box-cut-off.test.ts`.
 - A creation or a deletion cut off (`test/built-in-boxes.test.ts`): "B33: a creation cut off by the daemon's end in its
   podman run leaves a container the next start's creation removes, the shared box's too" (also in box mode), "B33: a
@@ -1454,7 +1454,7 @@ shows and opens a preview only at it (B9). The port stays published on `127.0.0.
 - "B1 B91: the box list writes a built-in box's preview at the base it is read with, never at another"
   (`test/boxes.test.ts`)
 - "B91: with ... , Create Box gives the box PREVIEW_URL ... and publishes the port on 127.0.0.1 alone"
-  (`test/built-in-boxes.test.ts`)
+  (`test/built-in-boxes-mounts.test.ts`)
 - "B91: through the plugin, the boxes answer names the preview base of the daemon's environment and lists each preview
   at it", "B91: a preview base the plugin does not take is logged once at the start, and the default stands"
   (`test/boxes-interface.test.ts`)
@@ -1662,7 +1662,7 @@ is not busy (B9). An opened row says when the box has another number than is set
 - "B197: a box gets as many preview addresses as set when it is made or set up again, up and down, the first as before and
   all on 127.0.0.1", "B197: the shared box gets as many preview addresses as set, too", "B197 B27: a further preview port
   that is taken is named, the box's first one when Podman names none of its own", "B197: a number that never comes ends
-  Set Up Again as timed out, with the old box as it was" (`test/built-in-boxes.test.ts`)
+  Set Up Again as timed out, with the old box as it was" (`test/built-in-boxes-ports.test.ts`)
 - "B197: the setting's number is checked on the daemon: a box gets what is saved and valid, else one preview with a log
   line, and the answer lists them all" (`test/boxes-interface.test.ts`)
 - "B95 B35: a no-preview file in a box's subfolder makes the box without preview: no PREVIEW_URL, no --publish, no label"
@@ -2316,7 +2316,7 @@ The daemon opens, writes and removes no file of a box, and none of a snapshot.
   - "B46: what became of a job is said in its own words; one that failed says what did not happen, and only a restore cut off in the middle that some of it may have"
   - "B46: while something is being done the screen asks every second, else once a minute for one taken by itself"
   - "B46: that none could be taken by itself is said with why, while they are taken so"
-- "B46: a snapshot gets the folders the box would get now: the worktrees folder only where it may still be mounted, and none of them where the project folder or the home is gone or behind a link" (`test/built-in-boxes.test.ts`)
+- "B46: a snapshot gets the folders the box would get now: the worktrees folder only where it may still be mounted, and none of them where the project folder or the home is gone or behind a link" (`test/built-in-boxes-swap.test.ts`)
 - "B46: through the plugin, a box's project folder comes back from a snapshot, one is taken by itself for a box in use once the setting is on, and they go with the box's data" (`test/boxes-interface.test.ts`, with Podman's stand-in, which runs the program as it is)
 - "B46: a snapshot by itself is asked for when an agent, a terminal or a command begins in a box, not for the app's own Git" (`test/boxes-interface.test.ts`)
 - "B46 with a real Podman: what the box deleted and changed comes back as the box's user had it, from a running box and a stopped one; a link leads to no file of the host's; they go with the box's data" (`test/box-mode/snapshots-of-a-box.test.ts`)

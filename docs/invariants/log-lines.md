@@ -139,11 +139,11 @@ None of this reaches an answer: the app keeps its fixed texts.
   about a box's files give only the cause, never a name", "B221: what looks like a secret is taken out of the reason" and
   "B221: a long output of many lines with control characters gives one short line"
   (`test/podman-exit.test.ts`)
-- "B214: a list of images Podman does not give is no list of boxes, never boxes out of date" (`test/built-in-boxes.test.ts`)
+- "B214: a list of images Podman does not give is no list of boxes, never boxes out of date" (`test/built-in-boxes-swap.test.ts`)
 - "B28 B76: an own build that fails ends with its own fixed reason, Podman's output only in the log"
   (`test/own-files.test.ts`)
 - "B29 B150: a Podman step that fails ends the job refused with the step as its reason, its exit code and Podman's reason
-  only in the log line" (`test/built-in-boxes.test.ts`)
+  only in the log line" (`test/built-in-boxes-ports.test.ts`)
 - "B53: a build of the languages that fails ends with its own fixed reason, builds nothing after it and leaves the box
   and its image; the log names the step and why" (`test/box-languages-image.test.ts`)
 - "B221 with a real Podman: a failed build says its step, Podman's reason and the step's last lines, never the step's text"
