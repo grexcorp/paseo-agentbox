@@ -568,7 +568,8 @@ text holds the file as it is, checks each name and value by it again; a name wit
 What Paseo and the Agent SDK set comes after the hook, so it is named whatever the request holds; a service's variables
 stand in the request itself, so only those it holds are named. A value of another form
 does not go in; a name without a form (a path, an id) is not named while the daemon's environment holds it. So no box
-gets a value of the host but its time zone, and none gets a token, a key or a provider's `env` from Paseo's config.
+gets a value of the host but its time zone and a `COLORTERM` of exactly `truecolor` (Paseo keeps the daemon's, or sets
+this same value), and none gets a token, a key or a provider's `env` from Paseo's config.
 Claude's names go only to Claude Code and to a provider of Paseo's config that extends it; `PASEO_WORKSPACE_ID` only to a
 start with a workspace; a start without a hook names only `TZ`.
 A port script comes through the same hook as a worktree's setup, so both are one kind of start.

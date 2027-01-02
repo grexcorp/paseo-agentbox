@@ -10,7 +10,7 @@ A test makes each kind of start with the real Paseo and compares the variables a
 without a row fails, on every pull request and every night against Paseo's newest releases. So a new name is a decision
 in the table, never a silent loss.
 A value is let in only when it cannot be the host's: by its form, or by the name being absent from the daemon's
-environment.
+environment. OS10 names the two exceptions.
 Its instances: the files' rewind, chat titles and a worktree's paths (B165); a service's port and address (B160).
 
 **Covered by:**
