@@ -99,8 +99,10 @@ export const START_ENV = Object.freeze([
   paseo("PASEO_WORKTREE_PORT", WITH_SHELL, "the port Paseo keeps for the worktree"),
   paseo("PASEO_SCRIPTNAME", ["command"], "a port script tells its service by it"),
   paseo("TERM", TERMINALS, "what Paseo's terminal understands", { form: /^xterm-256color$/ }),
-  paseo("TERM_PROGRAM", TERMINALS, "programs tell by it what the terminal can show", { form: /^kitty$/ }),
-  paseo("COLORFGBG", TERMINALS, "programs tell a light from a dark theme by it", {
+  // "kitty" up to Paseo 0.23.3, "paseo" from 0.23.4 on.
+  paseo("TERM_PROGRAM", TERMINALS, "programs tell by it what the terminal can show", { form: /^(?:kitty|paseo)$/ }),
+  paseo("COLORTERM", TERMINALS, "programs show all colors only with it (Paseo 0.23.4)", { form: /^truecolor$/ }),
+  paseo("COLORFGBG", TERMINALS, "programs tell a light from a dark theme by it (Paseo up to 0.23.3)", {
     form: /^\d{1,3}(?:;(?:\d{1,3}|default)){1,2}$/,
   }),
 

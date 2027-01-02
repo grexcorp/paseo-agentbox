@@ -1476,8 +1476,30 @@ test("OS10 B165: a value of another form does not reach the box, whoever set it"
   const foreign = Object.fromEntries(Object.keys(CLAUDE_LATE).map((name) => [name, "/home/daemon/x"]));
   const got = reaching(CLAUDE, {}, { daemon: foreign });
   for (const name of Object.keys(foreign)) assert.equal(got[name], undefined, name);
-  const terminal = reaching(TERMINAL, {}, { daemon: { TERM: "screen", TERM_PROGRAM: "x", COLORFGBG: "x" } });
-  for (const name of ["TERM", "TERM_PROGRAM", "COLORFGBG"]) assert.equal(terminal[name], undefined, name);
+  const terminal = reaching(
+    TERMINAL,
+    {},
+    { daemon: { TERM: "screen", TERM_PROGRAM: "x", COLORTERM: "x", COLORFGBG: "x" } },
+  );
+  for (const name of ["TERM", "TERM_PROGRAM", "COLORTERM", "COLORFGBG"]) assert.equal(terminal[name], undefined, name);
+});
+
+test("OS10 B165: what Paseo says of its terminal's colors reaches a terminal and a service, and no other kind of start", () => {
+  // Up to Paseo 0.23.3, and from 0.23.4 on.
+  const releases: Array<Record<string, string>> = [
+    { TERM_PROGRAM: "kitty" },
+    { TERM_PROGRAM: "paseo", COLORTERM: "truecolor" },
+  ];
+  for (const colors of releases) {
+    for (const start of [TERMINAL, SERVICE]) {
+      const got = reaching(start, colors);
+      for (const [name, value] of Object.entries(colors)) assert.equal(got[name], value, `${start.kind}: ${name}`);
+    }
+    for (const start of [CLAUDE, AGENT, COMMAND, NEUTRAL]) {
+      const got = reaching(start, colors);
+      for (const name of Object.keys(colors)) assert.equal(got[name], undefined, `${start.kind}: ${name}`);
+    }
+  }
 });
 
 test("OS10 B165: an empty TZ of the daemon, UTC to its programs, reaches the box as it is", () => {
